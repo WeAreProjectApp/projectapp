@@ -763,7 +763,17 @@ _ENTITY_FIELDS = {
             'movement_date': {'type': 'string', 'description': 'YYYY-MM-DD.'},
             'direction': {'type': 'string', 'enum': ['in', 'out']},
             'amount': {'type': ['number', 'string']},
-            'ledger': {'type': 'string', 'enum': _LEDGER_ENUM, 'description': 'Libro contable del movimiento.'},
+            'ledger': {
+                'type': 'string', 'enum': _LEDGER_ENUM,
+                'description': 'Para egresos, atribución del retiro de la empresa.',
+            },
+            'income_attribution': {
+                'type': 'string', 'enum': list(PocketMovement.IncomeAttribution.values),
+                'description': (
+                    'Para ingresos manuales de empresa. company reparte 50/50, '
+                    'gustavo o carlos recibe el 100 % del ingreso.'
+                ),
+            },
             'notes': {'type': 'string'},
         },
         'required': ['concept', 'movement_date', 'direction', 'amount'],

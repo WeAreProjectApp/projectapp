@@ -1,9 +1,8 @@
 /**
  * Tests for PocketMovementFormModal.
  *
- * Covers: the ledger selector visibility (create vs linked vs historical
- * edit), forcing company ledger on IN movements, the locked direction on
- * linked records, and the submitted payload shape.
+ * Covers attribution for new and linked movements, protected historical
+ * receipts, and the write fields sent for each direction.
  */
 import { mount } from '@vue/test-utils';
 import PocketMovementFormModal from '../../../components/accounting/PocketMovementFormModal.vue';
@@ -96,23 +95,46 @@ describe('PocketMovementFormModal', () => {
     expect(wrapper.text()).toContain('resta a la utilidad de la empresa');
   });
 
-  it('forces the company ledger when the direction is switched to Ingreso', async () => {
+  it('defaults a new Ingreso to Empresa and submits the selected partner', async () => {
     const wrapper = mountModal();
 
     await segmentedButton(wrapper, 'Carlos').trigger('click');
     await segmentedButton(wrapper, 'Ingreso').trigger('click');
 
-    // A pocket ingreso is company money by definition, so the attribution the
-    // egreso allowed is reset and locked.
-    expect(wrapper.text()).toContain(
-      'Los ingresos al bolsillo siempre son de la empresa.',
-    );
-    expect(wrapper.text()).toContain('Contabilidad');
-    expect(
-      segmentedButton(wrapper, 'Empresa').attributes('aria-selected'),
-    ).toBe('true');
-    expect(segmentedButton(wrapper, 'Personal Gustavo').attributes('disabled'))
-      .toBeDefined();
+    expect(segmentedButton(wrapper, 'Empresa').attributes('aria-selected')).toBe('true');
+    expect(wrapper.text()).toContain('se le asigna el 100 %');
+    await segmentedButton(wrapper, 'Gustavo').trigger('click');
+    await wrapper.find('input[inputmode="numeric"]').setValue('238866');
+    await wrapper.find('form').trigger('submit');
+
+    const payload = wrapper.emitted('submit')[0][0];
+    expect(payload).toMatchObject({ direction: 'in', amount: 238866, income_attribution: 'gustavo' });
+    expect(payload).not.toHaveProperty('ledger');
+
+    await segmentedButton(wrapper, 'Egreso').trigger('click');
+    expect(segmentedButton(wrapper, 'Empresa').attributes('aria-selected')).toBe('true');
+  });
+
+  it('prefills the partner on a manual receipt and allows returning it to Empresa', async () => {
+    const wrapper = mountModal({
+      record: { ...LINKED_RECORD, direction: 'in', can_edit_income_attribution: true },
+    });
+
+    expect(segmentedButton(wrapper, 'Gustavo').attributes('aria-selected')).toBe('true');
+    expect(segmentedButton(wrapper, 'Ingreso').element.disabled).toBe(true);
+    await segmentedButton(wrapper, 'Empresa').trigger('click');
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.emitted('submit')[0][0].income_attribution).toBe('company');
+  });
+
+  it('keeps the attribution read-only on linked receipts from other flows', async () => {
+    const wrapper = mountModal({
+      record: { ...LINKED_RECORD, direction: 'in', linked_ledger: 'company' },
+    });
+
+    expect(segmentedButton(wrapper, 'Carlos').element.disabled).toBe(true);
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.emitted('submit')[0][0]).not.toHaveProperty('income_attribution');
   });
 
   it('locks the direction and prefills the attribution on linked records', () => {

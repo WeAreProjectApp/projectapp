@@ -533,6 +533,46 @@ class TestAccountingMcpPocketGuardrails:
         assert record.pocket_movement_id is not None
         return record
 
+    def test_partner_income_create_read_and_update(
+        self, api_client, accounting_connector, mcp_superuser,
+    ):
+        _, token = accounting_connector
+        created = _call(api_client, token, 'create_pocket', {
+            'concept': 'Ingreso de prueba', 'movement_date': '2026-12-02',
+            'direction': 'in', 'amount': '238866.00', 'income_attribution': 'carlos',
+        }).data['result']
+        assert created['isError'] is False, created
+        movement = json.loads(created['content'][0]['text'])
+        assert movement['linked_ledger'] == 'carlos'
+        income = IncomeRecord.objects.get(pk=movement['linked_income_id'])
+        assert income.ledger == 'company'
+        assert income.carlos_amount == Decimal('238866.00')
+
+        fetched = _call(api_client, token, 'get_pocket', {
+            'record_id': movement['id'],
+        }).data['result']
+        detail = json.loads(fetched['content'][0]['text'])
+        assert detail['linked_ledger'] == 'carlos'
+        assert detail['running_balance'] == '238866.00'
+
+        updated = _call(api_client, token, 'update_pocket', {
+            'record_id': movement['id'], 'income_attribution': 'gustavo',
+        }).data['result']
+        assert updated['isError'] is False, updated
+        results = _call(api_client, token, 'list_pocket', {
+            'attribution': 'gustavo',
+        }).data['result']
+        assert [row['id'] for row in json.loads(results['content'][0]['text'])['results']] == [
+            movement['id'],
+        ]
+        income.refresh_from_db()
+        assert (income.gustavo_amount, income.carlos_amount) == (Decimal('238866.00'), 0)
+
+        rejected = _call(api_client, token, 'update_pocket', {
+            'record_id': movement['id'], 'income_attribution': 'otro',
+        }).data['result']
+        assert rejected['isError'] is True
+
     def test_update_pocket_rejects_direction_flip_on_linked_movement(
         self, api_client, accounting_connector, mcp_superuser,
     ):

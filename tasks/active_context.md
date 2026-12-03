@@ -1,3 +1,10 @@
+## ProjectApp · Ingresos de socios en Bolsillo
+
+Al registrar un ingreso manual de Empresa, el superusuario puede repartirlo
+50/50 o asignarlo completo a Gustavo o Carlos. El movimiento vincula un único
+ingreso líquido y conserva su atribución en el detalle, historial y exportación.
+[Flujo del panel](../docs/user-flows/admin-accounting-pocket.md).
+
 ## X1 · PA-305 a PA-308
 
 La eliminación forzada conserva la selección mientras actualiza el impacto y

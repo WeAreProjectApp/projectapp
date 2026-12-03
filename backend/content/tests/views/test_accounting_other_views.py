@@ -282,6 +282,126 @@ class TestPocketEndpoints:
         )
         assert delete.status_code == 204
 
+    @pytest.mark.parametrize(('attribution', 'gustavo', 'carlos'), [
+        ('gustavo', '238866.00', '0.00'),
+        ('carlos', '0.00', '238866.00'),
+        ('company', '119433.00', '119433.00'),
+    ])
+    def test_manual_income_attribution_updates_totals_and_reverses(
+        self, super_client, attribution, gustavo, carlos,
+    ):
+        created = super_client.post(
+            '/api/accounting/pocket/create/',
+            {
+                'concept': 'Ingreso manual de prueba', 'movement_date': '2026-12-02',
+                'direction': 'in', 'amount': '238866.00',
+                'income_attribution': attribution,
+            },
+            format='json',
+        )
+        assert created.status_code == 201, created.data
+        assert created.data['linked_ledger'] == attribution
+        assert created.data['can_edit_income_attribution'] is True
+        movement_id = created.data['id']
+        movement = PocketMovement.objects.get(pk=movement_id)
+        income = movement.income_records.get()
+        assert created.data['linked_income_id'] == income.pk
+        assert (income.kind, income.destination, income.ledger) == ('liquid', 'pocket', 'company')
+        assert (income.gustavo_amount, income.carlos_amount) == (Decimal(gustavo), Decimal(carlos))
+        assert PocketMovement.objects.count() == 1
+
+        summary = accounting_service.dashboard_summary(2026)
+        assert summary['pocket_balance'] == summary['liquid_utility'] == Decimal('238866.00')
+        assert summary['partners']['gustavo']['participation']['liquid'] == Decimal(gustavo)
+        assert summary['partners']['carlos']['participation']['liquid'] == Decimal(carlos)
+
+        detail = super_client.get(f'/api/accounting/pocket/{movement_id}/')
+        assert detail.data['running_balance'] == '238866.00'
+        assert detail.data['linked_ledger'] == attribution
+
+        response = super_client.delete(f'/api/accounting/pocket/{movement_id}/delete/')
+        assert response.status_code == 204
+        assert not IncomeRecord.objects.filter(pk=income.pk).exists()
+        summary = accounting_service.dashboard_summary(2026)
+        assert summary['pocket_balance'] == summary['liquid_utility'] == 0
+
+    def test_manual_income_correction_updates_the_same_mirror_and_audits_attribution(
+        self, super_client,
+    ):
+        created = super_client.post(
+            '/api/accounting/pocket/create/',
+            {
+                'concept': 'Ingreso de prueba', 'movement_date': '2026-12-02',
+                'direction': 'in', 'amount': '238866.00', 'income_attribution': 'gustavo',
+            },
+            format='json',
+        )
+        assert created.status_code == 201, created.data
+        movement_id = created.data['id']
+        income = IncomeRecord.objects.get(pk=created.data['linked_income_id'])
+        endpoint = f'/api/accounting/pocket/{movement_id}/update/'
+
+        updated = super_client.patch(endpoint, {'amount': '140000.00'}, format='json')
+        assert updated.status_code == 200, updated.data
+        assert updated.data['linked_ledger'] == 'gustavo'
+        income.refresh_from_db()
+        assert (income.gustavo_amount, income.carlos_amount) == (Decimal('140000.00'), 0)
+
+        conflicting = super_client.patch(
+            f'/api/accounting/incomes/{income.pk}/update/',
+            {'gustavo_amount': '0.00', 'carlos_amount': '140000.00'},
+            format='json',
+        )
+        assert conflicting.status_code == 400, conflicting.data
+
+        for attribution, split in [('carlos', (0, 140000)), ('company', (70000, 70000))]:
+            updated = super_client.patch(
+                endpoint, {'income_attribution': attribution}, format='json',
+            )
+            assert updated.status_code == 200, updated.data
+            assert updated.data['linked_ledger'] == attribution
+            assert updated.data['linked_income_id'] == income.pk
+            income.refresh_from_db()
+            assert (income.gustavo_amount, income.carlos_amount) == split
+
+        assert accounting_service.pocket_balance() == Decimal('140000.00')
+        assert accounting_service.dashboard_summary(2026)['liquid_utility'] == Decimal('140000.00')
+        audit = AccountingChangeLog.objects.filter(
+            entity_type=AccountingChangeLog.EntityType.POCKET, object_id=movement_id,
+            action=AccountingChangeLog.Action.UPDATED,
+        ).latest('pk')
+        assert audit.changes == [{
+            'field': 'income_attribution', 'label': 'Atribuir a',
+            'old': 'Carlos', 'new': 'Empresa',
+        }]
+
+    @pytest.mark.parametrize(('direction', 'attribution'), [('out', 'gustavo'), ('in', 'otro')])
+    def test_rejects_invalid_income_attribution(self, super_client, direction, attribution):
+        response = super_client.post(
+            '/api/accounting/pocket/create/',
+            {
+                'concept': 'Ingreso de prueba', 'movement_date': '2026-12-02',
+                'direction': direction, 'amount': '238866.00',
+                'income_attribution': attribution,
+            },
+            format='json',
+        )
+        assert response.status_code == 400
+        assert 'income_attribution' in response.data
+        assert not PocketMovement.objects.exists()
+
+    def test_manual_income_attribution_requires_superuser(self, admin_client):
+        response = admin_client.post(
+            '/api/accounting/pocket/create/',
+            {
+                'concept': 'Ingreso de prueba', 'movement_date': '2026-12-02',
+                'direction': 'in', 'amount': '238866.00', 'income_attribution': 'gustavo',
+            },
+            format='json',
+        )
+        assert response.status_code == 403
+        assert not PocketMovement.objects.exists()
+
     def test_linked_movement_edit_mirrors_into_income(self, super_client):
         income = super_client.post(
             '/api/accounting/incomes/create/',
@@ -297,6 +417,14 @@ class TestPocketEndpoints:
         )
         movement_id = income.data['pocket_movement']
         assert movement_id is not None
+
+        attribution = super_client.patch(
+            f'/api/accounting/pocket/{movement_id}/update/',
+            {'income_attribution': 'gustavo'},
+            format='json',
+        )
+        assert attribution.status_code == 400, attribution.data
+        assert 'income_attribution' in attribution.data
 
         update = super_client.patch(
             f'/api/accounting/pocket/{movement_id}/update/',
@@ -416,8 +544,8 @@ def _pocket_ids(client, query=''):
 class TestPocketAttributionAndLinkFilters:
     """The two filters the panel's "Atribuir a" and "Vínculo" controls send.
 
-    They are the reason the export and the MCP tool can cut the same rows the
-    table shows: the attribution lives in the mirrored record, not in a column.
+    They keep the export and MCP results in sync with the attribution and
+    linkage shown in the table.
     """
 
     def test_attribution_isolates_the_partner_draw(self, super_client):
@@ -451,6 +579,29 @@ class TestPocketAttributionAndLinkFilters:
         }
         assert _pocket_ids(super_client, '?linked=false') == {ids['unlinked']}
 
+    def test_manual_partner_income_agrees_in_list_and_csv(self, super_client):
+        ids = _seed_pocket_attribution_rows(super_client)
+        created = super_client.post(
+            '/api/accounting/pocket/create/',
+            {
+                'concept': 'Ingreso Gustavo de prueba', 'movement_date': '2026-06-06',
+                'direction': 'in', 'amount': '238866.00', 'income_attribution': 'gustavo',
+            },
+            format='json',
+        )
+        assert created.status_code == 201, created.data
+        assert _pocket_ids(super_client, '?attribution=gustavo') == {created.data['id'], ids['gustavo']}
+        assert _pocket_ids(super_client, '?attribution=company') == {
+            ids['company_out'], ids['company_in'], ids['abono'],
+        }
+
+        response = super_client.get('/api/accounting/export/?section=pocket&attribution=gustavo')
+        assert response.status_code == 200
+        exported = response.content.decode('utf-8-sig').splitlines()
+        assert len(exported) == 3
+        assert any(row.startswith('Ingreso Gustavo de prueba,') and row.endswith('Gustavo,Sí')
+                   for row in exported[1:])
+
     def test_attribution_filter_agrees_with_the_serialized_ledger(
         self, super_client,
     ):
@@ -482,6 +633,12 @@ class TestPocketAttributionAndLinkFilters:
         the client-side running balance.
         """
         ids = _seed_pocket_attribution_rows(super_client)
+        rejected = super_client.patch(
+            f'/api/accounting/pocket/{ids["abono"]}/update/',
+            {'income_attribution': 'carlos'},
+            format='json',
+        )
+        assert rejected.status_code == 400, rejected.data
         rows = super_client.get(
             '/api/accounting/pocket/?attribution=company',
         ).data['results']

@@ -281,12 +281,10 @@ def _recurring_meta(queryset, params):
     }
 
 
-# ── Pocket linkage + attribution (mirror-derived, not columns) ──────────────
+# ── Pocket linkage and attribution ─────────────────────────────────────────
 #
-# `PocketMovement` has no ledger of its own: the panel's "Atribuir a" reads
-# `PocketMovement.attribution`, a python property over the mirrored record.
-# These Q objects restate that property in SQL so the CSV export and the MCP
-# tool cut exactly the rows the table shows. Keep both sides in sync.
+# These Q objects mirror PocketMovement.attribution so REST, exports and MCP
+# return the same rows even when a movement has multiple income children.
 #
 # Building them once at import time is safe: `filter()` combines copies of a Q
 # and never mutates it (same rationale as the `annotations` entries below).
@@ -332,12 +330,14 @@ def _pocket_children_q(**child_filters):
 # while the property collapses the mix to COMPANY.
 _POCKET_ATTRIBUTION_Q = {
     'gustavo': (
-        Q(_pocket_children_q(ledger=Ledger.GUSTAVO))
+        Q(income_attribution=Ledger.GUSTAVO)
+        | Q(_pocket_children_q(ledger=Ledger.GUSTAVO))
         | Q(expense_record__ledger=Ledger.GUSTAVO)
         | _pocket_partner_draw_q('gustavo_amount')
     ),
     'carlos': (
-        Q(_pocket_children_q(ledger=Ledger.CARLOS))
+        Q(income_attribution=Ledger.CARLOS)
+        | Q(_pocket_children_q(ledger=Ledger.CARLOS))
         | Q(expense_record__ledger=Ledger.CARLOS)
         | _pocket_partner_draw_q('carlos_amount')
     ),
@@ -345,11 +345,11 @@ _POCKET_ATTRIBUTION_Q = {
     # assigned to a single partner. Spelled `< total` rather than `!= total`
     # (the split validation caps each partner amount at the total) to keep the
     # condition positive; `lte=0` covers the zero-total row the property
-    # short-circuits to COMPANY. The income side needs no cardinality test:
-    # an abono's children are company-ledger by construction, so any company
-    # child marks the movement company — same answer the property derives.
+    # short-circuits to COMPANY. Ordinary company-ledger incomes are
+    # attributed to the company unless the receipt has an explicit choice.
     'company': (
-        Q(_pocket_children_q(ledger=Ledger.COMPANY))
+        Q(income_attribution=Ledger.COMPANY)
+        | (Q(income_attribution__isnull=True) & Q(_pocket_children_q(ledger=Ledger.COMPANY)))
         | (
             Q(expense_record__ledger=Ledger.COMPANY)
             & (
@@ -365,8 +365,10 @@ _POCKET_ATTRIBUTION_Q = {
             )
         )
     ),
-    # `attribution` is None when the movement mirrors nothing.
-    'none': Q(expense_record__isnull=True) & ~Q(_pocket_children_q()),
+    'none': (
+        Q(income_attribution__isnull=True, expense_record__isnull=True)
+        & ~Q(_pocket_children_q())
+    ),
 }
 
 _POCKET_LINKED_Q = {
@@ -751,10 +753,8 @@ def _apply_filters(queryset, params, config):
         if condition:
             queryset = queryset.filter(condition)
 
-    # Filters whose values are not columns: each param maps a value token to a
-    # ready-made Q, and comma-separated tokens filter as OR (same vocabulary as
-    # `choice_filters`). This is how the pocket exposes linkage and attribution,
-    # which live in the mirrored income/expense and not in PocketMovement.
+    # Filters backed by Q predicates may use several fields or related records.
+    # Comma-separated tokens filter as OR, just as in `choice_filters`.
     for field, conditions in config.get('q_filters', {}).items():
         # No .distinct() needed: every relation these Qs traverse is a reverse
         # OneToOne, which cannot fan a row out across the join.
