@@ -3040,11 +3040,11 @@ Validación focal: `content/tests/views/test_pocket_movement_detail.py` comprueb
 
 ## Ingresos manuales atribuidos en el Bolsillo
 
-En `accounting` y `accounting-ledger`, `create_pocket` acepta
+En `accounting` 3.2.0 y `accounting-ledger` 4.1.0, `create_pocket` acepta
 `income_attribution` para `direction=in`. `gustavo` y `carlos` asignan el 100 %
 de un ingreso líquido de Empresa al socio indicado. `company` aplica el reparto
 habitual y es la opción inicial si se omite el campo. Para egresos, `ledger`
-sigue controlando la atribución del retiro.
+sigue controlando la atribución del retiro. [Historial del contrato](changelog/2026-12-02-pocket-income-attribution.md)
 
 Con una credencial autorizada en DEV y datos ficticios, registrar COP 238.866
 para Carlos. Comprobar en `get_pocket` el saldo, el vínculo al ingreso y
