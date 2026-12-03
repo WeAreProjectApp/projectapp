@@ -376,7 +376,7 @@ MCP_MODEL_CONTRACTS = {
         _contract(
             'content.PocketMovement',
             read_only='id created_at updated_at',
-            read_write='notes concept movement_date direction amount',
+            read_write='notes concept movement_date direction amount income_attribution',
             excluded=_excluded(_AUDIT_INTERNAL, 'source_ref created_by'),
         ),
         _contract(

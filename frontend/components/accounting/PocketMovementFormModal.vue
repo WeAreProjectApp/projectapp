@@ -20,26 +20,11 @@ const directionOptions = [
   { value: 'out', label: 'Egreso' },
 ]
 
-// For egresos the selector attributes the draw: pocket money is company
-// money, so a partner option creates a company expense fully assigned to
-// that partner (it always counts against the company utility).
-const ledgerOptions = computed(() =>
-  form.value.direction === 'out'
-    ? [
-        { value: 'company', label: 'Empresa' },
-        { value: 'gustavo', label: 'Gustavo' },
-        { value: 'carlos', label: 'Carlos' },
-      ]
-    : [
-        { value: 'company', label: 'Empresa' },
-        { value: 'gustavo', label: 'Personal Gustavo' },
-        { value: 'carlos', label: 'Personal Carlos' },
-      ],
-)
-
-const ledgerLabel = computed(() =>
-  form.value.direction === 'out' ? 'Atribuir a' : 'Contabilidad',
-)
+const attributionOptions = [
+  { value: 'company', label: 'Empresa' },
+  { value: 'gustavo', label: 'Gustavo' },
+  { value: 'carlos', label: 'Carlos' },
+]
 
 // Egresos are what the pocket mostly records, so a new movement opens on the
 // common case: no toggle to flip before saving, and no egreso filed as an
@@ -51,7 +36,7 @@ function defaultForm() {
     movement_date: '',
     direction: 'out',
     amount: '',
-    ledger: 'company',
+    attribution: 'company',
     notes: '',
   }
 }
@@ -59,9 +44,11 @@ function defaultForm() {
 const form = ref(defaultForm())
 
 const isLinked = computed(() => isEdit.value && !!props.record?.is_auto_managed)
-// Historical movements (unlinked) have no mirrored record to assign a ledger to.
-const showLedger = computed(() => !isEdit.value || isLinked.value)
-const directionLocked = computed(() => isLinked.value)
+const isIncome = computed(() => form.value.direction === 'in')
+const showAttribution = computed(() => !isEdit.value || isLinked.value)
+const attributionLocked = computed(() =>
+  isIncome.value && isEdit.value && !props.record?.can_edit_income_attribution,
+)
 
 watch(
   () => [props.open, props.record],
@@ -73,7 +60,7 @@ watch(
         movement_date: props.record.movement_date ?? '',
         direction: props.record.direction ?? 'in',
         amount: props.record.amount ?? '',
-        ledger: props.record.linked_ledger ?? 'company',
+        attribution: props.record.linked_ledger ?? 'company',
         notes: props.record.notes ?? '',
       }
     } else {
@@ -83,13 +70,11 @@ watch(
   { immediate: true },
 )
 
-// Pocket IN feeds the company pocket: personal ledgers only apply to egresos.
-watch(
-  () => form.value.direction,
-  (direction) => {
-    if (direction === 'in') form.value.ledger = 'company'
-  },
-)
+function setDirection(direction) {
+  if (direction === form.value.direction) return
+  form.value.direction = direction
+  form.value.attribution = 'company'
+}
 
 function onSubmit() {
   const payload = {
@@ -98,7 +83,10 @@ function onSubmit() {
     direction: form.value.direction,
     amount: form.value.amount,
   }
-  if (showLedger.value) payload.ledger = form.value.ledger
+  if (showAttribution.value && !attributionLocked.value) {
+    const field = isIncome.value ? 'income_attribution' : 'ledger'
+    payload[field] = form.value.attribution
+  }
   payload.notes = form.value.notes
   emit('submit', payload)
 }
@@ -120,18 +108,19 @@ const modalFormId = useId();
       <BaseFormRow
         :cols="3"
         :gap="3"
-        :help="directionLocked ? 'La dirección se fija al crear el movimiento vinculado.' : ''"
+        :help="isLinked ? 'La dirección se fija al crear el movimiento vinculado.' : ''"
       >
         <BaseFormField label="Fecha" required>
           <BaseInput v-model="form.movement_date" type="date" required />
         </BaseFormField>
         <BaseFormField label="Dirección" required>
           <BaseSegmented
-            v-model="form.direction"
+            :model-value="form.direction"
             :options="directionOptions"
-            :disabled="directionLocked"
+            :disabled="isLinked"
             disabled-reason="La dirección se fija al crear el movimiento vinculado."
             full-width
+            @update:model-value="setDirection"
           />
         </BaseFormField>
       <BaseFormField label="Valor" required>
@@ -139,17 +128,20 @@ const modalFormId = useId();
       </BaseFormField>
       </BaseFormRow>
 
-      <BaseFormField v-if="showLedger" :label="ledgerLabel" required class="panel-portrait:max-w-md">
+      <BaseFormField v-if="showAttribution" label="Atribuir a" required class="panel-portrait:max-w-md">
         <BaseSegmented
-          v-model="form.ledger"
-          :options="ledgerOptions"
-          :disabled="form.direction === 'in'"
-          disabled-reason="Los ingresos al bolsillo siempre son de la empresa."
+          v-model="form.attribution"
+          :options="attributionOptions"
+          :disabled="attributionLocked"
+          disabled-reason="La atribución está fijada para este ingreso vinculado."
           full-width
           data-testid="pocket-movement-ledger"
         />
-        <p v-if="form.direction === 'in'" class="text-xs text-text-subtle mt-1">
-          Los ingresos al bolsillo siempre son de la empresa.
+        <p v-if="attributionLocked" class="text-xs text-text-subtle mt-1">
+          La atribución está fijada para este ingreso vinculado.
+        </p>
+        <p v-else-if="isIncome" class="text-xs text-text-subtle mt-1">
+          Empresa reparte el ingreso 50/50. Al elegir un socio, se le asigna el 100 %.
         </p>
         <p v-else class="text-xs text-text-subtle mt-1">
           El egreso resta a la utilidad de la empresa: Empresa lo reparte

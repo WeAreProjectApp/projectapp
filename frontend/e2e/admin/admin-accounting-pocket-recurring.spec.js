@@ -675,14 +675,53 @@ test.describe('Admin Accounting Pocket & Recurring', () => {
       modal.getByRole('tab', { name: 'Gustavo', exact: true }),
     ).toHaveAttribute('aria-selected', 'true');
 
-    // Switching to Ingreso locks the selector back to the company.
     await modal.getByRole('tab', { name: 'Ingreso', exact: true }).click();
-    await expect(
-      modal.getByText('Los ingresos al bolsillo siempre son de la empresa.'),
-    ).toBeVisible();
-    await expect(
-      modal.getByRole('tab', { name: 'Empresa', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
+    await expect(modal.getByRole('tab', { name: 'Empresa', exact: true }))
+      .toHaveAttribute('aria-selected', 'true');
+    await expect(modal.getByRole('tab', { name: 'Gustavo', exact: true })).toBeEnabled();
+  });
+
+  test('registers a company receipt attributed to Carlos from the pocket', {
+    tag: [...ADMIN_ACCOUNTING_POCKET, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const calls = [];
+    const pocketRows = [...POCKET_ROWS];
+    const handler = buildHandler({ calls, pocketRows });
+    await mockApi(page, async (request) => {
+      if (request.apiPath === 'accounting/pocket/create/' && request.method === 'POST') {
+        const body = request.route.request().postDataJSON();
+        calls.push(body);
+        const movement = {
+          ...POCKET_ROWS[0],
+          ...body,
+          id: 8,
+          linked_income_id: 88,
+          linked_ledger: body.income_attribution,
+          can_edit_income_attribution: true,
+        };
+        pocketRows.push(movement);
+        return { status: 201, contentType: 'application/json', body: JSON.stringify(movement) };
+      }
+      return handler(request);
+    });
+
+    await openSubview(page, 'pocket');
+    await page.getByTestId('pocket-new-button').click();
+    const modal = page.getByRole('dialog');
+    await modal.getByRole('tab', { name: 'Ingreso', exact: true }).click();
+    await modal.getByRole('tab', { name: 'Carlos', exact: true }).click();
+    await modal.locator('input[required]').first().fill('Ingreso manual de prueba');
+    await modal.locator('input[type="date"]').fill('2026-12-02');
+    await modal.locator('input[inputmode="numeric"]').fill('238866');
+    await page.getByTestId('pocket-movement-form-submit').click();
+
+    await expect(modal).toBeHidden();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ direction: 'in', income_attribution: 'carlos' });
+    expect(Number(calls[0].amount)).toBe(238866);
+    const row = page.getByTestId('accounting-row-8');
+    await expect(row).toContainText('Ingreso manual de prueba');
+    await expect(row.getByRole('cell', { name: 'Carlos', exact: true })).toBeVisible();
   });
 
   test('new movement rejects an empty required concept', {

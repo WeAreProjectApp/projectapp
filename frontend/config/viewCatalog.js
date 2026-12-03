@@ -998,7 +998,7 @@ export const viewCatalogSections = [
         reference: 'vista del bolsillo ProjectApp con movimientos y saldo',
         audience: 'admin',
         viewType: 'list',
-        notes: 'Cada movimiento muestra a quién pertenece: Empresa, Gustavo, Carlos o Sin vincular, tanto en tabla como en tarjetas. El detalle de consulta tiene dirección compartible, importe y fecha legibles, saldo real posterior independiente de filtros, vínculo directo a Ingresos o Gastos y reparto de abonos con pendientes actuales y saldo a favor. Notas completas e historial en un modal compacto. El saldo total se puede copiar con su formato visible aun con filtros, con confirmación o error local. Acceso interno. Recargar el detalle y cerrarlo conserva los filtros y el neto de la consulta.',
+        notes: 'Un ingreso manual de Empresa permite asignar el 100 % a Gustavo o Carlos, o repartirlo 50/50. Cada movimiento muestra a quién pertenece: Empresa, Gustavo, Carlos o Sin vincular, tanto en tabla como en tarjetas. El detalle de consulta tiene dirección compartible, importe y fecha legibles, saldo real posterior independiente de filtros, vínculo directo a Ingresos o Gastos y reparto de abonos con pendientes actuales y saldo a favor. Notas completas e historial en un modal compacto. El saldo total se puede copiar con su formato visible aun con filtros, con confirmación o error local. Acceso interno. Recargar el detalle y cerrarlo conserva los filtros y el neto de la consulta.',
       },
       {
         label: 'Contabilidad — Recurrentes',

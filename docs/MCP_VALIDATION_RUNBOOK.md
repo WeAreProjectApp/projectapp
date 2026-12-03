@@ -3038,6 +3038,23 @@ liquidación se rechazan antes de crear una confirmación.
 
 Validación focal: `content/tests/views/test_pocket_movement_detail.py` comprueba atribución, saldo, reparto, acceso y paridad REST/MCP.
 
+## Ingresos manuales atribuidos en el Bolsillo
+
+En `accounting` 3.2.0 y `accounting-ledger` 4.1.0, `create_pocket` acepta
+`income_attribution` para `direction=in`. `gustavo` y `carlos` asignan el 100 %
+de un ingreso líquido de Empresa al socio indicado. `company` aplica el reparto
+habitual y es la opción inicial si se omite el campo. Para egresos, `ledger`
+sigue controlando la atribución del retiro. [Historial del contrato](changelog/2026-12-02-pocket-income-attribution.md)
+
+Con una credencial autorizada en DEV y datos ficticios, registrar COP 238.866
+para Carlos. Comprobar en `get_pocket` el saldo, el vínculo al ingreso y
+`linked_ledger=carlos`. Consultar `get_income` para comprobar el libro Empresa y
+los importes de ambos socios. Corregir la atribución a Gustavo con
+`update_pocket` y verificar el mismo movimiento en `list_pocket_movements`
+(`list_pocket` en el adaptador) con `attribution=gustavo`. Probar un valor inválido
+y el rechazo de una reasignación
+sobre un cobro o abono vinculado. Revertir el registro con `delete_pocket`.
+
 ## Video de Células Scrum (2026-10-22)
 
 Programas incorpora las cinco operaciones `*_building_on_demand_video*`, con carga binaria compartida y revisión del recurso. Los catálogos son `building-on-demand` 4.0.0 con 44 herramientas y `programs` 2.0.0 con 78. Comercial 6.0.0 conserva 156 herramientas de su sección; el catálogo `pre_split` mantiene exactamente sus 247 nombres históricos. Sus argumentos de idioma, activo y visibilidad llevan descripciones explícitas en esquemas cerrados.

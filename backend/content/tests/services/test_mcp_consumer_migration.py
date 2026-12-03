@@ -10,6 +10,7 @@ from django.apps import apps as django_apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import connection
+from django.utils import timezone
 
 from content.mcp.connectors import PRE_SPLIT_TOOLS_BY_SLUG, tools_for_credential
 from content.mcp.consumer_migration import required_owners, translated_grants
@@ -184,7 +185,7 @@ def test_segment_migration_provisions_inactive_destination_connectors(segmented_
 def test_pre_split_consumer_requires_one_exact_replacement_per_section(superuser):
     """Fails if one replacement can mark a client, offering, and program credential as migrated."""
     commercial = _connector('commercial')
-    expiry = datetime(2026, 12, 1, tzinfo=datetime_timezone.utc)
+    expiry = timezone.now() + timedelta(days=30)
     source = _credential(
         commercial, 'Cross-section commercial consumer', actor=superuser, catalog='pre_split',
         allowed_tools=['list_clients', 'list_hour_packages', 'get_building_with_us_program'],
@@ -226,7 +227,7 @@ def test_pre_split_consumer_rejects_non_equivalent_section_replacement(
 ):
     """Fails if acknowledging segmented access accepts extra grants or changes actor or expiry."""
     commercial = _connector('commercial')
-    expiry = datetime(2026, 12, 1, tzinfo=datetime_timezone.utc)
+    expiry = timezone.now() + timedelta(days=30)
     source = _credential(
         commercial, 'Invalid replacement', actor=superuser, catalog='pre_split',
         allowed_tools=['list_clients', 'list_hour_packages', 'get_building_with_us_program'],

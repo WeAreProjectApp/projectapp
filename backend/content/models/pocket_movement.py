@@ -20,6 +20,14 @@ class PocketMovement(AccountingRecordBase):
         IN = 'in', 'Ingreso'
         OUT = 'out', 'Egreso'
 
+    class IncomeAttribution(models.TextChoices):
+        COMPANY = Ledger.COMPANY, 'Empresa'
+        GUSTAVO = Ledger.GUSTAVO, 'Gustavo'
+        CARLOS = Ledger.CARLOS, 'Carlos'
+
+    income_attribution = models.CharField(
+        max_length=10, choices=IncomeAttribution.choices, blank=True, null=True,
+    )
     concept = models.CharField(max_length=255)
     movement_date = models.DateField()
     direction = models.CharField(max_length=3, choices=Direction.choices)
@@ -86,22 +94,26 @@ class PocketMovement(AccountingRecordBase):
         )
 
     @property
+    def can_edit_income_attribution(self):
+        """Only a manual receipt with its own income can be reassigned."""
+        if self.direction != self.Direction.IN or self.income_attribution is None:
+            return False
+        children = self.income_children
+        return (
+            len(children) == 1
+            and children[0].expected_income_id is None
+            and children[0].settlement_id is None
+        )
+
+    @property
     def attribution(self):
-        """Party this movement is effectively attributed to, or None.
+        """Manual receipts carry an explicit attribution.
 
-        OUT mirrors are company expenses whose split says whose draw it was,
-        so the answer there is the expense's `partner_attribution`. IN mirrors
-        derive from their income children's ledger: the children of a valid
-        movement are unanimous (pocket incomes are company by the write rules,
-        and an abono's N children doubly so), so the unanimous ledger is the
-        answer; a mixed set is only reachable through invalid direct writes
-        and falls to COMPANY, mirroring what the SQL's company branch matches.
-        Unlinked historical movements mirror nothing and have no attribution.
-
-        `_POCKET_ATTRIBUTION_Q` in `content.views.accounting` restates this rule
-        in SQL so the table, the CSV export and the MCP tool cut the same rows.
-        Keep both sides in sync.
+        Other movements derive it from their expense split or income children's
+        ledger. Keep this in sync with the pocket filters in accounting views.
         """
+        if self.income_attribution is not None:
+            return self.income_attribution
         expense = getattr(self, 'expense_record', None)
         if expense is not None:
             return expense.partner_attribution

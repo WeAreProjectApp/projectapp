@@ -128,6 +128,7 @@ TRACKED_FIELDS = {
         ('movement_date', 'Fecha'),
         ('direction', 'Tipo'),
         ('amount', 'Valor'),
+        ('income_attribution', 'Atribuir a'),
         ('notes', 'Notas'),
     ],
     # Not in ENTITY_MODELS on purpose: projects and cuentas never enter the
@@ -256,12 +257,12 @@ TRACKED_FIELDS = {
 
 def display_value(instance, field_name):
     """Human-readable value of a field (choice display when available)."""
-    display_getter = getattr(instance, f'get_{field_name}_display', None)
-    if callable(display_getter):
-        return str(display_getter())
     value = getattr(instance, field_name)
     if value is None:
         return ''
+    display_getter = getattr(instance, f'get_{field_name}_display', None)
+    if callable(display_getter):
+        return str(display_getter())
     if field_name == 'vat_rate':
         from content.services.accounting_display import format_percentage
         return format_percentage(value)
@@ -692,6 +693,7 @@ def update_record(entity_type, instance, serializer, user, notify=True):
         mirror_ledger = _pop_mirror_ledger(entity_type, serializer)
         register_in_pocket = _pop_register_in_pocket(entity_type, serializer)
         old_values = snapshot_values(instance, entity_type)
+        previous_income_attribution = getattr(instance, 'income_attribution', None)
         old_client_id = getattr(instance, 'client_id', None)
         old_project_id = getattr(instance, 'project_id', None)
         instance = serializer.save()
@@ -700,7 +702,10 @@ def update_record(entity_type, instance, serializer, user, notify=True):
             register_in_pocket=register_in_pocket,
         )
         if entity_type == EntityType.POCKET:
-            _sync_from_pocket(instance, mirror_ledger, user, is_create=False)
+            _sync_from_pocket(
+                instance, mirror_ledger, user, is_create=False,
+                previous_income_attribution=previous_income_attribution,
+            )
             for parent, parent_was_paid in pocket_parents:
                 _complete_linked_income(parent, parent_was_paid, user)
         if (
@@ -1393,7 +1398,9 @@ def _default_split(attribution, total):
     return split_half(total)
 
 
-def _sync_from_pocket(movement, mirror_ledger, user, *, is_create):
+def _sync_from_pocket(
+    movement, mirror_ledger, user, *, is_create, previous_income_attribution=None,
+):
     """Create/mirror the income/expense record of a pocket movement.
 
     Counterpart of `_sync_movement`. Writes the record with plain ORM
@@ -1410,12 +1417,9 @@ def _sync_from_pocket(movement, mirror_ledger, user, *, is_create):
         if not is_create:
             # Historical movement created before the linkage existed.
             return
-        # Pocket money is company money: mirrored records always live on
-        # the company ledger so they count toward company utility. A
-        # personal attribution means a partner draw — a company expense
-        # fully assigned to that partner — never a personal-ledger record
-        # (those would drain the pocket without touching the utility).
-        attribution = mirror_ledger or Ledger.COMPANY
+        # Both receipts and draws stay on the company ledger. Attribution
+        # determines the split used for the partners' participation.
+        attribution = movement.income_attribution or mirror_ledger or Ledger.COMPANY
         gustavo, carlos = _default_split(attribution, movement.amount)
         common = {
             'concept': movement.concept,
@@ -1438,6 +1442,8 @@ def _sync_from_pocket(movement, mirror_ledger, user, *, is_create):
                 destination=IncomeRecord.Destination.POCKET,
                 **common,
             )
+            # linked_record cached the empty reverse relation before creation.
+            movement._income_children_cache = [record]
         else:
             record_type = EntityType.EXPENSE
             record = ExpenseRecord.objects.create(
@@ -1474,12 +1480,10 @@ def _sync_from_pocket(movement, mirror_ledger, user, *, is_create):
         update_fields.append('period_date')
     if record_type == EntityType.EXPENSE:
         current_attribution = linked.partner_attribution
+        attribution = mirror_ledger or current_attribution
     else:
-        # Pocket IN mirrors are always company-ledger incomes; deriving an
-        # attribution from a custom split would feed a personal value back
-        # into the IN modal, which the serializer rejects.
-        current_attribution = linked.ledger
-    attribution = mirror_ledger or current_attribution
+        current_attribution = previous_income_attribution or linked.ledger
+        attribution = movement.income_attribution or current_attribution
     if (
         movement.amount != linked.total_amount
         or attribution != current_attribution

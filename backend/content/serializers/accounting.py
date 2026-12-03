@@ -540,6 +540,22 @@ class IncomeRecordCreateUpdateSerializer(
                 ),
             })
         expected = effective('expected_income')
+        if self.instance is not None and self.instance.pocket_movement_id:
+            movement = self.instance.pocket_movement
+            owner_split = PERSONAL_LEDGER_OWNER.get(movement.income_attribution)
+            if owner_split:
+                owner_field, other_field = owner_split
+                if (
+                    kind != IncomeRecord.Kind.LIQUID
+                    or destination != IncomeRecord.Destination.POCKET
+                    or ledger != Ledger.COMPANY
+                    or expected is not None
+                    or effective(owner_field) != effective('total_amount')
+                    or effective(other_field) != 0
+                ):
+                    raise serializers.ValidationError(
+                        'Corrige la atribución y el reparto de este ingreso desde Bolsillo.'
+                    )
         if expected is not None and expected.ledger != ledger:
             raise serializers.ValidationError(
                 'El ingreso esperado vinculado debe ser de la misma contabilidad.'
@@ -1406,6 +1422,7 @@ class PocketMovementSerializer(serializers.ModelSerializer):
     linked_income_id = serializers.SerializerMethodField()
     linked_expense_id = serializers.SerializerMethodField()
     linked_ledger = serializers.SerializerMethodField()
+    can_edit_income_attribution = serializers.ReadOnlyField()
     allocations = serializers.SerializerMethodField()
 
     class Meta:
@@ -1414,7 +1431,7 @@ class PocketMovementSerializer(serializers.ModelSerializer):
             'id', 'concept', 'movement_date',
             'direction', 'direction_label', 'amount', 'is_auto_managed',
             'linked_income_id', 'linked_expense_id', 'linked_ledger',
-            'allocations',
+            'income_attribution', 'can_edit_income_attribution', 'allocations',
             'notes', 'created_at', 'updated_at',
         )
 
@@ -1500,15 +1517,20 @@ class PocketMovementCreateUpdateSerializer(serializers.ModelSerializer):
     amount = serializers.DecimalField(
         max_digits=14, decimal_places=2, min_value=Decimal('0.01'),
     )
-    # Not a model field: the service pops it and applies it to the mirrored
-    # income/expense record (accounting of Empresa / Gustavo / Carlos).
+    # Legacy write parameter. For OUT it controls the mirrored expense split.
     ledger = serializers.ChoiceField(
         choices=Ledger.choices, required=False, write_only=True,
+    )
+    income_attribution = serializers.ChoiceField(
+        choices=PocketMovement.IncomeAttribution.choices, required=False,
     )
 
     class Meta:
         model = PocketMovement
-        fields = ('concept', 'movement_date', 'direction', 'amount', 'notes', 'ledger')
+        fields = (
+            'concept', 'movement_date', 'direction', 'amount', 'notes',
+            'ledger', 'income_attribution',
+        )
 
     def validate(self, data):
         data = super().validate(data)
@@ -1529,6 +1551,15 @@ class PocketMovementCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 'Los movimientos personales no pueden ir al Bolsillo ProjectApp.'
             )
+        if direction == PocketMovement.Direction.IN and self.instance is None:
+            data.setdefault('income_attribution', PocketMovement.IncomeAttribution.COMPANY)
+        elif 'income_attribution' in data and (
+            direction != PocketMovement.Direction.IN
+            or not self.instance.can_edit_income_attribution
+        ):
+            raise serializers.ValidationError({
+                'income_attribution': 'Solo puedes atribuir ingresos manuales del Bolsillo.',
+            })
         return data
 
 

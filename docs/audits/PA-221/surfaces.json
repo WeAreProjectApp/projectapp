@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "sources": {
-    "frontend/config/viewCatalog.js": "851c4ad19118f37544615388fea1e3f2c58320c200b32cfba61e36ecbe7c5fb3",
+    "frontend/config/viewCatalog.js": "dfb3d38e4b12acc11ee587d16faddcf9dc218110b470e569487a1ef153dbee00",
     "frontend/config/viewCapabilityCatalog.js": "d6d0d265e37f2ae9446b150ef99784a027416c91a49e17f8e1163fddf2d2e71e"
   },
   "surfaces": [
@@ -1115,7 +1115,7 @@
       "file": "frontend/pages/panel/accounting/pocket.vue",
       "audience": "admin",
       "view_type": "list",
-      "description": "Cada movimiento muestra a quién pertenece: Empresa, Gustavo, Carlos o Sin vincular, tanto en tabla como en tarjetas. El detalle de consulta tiene dirección compartible, importe y fecha legibles, saldo real posterior independiente de filtros, vínculo directo a Ingresos o Gastos y reparto de abonos con pendientes actuales y saldo a favor. Notas completas e historial en un modal compacto. El saldo total se puede copiar con su formato visible aun con filtros, con confirmación o error local. Acceso interno. Recargar el detalle y cerrarlo conserva los filtros y el neto de la consulta.",
+      "description": "Un ingreso manual de Empresa permite asignar el 100 % a Gustavo o Carlos, o repartirlo 50/50. Cada movimiento muestra a quién pertenece: Empresa, Gustavo, Carlos o Sin vincular, tanto en tabla como en tarjetas. El detalle de consulta tiene dirección compartible, importe y fecha legibles, saldo real posterior independiente de filtros, vínculo directo a Ingresos o Gastos y reparto de abonos con pendientes actuales y saldo a favor. Notas completas e historial en un modal compacto. El saldo total se puede copiar con su formato visible aun con filtros, con confirmación o error local. Acceso interno. Recargar el detalle y cerrarlo conserva los filtros y el neto de la consulta.",
       "features": [
         {
           "id": "panel-cash-credit",
