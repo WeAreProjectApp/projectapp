@@ -132,6 +132,7 @@ test.describe('Admin Accounting Hosting Cycles', () => {
     // the selected expected income and its stable receipt reference.
     await page.getByTestId('cycle-income').selectOption('301');
     await page.getByTestId('cycle-amount').fill('600000');
+    await page.getByRole('dialog').locator('input[type="date"]').fill('2026-11-26');
     await page.getByTestId('hosting-receipt-issuer').fill('Banco de prueba');
     await page.getByTestId('hosting-receipt-reference').fill('TRX-600000');
     await page.getByTestId('cycle-submit').click();
@@ -175,6 +176,7 @@ test.describe('Admin Accounting Hosting Cycles', () => {
 
     await chooseHostingAction(page, 1, 'cycles');
     await page.getByTestId('cycle-income').selectOption('301');
+    await page.getByRole('dialog').locator('input[type="date"]').fill('2026-11-26');
     await page.getByTestId('hosting-receipt-issuer').fill('Banco de prueba');
     await page.getByTestId('hosting-receipt-reference').fill('TRX-a-cancelar');
     await page.getByTestId('cycle-submit').click();
