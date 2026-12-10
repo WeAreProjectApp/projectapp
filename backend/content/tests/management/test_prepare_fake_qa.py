@@ -94,13 +94,14 @@ def test_bootstrap_reproduces_b04_in_two_disposable_copies(tmp_path):
 
 
 @pytest.fixture
-def b04(base_roles, tmp_path, monkeypatch):
+def b04(db, tmp_path, monkeypatch):
     """Use the same producer with the CI database for API and failure tests."""
     (tmp_path / 'private').mkdir(mode=0o700)
     monkeypatch.setattr(prepare_fake_qa, '_configured_copy', lambda sha: (tmp_path, {'source': 'test-copy'}))
 
     def setup_base(command, **kwargs):
         assert command == 'create_fake_data'
+        _seed_base_roles()
 
     monkeypatch.setattr(prepare_fake_qa, 'call_command', setup_base)
 
@@ -402,13 +403,17 @@ def test_b04_can_convert_into_the_seeded_draft(b04):
     assert requirement.stage_id == case['draft_stage']['id']
 
 
-@pytest.fixture
-def base_roles(db):
+def _seed_base_roles():
     owner = get_user_model().objects.create_user(username='seed-owner@example.test')
     UserProfile.objects.create(user=owner, role='client')
     Project.objects.create(name='Proyecto de siembra', client=owner)
     call_command('create_fake_platform_cases', '--seed', str(SEED), '--anchor-date', str(ANCHOR),
                  '--skip-accounting', stdout=StringIO())
+
+
+@pytest.fixture
+def base_roles(db):
+    _seed_base_roles()
 
 
 @pytest.fixture
