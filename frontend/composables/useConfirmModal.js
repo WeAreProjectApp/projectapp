@@ -41,6 +41,7 @@ export function useConfirmModal() {
     secondaryText: '',
     secondaryVariant: 'secondary',
     secondaryHint: '',
+    fitActions: false,
     // Sólo con `waitForConfirm: true`: el modal queda abierto y `busy` mientras
     // corre onConfirm (spinner en el botón, sin doble-submit). El camino
     // default —cerrar primero, correr después— queda intacto para los ~25
@@ -60,7 +61,7 @@ export function useConfirmModal() {
   function requestConfirm({
     title, message, confirmText, cancelText, variant, requireTypeText, hideCancel,
     onConfirm, secondaryText, secondaryVariant, secondaryHint, onSecondary,
-    waitForConfirm,
+    waitForConfirm, fitActions,
   }) {
     return new Promise((resolve) => {
       confirmState.value = {
@@ -75,6 +76,7 @@ export function useConfirmModal() {
         secondaryText: secondaryText || '',
         secondaryVariant: secondaryVariant || 'secondary',
         secondaryHint: secondaryHint || '',
+        fitActions: Boolean(fitActions),
         waitForConfirm: Boolean(waitForConfirm),
         busy: false,
         onConfirm: onConfirm || null,

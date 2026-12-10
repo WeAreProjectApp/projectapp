@@ -99,6 +99,63 @@ test.describe('Admin Document — Descargar PDF', () => {
     await expect(pagesLine(page)).not.toContainText('portada · subportada');
   });
 
+  for (const theme of ['light', 'dark']) {
+    test(`fits the unsaved-project download actions in ${theme}`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:display'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await page.setViewportSize({ width: 784, height: 751 });
+      await mockApi(page, baseHandler(({ apiPath }) => (
+        apiPath === 'accounting/projects/'
+          ? json({ results: [{ id: 42, name: 'Proyecto de prueba P3' }] })
+          : null
+      )));
+      await openEditor(page);
+      const root = page.locator('html');
+      const isDark = await root.evaluate((html) => html.classList.contains('dark'));
+      if (isDark !== (theme === 'dark')) {
+        await page.getByRole('button', { name: theme === 'dark' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro' }).first().click();
+      }
+      await expect.poll(() => root.evaluate((html) => html.classList.contains('dark'))).toBe(theme === 'dark');
+
+      await page.getByTestId('doc-project-select').click();
+      await page.getByTestId('doc-project-select-option-42').click();
+      await page.getByTestId('doc-document-actions-trigger').click();
+      await page.getByRole('menuitem', { name: 'Descargar PDF · Profesional', exact: true }).click();
+
+      const modal = page.getByRole('dialog', { name: 'Proyecto sin guardar' });
+      const buttons = modal.getByTestId('base-modal-actions').getByRole('button');
+      await expect(buttons).toHaveText(['Seguir editando', 'Descargar lo guardado', 'Guardar y descargar']);
+      for (const [width, row] of [[784, true], [580, true], [520, false], [390, false], [320, false]]) {
+        await page.setViewportSize({ width, height: 751 });
+        await expect.poll(async () => {
+          const [first, second, third] = await buttons.evaluateAll((elements) => elements.map((element) => {
+            const { x, y, width } = element.getBoundingClientRect();
+            return { x, y, width, fits: element.scrollWidth <= element.clientWidth };
+          }));
+          const sameRow = first.y === second.y && second.y === third.y && first.x < second.x && second.x < third.x;
+          const sameColumn = first.x === second.x && second.x === third.x
+            && first.width === second.width && second.width === third.width && first.y < second.y && second.y < third.y;
+          return [first.fits && second.fits && third.fits, sameRow, sameColumn];
+        }).toEqual([true, row, !row]);
+
+        await buttons.nth(0).focus();
+        await page.keyboard.press('Tab');
+        await expect(buttons.nth(1)).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(buttons.nth(2)).toBeFocused();
+      }
+
+      await buttons.nth(0).click();
+      await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
+
+      await page.getByTestId('doc-unsaved-notice').getByRole('button', { name: 'Descartar cambios' }).click();
+      const standardFooter = page.getByRole('dialog').getByTestId('base-modal-actions');
+      await expect(standardFooter.getByRole('button')).toHaveCount(2);
+      await expect(standardFooter).toHaveCSS('flex-direction', 'column-reverse');
+    });
+  }
+
   test('downloading with unsaved covers saves them first, so the file matches', {
     tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

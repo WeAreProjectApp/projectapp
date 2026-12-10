@@ -63,7 +63,7 @@
 
     <!-- Actions -->
     <template #footer>
-      <BaseModalActions>
+      <BaseModalActions :fit="fitActions">
         <BaseButton
           v-if="!hideCancel"
           variant="ghost"
@@ -140,6 +140,7 @@ const props = defineProps({
     validator: oneOf(['secondary', 'ghost', 'primary']),
   },
   secondaryHint: { type: String, default: '' },
+  fitActions: { type: Boolean, default: false },
   // Acción de confirmación en vuelo (opt-in del composable): el botón gira,
   // el resto se bloquea y el modal no se puede cerrar hasta que termine.
   loading: { type: Boolean, default: false },

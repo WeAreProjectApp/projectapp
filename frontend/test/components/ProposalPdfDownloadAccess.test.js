@@ -13,7 +13,7 @@ let wrapper;
 beforeEach(() => {
   proposal = reactive({ uuid: 'proposal-uuid', title: 'Sample', language: 'es', status: 'sent', created_at: '2026-01-01T12:00:00Z' });
   global.useProposalStore = jest.fn(() => ({ currentProposal: proposal }));
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, blob: async () => new Blob(['%PDF']) });
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, blob: async () => new Blob(['%PDF'], { type: 'application/pdf' }) });
   global.URL.createObjectURL = jest.fn(() => 'blob:download');
   global.URL.revokeObjectURL = jest.fn();
   jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -68,7 +68,61 @@ it.each([500, 429])('allows a successful retry after HTTP %s', async (status) =>
   await flushPromises();
 
   expect(wrapper.find('[role="status"]').exists()).toBe(false);
-  expect(global.URL.revokeObjectURL).toHaveBeenCalledWith('blob:download');
+  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['text/html', 'Unexpected page'],
+  ['application/pdf', ''],
+])('keeps a %s response without a PDF from creating a download', async (type, body) => {
+  global.fetch.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    blob: async () => new Blob(body ? [body] : [], { type }),
+  });
+  wrapper = mount(PdfDownloadButton);
+
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+
+  expect(wrapper.get('[role="status"]').text()).toContain('Inténtalo nuevamente');
+  expect(global.URL.createObjectURL).not.toHaveBeenCalled();
+  expect(wrapper.get('button').element.disabled).toBe(false);
+});
+
+function incompletePdfResponse() {
+  return {
+    ok: true,
+    status: 200,
+    blob: async () => { throw new TypeError('Response body interrupted'); },
+  };
+}
+
+it('retries an interrupted HTTP 200 PDF once and downloads only the complete response', async () => {
+  global.fetch.mockResolvedValueOnce(incompletePdfResponse());
+  wrapper = mount(PdfDownloadButton);
+
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.fetch).toHaveBeenNthCalledWith(2, '/api/proposals/proposal-uuid/pdf/', { cache: 'reload' });
+  expect(global.URL.createObjectURL).toHaveBeenCalledTimes(1);
+  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
+  expect(wrapper.find('[role="status"]').exists()).toBe(false);
+});
+
+it('offers another manual attempt after two interrupted bodies without saving a file', async () => {
+  global.fetch.mockResolvedValue(incompletePdfResponse());
+  wrapper = mount(PdfDownloadButton);
+
+  await wrapper.get('button').trigger('click');
+  await flushPromises();
+
+  expect(global.fetch).toHaveBeenCalledTimes(2);
+  expect(global.URL.createObjectURL).not.toHaveBeenCalled();
+  expect(wrapper.get('[role="status"]').text()).toContain('Inténtalo nuevamente');
+  expect(wrapper.get('button').element.disabled).toBe(false);
 });
 
 it('reports a network failure visibly', async () => {
