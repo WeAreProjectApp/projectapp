@@ -193,7 +193,7 @@ test.describe('Functional Requirements — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -214,7 +214,7 @@ test.describe('Functional Requirements — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -235,7 +235,7 @@ test.describe('Functional Requirements — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -281,9 +281,9 @@ test.describe('Functional Requirements — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await editor.waitFor({ state: 'visible' });
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
-    await expect(editor.getByText(/no tienen precio asignado/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('alert').filter({ hasText: 'no tienen precio asignado' })).toBeVisible({ timeout: 5000 });
     // No save request was ever sent — the guard blocked it client-side.
     expect(captured.length).toBe(0);
   });
@@ -297,7 +297,7 @@ test.describe('Functional Requirements — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -373,7 +373,7 @@ test.describe('Functional Requirements — Paste Content Mode', () => {
     // Save the section and wait for the API call to complete
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -403,7 +403,7 @@ test.describe('Functional Requirements — Paste Content Mode', () => {
     // Save with default (all form mode) — verify all groups have _editMode: form
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -459,7 +459,7 @@ test.describe('Functional Requirements — Paste Content Mode', () => {
     // Save and verify items are preserved
     await Promise.all([
       page.waitForResponse(r => r.url().includes('sections') && r.url().includes('update')),
-      editor.getByRole('button', { name: 'Guardar Sección' }).click(),
+      page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click(),
     ]);
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -512,9 +512,9 @@ test.describe('Functional Requirements — Paste Content Mode', () => {
     await viewsGroup.getByRole('button', { name: 'Pegar contenido' }).click();
     await expect(viewsGroup.getByTestId('group-paste-textarea')).toBeVisible();
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
-    await expect(editor.getByText(/no tienen precio asignado/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('alert').filter({ hasText: 'no tienen precio asignado' })).toBeVisible({ timeout: 5000 });
     expect(captured.length).toBe(0);
   });
 });

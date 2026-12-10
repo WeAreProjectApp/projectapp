@@ -182,7 +182,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await pasteTextarea.fill('Custom pasted executive summary content.\n\nWith multiple paragraphs.');
 
     // Save
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -209,7 +209,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await expect(pasteTextarea).toBeVisible();
     await pasteTextarea.fill('Contexto pegado directamente.');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -256,7 +256,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await expect(pasteTextarea).toBeVisible();
     await pasteTextarea.fill('Contenido pegado que fallará al guardar.');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
     // Toast shows the FIRST field error, not a generic fallback string.
     const toast = page.getByRole('alert').filter({ hasText: 'El contenido pegado supera el límite permitido.' });
@@ -281,7 +281,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await expect(editor.getByTestId('paste-textarea')).not.toBeVisible();
 
     // Save in form mode
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -307,7 +307,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await expect(pasteTextarea).toBeVisible();
     await pasteTextarea.fill('');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -454,7 +454,7 @@ test.describe('Proposal Section Edit — Paste Content Mode', () => {
     await expect(pasteTextarea).toBeVisible();
     await pasteTextarea.fill('Estrategia de conversión pegada directamente.');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 

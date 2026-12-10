@@ -1894,6 +1894,33 @@ describe('SectionEditor dirty tracking', () => {
     expect(emitted[emitted.length - 1][0]).toBe(true);
   });
 
+  it('preserves a dirty draft when another section updates the proposal', async () => {
+    const wrapper = mountSectionEditor({ draftRefreshCount: 0, proposalData: { id: 1 } });
+    const title = wrapper.find('input[type="text"]');
+    await title.setValue('Mi borrador');
+
+    await wrapper.setProps({
+      proposalData: { id: 1 },
+      section: buildSection('greeting', {}, { title: 'Título del servidor' }),
+    });
+
+    expect(title.element.value).toBe('Mi borrador');
+  });
+
+  it('rehydrates a dirty draft when the full proposal is fetched', async () => {
+    const wrapper = mountSectionEditor({ draftRefreshCount: 0, proposalData: { id: 1 } });
+    const title = wrapper.find('input[type="text"]');
+    await title.setValue('Mi borrador');
+
+    await wrapper.setProps({
+      draftRefreshCount: 1,
+      proposalData: { id: 1 },
+      section: buildSection('greeting', {}, { title: 'Título del servidor' }),
+    });
+
+    expect(title.element.value).toBe('Título del servidor');
+  });
+
   it('re-baselines to clean when the section prop is replaced (store refresh)', async () => {
     const wrapper = mountSectionEditor();
     await wrapper.find('input[type="text"]').setValue('Nuevo título');

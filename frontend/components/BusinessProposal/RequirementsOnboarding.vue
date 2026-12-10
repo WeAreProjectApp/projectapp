@@ -116,6 +116,7 @@ const { isDark } = useProposalDarkMode();
 const props = defineProps({
   language: { type: String, default: 'es' },
   proposalUuid: { type: String, default: '' },
+  scrollContainer: { type: Object, default: null },
 });
 
 const emit = defineEmits(['complete']);
@@ -265,9 +266,14 @@ function clampHorizontal(left, vw) {
   return Math.max(VIEWPORT_PAD, Math.min(vw - TOOLTIP_W - VIEWPORT_PAD, left));
 }
 
+function scrollToStart() {
+  const scroller = props.scrollContainer || window;
+  scroller.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 async function scrollAndPosition() {
   // Scroll to top so the first card is naturally visible in the section
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollToStart();
   await new Promise(r => setTimeout(r, 600));
   positionAll();
   // Re-position after a short delay to correct for any late layout shifts
@@ -317,7 +323,7 @@ function dismiss() {
     ? `${STORAGE_KEY_PREFIX}_${props.proposalUuid}`
     : STORAGE_KEY_PREFIX;
   try { localStorage.setItem(storageKey, 'true'); } catch { /* noop */ }
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollToStart();
   emit('complete');
 }
 
