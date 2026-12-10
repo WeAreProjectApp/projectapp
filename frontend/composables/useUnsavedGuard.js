@@ -25,6 +25,7 @@ const EXPORT_VERBS = {
   download: {
     saveText: 'Guardar y descargar',
     discardText: 'Descargar lo guardado',
+    fitActions: true,
     tail: 'La descarga se arma con la última versión guardada.',
   },
   preview: {
@@ -183,6 +184,7 @@ export function useUnsavedGuard({
       message: `${unsavedSummary.value} ${verb.tail}`,
       variant: 'warning',
       confirmText: verb.saveText,
+      fitActions: verb.fitActions,
       waitForConfirm: true,
       onConfirm: async () => { saved = Boolean(await save()); },
       secondaryText: verb.discardText,
