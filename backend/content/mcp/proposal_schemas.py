@@ -157,9 +157,18 @@ COMPOSED_EMAIL = object_schema({
     'doc_refs': {'oneOf': [{'type': 'array', 'items': JSON_OBJECT}, TEXT]},
 }, ('subject', 'recipient_emails'))
 REQUIREMENTS_DISCOVERY_FIELDS = {
-    'schema_version': {'type': 'integer', 'enum': [1]},
-    'markdown': {'type': 'string', 'minLength': 1},
-    'revision': {'type': 'string', 'pattern': '^[0-9a-f]{64}$'},
+    'schema_version': {
+        'type': 'integer', 'enum': [1],
+        'description': 'Versión del esquema del levantamiento. Usa 1.',
+    },
+    'markdown': {
+        'type': 'string', 'minLength': 1,
+        'description': 'Documento funcional completo en Markdown, con IDs REQ únicos, descripción y resultado esperado.',
+    },
+    'revision': {
+        'type': 'string', 'pattern': '^[0-9a-f]{64}$',
+        'description': 'Huella del documento obtenida en la consulta. Es obligatoria para reemplazar el contenido vigente.',
+    },
 }
 REQUIREMENTS_DISCOVERY = object_schema(REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'markdown'))
 

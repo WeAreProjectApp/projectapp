@@ -21,8 +21,8 @@ PROPOSAL_PARITY_TOOLS = [
     # Proposal editing, analytics and delivery.
     _op('export_proposal_json', 'Obtiene el JSON completo editable de una propuesta y la revisión del levantamiento si existe.', 'export-proposal-json', path=('proposal_id',)),
     _op('get_proposal_requirements_discovery', 'Consulta el Markdown y la revisión del levantamiento privado y las referencias de los otros dos documentos.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {}, 'additionalProperties': False}),
-    _op('create_proposal_requirements_discovery', 'Crea el levantamiento Markdown privado, con schema_version y los requerimientos funcionales.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write'),
-    _op('update_proposal_requirements_discovery', 'Reemplaza el Markdown del levantamiento con la revision vigente obtenida en la consulta.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write'),
+    _op('create_proposal_requirements_discovery', 'Crea el levantamiento Markdown privado, con schema_version y los requerimientos funcionales.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
+    _op('update_proposal_requirements_discovery', 'Reemplaza el Markdown del levantamiento con la revision vigente obtenida en la consulta.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
     _op('update_proposal_from_json', 'Reemplaza el contenido editable usando el contrato JSON.', 'update-proposal-from-json', 'PUT', ('proposal_id',), 'write'),
     _op('preview_proposal_email', 'Previsualiza el correo inicial de la propuesta.', 'preview-proposal-email', 'POST', ('proposal_id',)),
     _op('toggle_proposal_active', 'Activa o pausa automatizaciones de la propuesta.', 'toggle-proposal-active', 'POST', ('proposal_id',), 'write'),

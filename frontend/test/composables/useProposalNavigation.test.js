@@ -26,7 +26,7 @@ describe('useProposalNavigation', () => {
     window.history.replaceState(null, '', '/');
   });
 
-  it('opens the deep linked discovery tab when the proposal API grants access', async () => {
+  it('opens the requested discovery tab when the proposal API grants access', async () => {
     navigation = createNavigation({ tab: 'proposal', section: 'requirements-discovery' }, null);
     expect([...navigation.visitedTabs.value]).toEqual([]);
     navigation.requirementsDiscoveryAvailable.value = true;
