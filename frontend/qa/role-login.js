@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { waitForNuxtApp } from '../e2e/helpers/navigation.js'
 
 const backendDir = fileURLToPath(new URL('../../backend/', import.meta.url))
 const localePrefix = /^\/(?:es-co|en-us)(?=\/)/
@@ -144,6 +145,10 @@ export const test = base.extend({
         try {
           const login = fixture.surface === 'panel' ? loginPanel : loginPlatform
           await login(page, fixture)
+          await waitForNuxtApp(page)
+          if (!matchesRoute(new URL(page.url()), new URL(fixture.route, fixture.origin))) {
+            throw new Error('La aplicación redirigió al actor a otra vista.')
+          }
           checkExpiry(fixture)
         } catch {
           await context.close()

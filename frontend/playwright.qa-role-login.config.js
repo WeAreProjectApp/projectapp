@@ -8,7 +8,8 @@ const python = "'" + process.env.QA_ROLE_PYTHON.replaceAll("'", "'\\''") + "'"
 export default defineConfig({
   testDir: './qa',
   testMatch: 'role-login.spec.js',
-  timeout: 120_000,
+  timeout: 180_000,
+  expect: { timeout: 30_000 },
   workers: 1,
   retries: 0,
   reporter: 'list',
