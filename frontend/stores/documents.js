@@ -3,6 +3,7 @@ import { DEFAULT_SCOPE, matchesScope, normalizeScope } from '~/utils/archiveScop
 import { get_request, create_request, patch_request, delete_request } from './services/request_http';
 import { normalizeApiError, normalizeBlobApiError } from './services/normalize_api_error';
 import { appendEmailRecipients } from '~/utils/emailRecipients';
+import { downloadBlob } from '~/utils/downloadFile';
 
 // Fuera del store para que no sean reactivos: descartan respuestas viejas
 // cuando dos peticiones se pisan (búsqueda con debounce, refrescos encadenados).
@@ -846,22 +847,28 @@ export const useDocumentStore = defineStore('documents', {
      * @param {number} id - Document ID.
      * @param {string} title - Filename (without extension).
      * @param {string|null} template - 'friendly' | 'professional' | null (server default).
+     * @param {{ retryOnNetworkError?: boolean }} [options] - Opt in for the styled editor download.
      */
-    async downloadPdf(id, title = 'document', template = null) {
+    async downloadPdf(id, title = 'document', template = null, { retryOnNetworkError = false } = {}) {
       try {
         const valid = template === 'friendly' || template === 'professional';
+        const recoverTransfer = valid && retryOnNetworkError;
         const url = valid
           ? `documents/${id}/pdf/?template=${template}`
           : `documents/${id}/pdf/`;
-        const response = await get_request(url, { responseType: 'blob' });
-        const objectUrl = window.URL.createObjectURL(new Blob([response.data]));
-        const link = document.createElement('a');
-        link.href = objectUrl;
-        link.setAttribute('download', `${title}.pdf`);
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(objectUrl);
+        const config = { responseType: 'blob' };
+        const response = await get_request(url, config).catch((error) => {
+          // Axios exposes an interrupted response body as a network error without a response.
+          if (!recoverTransfer || error?.code !== 'ERR_NETWORK' || error.response) throw error;
+          return get_request(url, config);
+        });
+
+        const file = response.data;
+        const type = file?.type?.split(';', 1)[0].trim();
+        if (recoverTransfer && (response.status !== 200 || !file?.size || type !== 'application/pdf')) {
+          throw new Error('Invalid document PDF response');
+        }
+        downloadBlob(recoverTransfer ? file : new Blob([file]), `${title}.pdf`);
         return { success: true };
       } catch (error) {
         console.error('Error downloading PDF:', error);

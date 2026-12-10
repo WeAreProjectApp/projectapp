@@ -1,23 +1,8 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
+import { pdfFixture } from '../helpers/pdf.js';
 
-function pdfFixture(text) {
-  const stream = `BT /F1 12 Tf 20 100 Td (${text}) Tj ET`;
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-  ];
-  let body = '%PDF-1.4\n';
-  const offsets = [0];
-  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n`; });
-  const xref = Buffer.byteLength(body);
-  body += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n `).join('\n')}\ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  return Buffer.from(body);
-}
 const original = pdfFixture('Original PDF');
 const next = pdfFixture('Replacement PDF');
 const file = { name: 'original.pdf', mimeType: 'application/pdf', buffer: original };
@@ -75,7 +60,7 @@ async function setup(page, { createFailure = false, replaceFailure = false, prev
 }
 
 async function createPdf(page) {
-  await page.goto('/panel', { waitUntil: 'domcontentloaded' });
+  await page.goto('/es-co/panel', { waitUntil: 'domcontentloaded' });
   await page.getByRole('link', { name: 'Gestor Documental', exact: true }).click();
   await page.getByRole('link', { name: 'Nuevo Documento', exact: true }).click();
   await page.getByRole('button', { name: 'Cargar Archivo' }).click();
@@ -87,6 +72,7 @@ async function createPdf(page) {
 
 test('creates a PDF through file selection', { tag: ['@flow:admin-document-pdf', '@role:admin', '@outcome:success'] }, async ({ page }) => {
   const requests = await setup(page);
+  // quality: allow-deep-link (desde la portada localizada del Panel se navega por el menú).
   await createPdf(page);
   await expect(page.getByTestId('doc-uploaded-pdf-panel')).toContainText('original.pdf');
   expect(requests.createBody()).toContain('filename="original.pdf"');
@@ -121,8 +107,9 @@ test('shows a rejected PDF under its upload field', { tag: ['@flow:admin-documen
 
 test('shows the original PDF after creating it', { tag: ['@flow:admin-document-pdf', '@role:admin', '@outcome:display'] }, async ({ page }) => {
   await setup(page);
+  // quality: allow-deep-link (desde la portada localizada del Panel se navega por el menú).
   await createPdf(page);
-  await expect(page.getByTestId('doc-pdf-version')).toContainText('Version 1 · original.pdf');
+  await expect(page.getByTestId('doc-pdf-version')).toContainText('Versión 1 · original.pdf');
   await expect(page.getByTestId('doc-uploaded-pdf-frame')).toHaveAttribute('src', /inline=1&v=1/);
   const downloadEvent = page.waitForEvent('download');
   await page.getByTestId('doc-pdf-original-download').click();
@@ -165,7 +152,8 @@ test('keeps metadata editable without submitting Markdown', { tag: ['@flow:admin
 
 test('offers the original download when the viewer fails', { tag: ['@flow:admin-document-pdf', '@role:admin', '@outcome:failure'] }, async ({ page }) => {
   await setup(page, { previewFailure: true });
+  // quality: allow-deep-link (desde la portada localizada del Panel se navega por el menú).
   await createPdf(page);
-  await expect(page.getByTestId('doc-uploaded-pdf-error')).toContainText('The PDF is unavailable');
+  await expect(page.getByTestId('doc-uploaded-pdf-error')).toContainText('El PDF no está disponible');
   await expect(page.getByTestId('doc-pdf-original-download')).toHaveAttribute('href', /\/documents\/71\/pdf\//);
 });

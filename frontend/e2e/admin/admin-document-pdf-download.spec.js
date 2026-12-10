@@ -9,9 +9,11 @@
  *         guardado / seguir editando), and the download going straight through
  *         on a clean form.
  */
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
+import { pdfFixture } from '../helpers/pdf.js';
 import { ADMIN_DOCUMENT_PDF_DOWNLOAD, ADMIN_DOCUMENT_PDF_PREVIEW } from '../helpers/flow-tags.js';
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -156,30 +158,69 @@ test.describe('Admin Document — Descargar PDF', () => {
     });
   }
 
-  test('downloading with unsaved covers saves them first, so the file matches', {
+  test('recovers the PDF download after saving the pending covers', {
     tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
-    const pdfCalls = [];
-    let patched = null;
+    const operations = [];
+    const downloaded = [];
+    const pdf = pdfFixture('Saved document without cover');
+    let saved = mockDocument;
+    let requests = 0;
+    page.on('download', (download) => downloaded.push(download));
     // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-    await mockApi(page, baseHandler(async (ctx) => {
-      const { apiPath, method, route } = ctx;
+    await mockApi(page, baseHandler(({ apiPath, method, route }) => {
       if (apiPath === 'documents/1/update/' && method === 'PATCH') {
-        patched = route.request().postDataJSON();
-        return json({ ...mockDocument, include_portada: false, updated_at: '2026-08-18T11:00:00Z' });
+        operations.push('PATCH');
+        saved = { ...saved, ...route.request().postDataJSON(), updated_at: '2026-08-18T11:00:00Z' };
+        return json(saved);
       }
-      return pdfStub(pdfCalls)(ctx);
+      return null;
     }));
+    await page.route('**/api/documents/1/pdf/?template=professional', (route) => {
+      operations.push(route.request().method());
+      requests += 1;
+      if (requests === 1) return route.abort('connectionclosed');
+      return route.fulfill({ status: 200, contentType: 'application/pdf', body: pdf });
+    });
     await openEditor(page);
     await portadaToggle(page).click();
 
     await page.getByTestId('doc-document-actions-trigger').click();
     await page.getByRole('menuitem', { name: 'Descargar PDF · Profesional', exact: true }).click();
+    const downloadPromise = page.waitForEvent('download');
     await page.getByTestId('confirm-modal-confirm').click();
 
+    const download = await downloadPromise;
+    expect(await readFile(await download.path())).toEqual(pdf);
+    expect(download.suggestedFilename()).toBe('Contrato de Servicios.pdf');
+    await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
     await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
-    expect(patched).toMatchObject({ include_portada: false });
-    expect(pdfCalls).toHaveLength(1);
+    expect(saved.include_portada).toBe(false);
+    expect(operations).toEqual(['PATCH', 'GET', 'GET']);
+    expect(downloaded).toHaveLength(1);
+  });
+
+  test('shows a failure after a second interrupted editor response', {
+    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const requests = [];
+    const downloaded = [];
+    page.on('download', (download) => downloaded.push(download));
+    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+    await mockApi(page, baseHandler());
+    await page.route('**/api/documents/1/pdf/?template=friendly', (route) => {
+      requests.push(route.request().method());
+      return route.abort('connectionclosed');
+    });
+    await openEditor(page);
+
+    await page.getByTestId('doc-document-actions-trigger').click();
+    await page.getByRole('menuitem', { name: 'Descargar PDF · Amigable', exact: true }).click();
+
+    await expect(page.getByText('No se pudo descargar el PDF', { exact: true }).first()).toBeVisible();
+    await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
+    expect(requests).toEqual(['GET', 'GET']);
+    expect(downloaded).toHaveLength(0);
   });
 
   test('choosing the stored version downloads without saving the pending covers', {
