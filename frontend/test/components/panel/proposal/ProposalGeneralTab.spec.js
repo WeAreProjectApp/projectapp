@@ -28,9 +28,11 @@ function mountGeneral(form) {
     global: {
       plugins: [createPinia()],
       components: { BaseInput, BaseSelect },
+      mocks: { $t: (key) => key },
       stubs: {
         TabSplitLayout: { template: '<div><slot name="main" /></div>' },
         BaseTooltip: true,
+        ClientAutocomplete: true,
       },
     },
   });
@@ -115,5 +117,55 @@ describe('ProposalGeneralTab expiry', () => {
 
     expect(wrapper.get('[data-testid="proposal-expiry-days"]').element.value).toBe('21');
     expect(form.expires_at).toBe('');
+  });
+});
+
+describe('ProposalGeneralTab registered client details', () => {
+  const stored = { id: 17, name: 'Cliente A', email: 'a@example.com', phone: '+573001234567', company: 'Empresa A' };
+
+  function mountClient(proposalOverrides = {}) {
+    const form = createForm({ client_email: 'snapshot@example.com' });
+    return mount(ProposalGeneralTab, {
+      props: {
+        proposal: { id: 226, title: form.title, status: 'draft', client: stored, ...proposalOverrides },
+        form,
+      },
+      global: {
+        plugins: [createPinia()],
+        components: { BaseInput, BaseSelect },
+        mocks: { $t: (key) => key },
+        stubs: {
+          TabSplitLayout: { template: '<div><slot name="main" /></div>' },
+          BaseTooltip: true,
+          ClientAutocomplete: true,
+        },
+      },
+    });
+  }
+
+  it('shows the selected profile and handles a missing registered email', async () => {
+    const wrapper = mountClient();
+    const contact = wrapper.get('[data-testid="proposal-general-client"]');
+    expect(contact.get('[data-testid="proposal-general-client-email"]').text()).toBe('a@example.com');
+    expect(contact.text()).not.toContain('snapshot@example.com');
+
+    const next = { id: 18, name: 'Cliente B', email: 'temp@example.com', is_email_placeholder: true };
+    wrapper.getComponent({ name: 'ClientAutocomplete' }).vm.$emit('select', next);
+    expect(wrapper.emitted('client-selected')).toEqual([[next]]);
+    await wrapper.setProps({ selectedClient: next });
+    expect(contact.get('[data-testid="proposal-general-client-name"]').text()).toBe('Cliente B');
+    expect(contact.get('[data-testid="proposal-general-client-email"]').text())
+      .toBe('panelUsability.proposalClient.emailMissing');
+    expect(contact.text()).not.toContain(stored.phone);
+    expect(contact.text()).not.toContain(stored.company);
+    wrapper.unmount();
+  });
+
+  it('shows the linked project client in read-only mode', () => {
+    const wrapper = mountClient({ linked_project: { id: 32 } });
+    expect(wrapper.get('[data-testid="proposal-general-client-email"]').text()).toBe('a@example.com');
+    expect(wrapper.get('[data-testid="proposal-general-client-locked"]').exists()).toBe(true);
+    expect(wrapper.findComponent({ name: 'ClientAutocomplete' }).exists()).toBe(false);
+    wrapper.unmount();
   });
 });

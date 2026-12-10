@@ -20,7 +20,7 @@ from content.fake_qa_copy import (
     MANIFEST_NAME, RECIPE_VERSION, SETTINGS_MODULE, configured_copy, copy_lock,
     read_private_json, write_private_json,
 )
-from content.fake_qa_profiles import PENDING_CLIENT, PROFILE_ACTORS, profile_actors
+from content.fake_qa_profiles import PENDING_CLIENT, PROFILE_ACTORS, check_b04_actor_catalog, profile_actors
 
 
 SCHEMA_VERSION = 1
@@ -47,6 +47,7 @@ def prepared_context(expected_sha=None, *, require_password_entry=False):
     if (not isinstance(sha, str) or (expected_sha is not None and sha != expected_sha)
             or recipe.get('settings') != SETTINGS_MODULE or recipe.get('profile') not in PROFILE_ACTORS):
         raise CommandError('El corpus pertenece a otra copia o revisión.')
+    check_b04_actor_catalog(manifest)
     root, identity = configured_copy(
         sha, 'qa_login_fixture', require_password_entry=require_password_entry,
     )

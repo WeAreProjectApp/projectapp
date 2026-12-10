@@ -133,6 +133,14 @@ justificaciones de auditoría y notas breves de cierre de estados/observaciones.
 Los formularios públicos de contacto y los espacios operativos de plataforma no
 se convierten en editores editoriales.
 
+### Negrilla histórica en las introducciones de propuestas
+
+En `conversion_strategy.intro` e `investment.introText`, el editor reconoce
+pares heredados `<b>` y `<strong>`. La fuente saneada se carga con el formato
+editorial del campo y el guardado usa el `text_formats` vigente. El lector
+comparte esa conversión en vista previa y en el enlace. Los ejemplos dentro de
+código conservan sus etiquetas literales.
+
 ## MCP
 
 Documentos, Comunicaciones, Comercial, Propuestas, Diagnósticos, Blog/Contenido,

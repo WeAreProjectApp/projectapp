@@ -16,7 +16,9 @@ from content.fake_qa_copy import (
     copy_lock as _copy_lock, read_private_json as _read_private_json,
     write_private_json as _write_manifest,
 )
-from content.fake_qa_profiles import PROFILE_ACTORS, profile_actors, profile_baseline, seed_profile
+from content.fake_qa_profiles import (
+    PROFILE_ACTORS, check_b04_actor_catalog, profile_actors, profile_baseline, seed_profile,
+)
 from content.management.commands.create_fake_data import Command as BaseSeedCommand
 from content.models import ExpenseRecord, HostingRecord, IncomeRecord
 
@@ -103,6 +105,7 @@ class Command(BaseCommand):
                 for key, expected in (('schema_version', RECIPE_VERSION), ('recipe', recipe), ('copy', copy)):
                     if previous.get(key) != expected:
                         raise CommandError(f'El manifiesto no coincide en {key}. Conserva el corpus existente.')
+                check_b04_actor_catalog(previous)
                 actors = profile_actors(profile)
                 _validate_credentials(credentials, actors)
                 baseline = profile_baseline(profile, actors, context, root / 'mail')

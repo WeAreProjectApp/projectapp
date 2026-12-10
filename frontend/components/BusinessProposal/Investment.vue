@@ -13,7 +13,7 @@
       </div>
 
       <div data-animate="fade-up" class="investment-intro mb-12">
-        <div class="text-text-brand/80 font-light leading-relaxed text-lg md:text-xl" v-html="linkify(introText, text_formats?.['/introText'])" />
+        <div class="text-text-brand/80 font-light leading-relaxed text-lg md:text-xl" data-testid="investment-intro" v-html="renderProposalIntro(introText, text_formats?.['/introText'])" />
       </div>
 
       <!-- F5: Value proposition — why this investment is worth it -->
@@ -301,6 +301,7 @@ import { useAnimatedNumber } from '~/composables/useAnimatedNumber';
 import { useLinkify } from '~/composables/useLinkify';
 import { RESOLVED_PROPOSAL_STATUSES, DEFAULT_HOSTING_PERCENT, DEFAULT_BILLING_TIERS } from '~/stores/proposals_constants';
 import { ensureProposalTaxLabel, proposalTaxLabel } from '~/utils/proposalTax';
+import { renderProposalIntro } from '~/utils/proposalIntro';
 import ModuleInterestsModal from './ModuleInterestsModal.vue';
 import InvestmentDetailedTeaser from './InvestmentDetailedTeaser.vue';
 
@@ -662,6 +663,11 @@ const normalizedReasons = computed(() => {
 </script>
 
 <style scoped>
+.investment-intro :deep(b),
+.investment-intro :deep(strong) {
+  font-weight: 700;
+}
+
 .payment-option-card {
   transition: all 0.3s ease;
 }

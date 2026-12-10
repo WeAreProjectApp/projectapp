@@ -29,7 +29,7 @@ def private_file(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('profile', choices=('b04', 'su'))
+    parser.add_argument('profile', choices=('b04', 'staff', 'su'))
     profile = parser.parse_args().profile
     repo = Path(__file__).resolve().parents[2]
     if not (repo / '.git').is_dir() or os.path.lexists(repo / 'backend' / '.env'):

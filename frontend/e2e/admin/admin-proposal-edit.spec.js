@@ -185,6 +185,58 @@ test.describe('Admin Proposal Edit', () => {
     await expect(page.getByTestId('edit-client-name')).toHaveValue('Cliente Edit E2E');
   });
 
+  test('saves an existing client from General and reads the registered contact after reload', {
+    tag: [...ADMIN_PROPOSAL_EDIT, '@role:admin'],
+  }, async ({ page }) => {
+    const original = { id: 11, name: 'Cuenta Alfa', email: 'alfa@example.com' };
+    const replacement = { id: 12, name: 'Cuenta Beta', email: 'beta@example.com', phone: '+573002000001' };
+    const pending = { id: 13, name: 'Cuenta Gamma', email: '', is_email_placeholder: true };
+    const clients = [original, replacement, pending];
+    let saved = { ...mockProposal, client: original, client_email: 'snapshot@example.com' };
+    const updates = [];
+    const defaultHandler = buildMockHandler();
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'proposals/client-profiles/search/') {
+        const query = new URL(route.request().url()).searchParams.get('q')?.toLowerCase() || '';
+        const results = clients.filter((client) => client.name.toLowerCase().includes(query));
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(results) };
+      }
+      if (apiPath === 'proposals/1/detail/') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(saved) };
+      }
+      if (apiPath === 'proposals/1/update/' && method === 'PATCH') {
+        const payload = route.request().postDataJSON();
+        updates.push(payload);
+        const client = clients.find(({ id }) => id === payload.client_id);
+        if (client) saved = { ...saved, client, client_email: client.email };
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(saved) };
+      }
+      return defaultHandler({ apiPath });
+    });
+    await page.goto('/es-co/panel/proposals/1/edit', { waitUntil: 'domcontentloaded' });
+    const picker = page.getByRole('combobox', { name: 'Cliente', exact: true });
+    const contact = page.getByTestId('proposal-general-client-email');
+    await expect(contact).toHaveText(original.email, { timeout: 45_000 });
+
+    await picker.fill('Cuenta Beta');
+    await page.getByRole('option', { name: /Cuenta Beta/ }).click();
+    await expect(contact).toHaveText(replacement.email);
+    await page.getByTestId('proposal-edit-submit').click();
+    await expect(page.getByText('Propuesta actualizada.')).toBeVisible();
+    await page.reload();
+    await expect(contact).toHaveText(replacement.email);
+
+    await picker.fill('Cuenta Gamma');
+    await page.getByRole('option', { name: /Cuenta Gamma/ }).click();
+    await expect(contact).toHaveText('Sin correo registrado');
+    await page.getByTestId('proposal-edit-submit').click();
+    await expect(page.getByText('Propuesta actualizada.')).toBeVisible();
+    await page.reload();
+    await expect(contact).toHaveText('Sin correo registrado');
+
+    expect(updates).toEqual([{ client_id: replacement.id }, { client_id: pending.id }]);
+  });
+
   test('shows expiry days number input beside Fecha de expiración field', {
     tag: [...ADMIN_PROPOSAL_EDIT, '@role:admin'],
   }, async ({ page }) => {

@@ -5,6 +5,16 @@ export default {
     blocked: 'Blocked',
     done: 'Done',
   },
+  proposalClient: {
+    label: 'Client',
+    search: 'Search clients by name, email, or company…',
+    clear: 'Clear client search',
+    email: 'Registered email',
+    emailMissing: 'No registered email',
+    phone: 'Phone / WhatsApp',
+    company: 'Company',
+    linkedProject: 'The client belongs to the linked project. Change its owner in Projects.',
+  },
   incomeCollection: {
     noVat: 'No VAT',
     showVat: 'Show VAT',

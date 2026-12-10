@@ -236,6 +236,23 @@ class TestProposalMcpSettings:
         assert proposal.title == 'Scope revised by MCP'
         assert proposal.client_email == original_email
 
+    def test_settings_relink_without_email_uses_the_same_recipient_rules(
+        self, api_client, proposals_token, proposal,
+    ):
+        from accounts.services import proposal_client_service
+
+        replacement = proposal_client_service.get_or_create_client_for_proposal(
+            name='Propuesta MCP sin correo',
+        )
+        result = _call(api_client, proposals_token, 'update_proposal_settings', {
+            'proposal_id': proposal.pk, 'client_id': replacement.pk,
+        })
+
+        assert result['isError'] is False
+        proposal.refresh_from_db()
+        assert proposal.client_id == replacement.pk
+        assert proposal.client_email == ''
+
     def test_settings_update_persists_service_approval_without_erasing_email(
         self, api_client, proposals_token, proposal,
     ):

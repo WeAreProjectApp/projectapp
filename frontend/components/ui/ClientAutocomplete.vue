@@ -9,6 +9,7 @@
       </span>
       <input
         ref="inputRef"
+        :id="inputId || undefined"
         v-model="inputText"
         :type="isCatalog ? 'search' : 'text'"
         :placeholder="placeholder"
@@ -138,6 +139,7 @@ const props = defineProps({
   initialLabel: { type: String, default: '' },
   placeholder: { type: String, default: 'Buscar cliente por nombre, email o empresa...' },
   clearLabel: { type: String, default: '' },
+  inputId: { type: String, default: '' },
   testId: { type: String, default: 'client-autocomplete-input' },
   /**
    * Los layouts de barra pintan su propia línea de estado y necesitan que el

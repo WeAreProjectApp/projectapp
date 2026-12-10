@@ -101,6 +101,7 @@ def b04(db, tmp_path, monkeypatch):
 
     def setup_base(command, **kwargs):
         assert command == 'create_fake_data'
+        _seed_base_roles()
 
     monkeypatch.setattr(prepare_fake_qa, 'call_command', setup_base)
 
@@ -132,6 +133,37 @@ def role_recipe(b04, monkeypatch):
         return json.loads(call_command('qa_login_fixture', action, **(defaults | options), stdout=StringIO()))
 
     return manifest, root, run
+
+
+@pytest.mark.parametrize(('actor', 'route', 'staff', 'superuser'), [
+    (LIMITED_CLIENT, '/es-co/platform/login', False, False),
+    (STAFF_ACTOR, '/es-co/panel/login', True, False),
+    (SUPERUSER, '/es-co/panel/login', True, True),
+])
+def test_b04_controls_receive_references_with_their_real_roles(role_recipe, actor, route, staff, superuser):
+    _, _, run = role_recipe
+
+    issued = run(actor=actor, route=route, mode='login')
+
+    assert (issued['actor']['key'], issued['permissions']) == (
+        actor, {'panel_login': staff, 'company_accounting': superuser},
+    )
+
+
+def test_b04_limited_client_cannot_prepare_the_owner_project(role_recipe):
+    _, _, run = role_recipe
+
+    with pytest.raises(CommandError, match='no tiene acceso al proyecto'):
+        run(actor=LIMITED_CLIENT)
+
+
+def test_b04_rejects_a_manifest_with_the_previous_actor_catalog(role_recipe):
+    manifest, root, run = role_recipe
+    manifest['baseline']['actors'] = manifest['baseline']['actors'][:2]
+    write_private_json(root / 'qa-manifest.json', manifest)
+
+    with pytest.raises(CommandError, match='genera un corpus B04 nuevo'):
+        run()
 
 
 @pytest.mark.parametrize(('actor_index', 'can_evaluate'), [(0, True), (1, False)])
@@ -173,10 +205,8 @@ def test_role_recipe_returns_a_client_precondition_without_a_project(role_recipe
 
 def test_role_recipe_registration_requires_the_pending_client(role_recipe):
     _, _, run = role_recipe
-    pending = get_user_model().objects.create_user(username=PENDING_CLIENT, email=PENDING_CLIENT)
-    profile = UserProfile.objects.create(
-        user=pending, role='client', is_onboarded=False, email_verified=False,
-    )
+    pending = get_user_model().objects.select_related('profile').get(username=PENDING_CLIENT)
+    profile = pending.profile
     options = {'mode': 'register', 'route': '/es-co/platform/login'}
 
     with pytest.raises(CommandError, match='cliente pendiente del catálogo'):
@@ -371,13 +401,17 @@ def test_b04_can_convert_into_the_seeded_draft(b04):
     assert requirement.stage_id == case['draft_stage']['id']
 
 
-@pytest.fixture
-def base_roles(db):
+def _seed_base_roles():
     owner = get_user_model().objects.create_user(username='seed-owner@example.test')
     UserProfile.objects.create(user=owner, role='client')
     Project.objects.create(name='Proyecto de siembra', client=owner)
     call_command('create_fake_platform_cases', '--seed', str(SEED), '--anchor-date', str(ANCHOR),
                  '--skip-accounting', stdout=StringIO())
+
+
+@pytest.fixture
+def base_roles(db):
+    _seed_base_roles()
 
 
 @pytest.fixture

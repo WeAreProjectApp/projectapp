@@ -3,7 +3,11 @@
 La receta versionada usa los actores de `prepare_fake_qa`. Cada hijo fija la
 copia, permisos, origen y ruta, con una referencia privada de vigencia
 limitada. Los guiones de acceso reciben la precondición y ejecutan su propio
-flujo. Cobertura en copias ficticias B04 y SU. [Receta de QA](../docs/FAKE_DATA_COVERAGE.md#fixture-base-de-inicio-de-sesión-por-rol)
+flujo. Cobertura en copias ficticias B04, staff y SU. El lanzador de QA conserva el
+contexto operable de la copia asignada y usa el formulario ordinario como
+estímulo explícito cuando el guion lo requiere. El expediente privado ofrece
+un cliente Windows para la titular cuando el ejecutor está en DEV.
+[Receta de QA](../docs/FAKE_DATA_COVERAGE.md#fixture-base-de-inicio-de-sesión-por-rol)
 
 ## ProjectApp · Ingresos de socios en Bolsillo
 
@@ -11,6 +15,15 @@ Al registrar un ingreso manual de Empresa, el superusuario puede repartirlo
 50/50 o asignarlo completo a Gustavo o Carlos. El movimiento vincula un único
 ingreso líquido y conserva su atribución en el detalle, historial y exportación.
 [Flujo del panel](../docs/user-flows/admin-accounting-pocket.md).
+
+## PA-329 Y PA-330 · CLIENTE Y TEXTO EN PROPUESTAS
+
+General vincula perfiles existentes y muestra el correo registrado. La vía de
+ajustes del Panel y MCP conserva la selección del proyecto y el destino de
+comunicación vigente. Al cambiar de perfil, un borrador con cliente sin correo
+real queda sin destinatario. Enfoque e Inversión cargan la negrilla histórica
+en el editor y la conservan en vista previa y lectura. Las comprobaciones usan
+propuestas y contactos ficticios.
 
 ## X1 · PA-305 a PA-308
 

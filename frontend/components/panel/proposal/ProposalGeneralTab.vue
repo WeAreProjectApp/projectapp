@@ -409,6 +409,46 @@
       />
       <p class="text-xs text-text-subtle mt-1">Solo afecta los títulos por defecto al crear. Cambiar aquí no regenera las secciones existentes.</p>
     </div>
+    <div data-testid="proposal-general-client">
+      <label v-if="!proposal.linked_project" for="proposal-general-client-picker" class="mb-1 block text-sm font-medium text-text-default">
+        {{ $t('panelUsability.proposalClient.label') }}
+      </label>
+      <ClientAutocomplete
+        v-if="!proposal.linked_project"
+        :model-value="client?.id ?? null"
+        :initial-label="client?.name ?? ''"
+        :placeholder="$t('panelUsability.proposalClient.search')"
+        :clear-label="$t('panelUsability.proposalClient.clear')"
+        :disabled="proposalStore.isUpdating"
+        :show-linked-hint="false"
+        input-id="proposal-general-client-picker"
+        test-id="proposal-general-client-picker"
+        @select="emit('client-selected', $event)"
+      />
+      <p v-else class="text-sm text-text-muted" data-testid="proposal-general-client-locked">
+        {{ $t('panelUsability.proposalClient.linkedProject') }}
+      </p>
+      <dl v-if="client" class="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2" aria-live="polite">
+        <div>
+          <dt class="text-text-muted">{{ $t('panelUsability.proposalClient.label') }}</dt>
+          <dd class="break-words" data-testid="proposal-general-client-name">{{ client.name }}</dd>
+        </div>
+        <div>
+          <dt class="text-text-muted">{{ $t('panelUsability.proposalClient.email') }}</dt>
+          <dd class="break-words" data-testid="proposal-general-client-email">
+            {{ registeredClientEmail || $t('panelUsability.proposalClient.emailMissing') }}
+          </dd>
+        </div>
+        <div v-if="client.phone">
+          <dt class="text-text-muted">{{ $t('panelUsability.proposalClient.phone') }}</dt>
+          <dd class="break-words">{{ client.phone }}</dd>
+        </div>
+        <div v-if="client.company">
+          <dt class="text-text-muted">{{ $t('panelUsability.proposalClient.company') }}</dt>
+          <dd class="break-words">{{ client.company }}</dd>
+        </div>
+      </dl>
+    </div>
     <div>
       <div class="flex items-center gap-1.5 mb-1">
         <label class="block text-sm font-medium text-text-default">Fecha de expiración</label>
@@ -524,6 +564,7 @@
 <script setup>
 import BaseChoiceSelect from '~/components/base/BaseChoiceSelect.vue';
 import PanelDownloadLink from '~/components/panel/PanelDownloadLink.vue';
+import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import { computed, ref, watch } from 'vue';
 import {
   QuestionMarkCircleIcon,
@@ -599,6 +640,7 @@ const props = defineProps({
   proposal: { type: Object, required: true },
   /** Page-owned reactive form — fields bind via v-model on this shared object. */
   form: { type: Object, required: true },
+  selectedClient: { type: Object, default: null },
   /** getProposalNextAction result decorated by the page (launch pending state). */
   nextAction: { type: Object, default: null },
   hasDocumentsTab: { type: Boolean, default: false },
@@ -626,7 +668,6 @@ const emit = defineEmits([
   'next-action',
   'open-actions',
   'client-selected',
-  'create-inline-client',
   'normalize-payment-percentage',
 ]);
 
@@ -638,6 +679,11 @@ const { proposalEdit: tt } = useTooltipTexts();
 // The shared form keeps unsaved commercial edits in sync with the page.
 const proposal = computed(() => props.proposal);
 const form = props.form;
+const client = computed(() => {
+  const savedClient = props.proposal.client ?? null;
+  return props.proposal.linked_project ? savedClient : props.selectedClient ?? savedClient;
+});
+const registeredClientEmail = computed(() => client.value?.is_email_placeholder ? '' : client.value?.email);
 
 const investmentSection = computed(() =>
   (props.proposal?.sections || []).find(s => s.section_type === 'investment') || null

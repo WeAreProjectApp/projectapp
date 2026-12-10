@@ -36,6 +36,9 @@ PROFILE_ACTORS = {
     'b04': {
         B04_ACTORS[0]: ('admin', False, False),
         B04_ACTORS[1]: ('client', False, False),
+        LIMITED_CLIENT: ('client', False, False),
+        STAFF_ACTOR: ('admin', True, False),
+        SUPERUSER: ('admin', True, True),
     },
     'staff': {
         STAFF_ACTOR: ('admin', True, False),
@@ -46,6 +49,19 @@ PROFILE_ACTORS = {
         STAFF_ACTOR: ('admin', True, False),
     },
 }
+
+
+def check_b04_actor_catalog(manifest):
+    if manifest['recipe']['profile'] != 'b04':
+        return
+    try:
+        keys = [actor['key'] for actor in manifest['baseline']['actors']]
+        expected = PROFILE_ACTORS['b04']
+        matches = len(keys) == len(expected) and set(keys) == expected.keys()
+    except (KeyError, TypeError):
+        matches = False
+    if not matches:
+        raise CommandError('El catálogo B04 cambió. Conserva esta copia y genera un corpus B04 nuevo.')
 
 
 def _resolve(queryset, description, **fields):
