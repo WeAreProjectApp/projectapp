@@ -377,6 +377,59 @@ mismo acceso vigente y corpus. Si falta el manifiesto, cambió la receta o se
 consumió la línea base, conserva la copia y retoma desde otra copia aislada
 autorizada. El comando no activa un reemplazo ni una rotación.
 
+### Fixture base de inicio de sesión por rol
+
+La receta `qa_login_fixture` usa el manifiesto y el catálogo de
+`prepare_fake_qa`. Cada hijo identifica el caso, actor ficticio, rol, permisos,
+SHA e identificador de copia, origen y ruta. Si la ruta lleva un proyecto, toma
+de ese corpus el cliente y el workspace. Para una vista con alcance indirecto
+puedes fijarlos con `--project-id` y `--workspace-id`.
+
+Con la copia aislada y sus servicios preparados, emite una referencia privada.
+El origen es HTTP de loopback con puerto explícito. Para Plataforma B04, toma
+la ruta del proyecto de `baseline.route` en el manifiesto.
+
+```bash
+python manage.py qa_login_fixture issue --settings=projectapp.settings_fake_data \
+  --expected-sha "$QA_SHA" --case panel-revision-1 --actor qa-staff@example.test \
+  --origin http://127.0.0.1:4171 --route /es-co/panel/documents --mode prepare
+```
+
+La referencia firmada se guarda en el directorio privado de la copia con modo
+`0600`. Su vigencia es de 15 minutos por defecto, con un máximo de 20. Para
+emitir otra vigencia usa una clave de caso nueva. La salida contiene metadatos
+del hijo. Antes de ingresar, el fixture Playwright `roleLogin` comprueba la
+vigencia y coteja la identidad de la copia con la API que sirve ese origen.
+Abre una sesión de navegador propia y usa el login ordinario con las
+credenciales ficticias del perfil. Al cambiar de rol, cierra el contexto
+anterior. El runner mantiene desactivadas las capturas, el video y las trazas.
+
+| MODO | PREPARACIÓN DEL HIJO |
+| --- | --- |
+| `prepare` | Una sesión autenticada que abre la ruta solicitada de Panel o Plataforma. |
+| `login` | Actor del catálogo y ruta de ingreso. El guion hace el login. |
+| `register` | Cliente `qa-pending@example.test` y ruta pública de Plataforma para probar el primer acceso. |
+| `recover` | Actor activo y ruta `/platform/forgot-password`. El guion solicita y usa la recuperación. |
+
+Ejemplo de un hijo con datos ficticios. Los ID numéricos se asignan al preparar
+cada copia.
+
+```json
+{
+  "case": "b04-client",
+  "mode": "prepare",
+  "actor": {"key": "qa-b04-client@example.test", "role": "client"},
+  "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": false},
+  "origin": "http://127.0.0.1:4171",
+  "route": "/es-co/platform/projects/42/changes",
+  "scope": {"project_id": 42, "client_user_id": 54, "workspace_id": 8}
+}
+```
+
+El CI **Fake data contract** prueba B04 y SU en copias desechables con la API
+y el frontend reales. La suite técnica emplea los escenarios ficticios sin
+consumir la ventana de QA funcional de PA-315.
+
 ### Preflight desde el host de frontend
 
 1. DevQA enlaza el manifiesto con `DEV LISTO` y documenta los procesos que

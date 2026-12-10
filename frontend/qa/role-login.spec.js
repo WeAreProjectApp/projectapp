@@ -1,0 +1,103 @@
+import { expect } from '@playwright/test'
+import { readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { roleFixture, test } from './role-login.js'
+
+const root = process.env.FAKE_DATA_ROOT
+const { recipe, baseline } = JSON.parse(readFileSync(join(root, 'qa-manifest.json'), 'utf8'))
+const actors = baseline.actors
+const origin = process.env.QA_ROLE_ORIGIN
+const common = { origin, 'expected-sha': process.env.QA_ROLE_SHA }
+
+function issue(caseKey, actor, route, input = {}) {
+  const options = { ...common, case: caseKey, actor, route, ...input }
+  return { options, issued: roleFixture('issue', options) }
+}
+
+async function evaluateRequest(page, projectId, ticketId) {
+  return page.evaluate(async ({ projectId, ticketId }) => {
+    const url = '/api/accounts/projects/' + projectId + '/change-requests/' + ticketId + '/evaluate/'
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + localStorage.getItem('platform_access_token'),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'evaluating', expected_version: 0 }),
+    })
+    return response.status
+  }, { projectId, ticketId })
+}
+
+test('Plataforma authenticates two actors and isolates the change-request role', async ({ roleLogin }) => {
+  test.skip(recipe.profile !== 'b04', 'Requires the B04 actors and workspace')
+  const route = '/es-co' + baseline.route
+  const { options: adminOptions } = issue('b04-team', actors[0].key, route)
+  const { options: clientOptions } = issue('b04-client', actors[1].key, route)
+  const projectId = baseline.project.id
+  const ticketId = baseline.tickets.pending.id
+
+  const team = await roleLogin(adminOptions)
+  await expect(team.page.getByRole('heading', { name: 'Solicitudes de cambio' })).toBeVisible()
+  expect(team.fixture.permissions.evaluate_requests).toBe(true)
+  expect(await evaluateRequest(team.page, projectId, ticketId)).toBe(200)
+
+  const client = await roleLogin(clientOptions)
+  expect(team.page.isClosed()).toBe(true)
+  await expect(client.page.getByRole('heading', { name: 'Solicitudes de cambio' })).toBeVisible()
+  expect(client.fixture.actor.role).toBe('client')
+  expect(await evaluateRequest(client.page, projectId, ticketId)).toBe(403)
+})
+
+test('Panel authenticates with the real session and keeps staff outside accounting', async ({ roleLogin }) => {
+  test.skip(recipe.profile !== 'su', 'Requires the Panel actors')
+  const route = '/es-co/panel/documents'
+  const { options: ownerOptions } = issue('panel-owner', actors[0].key, route)
+  const { options: staffOptions } = issue('panel-staff', actors[1].key, route)
+  const incomeUrl = origin + '/api/accounting/incomes/'
+
+  const owner = await roleLogin(ownerOptions)
+  expect(owner.fixture.permissions.company_accounting).toBe(true)
+  expect((await owner.page.request.get(incomeUrl)).status()).toBe(200)
+
+  const staff = await roleLogin(staffOptions)
+  expect(owner.page.isClosed()).toBe(true)
+  expect(staff.fixture.actor.key).toBe(actors[1].key)
+  expect((await staff.page.request.get(incomeUrl)).status()).toBe(403)
+})
+
+test('rejects a private reference reused for another origin, route or actor', async ({ roleLogin }) => {
+  const route = recipe.profile === 'b04' ? '/es-co' + baseline.route : '/es-co/panel/documents'
+  const { options } = issue('same-context-only', actors[0].key, route)
+  const differentRoute = recipe.profile === 'b04' ? '/es-co/platform/projects' : '/es-co/panel'
+  const reference = join(root, 'private', 'role-login-same-context-only.json')
+
+  expect(statSync(reference).mode & 0o777).toBe(0o600)
+  await expect(roleLogin({ ...options, origin: 'http://127.0.0.1:9' })).rejects.toThrow('otro contexto')
+  await expect(roleLogin({ ...options, route: differentRoute })).rejects.toThrow('otro contexto')
+  await expect(roleLogin({ ...options, actor: actors[1].key })).rejects.toThrow('otro contexto')
+})
+
+test('an expired reference is refused before opening a browser session', async ({ roleLogin }) => {
+  const route = recipe.profile === 'b04' ? '/es-co' + baseline.route : '/es-co/panel/documents'
+  const { options, issued } = issue('expires', actors[0].key, route, { ttl: 1 })
+  const untilExpired = Math.max(0, issued.expires_at * 1000 - Date.now())
+  await delay(untilExpired)
+  await expect(roleLogin(options)).rejects.toThrow('referencia de ingreso venció')
+})
+
+test('login, first access and recovery deliver only the precondition', async ({ roleLogin }) => {
+  const route = recipe.profile === 'b04' ? '/es-co/platform/login' : '/es-co/panel/login'
+  const pending = 'qa-pending@example.test'
+  for (const [mode, actor, entry] of [
+    ['login', actors[0].key, route],
+    ['register', pending, '/es-co/platform/login'],
+    ['recover', actors[0].key, '/es-co/platform/forgot-password'],
+  ]) {
+    const { options } = issue('precondition-' + mode, actor, entry, { mode })
+    const result = await roleLogin(options)
+    expect(result.fixture).toMatchObject({ mode, route: entry, actor: { key: actor } })
+    expect(Object.keys(result)).toEqual(['fixture'])
+  }
+})
