@@ -5,6 +5,16 @@ export default {
     blocked: 'Bloqueada',
     done: 'Completada',
   },
+  proposalClient: {
+    label: 'Cliente',
+    search: 'Buscar cliente por nombre, correo o empresa…',
+    clear: 'Limpiar búsqueda de cliente',
+    email: 'Correo registrado',
+    emailMissing: 'Sin correo registrado',
+    phone: 'Teléfono / WhatsApp',
+    company: 'Empresa',
+    linkedProject: 'El cliente pertenece al proyecto vinculado. Cambia su propietario desde Proyectos.',
+  },
   incomeCollection: {
     noVat: 'Sin IVA',
     showVat: 'Mostrar IVA',

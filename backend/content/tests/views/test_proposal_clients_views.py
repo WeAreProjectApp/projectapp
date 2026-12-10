@@ -1324,6 +1324,106 @@ class TestProposalCreateWithClientId:
         assert proposal.client_email == 'nueva@gmail.com'
         assert proposal.client_phone == '+57 320 555 0000'
 
+    def test_proposal_relink_without_registered_email_clears_previous_recipient(
+        self, admin_client, real_client_with_proposal,
+    ):
+        proposal = real_client_with_proposal.proposals.get()
+        replacement = proposal_client_service.get_or_create_client_for_proposal(
+            name='Cliente sin correo',
+        )
+        url = reverse('update-proposal', args=[proposal.pk])
+
+        response = admin_client.patch(url, {'client_id': replacement.pk}, format='json')
+
+        assert response.status_code == 200
+        detail = admin_client.get(reverse('retrieve-proposal', args=[proposal.pk])).data
+        assert detail['client']['id'] == replacement.pk
+        assert detail['client']['is_email_placeholder'] is True
+        assert detail['client_email'] == ''
+        proposal.refresh_from_db()
+        from content.services.proposal_email_service import ProposalEmailService
+        assert ProposalEmailService.send_proposal_to_client(proposal)['reason'] == 'placeholder_email'
+
+    def test_proposal_relink_only_updates_selected_proposal(
+        self, admin_client, real_client_with_proposal, orphan_client,
+    ):
+        proposal = real_client_with_proposal.proposals.get()
+        sibling = BusinessProposal.objects.create(
+            title='Another proposal',
+            client=orphan_client,
+            client_name='Existing snapshot',
+            client_email='communication@example.com',
+            total_investment=2000,
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_id': orphan_client.pk},
+            format='json',
+        )
+
+        assert response.status_code == 200
+        assert response.data['client']['id'] == orphan_client.pk
+        assert response.data['client_email'] == orphan_client.user.email
+        sibling.refresh_from_db()
+        assert sibling.client_email == 'communication@example.com'
+        orphan_client.user.refresh_from_db()
+        assert orphan_client.user.email == 'huerfano@gmail.com'
+
+    def test_sent_proposal_cannot_relink_to_profile_without_email(
+        self, admin_client, real_client_with_proposal,
+    ):
+        proposal = real_client_with_proposal.proposals.get()
+        proposal.status = BusinessProposal.Status.SENT
+        proposal.save(update_fields=['status'])
+        replacement = proposal_client_service.get_or_create_client_for_proposal(
+            name='Contacto temporal',
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_id': replacement.pk},
+            format='json',
+        )
+
+        assert response.status_code == 400
+        assert 'client_email' in response.data
+        proposal.refresh_from_db()
+        assert proposal.client_id == real_client_with_proposal.pk
+        assert proposal.client_email == real_client_with_proposal.user.email
+
+    def test_proposal_with_linked_project_keeps_its_client(
+        self, admin_client, real_client_with_proposal, orphan_client,
+    ):
+        _, proposal = _create_nested_project_aggregates(real_client_with_proposal)
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_id': orphan_client.pk},
+            format='json',
+        )
+
+        assert response.status_code == 400
+        assert 'client_id' in response.data
+        proposal.refresh_from_db()
+        assert proposal.client_id == real_client_with_proposal.pk
+
+    def test_client_cannot_search_or_relink_a_proposal(self, api_client, real_client_with_proposal, orphan_client):
+        api_client.force_authenticate(user=real_client_with_proposal.user)
+        proposal = real_client_with_proposal.proposals.get()
+
+        search = api_client.get(reverse('search-proposal-clients'), {'q': 'Huerfano'})
+        update = api_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_id': orphan_client.pk},
+            format='json',
+        )
+
+        assert search.status_code == 403
+        assert update.status_code == 403
+        proposal.refresh_from_db()
+        assert proposal.client_id == real_client_with_proposal.pk
+
     def test_proposal_update_rejects_unknown_client_id(
         self, admin_client, real_client_with_proposal,
     ):

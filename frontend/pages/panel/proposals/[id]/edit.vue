@@ -144,6 +144,7 @@
         <ProposalGeneralTab
           :proposal="proposal"
           :form="form"
+          :selected-client="generalClientSelection"
           :next-action="nextAction"
           :has-documents-tab="hasDocumentsTab"
           :investment-payment-percentages="investmentPaymentPercentages"
@@ -156,8 +157,7 @@
           @toggle-explainer-video="toggleExplainerVideo"
           @next-action="handleNextAction"
           @open-actions="showActionsModal = true"
-          @client-selected="onClientSelected"
-          @create-inline-client="onCreateInlineClient"
+          @client-selected="onGeneralClientSelected"
           @normalize-payment-percentage="normalizeGeneralPaymentPercentage"
         />
       </div>
@@ -792,6 +792,7 @@ const pendingSyncPayload = ref(null);
 const investmentPaymentPercentages = ref([]);
 
 const savedForm = ref(null);
+const generalClientSelection = ref(null);
 const form = reactive({
   title: '',
   client_id: null,
@@ -948,8 +949,14 @@ async function confirmSendDiscountOffer() {
 const creatingNewClient = ref(false);
 
 
+function onGeneralClientSelected(client) {
+  if (proposal.value?.linked_project || proposalStore.isUpdating) return;
+  generalClientSelection.value = client?.id === proposal.value?.client?.id ? null : client;
+}
+
 function onClientSelected(client) {
   if (!client) return;
+  generalClientSelection.value = null;
   creatingNewClient.value = false;
   form.client_id = client.id;
   form.client_name = client.name || form.client_name;
@@ -960,6 +967,7 @@ function onClientSelected(client) {
 }
 
 function onCreateInlineClient(typedName) {
+  generalClientSelection.value = null;
   creatingNewClient.value = true;
   form.client_id = null;
   form.client_name = typedName || '';
@@ -1081,6 +1089,7 @@ function hydrateFormFromProposal() {
       : DEFAULT_METHOD_PHASES.map((p) => ({ ...p })),
     email_signed_by: proposal.value.email_signed_by || 'gustavo',
   });
+  generalClientSelection.value = null;
   creatingNewClient.value = false;
   savedForm.value = JSON.parse(JSON.stringify(form));
   investmentPaymentPercentages.value = [...savedPaymentPercentages.value];
@@ -1121,7 +1130,7 @@ const {
   guardedReload,
 } = useUnsavedGuard({
   flags: {
-    general: () => paymentPercentagesChanged.value || (savedForm.value && Object.keys(form).some(key => JSON.stringify(form[key]) !== JSON.stringify(savedForm.value[key]))),
+    general: () => Boolean(generalClientSelection.value) || paymentPercentagesChanged.value || (savedForm.value && Object.keys(form).some(key => JSON.stringify(form[key]) !== JSON.stringify(savedForm.value[key]))),
     sections: () => sectionsDirty.value,
     hourRate: () => hourRateDirty.value,
     emailIntro: () => emailIntroDirty.value,
@@ -1251,6 +1260,8 @@ async function handleUpdate() {
     !CLIENT_FIELDS.includes(key) && !EMAIL_FIELDS.includes(key) && JSON.stringify(form[key]) !== JSON.stringify(savedForm.value[key])
   ))));
   const payload = { ...submitted, source_hash: savedForm.value.source_hash };
+  const selectedClient = generalClientSelection.value;
+  if (selectedClient) payload.client_id = selectedClient.id;
   if (paymentPercentagesChanged.value) {
     payload.investment_payment_percentages = investmentPaymentPercentages.value.map(normalizePercent);
   }
@@ -1263,6 +1274,16 @@ async function handleUpdate() {
   const result = await proposalStore.updateProposal(proposal.value.id, payload);
   if (result.success) {
     Object.keys(submitted).forEach(key => { savedForm.value[key] = submitted[key]; });
+    if (selectedClient) {
+      const savedClient = clientFormValues();
+      // Pending contact edits belong to the previous client.
+      for (const field of CLIENT_FIELDS) {
+        form[field] = savedClient[field];
+        savedForm.value[field] = savedClient[field];
+      }
+      generalClientSelection.value = null;
+      creatingNewClient.value = false;
+    }
     form.source_hash = result.data?.proposal_source_hash;
     savedForm.value.source_hash = form.source_hash;
     notify.success({ title: 'Propuesta actualizada.' });

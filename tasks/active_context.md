@@ -5,6 +5,15 @@ Al registrar un ingreso manual de Empresa, el superusuario puede repartirlo
 ingreso líquido y conserva su atribución en el detalle, historial y exportación.
 [Flujo del panel](../docs/user-flows/admin-accounting-pocket.md).
 
+## PA-329 Y PA-330 · CLIENTE Y TEXTO EN PROPUESTAS
+
+General vincula perfiles existentes y muestra el correo registrado. La vía de
+ajustes del Panel y MCP conserva la selección del proyecto y el destino de
+comunicación vigente. Al cambiar de perfil, un borrador con cliente sin correo
+real queda sin destinatario. Enfoque e Inversión cargan la negrilla histórica
+en el editor y la conservan en vista previa y lectura. Las comprobaciones usan
+propuestas y contactos ficticios.
+
 ## X1 · PA-305 a PA-308
 
 La eliminación forzada conserva la selección mientras actualiza el impacto y

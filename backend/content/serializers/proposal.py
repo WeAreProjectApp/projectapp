@@ -518,8 +518,9 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
     Write contract:
         - ``client_id``: optional FK to an existing ``UserProfile``
           (role=client). When provided, that profile is used as-is and the
-          inline ``client_name``/``client_email``/``client_phone``/``client_company``
-          values are ignored — the snapshot is rebuilt from the profile.
+          name and phone are rebuilt from the profile. A different profile
+          replaces the email snapshot with its registered address, or with
+          an explicitly provided proposal address if the profile lacks one.
         - When ``client_id`` is omitted/null, the service is asked to
           ``get_or_create`` a profile from the inline fields. Empty email
           triggers placeholder generation.
@@ -595,21 +596,29 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         """Validate metadata without bypassing the confirmed approval workflow."""
         if attrs.get("status") == "accepted":
             raise serializers.ValidationError({"status": "Usa la revisión de aprobación para confirmar contrato y proyecto."})
-        if self.instance is not None and self.instance.deliverable_id:
-            target_client = attrs.get('client', self.instance.client)
-            if attrs.get('create_new_client') or (target_client and target_client.pk != self.instance.client_id):
-                raise serializers.ValidationError({
-                    'client_id': 'La propuesta ya tiene proyecto. Cambia su propietario mediante Cambiar cliente en Proyectos.',
-                })
-        status = attrs.get('status', getattr(self.instance, 'status', None))
-        client_email = attrs.get(
-            'client_email',
-            getattr(self.instance, 'client_email', ''),
+        target_client = attrs.get('client')
+        changes_client = (
+            self.instance is not None and target_client is not None
+            and target_client.pk != self.instance.client_id
         )
-        if status == BusinessProposal.Status.SENT and not client_email:
+        if (
+            self.instance is not None and self.instance.deliverable_id
+            and (attrs.get('create_new_client') or changes_client)
+        ):
             raise serializers.ValidationError({
-                'client_email': 'Client email is required when sending a proposal.',
+                'client_id': 'La propuesta ya tiene proyecto. Cambia su propietario mediante Cambiar cliente en Proyectos.',
             })
+        status = attrs.get('status', getattr(self.instance, 'status', None))
+        if status == BusinessProposal.Status.SENT:
+            if changes_client:
+                registered_email = '' if target_client.is_email_placeholder else target_client.user.email
+                client_email = registered_email or attrs.get('client_email', '')
+            else:
+                client_email = attrs.get('client_email', getattr(self.instance, 'client_email', ''))
+            if not client_email:
+                raise serializers.ValidationError({
+                    'client_email': 'Client email is required when sending a proposal.',
+                })
         return attrs
 
     # ------------------------------------------------------------------
@@ -665,6 +674,11 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         # If caller passed a client_id, switch the FK and skip auto-create.
         if explicit_profile is not None:
             validated_data['client'] = explicit_profile
+            if explicit_profile.pk != instance.client_id and 'client_email' not in validated_data:
+                # The omitted snapshot follows the newly selected client.
+                validated_data['client_email'] = (
+                    '' if explicit_profile.is_email_placeholder else explicit_profile.user.email
+                )
         # Otherwise: keep the current FK; the snapshot fields may still be
         # edited inline (overrides for THIS proposal only).
 

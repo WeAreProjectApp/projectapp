@@ -102,6 +102,17 @@ ficticias lo sustituyen.
 
 Verificar `mcp_inventory --check`, paridad de esquemas, 13 herramientas en Integridad (10 de negocio + 3 de control), permisos administrativos, confirmación de aplicar/deshacer/revisar y ausencia de integridad en nuevas credenciales de Proyectos. Los accesos legacy/pre_split deben seguir operando con aviso; migrar conserva actor, permisos y vencimiento. Tras deploy: activar destino, configurar consumidores sin exponer sus credenciales, comprobar una revisión real de lectura y el barrido de Bogotá. Nada de esto se acredita por tests locales. Contrato completo en `DATA_INTEGRITY.md`.
 
+## PA-329 — vincular cliente desde los ajustes de Propuestas
+
+Usa `search_clients` para localizar un perfil y `get_proposal` para leer
+`client.email` (correo registrado) y `client_email` (destinatario guardado).
+`update_proposal_settings` acepta `client_id` y aplica la validación del Panel.
+En un borrador, vincular un perfil sin correo real con sólo `client_id` deja
+vacío el destinatario anterior. Una propuesta enviada requiere dirección válida
+según el contrato de envío. Una propuesta con proyecto conserva el cliente de
+ese vínculo. El PATCH de General envía sólo la identidad del perfil para
+vincularlo, sin propagar cambios al perfil.
+
 ## PA-270 — edición de porcentajes de pago en Propuestas
 
 Comercial 6.8.0 y Propuestas 6.4.0 exponen el campo opcional
