@@ -1,5 +1,6 @@
 import {
   cardDebtSeries,
+  cardSnapshotHistorySeries,
   monthlySeries,
   shortMonthLabels,
   sliceMonthly,
@@ -74,5 +75,34 @@ describe('cardDebtSeries', () => {
     expect(series.map((s) => s.name)).toEqual(['T.C 0064', 'T.C 0655']);
     expect(series[0].data).toHaveLength(1);
     expect(series[0].data[0].x).toBe('2026-06-17');
+  });
+});
+
+describe('cardSnapshotHistorySeries', () => {
+  const snapshots = [
+    { id: 10, snapshot_date: '2026-07-01', created_at: '2026-07-01T16:00:00Z', available_amount: '10.10', debt_amount: '89.90' },
+    { id: 8, snapshot_date: '2026-06-24', created_at: '2026-06-24T16:00:00Z', available_amount: '0.00', debt_amount: '100.00' },
+    { id: 9, snapshot_date: '2026-07-01', created_at: '2026-07-01T08:00:00Z', available_amount: '30.25', debt_amount: '69.75' },
+  ];
+
+  it('plots each historical amount in the corresponding series', () => {
+    const [available, debt] = cardSnapshotHistorySeries(snapshots);
+
+    expect(available.name).toBe('Disponible');
+    expect(available.data.map(({ y }) => y)).toEqual([0, 30.25, 10.1]);
+    expect(debt.name).toBe('Deuda');
+    expect(debt.data.map(({ y }) => y)).toEqual([100, 69.75, 89.9]);
+  });
+
+  it('preserves distinct records captured on the same calendar date', () => {
+    const [available, debt] = cardSnapshotHistorySeries(snapshots);
+    const keys = [
+      { snapshotId: 8, x: Date.UTC(2026, 5, 24) },
+      { snapshotId: 9, x: Date.UTC(2026, 6, 1) },
+      { snapshotId: 10, x: Date.UTC(2026, 6, 1) },
+    ];
+
+    expect(available.data.map(({ snapshotId, x }) => ({ snapshotId, x }))).toEqual(keys);
+    expect(debt.data.map(({ snapshotId, x }) => ({ snapshotId, x }))).toEqual(keys);
   });
 });

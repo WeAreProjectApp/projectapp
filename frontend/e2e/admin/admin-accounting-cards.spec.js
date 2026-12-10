@@ -141,6 +141,74 @@ test.describe('Admin Accounting Cards', () => {
     await expect(page.getByTestId('cards-total-debt')).toContainText('5.150.954');
   });
 
+
+  test('plots records from every page of the selected card history', {
+    tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    const rows = Array.from({ length: 17 }, (_, index) => snapshotRow({
+      id: index + 1,
+      snapshot_date: new Date(Date.UTC(2026, 0, 1 + index * 7)).toISOString().slice(0, 10),
+      available_amount: String(1234 + index * 40),
+      debt_amount: String(5678 - index * 40),
+    }));
+    await mockApi(page, buildHandler({ rows: [...rows].reverse(), calls: [] }));
+    await gotoCards(page);
+
+    const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
+    const tooltip = chart.locator('.apexcharts-tooltip.apexcharts-active');
+    await expect(chart.getByText('Disponible', { exact: true })).toBeVisible();
+    await expect(chart.getByText('Deuda', { exact: true })).toBeVisible();
+    await expect(chart.locator('.apexcharts-marker[index="0"]')).toHaveCount(rows.length);
+    await expect(chart.locator('.apexcharts-marker[index="1"]')).toHaveCount(rows.length);
+    await expect(page.getByTestId('accounting-row-1')).toHaveCount(0);
+
+    await chart.locator('.apexcharts-marker[index="0"][rel="0"]').hover();
+    await expect(tooltip).toContainText('$1.234 COP');
+    await expect(tooltip).toContainText('Jue, 1 ene 2026');
+    await chart.locator('.apexcharts-marker[index="1"][rel="0"]').hover();
+    await expect(tooltip).toContainText('$5.678 COP');
+
+    await page.getByRole('button', { name: 'Página siguiente' }).click();
+    await expect(page.getByTestId('accounting-row-1')).toContainText('1.234');
+    await expect(page.getByTestId('accounting-row-1')).toContainText('5.678');
+  });
+
+  test('uses the existing card filter to choose one history', {
+    tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await mockApi(page, buildHandler({
+      rows: [snapshotRow(), snapshotRow({ id: 2, card_name: 'T.C 0655' })],
+      calls: [],
+      catalog: [...DEFAULT_CATALOG, { ...DEFAULT_CATALOG[0], id: 2, name: 'T.C 0655' }],
+    }));
+    await gotoCards(page);
+
+    const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
+    await expect(chart).toHaveCount(0);
+    await page.getByRole('button', { name: 'Elegir tarjeta' }).click();
+    await page.getByTestId('accounting-filter-panel').getByRole('button', { name: /^Tarjeta/ }).click();
+    await page.getByRole('checkbox', { name: 'T.C 0064' }).uncheck();
+
+    await expect(chart).toContainText('T.C 0655 · COP');
+    await expect(chart.locator('.apexcharts-canvas')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  });
+
+  test('uses the table empty state when a filter removes every chart point', {
+    tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    await mockApi(page, buildHandler({ rows: [snapshotRow()], calls: [] }));
+    await gotoCards(page);
+    const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
+    await expect(chart).toBeVisible();
+
+    await page.getByTestId('cards-search-input').fill('sin coincidencias');
+
+    await expect(page.getByText('Sin resultados con esos filtros')).toBeVisible();
+    await expect(chart).toHaveCount(0);
+  });
+
   test('card filter options combine the catalog and historical names', {
     tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
