@@ -121,11 +121,11 @@ test.describe('Admin Proposal Contract Download', () => {
 });
 
 
-async function prepareDownloads(page, pdfHandler) {
+async function prepareDownloads(page, pdfHandler, proposal = proposalWithContract) {
   await mockApi(page, async ({ apiPath, route }) => {
     if (apiPath === 'auth/check/') return authCheck;
     if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(proposalWithContract) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(proposal) };
     }
     return pdfHandler?.({ apiPath, route }) || null;
   });
@@ -155,15 +155,30 @@ test.describe('Panel downloads stay on the current screen', () => {
     test(`downloads ${endpoint} without a popup`, {
       tag: ['@outcome:success', ...ADMIN_PROPOSAL_CONTRACT_DOWNLOAD, '@role:admin'],
     }, async ({ page, context }) => {
-      await prepareDownloads(page, ({ apiPath }) => apiPath === `proposals/${PROPOSAL_ID}/${endpoint}` ? pdfResult : null);
+      const downloadPath = `proposals/${PROPOSAL_ID}/${endpoint}`;
+      const proposal = endpoint.startsWith('formalization/')
+        ? { ...proposalWithoutContract, status: 'sent', contract_modality: 'single' }
+        : proposalWithContract;
+      let requests = 0;
+      await prepareDownloads(page, ({ apiPath }) => {
+        if (apiPath !== downloadPath) return null;
+        requests += 1;
+        return pdfResult;
+      }, proposal);
       const before = page.url();
       const pages = context.pages().length;
+      const files = [];
+      page.on('download', (file) => files.push(file));
+      const responsePromise = page.waitForResponse((response) => response.url().endsWith(`/api/${downloadPath}`));
       const downloadPromise = page.waitForEvent('download');
 
-      await page.locator(`a[href="/api/proposals/${PROPOSAL_ID}/${endpoint}"]`).click();
-      const download = await downloadPromise;
+      await page.locator(`a[href="/api/${downloadPath}"]`).click();
+      const [download, response] = await Promise.all([downloadPromise, responsePromise]);
 
+      expect(response.status()).toBe(200);
       expect(await downloadedBytes(download)).toEqual(PDF_BYTES);
+      expect(requests).toBe(1);
+      expect(files).toHaveLength(1);
       expect(download.suggestedFilename()).toBe('contrato español.pdf');
       expect(context.pages()).toHaveLength(pages);
       expect(page.url()).toBe(before);

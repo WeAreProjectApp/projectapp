@@ -37,12 +37,19 @@ for (const [mode, prefix] of [['detailed', 'Propuesta_Comercial'], ['technical',
     tag: [...PROPOSAL_DOWNLOAD_PDF, '@role:guest', '@outcome:success'],
   }, async ({ page }) => {
     await openProposal(page, mode);
+    const files = [];
+    page.on('download', (file) => files.push(file));
+    const responsePromise = page.waitForResponse((response) => (
+      new URL(response.url()).pathname === `/api/proposals/${UUID}/pdf/`
+    ));
     const filePromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Descargar PDF', exact: true }).click();
-    const file = await filePromise;
+    const [file, response] = await Promise.all([filePromise, responsePromise]);
 
+    expect(response.status()).toBe(200);
     expect(file.suggestedFilename()).toContain(prefix);
     expect(await readFile(await file.path(), 'utf8')).toBe(pdfBytes);
+    expect(files).toHaveLength(1);
   });
 
   test(`explains why an expired ${mode} PDF is unavailable`, {
