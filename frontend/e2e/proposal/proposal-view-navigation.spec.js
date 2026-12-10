@@ -7,6 +7,7 @@
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
+import { VIEWPORTS } from '../helpers/viewports.js';
 import { PROPOSAL_VIEW_NAVIGATION } from '../helpers/flow-tags.js';
 
 const MOCK_UUID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -63,10 +64,10 @@ const mockProposalMultiSection = {
   requirement_groups: [],
 };
 
-function buildMockHandler() {
+function buildMockHandler(proposal = mockProposalMultiSection) {
   return async ({ apiPath }) => {
     if (apiPath === `proposals/${MOCK_UUID}/`) {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockProposalMultiSection) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(proposal) };
     }
     return null;
   };
@@ -82,6 +83,83 @@ test.describe('Proposal View Navigation', () => {
     await page.addInitScript((_uuid) => {
       localStorage.setItem('proposal_onboarding_seen', 'true');
     }, MOCK_UUID);
+  });
+
+  test('reserves space for proposal navigation across viewport sizes', {
+    tag: [...PROPOSAL_VIEW_NAVIGATION, '@role:guest'],
+  }, async ({ page }) => {
+    const cardText = 'Cada tarjeta describe qué puede hacer el equipo con la propuesta durante la conversión.';
+    const strategy = {
+      id: 54,
+      section_type: 'conversion_strategy',
+      title: 'Enfoque propuesto',
+      order: 1,
+      is_enabled: true,
+      content_json: {
+        title: 'Enfoque propuesto',
+        intro: cardText,
+        steps: Array.from({ length: 14 }, (_, index) => ({
+          title: `Estrategia ${index + 1}`,
+          bullets: [cardText, cardText],
+        })),
+      },
+    };
+    await page.setViewportSize(VIEWPORTS.compact);
+    await mockApi(page, buildMockHandler({
+      ...mockProposalMultiSection,
+      sections: [mockProposalMultiSection.sections[0], strategy],
+    }));
+    await openProposal(page);
+
+    const previous = page.getByTestId('nav-prev');
+    const next = page.getByTestId('nav-next');
+    const viewport = page.getByTestId('proposal-reading-viewport');
+    await expect(previous).toHaveCount(0);
+    await expect(next).toHaveAccessibleName('Siguiente');
+    await next.click();
+    await expect(page.getByRole('heading', { name: 'Enfoque propuesto', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Descargar PDF', exact: true }).click({ trial: true });
+    await page.getByTestId('share-proposal-btn').click({ trial: true });
+    await viewport.hover();
+    await page.mouse.wheel(0, 360);
+    await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+    await previous.focus();
+
+    const sizes = [
+      [VIEWPORTS.compact, 'bottom'],
+      [{ width: 620, height: 899 }, 'bottom'],
+      [{ width: 767, height: 899 }, 'bottom'],
+      [{ width: 768, height: 899 }, 'bottom'],
+      [VIEWPORTS.portrait, 'bottom'],
+      [VIEWPORTS.landscape, 'bottom'],
+      [{ width: 1279, height: 899 }, 'bottom'],
+      [{ width: 1280, height: 899 }, 'side'],
+      [VIEWPORTS.desktop, 'side'],
+      [VIEWPORTS.wide, 'side'],
+    ];
+    for (const [size, expectedPlacement] of sizes) {
+      await page.setViewportSize(size);
+      const region = await viewport.boundingBox();
+      const left = await previous.boundingBox();
+      const right = await next.boundingBox();
+      const placements = {
+        bottom: Math.min(left.y, right.y) >= region.y + region.height,
+        side: left.x + left.width <= region.x && right.x >= region.x + region.width,
+      };
+      expect(placements[expectedPlacement], `viewport ${size.width}px`).toBe(true);
+      expect(Math.min(left.width, left.height, right.width, right.height)).toBeGreaterThanOrEqual(44);
+      expect(left.x).toBeGreaterThanOrEqual(0);
+      expect(right.x + right.width).toBeLessThanOrEqual(size.width);
+      await expect(previous).toBeFocused();
+    }
+
+    await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+    await page.getByRole('button', { name: 'Descargar PDF', exact: true }).click({ trial: true });
+    await page.getByTestId('share-proposal-btn').click({ trial: true });
+    await previous.press('ArrowRight');
+    await expect(next).toHaveCount(0);
+    await expect(previous).toBeFocused();
+    await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0);
   });
 
   test('clicking ProposalIndex toggle opens the index panel', {

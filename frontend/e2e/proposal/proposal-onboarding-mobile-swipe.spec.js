@@ -61,7 +61,9 @@ test.describe('Proposal Onboarding Mobile Swipe', () => {
     await expect(page.getByRole('heading', { name: 'Modo claro y oscuro' })).toBeVisible({ timeout: 15000 });
 
     // "Siguiente" button should be visible
-    await expect(page.getByRole('button', { name: /Siguiente/i })).toBeVisible();
+    const nextStep = page.getByTestId('onboarding-next-btn');
+    await expect(nextStep).toBeVisible();
+    await expect(nextStep).toHaveAccessibleName('Siguiente');
   });
 
   test('tapping "Siguiente" advances to next onboarding step', {
@@ -75,7 +77,7 @@ test.describe('Proposal Onboarding Mobile Swipe', () => {
     await expect(page.getByRole('heading', { name: 'Modo claro y oscuro' })).toBeVisible({ timeout: 15000 });
 
     // Click "Siguiente" to advance
-    await page.getByRole('button', { name: /Siguiente/i }).click();
+    await page.getByTestId('onboarding-next-btn').click();
 
     // Second step should show index section text
     await expect(page.getByText(/Índice de secciones/i)).toBeVisible({ timeout: 3000 });

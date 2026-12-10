@@ -159,6 +159,7 @@
 
         <!-- Functional requirements onboarding (click cards tutorial) -->
         <RequirementsOnboarding
+          :scroll-container="readingViewport"
           v-if="!isDocumentView"
           ref="requirementsOnboardingRef"
           :language="pLang"
@@ -287,36 +288,48 @@
         </Transition>
       </Teleport>
 
-      <!-- Side navigation arrows (fixed, outside transition) -->
-      <SectionNavButtons
-        :prevTitle="prevPanelTitle"
-        :nextTitle="nextPanelTitle"
-        :isFirst="currentIndex === 0"
-        :isLast="currentIndex === totalSections - 1"
-        :hideLeft="indexOpen"
-        :blinkNext="navBlinkNext"
-        :blinkPrev="navBlinkPrev"
-        @prev="goPrev"
-        @next="goNext"
-      />
+      <div class="proposal-reader">
+        <div class="proposal-reader-layout">
+          <div
+            ref="readingViewport"
+            class="proposal-reading-viewport"
+            data-testid="proposal-reading-viewport"
+            role="region"
+            :aria-label="pLang === 'es' ? 'Contenido de la propuesta' : 'Proposal content'"
+            tabindex="0"
+          >
+            <Transition :name="transitionName" mode="out-in">
+              <div v-if="currentPanel" :key="currentPanel.id" class="panel-container" :data-section-type="currentPanel.section_type">
+                <RawContentSection
+                  v-if="isPastePanel(currentPanel)"
+                  :title="getPastePanelTitle(currentPanel)"
+                  :index="paddedDisplayIndex"
+                  :rawText="getPastePanelRawText(currentPanel)"
+                />
+                <component
+                  v-else
+                  :is="sectionComponentMap[currentPanel.section_type]"
+                  v-bind="getSectionProps(currentPanel, currentIndex)"
+                  v-on="getSectionListeners(currentPanel)"
+                />
+              </div>
+            </Transition>
+          </div>
 
-      <!-- Single-panel view with transition -->
-      <Transition :name="transitionName" mode="out-in">
-        <div v-if="currentPanel" :key="currentPanel.id" class="panel-container" :data-section-type="currentPanel.section_type">
-          <RawContentSection
-            v-if="isPastePanel(currentPanel)"
-            :title="getPastePanelTitle(currentPanel)"
-            :index="paddedDisplayIndex"
-            :rawText="getPastePanelRawText(currentPanel)"
-          />
-          <component
-            v-else
-            :is="sectionComponentMap[currentPanel.section_type]"
-            v-bind="getSectionProps(currentPanel, currentIndex)"
-            v-on="getSectionListeners(currentPanel)"
+          <SectionNavButtons
+            :prevTitle="prevPanelTitle"
+            :nextTitle="nextPanelTitle"
+            :isFirst="currentIndex === 0"
+            :isLast="currentIndex === totalSections - 1"
+            :hideLeft="indexOpen"
+            :blinkNext="navBlinkNext"
+            :blinkPrev="navBlinkPrev"
+            :language="pLang"
+            @prev="goPrev"
+            @next="goNext"
           />
         </div>
-      </Transition>
+      </div>
     </template>
     </div>
   </div>
@@ -649,6 +662,7 @@ const totalSections = computed(() => displayPanels.value.length);
 const showContent = ref(false);
 const loadError = ref(null);
 const proposalContainer = ref(null);
+const readingViewport = ref(null);
 const currentIndex = ref(0);
 const visitedPanelIds = ref(new Set());
 const transitionName = ref('slide-left');
@@ -1135,12 +1149,27 @@ function triggerNavBlink() {
   }, 100);
 }
 
+function scrollToProposalStart() {
+  const scroller = readingViewport.value || window;
+  scroller.scrollTo({ top: 0, behavior: 'auto' });
+}
+
 function navigateTo(index) {
   if (index < 0 || index >= totalSections.value) return;
+  const focus = document.activeElement;
+  const navigation = focus?.closest('.proposal-section-navigation');
   transitionName.value = index > currentIndex.value ? 'slide-left' : 'slide-right';
   currentIndex.value = index;
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  scrollToProposalStart();
   triggerNavBlink();
+
+  if (navigation) {
+    nextTick(() => {
+      if (focus.isConnected) return;
+      const nextFocus = navigation.querySelector('button') || readingViewport.value;
+      nextFocus?.focus({ preventScroll: true });
+    });
+  }
 }
 
 function handleNavigate(index) {
@@ -1210,7 +1239,7 @@ function switchMode(overlayMode, newViewMode, { scrollToTop = false, beforeSwitc
     if (beforeSwitch) beforeSwitch();
     viewMode.value = newViewMode;
     currentIndex.value = 0;
-    if (scrollToTop) window.scrollTo({ top: 0, behavior: 'auto' });
+    if (scrollToTop) scrollToProposalStart();
     switchOverlayVisible.value = false;
     if (startOnboarding && !welcomeBack.value) nextTick(() => onboardingRef.value?.start());
   }, OVERLAY_TRANSITION_MS);
@@ -1328,9 +1357,78 @@ onBeforeUnmount(() => {
   animation: fadeIn 0.8s ease-in forwards;
 }
 
+.proposal-reader {
+  container: proposal-reader / inline-size;
+}
+
+.proposal-reader-layout {
+  --proposal-navigation-side: 5.5rem;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  block-size: 100vh;
+  block-size: 100dvh;
+}
+
+.proposal-reading-viewport {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+}
+
+.proposal-reading-viewport:focus-visible {
+  outline: 2px solid rgb(var(--color-focus-ring-rgb));
+  outline-offset: -2px;
+}
+
+.proposal-reader-layout :deep(.proposal-section-navigation) {
+  grid-area: 2 / 1;
+  background: rgb(var(--color-surface-rgb));
+  border-block-start: 1px solid var(--color-border);
+}
+
+@container proposal-reader (min-width: 80rem) {
+  .proposal-reader-layout {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .proposal-reader-layout:has(.proposal-section-navigation) .proposal-reading-viewport {
+    margin-inline: var(--proposal-navigation-side);
+  }
+
+  .proposal-reader-layout :deep(.proposal-section-navigation) {
+    grid-area: 1 / 1;
+    grid-template-columns: var(--proposal-navigation-side) minmax(0, 1fr) var(--proposal-navigation-side);
+    align-self: center;
+    justify-items: center;
+    gap: 0;
+    background: transparent;
+    border: 0;
+    pointer-events: none;
+    z-index: 40;
+  }
+
+  .proposal-reader-layout :deep(.nav-side) {
+    padding-inline: 0.25rem;
+  }
+
+  .proposal-reader-layout :deep(.nav-side svg) {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  .proposal-reader-layout :deep(.nav-side--right) {
+    grid-column: 3;
+  }
+
+  .proposal-reader-layout :deep(.nav-label) {
+    display: inline;
+  }
+}
+
 .panel-container {
   width: 100%;
-  min-height: 100vh;
+  min-height: 100%;
 }
 
 .panel-container :deep(section:not(.greeting-section)) {
@@ -1544,17 +1642,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.65), 0 0 24px rgba(16, 185, 129, 0.15) !important;
 }
 
-
-/* Nav buttons (SectionNavButtons uses scoped CSS with inline rgba) */
-[data-theme="dark"] :deep(.nav-side) {
-  background: rgba(15, 43, 38, 0.92) !important;
-  color: #a0b8b2 !important;
-  border-color: rgba(16, 185, 129, 0.3) !important;
-}
-[data-theme="dark"] :deep(.nav-side:hover) {
-  background: rgba(15, 43, 38, 1) !important;
-  color: #6ee7b7 !important;
-}
 
 /* Index panel in dark */
 [data-theme="dark"] :deep(.index-panel) {
