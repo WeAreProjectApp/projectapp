@@ -63,6 +63,16 @@ describe('SectionNavButtons', () => {
     expect(wrapper.emitted('next')).toHaveLength(1);
   });
 
+  it.each([
+    ['es', 'Anterior', 'Siguiente'],
+    ['en', 'Previous', 'Next'],
+  ])('names compact navigation buttons in %s', (language, previous, next) => {
+    const wrapper = mountNav({ language });
+
+    expect(wrapper.get('[data-testid="nav-prev"]').attributes('aria-label')).toBe(previous);
+    expect(wrapper.get('[data-testid="nav-next"]').attributes('aria-label')).toBe(next);
+  });
+
   it('applies nav-blink class to the previous button when blinkPrev is true', () => {
     const wrapper = mountNav({ blinkPrev: true });
 
