@@ -330,9 +330,12 @@ function handleApplyImportJson() {
         await refreshExportJson();
       } else {
         const errors = result.errors;
+        const discovery = errors?.sections?.requirementsDiscovery;
         notify.error({
           title: 'Error al aplicar el JSON.',
-          detail: errors
+          detail: discovery || result.code === 'stale_requirements_discovery'
+            ? result.message
+            : errors
             ? (typeof errors === 'object'
               ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
               : String(errors))

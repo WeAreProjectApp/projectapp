@@ -6,22 +6,26 @@ import re
 import secrets
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import ChangeRequest, Project, UserProfile
+from content import fake_qa_login
 from content.fake_data import SeedContext
+from content.fake_qa_copy import write_private_json
 from content.fake_qa_profiles import (
-    LIMITED_CLIENT, STAFF_ACTOR, SUPERUSER, profile_actors, profile_baseline, seed_profile,
+    LIMITED_CLIENT, PENDING_CLIENT, STAFF_ACTOR, SUPERUSER, profile_actors, profile_baseline, seed_profile,
 )
 from content.management.commands import prepare_fake_qa
 from content.models import Document
@@ -107,6 +111,160 @@ def b04(db, tmp_path, monkeypatch):
 
     manifest = prepare()
     return manifest, tmp_path, prepare
+
+
+@pytest.fixture
+def role_recipe(b04, monkeypatch):
+    """Keep the real B04 actors and scope while standing in for the pinned Git checkout."""
+    manifest, root, _ = b04
+    monkeypatch.setattr(fake_qa_login, 'settings', SimpleNamespace(
+        SETTINGS_MODULE=fake_qa_login.SETTINGS_MODULE, FAKE_DATA_ROOT=root,
+    ))
+    monkeypatch.setattr(fake_qa_login, 'configured_copy', lambda *args, **kwargs: (root, manifest['copy']))
+
+    def run(action='issue', **options):
+        baseline = manifest['baseline']
+        defaults = {
+            'expected_sha': TEST_SHA, 'case': 'b04-role-login',
+            'actor': baseline['actors'][1]['key'], 'origin': 'http://127.0.0.1:4171',
+            'route': '/es-co' + baseline['route'],
+        }
+        return json.loads(call_command('qa_login_fixture', action, **(defaults | options), stdout=StringIO()))
+
+    return manifest, root, run
+
+
+@pytest.mark.parametrize(('actor_index', 'can_evaluate'), [(0, True), (1, False)])
+def test_role_recipe_resolves_real_project_scope_and_permissions(role_recipe, actor_index, can_evaluate):
+    manifest, root, run = role_recipe
+    baseline = manifest['baseline']
+    actor = baseline['actors'][actor_index]
+    project = baseline['project']
+
+    issued = run(actor=actor['key'])
+
+    assert issued['actor'] == {'key': actor['key'], 'id': actor['id'], 'role': actor['role']}
+    assert issued['scope'] == {
+        'project_id': project['id'], 'client_user_id': project['client_user_id'],
+        'client_profile_id': project['client_profile_id'],
+        'workspace_id': Project.objects.get(pk=project['id']).delivery_workspace.pk,
+    }
+    assert issued['permissions']['evaluate_requests'] == can_evaluate
+    assert run('resolve', actor=actor['key']) == issued
+    assert (root / 'private' / 'role-login-b04-role-login.json').stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    ('mode', 'route'), [('login', '/es-co/platform/login'), ('recover', '/es-co/platform/forgot-password')],
+)
+def test_role_recipe_returns_a_client_precondition_without_a_project(role_recipe, mode, route):
+    manifest, _, run = role_recipe
+    project = manifest['baseline']['project']
+
+    issued = run(mode=mode, route=route)
+
+    assert issued['mode'] == mode
+    assert issued['route'] == route
+    assert issued['scope'] == {
+        'client_user_id': project['client_user_id'], 'client_profile_id': project['client_profile_id'],
+    }
+    assert run('resolve', mode=mode, route=route) == issued
+
+
+def test_role_recipe_registration_requires_the_pending_client(role_recipe):
+    _, _, run = role_recipe
+    pending = get_user_model().objects.create_user(username=PENDING_CLIENT, email=PENDING_CLIENT)
+    profile = UserProfile.objects.create(
+        user=pending, role='client', is_onboarded=False, email_verified=False,
+    )
+    options = {'mode': 'register', 'route': '/es-co/platform/login'}
+
+    with pytest.raises(CommandError, match='cliente pendiente del catálogo'):
+        run(**options)
+
+    issued = run(actor=PENDING_CLIENT, **options)
+    assert issued['actor']['id'] == pending.pk
+    assert issued['scope'] == {'client_user_id': pending.pk, 'client_profile_id': profile.pk}
+
+    UserProfile.objects.filter(pk=profile.pk).update(email_verified=True)
+    with pytest.raises(CommandError, match='ya no está pendiente'):
+        run('resolve', actor=PENDING_CLIENT, **options)
+
+
+@pytest.mark.parametrize(('option', 'value', 'message'), [
+    ('case', '../outside', 'clave de caso'),
+    ('ttl', 1201, 'vigencia debe estar'),
+    ('origin', 'https://example.test:4171', 'origen HTTP local'),
+    ('origin', 'http://127.0.0.1:65536', 'puerto del origen'),
+    ('route', '//example.test/platform/projects', 'ruta interna'),
+    ('route', '/es-co/platform/../panel', 'ruta interna'),
+    ('route', '/es-co/content', 'ruta interna'),
+    ('route', '/es-co/platform/login', 'precondición'),
+    ('mode', 'login', 'no corresponde a la precondición'),
+    ('actor', 'qa-elsewhere@example.test', 'actor no pertenece'),
+    ('project_id', -1, 'proyecto solicitado no coincide'),
+    ('workspace_id', -1, 'workspace no pertenece'),
+])
+def test_role_recipe_rejects_invalid_scope(role_recipe, option, value, message):
+    _, root, run = role_recipe
+
+    with pytest.raises(CommandError, match=message):
+        run(**{option: value})
+
+    assert not tuple((root / 'private').glob('role-login-*.json'))
+
+
+def test_role_recipe_cannot_reassign_a_reference_or_replace_it_in_place(role_recipe):
+    manifest, _, run = role_recipe
+    issued = run()
+
+    with pytest.raises(CommandError, match='ya tiene una referencia'):
+        run()
+    with pytest.raises(CommandError, match='otro contexto o actor'):
+        run('resolve', actor=manifest['baseline']['actors'][0]['key'])
+
+    assert run('resolve') == issued
+
+
+def test_role_recipe_revalidates_the_actor_revision(role_recipe):
+    manifest, _, run = role_recipe
+    run()
+    actor = get_user_model().objects.get(pk=manifest['baseline']['actors'][1]['id'])
+    actor.set_password('fixture-rotated-local-password')
+    actor.save(update_fields=['password'])
+
+    with pytest.raises(CommandError, match='otro contexto o actor'):
+        run('resolve')
+
+
+def test_role_recipe_rejects_an_expired_reference(role_recipe, monkeypatch):
+    _, _, run = role_recipe
+    now = timezone.now()
+    monkeypatch.setattr(fake_qa_login.timezone, 'now', lambda: now)
+    run(ttl=1)
+    monkeypatch.setattr(fake_qa_login.timezone, 'now', lambda: now + timedelta(seconds=1))
+
+    with pytest.raises(CommandError, match='venció'):
+        run('resolve')
+
+
+def test_role_context_probe_returns_only_the_identity_of_its_prepared_copy(role_recipe, settings, client):
+    manifest, root, run = role_recipe
+    settings.ROOT_URLCONF = 'projectapp.urls_fake_data'
+    issued = run()
+
+    endpoint = '/api/qa-role-context/'
+    response = client.get(endpoint)
+
+    assert response.status_code == 200
+    assert response.json() == issued['copy']
+    assert 'no-store' in response['Cache-Control']
+    assert client.post(endpoint).status_code == 405
+
+    write_private_json(root / 'qa-manifest.json', manifest | {'copy': {'source': 'another-copy'}})
+    assert client.get(endpoint).status_code == 404
+    with pytest.raises(CommandError, match='otra copia o revisión'):
+        run('resolve')
 
 
 def _login(actor, root, profile='b04'):

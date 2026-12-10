@@ -29,6 +29,7 @@ from content.services.uploaded_pdf_service import pdf_metadata
 
 
 LIMITED_CLIENT = 'qa-limited@example.test'
+PENDING_CLIENT = 'qa-pending@example.test'
 STAFF_ACTOR = 'qa-staff@example.test'
 SUPERUSER = 'qa-superuser@example.test'
 PROFILE_ACTORS = {

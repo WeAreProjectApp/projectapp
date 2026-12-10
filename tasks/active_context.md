@@ -1,3 +1,10 @@
+## ProjectApp · Fixture de ingreso por rol para DEV QA
+
+La receta versionada usa los actores de `prepare_fake_qa`. Cada hijo fija la
+copia, permisos, origen y ruta, con una referencia privada de vigencia
+limitada. Los guiones de acceso reciben la precondición y ejecutan su propio
+flujo. Cobertura en copias ficticias B04 y SU. [Receta de QA](../docs/FAKE_DATA_COVERAGE.md#fixture-base-de-inicio-de-sesión-por-rol)
+
 ## ProjectApp · Ingresos de socios en Bolsillo
 
 Al registrar un ingreso manual de Empresa, el superusuario puede repartirlo

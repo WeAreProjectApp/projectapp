@@ -247,6 +247,9 @@ class ProposalDetailSerializer(EditorialModelSerializer):
         data = super().to_representation(instance)
         if self.context.get('is_admin', False):
             from content.services.proposal_approval_service import source_hash
+            from content.services import proposal_requirements_discovery as discovery
+
+            data['requirements_discovery_available'] = discovery.available(instance)
             data['proposal_source_hash'] = source_hash(instance)
             package = instance.approval_packages.order_by('-number').first()
             data['approval_package_number'] = package.number if package else None
@@ -886,7 +889,14 @@ class ProposalFromJSONSerializer(serializers.Serializer):
 
     def validate_sections(self, value):
         from content.services.editorial_format import validate_nested_formats
-        validate_nested_formats(value)
+        from content.services import proposal_requirements_discovery as discovery
+
+        if discovery.JSON_KEY in value:
+            try:
+                discovery.validate_block(value[discovery.JSON_KEY])
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({discovery.JSON_KEY: exc.detail})
+        validate_nested_formats({key: val for key, val in value.items() if key != discovery.JSON_KEY})
         if 'general' not in value:
             raise serializers.ValidationError(
                 'The sections dict must include a "general" key with at least clientName.'

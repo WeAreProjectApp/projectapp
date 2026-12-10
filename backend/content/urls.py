@@ -25,6 +25,7 @@ from content.views.building_on_demand import (
 
 from content.views.video_resources import admin_module_video, admin_proposal_video, public_video_file
 from content.views.proposal_document_exports import contract_markdown, formalization_markdown, attachment_markdown, attachment_download
+from content.views.proposal_requirements_discovery import proposal_requirements_discovery
 from content.views import linktree_template as lt_templates
 from content.views import hosting_payments
 from django.urls import include, path
@@ -768,6 +769,7 @@ urlpatterns = [
     path('proposals/json-template/', get_proposal_json_template, name='proposal-json-template'),
     path('proposals/<int:proposal_id>/detail/', retrieve_proposal, name='retrieve-proposal'),
     path('proposals/<int:proposal_id>/export-json/', export_proposal_json, name='export-proposal-json'),
+    path('proposals/<int:proposal_id>/requirements-discovery/', proposal_requirements_discovery, name='proposal-requirements-discovery'),
     path('proposals/<int:proposal_id>/update-from-json/', update_proposal_from_json, name='update-proposal-from-json'),
     path('proposals/<int:proposal_id>/update/', update_proposal, name='update-proposal'),
     path('proposals/<int:proposal_id>/delete/', delete_proposal, name='delete-proposal'),

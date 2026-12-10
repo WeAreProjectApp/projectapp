@@ -4,11 +4,41 @@ El conector `proposals` administra las opciones del módulo de Propuestas. El
 conector agregado `commercial` reutiliza el mismo registro y las mismas reglas.
 Los contratos y correos no tienen una copia independiente de su lógica de negocio.
 
+## Levantamiento de requerimientos
+
+Usa el conector Comercial y el identificador de la propuesta. Consulta el
+documento para obtener su Markdown exacto y su revisión. Al crear, envía
+`schema_version: 1` y `markdown`. Al actualizar, añade la `revision` obtenida
+en la consulta. Un conflicto requiere volver a leer y conciliar el contenido.
+
+La exportación lleva el bloque opcional `requirementsDiscovery`. En una
+importación lo recibimos en `sections.requirementsDiscovery`. Omitirlo
+conserva el documento. La revisión propia protege el levantamiento sin
+reemplazar la huella de la propuesta usada para su aprobación.
+
+Después de una escritura efectiva, `document_review` muestra los documentos
+modificados, las revisiones de los otros dos y las referencias comerciales
+que faltan. Aplica también al importar JSON y al ejecutar una confirmación.
+
+| DOCUMENTO MODIFICADO | DOCUMENTOS QUE SE REVISAN |
+|---|---|
+| Propuesta comercial | Detalle técnico y levantamiento |
+| Detalle técnico | Propuesta comercial y levantamiento |
+| Levantamiento | Propuesta comercial y detalle técnico |
+
+Consulta las fuentes vigentes para revisar el impacto y reporta el resultado,
+incluso cuando baste la revisión. Para sincronizar, aplica sólo las escrituras
+autorizadas con sus esquemas y confirmaciones. Vuelve a leer las revisiones
+resultantes y comprueba los cambios. Las huellas y referencias son evidencia
+de la fuente examinada, mientras la revisión semántica identifica si hay
+compromisos o comportamientos incompatibles.
+
 ## Cobertura del panel
 
 | Capacidad | Herramientas principales |
 |---|---|
 | Lista, detalle, creación y duplicación | `list_proposals`, `get_proposal`, `create_proposal`, `duplicate_proposal` |
+| Levantamiento de requerimientos | `get_proposal_requirements_discovery`, `create_proposal_requirements_discovery`, `update_proposal_requirements_discovery` |
 | Importación y exportación JSON | `get_proposal_template`, `export_proposal_json`, `update_proposal`, `update_proposal_from_json` |
 | Ajustes parciales de propuesta | `update_proposal_settings` |
 | Secciones y sincronización | `create_proposal_section`, `update_proposal_section`, `delete_proposal_section`, `reorder_proposal_sections`, `preview_proposal_section_sync`, `apply_proposal_section_sync` |

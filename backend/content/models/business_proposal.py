@@ -106,6 +106,7 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
     # A one-time monetary snapshot preserves legacy discounts when module
     # surcharges are folded into the manually managed investment.
     legacy_pricing_snapshot = models.JSONField(default=dict, blank=True)
+    requirements_discovery = models.JSONField(default=dict, blank=True, editable=False)
     module_interests = models.JSONField(default=list, blank=True)
     module_interests_updated_at = models.DateTimeField(null=True, blank=True)
     currency = models.CharField(

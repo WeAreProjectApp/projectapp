@@ -39,6 +39,7 @@ from content.mcp.access_tools import ACCESS_TOOLS
 from content.mcp.hosting_control_tools import HOSTING_CONTROL_TOOLS
 from content.mcp.platform_billing_tools import PLATFORM_BILLING_TOOLS
 from content.mcp.platform_secure_link_tools import PLATFORM_SECURE_LINK_TOOLS
+from content.mcp.proposal_document_review import REVIEW_INSTRUCTIONS as PROPOSAL_REVIEW_INSTRUCTIONS
 from content.mcp.proposal_formalization_tools import PROPOSAL_FORMALIZATION_TOOLS
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
 from content.mcp.proposal_tools import PROPOSAL_TOOLS
@@ -174,7 +175,7 @@ SOURCE_CONNECTORS: dict[str, ConnectorSpec] = {
         'proposals', '5.0.0',
         (PROPOSAL_TOOLS, PROPOSAL_PARITY_TOOLS, PROPOSAL_VIDEO_TOOLS,
          PROPOSAL_FORMALIZATION_TOOLS),
-        uploads=True, confirm_sensitive=True,
+        uploads=True, confirm_sensitive=True, notes=(PROPOSAL_REVIEW_INSTRUCTIONS,),
     ),
     'linkedin-personal': ConnectorSpec(
         'linkedin-personal', '1.1.0', (LINKEDIN_TOOLS,),
@@ -259,6 +260,12 @@ for _editorial_slug in ('blog', 'documents', 'communications', 'diagnostics', 'p
         SOURCE_CONNECTORS[_editorial_slug],
         notes=(*SOURCE_CONNECTORS[_editorial_slug].notes, EDITORIAL_NOTICE),
     )
+
+
+SOURCE_CONNECTORS['commercial'] = replace(
+    SOURCE_CONNECTORS['commercial'],
+    notes=(*SOURCE_CONNECTORS['commercial'].notes, PROPOSAL_REVIEW_INSTRUCTIONS),
+)
 
 
 # Preserve pre-consolidation catalogs for existing scoped credentials.

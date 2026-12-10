@@ -599,7 +599,10 @@ def get_proposal_json_template(request):
         json_key = SECTION_TYPE_TO_KEY.get(section_type, section_type)
         template[json_key] = copy.deepcopy(section_cfg['content_json'])
 
+    from content.services import proposal_requirements_discovery as discovery
+
     template['_meta'] = {
+        'optional_documents': {discovery.JSON_KEY: discovery.template_metadata()},
         'description': 'Proposal JSON template — fill in each section and import via the panel',
         'required_fields': ['general.clientName'],
         'optional_metadata': {
@@ -937,6 +940,10 @@ def export_proposal_json(request, proposal_id):
         if json_key:
             result[json_key] = copy.deepcopy(section.content_json or {})
 
+    from content.services import proposal_requirements_discovery as discovery
+
+    if (discovery_doc := discovery.document(proposal)) is not None:
+        result[discovery.JSON_KEY] = discovery_doc
     result['_meta'] = {
         'title': proposal.title,
         'client_name': proposal.client_name,
