@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div :style="{ '--section-footer-height': footerHeight + 'px' }">
     <ConfirmModal
       v-model="confirmState.open"
       :title="confirmState.title"
@@ -97,7 +97,13 @@
             @click.stop
           >⠿</span>
           <span class="text-xs text-text-subtle font-mono w-6">{{ section.order + 1 }}</span>
-          <span class="text-sm font-medium text-text-default">{{ section.title }}</span>
+          <BaseButton
+            unstyled
+            :id="`proposal-section-toggle-${section.id}`"
+            :aria-expanded="expandedSections.has(section.id)"
+            class="text-left text-sm font-medium text-text-default"
+            @click.stop="toggleSection(section.id)"
+          >{{ section.title }}</BaseButton>
           <BaseBadge
             v-if="sectionDirty.isDirty(section.id)"
             variant="warning"
@@ -126,28 +132,65 @@
       </div>
 
       <!-- Section content editor (expanded) -->
-      <div v-if="expandedSections.has(section.id)" class="border-t border-border-muted px-3 sm:px-6 py-4 sm:py-6">
+      <div
+        v-if="expandedSections.has(section.id)"
+        class="commercial-section-editor border-t border-border-muted px-3 sm:px-6 py-4 sm:py-6"
+        :inert="savingSectionIds.has(section.id)"
+        @focusin="activateSection(section.id, $event)"
+        @pointerdown="activateSection(section.id)"
+      >
         <SectionEditor
           :section="section"
           :proposalData="proposal"
           :module-link-options="moduleLinkOptions"
           :item-link-options="itemLinkOptions"
           :all-sections="allSections"
+          :draft-refresh-count="draftRefreshCount"
           @save="saveCommercialSection"
           @syncHostingPercent="emit('sync-hosting-percent', $event)"
           @dirty-change="sectionDirty.setDirty(section.id, $event)"
-        />
+        >
+          <template #actions="{ save, preview, error }">
+            <Teleport v-if="activeSectionId === section.id && actionsTarget" :to="actionsTarget">
+              <div
+                class="flex flex-wrap items-center justify-between gap-2"
+                role="group"
+                :aria-label="`Acciones de ${section.title}`"
+                :data-section-id="section.id"
+                data-testid="proposal-section-actions"
+              >
+                <p class="min-w-0 flex-1 text-sm font-medium text-text-default break-words">{{ section.title }}</p>
+                <div class="flex flex-wrap gap-2">
+                  <BaseButton variant="primary" size="md" :loading="savingSectionIds.has(section.id)" @click="save">
+                    {{ savingSectionIds.has(section.id) ? 'Guardando...' : 'Guardar Sección' }}
+                  </BaseButton>
+                  <BaseButton variant="secondary" size="md" :disabled="savingSectionIds.has(section.id)" @click="preview">
+                    <BaseActionIcon action="view" />
+                    Previsualizar
+                  </BaseButton>
+                </div>
+              </div>
+              <p v-if="error" role="alert" tabindex="0" class="mt-2 max-h-24 overflow-auto rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-strong">{{ error }}</p>
+            </Teleport>
+          </template>
+        </SectionEditor>
       </div>
     </div>
     </template>
   </draggable>
 
-  <!-- Sticky send bar for sections tab -->
-  <div v-if="proposal.client_email" class="sticky bottom-0 mt-4 bg-surface/95 backdrop-blur-sm border border-border-muted rounded-xl shadow-lg px-5 py-3 flex items-center justify-between gap-3 z-10">
-    <div class="flex items-center gap-2 text-xs text-text-muted">
-      <a :href="'/proposal/' + proposal.uuid + '?preview=1'" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-text-brand hover:underline"><BaseActionIcon action="open-external" /> Preview</a>
-    </div>
-    <div class="flex items-center gap-3">
+  <div
+    v-show="activeSectionId !== null || proposal.client_email"
+    ref="sectionFooter"
+    class="proposal-section-footer sticky bottom-0 z-10 mt-4 rounded-xl border border-border-muted bg-surface px-3 pt-3 shadow-raised sm:px-5"
+  >
+    <div ref="actionsTarget" />
+    <div
+      v-if="proposal.client_email"
+      class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted"
+      :class="{ 'mt-2 border-t border-border-muted pt-2': activeSectionId !== null }"
+    >
+      <a :href="'/proposal/' + proposal.uuid + '?preview=1'" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-text-brand hover:underline"><BaseActionIcon action="open-external" /> Previsualizar propuesta</a>
       <BaseButton
         v-if="proposal.status === 'draft'"
         variant="primary"
@@ -172,7 +215,8 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
 import { QuestionMarkCircleIcon } from '@heroicons/vue/24/outline';
 import draggable from 'vuedraggable';
 import SectionEditor from '~/components/BusinessProposal/admin/SectionEditor.vue';
@@ -237,13 +281,47 @@ const sectionCompleteness = computed(() => {
 
 // --- Expand / collapse + dirty tracking ---
 const expandedSections = ref(new Set());
+const activeSectionId = ref(null);
+const savingSectionIds = reactive(new Set());
+const sectionFooter = ref(null);
+const actionsTarget = ref(null);
+const footerHeight = ref(0);
 const sectionDirty = useDirtyTracker();
+const draftRefreshCount = ref(0);
+
+proposalStore.$onAction(({ name, args, after }) => {
+  if (name !== 'fetchProposal' || String(args[0]) !== String(props.proposal.id)) return;
+  after((result) => {
+    if (result.success) draftRefreshCount.value += 1;
+  });
+});
+
+useResizeObserver(sectionFooter, ([entry]) => {
+  footerHeight.value = entry.target.getBoundingClientRect().height;
+});
+
+function activateSection(id, event) {
+  activeSectionId.value = id;
+  if (!event) return;
+
+  const field = event.target;
+  nextTick(() => {
+    if (document.activeElement !== field || !sectionFooter.value) return;
+    if (field.getBoundingClientRect().bottom > sectionFooter.value.getBoundingClientRect().top) {
+      field.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
 
 // The page owns the route/unload/refresh guards; it only needs the boolean.
 watch(sectionDirty.hasDirty, (dirty) => emit('dirty-state-change', dirty));
 
 async function toggleSection(id) {
   if (expandedSections.value.has(id)) {
+    if (savingSectionIds.has(id)) {
+      activateSection(id);
+      return;
+    }
     // Collapsing unmounts the editor and discards unsaved edits.
     if (sectionDirty.isDirty(id)) {
       const ok = await requestConfirm({
@@ -254,17 +332,18 @@ async function toggleSection(id) {
         cancelText: 'Seguir editando',
       });
       if (!ok) return;
-      sectionDirty.setDirty(id, false);
     }
-    expandedSections.value.delete(id);
+    collapseSection(id);
   } else {
     expandedSections.value.add(id);
+    activateSection(id);
+    expandedSections.value = new Set(expandedSections.value);
   }
-  expandedSections.value = new Set(expandedSections.value);
 }
 
 function collapseSection(id) {
   sectionDirty.setDirty(id, false);
+  if (activeSectionId.value === id) activeSectionId.value = null;
   expandedSections.value.delete(id);
   expandedSections.value = new Set(expandedSections.value);
 }
@@ -280,11 +359,24 @@ async function toggleEnabled(section) {
 // flow (accepted proposals) is unreachable here — it stays on the page's
 // technical tab.
 async function saveCommercialSection({ sectionId, payload }) {
-  const r = await proposalStore.updateSection(sectionId, payload);
-  if (r.success) {
-    collapseSection(sectionId);
-  } else {
-    notifyProposalFailure(r, 'No se pudo guardar la sección');
+  if (savingSectionIds.has(sectionId)) return;
+  savingSectionIds.add(sectionId);
+  try {
+    const result = await proposalStore.updateSection(sectionId, payload);
+    if (result.success) {
+      const focus = document.activeElement;
+      const restoreFocus = activeSectionId.value === sectionId
+        && (focus === document.body || actionsTarget.value?.contains(focus));
+      collapseSection(sectionId);
+      if (restoreFocus) {
+        await nextTick();
+        document.getElementById(`proposal-section-toggle-${sectionId}`)?.focus();
+      }
+    } else {
+      notifyProposalFailure(result, 'No se pudo guardar la sección');
+    }
+  } finally {
+    savingSectionIds.delete(sectionId);
   }
 }
 
@@ -326,6 +418,7 @@ async function handleAddSection(sectionType) {
     notify.success({ title: 'Sección agregada.' });
     if (result.data?.id) {
       expandedSections.value.add(result.data.id);
+      activateSection(result.data.id);
       expandedSections.value = new Set(expandedSections.value);
     }
   } else {
@@ -343,9 +436,7 @@ function handleDeleteSection(section) {
     onConfirm: async () => {
       const result = await proposalStore.deleteSection(section.id);
       if (result.success) {
-        sectionDirty.setDirty(section.id, false);
-        expandedSections.value.delete(section.id);
-        expandedSections.value = new Set(expandedSections.value);
+        collapseSection(section.id);
         notify.success({ title: 'Sección eliminada.' });
       } else {
         notifyProposalFailure(result, 'No se pudo eliminar la sección');
@@ -354,3 +445,13 @@ function handleDeleteSection(section) {
   });
 }
 </script>
+
+<style scoped>
+.proposal-section-footer {
+  padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.commercial-section-editor :deep(:focus) {
+  scroll-margin-block-end: calc(var(--section-footer-height) + 1rem);
+}
+</style>

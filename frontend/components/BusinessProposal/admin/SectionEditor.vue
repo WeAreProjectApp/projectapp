@@ -39,7 +39,7 @@
             : 'bg-surface text-text-muted/60 border-border-default dark:border-white/[0.08] hover:border-text-muted'"
           @click="onTogglePasteMode(true)"
         >Pegar contenido</button>
-        <BaseActionButton action="view" label="Previsualizar" @click="showPreview = true" />
+        <BaseActionButton v-if="!$slots.actions" action="view" label="Previsualizar" @click="openPreview" />
       </div>
 
       <div v-if="pasteMode" class="space-y-3">
@@ -96,26 +96,33 @@
       </div>
     </div>
 
-    <!-- Save button -->
-    <div v-if="sectionType !== 'technical_document'" class="flex flex-wrap items-center gap-3 mt-5">
-      <BaseButton variant="primary" size="md" :disabled="isSaving" @click="handleSave">
-        {{ isSaving ? 'Guardando...' : 'Guardar Sección' }}
-      </BaseButton>
-      <BaseButton variant="secondary" size="md" @click="showPreview = true">
-        <span class="flex items-center gap-1.5">
-          <BaseActionIcon action="view" />
-          Previsualizar
-        </span>
-      </BaseButton>
-    </div>
-    <p v-if="sectionType !== 'technical_document' && validationError" class="mt-2 text-sm text-danger-strong bg-danger-soft border border-danger-strong/30 rounded-lg px-4 py-2">{{ validationError }}</p>
+    <slot
+      v-if="sectionType !== 'technical_document'"
+      name="actions"
+      :save="handleSave"
+      :preview="openPreview"
+      :error="validationError"
+    >
+      <div class="flex flex-wrap items-center gap-3 mt-5">
+        <BaseButton variant="primary" size="md" :disabled="isSaving" @click="handleSave">
+          {{ isSaving ? 'Guardando...' : 'Guardar Sección' }}
+        </BaseButton>
+        <BaseButton variant="secondary" size="md" @click="openPreview">
+          <span class="flex items-center gap-1.5">
+            <BaseActionIcon action="view" />
+            Previsualizar
+          </span>
+        </BaseButton>
+      </div>
+      <p v-if="validationError" class="mt-2 text-sm text-danger-strong bg-danger-soft border border-danger-strong/30 rounded-lg px-4 py-2">{{ validationError }}</p>
+    </slot>
 
     <!-- Section preview modal -->
     <SectionPreviewModal
       :visible="showPreview"
       :section="previewSection"
       :proposalData="proposalData"
-      @close="showPreview = false"
+      @close="closePreview"
     />
 
     <!-- Sub-section preview modal -->
@@ -131,7 +138,7 @@
 
 <script setup>
 import { resolveEditorialContent, withoutEditorialPrefix } from '~/utils/editorialMetadata';
-import { reactive, ref, computed, watch } from 'vue';
+import { reactive, ref, computed, watch, nextTick } from 'vue';
 import SectionPreviewModal from '~/components/BusinessProposal/admin/SectionPreviewModal.vue';
 import TechnicalDocumentEditor from '~/components/BusinessProposal/admin/TechnicalDocumentEditor.vue';
 import { sectionFormRegistry } from '~/components/BusinessProposal/admin/section-forms/index.js';
@@ -150,6 +157,7 @@ const props = defineProps({
   itemLinkOptions: { type: Array, default: () => [] },
   /** All sections in the proposal (used by value_added_modules to discover available group ids). */
   allSections: { type: Array, default: () => [] },
+  draftRefreshCount: { type: Number, default: null },
 });
 
 const emit = defineEmits(['save', 'syncHostingPercent', 'dirty-change']);
@@ -159,6 +167,7 @@ const sectionType = computed(() => props.section.section_type);
 const sectionTitle = ref(props.section.title);
 const isSaving = ref(false);
 const showPreview = ref(false);
+let previewTrigger = null;
 const showSubPreview = ref(false);
 const subPreviewData = ref(null);
 
@@ -197,6 +206,18 @@ function onTogglePasteMode(on) {
   }
 }
 
+function openPreview(event) {
+  previewTrigger = event?.currentTarget || null;
+  showPreview.value = true;
+}
+
+function closePreview() {
+  showPreview.value = false;
+  const trigger = previewTrigger;
+  previewTrigger = null;
+  nextTick(() => trigger?.focus({ preventScroll: true }));
+}
+
 function onPreviewSub(payload) {
   subPreviewData.value = payload;
   showSubPreview.value = true;
@@ -205,7 +226,11 @@ function onPreviewSub(payload) {
 // --- Build form state from content_json ---
 const form = reactive(buildFormFromJson(resolveEditorialContent(props.section.content_json, props.section.text_formats, '/content_json'), props.section.section_type));
 
-watch(() => props.section, (s) => {
+watch([() => props.section, () => props.draftRefreshCount], ([s, refreshCount], [, previousRefreshCount]) => {
+  // Saving one section can refresh derived data for another. Only a proposal
+  // fetch, including a confirmed discard, resets an open section's draft.
+  if (refreshCount !== null && refreshCount === previousRefreshCount && isDirty.value) return;
+
   sectionTitle.value = s.title;
   Object.assign(form, buildFormFromJson(resolveEditorialContent(s.content_json, s.text_formats, '/content_json'), s.section_type));
   // A store refresh (save success, panel refresh) is the new clean state.

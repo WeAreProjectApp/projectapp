@@ -9,6 +9,7 @@ import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { selectProposalDestination } from '../helpers/proposal-navigation.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
+import { VIEWPORTS } from '../helpers/viewports.js';
 import {
   ADMIN_PROPOSAL_SECTION_EDIT_FORM,
 } from '../helpers/flow-tags.js';
@@ -86,7 +87,7 @@ const mockProposal = {
   requirement_groups: [],
 };
 
-function buildMockHandler(capturedUpdates) {
+function buildMockHandler(capturedUpdates, updateResponse) {
   return async ({ route, apiPath }) => {
     if (apiPath === 'auth/check/') {
       return {
@@ -110,6 +111,9 @@ function buildMockHandler(capturedUpdates) {
         capturedUpdates.push({ sectionId, body });
       }
       const section = mockProposal.sections.find(s => s.id === sectionId);
+      const override = await updateResponse?.(section, body);
+      if (override) return override;
+
       return {
         status: 200,
         contentType: 'application/json',
@@ -124,8 +128,8 @@ function buildMockHandler(capturedUpdates) {
  * Helper: navigate to edit page, switch to Secciones tab, expand a section,
  * and return the section editor container.
  */
-async function openSectionEditor(page, capturedUpdates, sectionType) {
-  await mockApi(page, buildMockHandler(capturedUpdates));
+async function openSectionEditor(page, capturedUpdates, sectionType, updateResponse) {
+  await mockApi(page, buildMockHandler(capturedUpdates, updateResponse));
   await page.goto(`/es-co/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
 
   // Switch to Secciones tab
@@ -150,6 +154,71 @@ test.describe('Proposal Section Edit — Form Mode', () => {
       token: 'e2e-admin-token',
       userAuth: { id: userId, role: 'admin', is_staff: true },
     });
+  });
+
+  test('keeps the section actions inside the mobile viewport while editing', {
+    tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@role:admin'],
+  }, async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.compact);
+    await openSectionEditor(page, [], 'investment');
+
+    const actions = page.getByTestId('proposal-section-actions');
+    const editor = page.getByTestId('section-editor');
+    await expect(actions).toHaveAttribute('data-section-id', '110');
+    await expect(actions.getByRole('button', { name: 'Guardar Sección' })).toBeInViewport();
+
+    await editor.getByRole('button', { name: 'Mostrar JSON crudo' }).click();
+    await expect(editor.getByRole('button', { name: 'Ocultar JSON crudo' })).toBeFocused();
+    const lastField = editor.locator('textarea[readonly]');
+    await lastField.focus();
+    await expect(lastField).toBeFocused();
+    await expect(actions.getByRole('button', { name: 'Previsualizar' })).toBeInViewport();
+    const lastBox = await lastField.boundingBox();
+    const actionBox = await actions.boundingBox();
+    expect(lastBox.y + lastBox.height).toBeLessThan(actionBox.y);
+
+    const preview = actions.getByRole('button', { name: 'Previsualizar' });
+    await preview.click();
+    const closePreview = page.getByRole('button', { name: 'Cerrar vista previa' });
+    await expect(closePreview).toBeVisible();
+    await closePreview.click();
+    await expect(preview).toBeFocused();
+  });
+
+  test('preserves the active draft when another section finishes saving', {
+    tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@role:admin'],
+  }, async ({ page }) => {
+    const updates = [];
+    let finishSave;
+    const waitingForSave = new Promise((resolve) => { finishSave = resolve; });
+    const investment = mockProposal.sections.find(s => s.id === 110);
+    await openSectionEditor(page, updates, 'greeting', async (section, body) => {
+      await waitingForSave;
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          section: { ...section, ...body },
+          investment_section: { ...investment, title: 'Inversión guardada en el servidor' },
+        }),
+      };
+    });
+
+    const actions = page.getByTestId('proposal-section-actions');
+    await actions.getByRole('button', { name: 'Guardar Sección' }).click();
+    await expect(actions.getByRole('button', { name: 'Guardando...' })).toBeDisabled();
+
+    await page.getByTestId('section-header-investment').click();
+    const title = page.getByTestId('section-editor').last().getByRole('textbox', { name: 'Título de la sección' });
+    await title.fill('Mi borrador de inversión');
+    await expect(actions).toHaveAttribute('data-section-id', '110');
+
+    finishSave();
+    await expect(page.getByTestId('section-editor')).toHaveCount(1);
+    await expect(title).toHaveValue('Mi borrador de inversión');
+    await expect(title).toBeFocused();
+    await expect(actions).toHaveAttribute('data-section-id', '110');
+    expect(updates.map(update => update.sectionId)).toEqual([101]);
   });
 
   test('loads proposal edit page with sections tab showing all 12 sections', {
@@ -180,7 +249,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await editor.getByRole('textbox', { name: 'Frase inspiracional', exact: true }).fill('Design is how it works.');
 
     // Click save
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -205,7 +274,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await fillEditorialList(editor, 'Párrafos', ['Primer párrafo.', 'Segundo párrafo.'], 0);
     await fillEditorialList(editor, 'Highlights / Incluye', ['Diseño personalizado', 'Desarrollo responsivo'], 1);
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -232,7 +301,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await fillEditorialList(editor, 'Problemas', ['Falta de web', 'Sin presencia digital'], 1);
     await editor.getByRole('textbox', { name: 'Oportunidad', exact: true }).fill('Crear plataforma de confianza.');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -249,7 +318,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await openSectionEditor(page, [], 'greeting');
 
     const editor = page.getByTestId('section-editor');
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
@@ -275,7 +344,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
     await editor.waitFor({ state: 'visible' });
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
     // The failure surfaces as a panel notification and the editor stays open.
     await expect(page.getByText('La sección no pudo guardarse.')).toBeVisible();
@@ -292,7 +361,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
 
     await editor.getByLabel('Título de la sección').fill('Custom Greeting Title');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -310,7 +379,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     const editor = page.getByTestId('section-editor');
 
     // Leave all fields empty, just click save
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -327,7 +396,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await openSectionEditor(page, captured, 'executive_summary');
 
     const editor = page.getByTestId('section-editor');
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -371,11 +440,11 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await page.getByTestId('section-editor').waitFor({ state: 'visible' });
 
     const editor = page.getByTestId('section-editor');
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
 
     // Save should be blocked — validation error shown
-    await expect(editor.getByText('No se puede guardar')).toBeVisible();
-    await expect(editor.getByText('Módulo Premium')).toBeVisible();
+    const validation = page.getByRole('alert').filter({ hasText: 'No se puede guardar' });
+    await expect(validation).toContainText('Módulo Premium');
 
     // No API call should have been made
     expect(captured.length).toBe(0);
@@ -428,7 +497,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await expect(editor.getByLabel('Tarifa base por hora')).toHaveCount(0);
 
     await editor.getByLabel('Título de los paquetes').fill('Paquetes editados');
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     await expect(editor).toHaveCount(0);
 
     // Saving the texts must not disturb the pricing this form no longer edits.
@@ -450,7 +519,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await openSectionEditor(page, captured, 'context_diagnostic');
 
     const editor = page.getByTestId('section-editor');
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -471,7 +540,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await editor.getByRole('textbox', { name: 'Introducción', exact: true }).fill('Nuestra estrategia digital.', { timeout: 5000 });
     await editor.getByRole('textbox', { name: 'Resultado esperado', exact: true }).fill('Incremento del 30% en conversiones.', { timeout: 5000 });
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -494,7 +563,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await editor.getByRole('textbox', { name: 'Texto introductorio', exact: true }).fill('Fases del proyecto.');
     await editor.getByLabel('Duración total').fill('3 meses');
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click();
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -518,7 +587,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     // Note: totalInvestment is displayed as read-only info box in the investment section editor
     // (editable only from the General tab), so we only fill introText here.
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
@@ -540,7 +609,7 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await editor.getByRole('textbox', { name: 'Párrafos 1', exact: true }).fill('Diseño centrado en el usuario.', { timeout: 5000 });
     await fillEditorialList(editor, 'Items de enfoque', ['Usabilidad', 'Accesibilidad'], 1);
 
-    await editor.getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
+    await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click({ timeout: 5000 });
     // After successful save, the parent auto-collapses the section editor
     await expect(editor).toHaveCount(0);
 
