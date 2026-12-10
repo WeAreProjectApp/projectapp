@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [b04, su]
+        profile: [b04, staff, su]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

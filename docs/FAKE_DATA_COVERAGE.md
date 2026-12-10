@@ -427,9 +427,48 @@ cada copia.
 }
 ```
 
-El CI **Fake data contract** prueba B04 y SU en copias desechables con la API
+El CI **Fake data contract** prueba B04, staff y SU en copias desechables con la API
 y el frontend reales. La suite técnica emplea los escenarios ficticios sin
 consumir la ventana de QA funcional de PA-315.
+
+### Entrega de una sesión operable a QA
+
+DevQA conserva el worktree y el origen que figuran en DEV LISTO. Completa allí
+la emisión de la referencia y certifica el mismo SHA en Nuxt y Django antes de
+entregar el identificador del caso y sus parámetros a su titular. La titular
+ejecuta el lanzador desde esa copia, con el `FAKE_DATA_ROOT` y el intérprete de
+Python del runtime reservado. El comando usa el navegador y el almacenamiento
+privado de ese proceso. A y B lo ejecutan en terminales distintas, cada una
+contra su origen y referencia. El contexto permanece activo hasta `quit` o el
+cierre de la entrada. `--headed` permite operar directamente su ventana cuando
+el entorno ofrece un escritorio. El modo de terminal usa Chromium sin ventana.
+
+```bash
+npm --prefix frontend run --silent qa:role-session -- \
+  --expected-sha "$QA_SHA" --case "$QA_CASE" --actor "$QA_ACTOR" \
+  --origin "$QA_ORIGIN" --route "$QA_ROUTE" --mode "$QA_MODE"
+```
+
+- Para **PA-316.01**, `login` abre el formulario ordinario de Plataforma con el
+  contexto anónimo. `check` acredita el estado inicial. La titular ejecuta
+  `login` como estímulo explícito del guion y vuelve a usar `check` con el mismo
+  contexto. Con el proyecto identificado en la referencia, `requests` abre
+  Solicitudes de ese proyecto en la misma página. Los controles B04 tienen
+  su propia referencia y contexto. El
+  manifiesto nuevo incluye el equipo de Plataforma, su cliente propietario,
+  el cliente limitado, staff y SU. Los manifiestos B04 de dos actores se
+  conservan para su corte. El lanzador requiere regenerar la receta B04 en
+  una copia nueva cuando el catálogo ya cambió.
+- Para **PA-317.01**, `prepare` con el actor `staff` abre el documento de
+  historial del manifiesto en el Panel. La ruta es
+  `/es-co/panel/documents/<id>/edit`. `check` verifica la sesión actual de staff
+  sin SU y la vista. `history` abre la pestaña de Historial del mismo
+  documento en esa página. La titular conserva esa sesión para el guion autorizado.
+- `check` informa identidad, ruta y título de la misma página. La referencia
+  y los accesos permanecen en la raíz privada de la copia. La evidencia de
+  entrega usa la identidad de copia, SHA, actor, origen, ruta y resultado.
+  El lanzador rechaza la referencia vencida y coteja el origen antes de abrir
+  un contexto y antes de ejecutar el ingreso explícito.
 
 ### Preflight desde el host de frontend
 

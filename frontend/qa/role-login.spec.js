@@ -4,6 +4,8 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { roleFixture, test } from './role-login.js'
+import { openRoleSession } from './role-login-session.js'
+import { openDocumentHistory, openRequests } from './role-session-actions.js'
 
 const root = process.env.FAKE_DATA_ROOT
 const { recipe, baseline } = JSON.parse(readFileSync(join(root, 'qa-manifest.json'), 'utf8'))
@@ -66,6 +68,54 @@ test('Panel authenticates with the real session and keeps staff outside accounti
   expect(owner.page.isClosed()).toBe(true)
   expect(staff.fixture.actor.key).toBe(actors[1].key)
   expect((await staff.page.request.get(incomeUrl)).status()).toBe(403)
+})
+
+
+test('the assigned login context stays anonymous until the ordinary form is submitted', async ({ browser }) => {
+  test.skip(recipe.profile !== 'b04', 'Requires the B04 owner and team')
+  const actor = actors[0]
+  const { options } = issue('b04-ordinary-form', actor.key, '/es-co/platform/login', {
+    mode: 'login', 'project-id': baseline.project.id,
+  })
+  const session = await openRoleSession(browser, options, { openLoginForm: true })
+  try {
+    await expect(session.page.locator('#platform-password')).toHaveValue('')
+    expect(await session.check()).toMatchObject({ authenticated: false, route: '/es-co/platform/login' })
+
+    await session.submitLogin()
+
+    expect(await session.check()).toMatchObject({
+      authenticated: true, actor: { id: actor.id, role: 'admin' },
+    })
+    expect(await openRequests(session)).toEqual({ section: 'Solicitudes de cambio' })
+    await expect(session.page).toHaveURL(origin + '/es-co' + baseline.route)
+  } finally {
+    await session.context.close()
+  }
+})
+
+test('staff continues on the assigned document while a second context stays anonymous', async ({ browser }) => {
+  test.skip(recipe.profile !== 'staff', 'Requires the staff document corpus')
+  const actor = actors[0]
+  const document = baseline.documents.history
+  const route = '/es-co/panel/documents/' + document.id + '/edit'
+  const { options } = issue('staff-assigned-document', actor.key, route)
+  const session = await openRoleSession(browser, options)
+  const anonymous = await browser.newContext()
+  try {
+    const rejected = await anonymous.request.get(origin + '/api/auth/check/')
+    expect(rejected.ok()).toBe(false)
+    await expect(session.page.getByTestId('doc-editor-title')).toHaveText(document.title)
+    expect(await openDocumentHistory(session)).toEqual({ section: 'Historial' })
+    await expect(session.page.getByTestId('history-entry-21')).toBeVisible()
+
+    expect(await session.check()).toMatchObject({
+      authenticated: true, actor: { key: actor.key, staff: true, superuser: false }, route,
+    })
+  } finally {
+    await anonymous.close()
+    await session.context.close()
+  }
 })
 
 test('rejects a private reference reused for another origin, route or actor', async ({ roleLogin }) => {

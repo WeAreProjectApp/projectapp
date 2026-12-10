@@ -94,7 +94,7 @@ def test_bootstrap_reproduces_b04_in_two_disposable_copies(tmp_path):
 
 
 @pytest.fixture
-def b04(db, tmp_path, monkeypatch):
+def b04(base_roles, tmp_path, monkeypatch):
     """Use the same producer with the CI database for API and failure tests."""
     (tmp_path / 'private').mkdir(mode=0o700)
     monkeypatch.setattr(prepare_fake_qa, '_configured_copy', lambda sha: (tmp_path, {'source': 'test-copy'}))
@@ -132,6 +132,37 @@ def role_recipe(b04, monkeypatch):
         return json.loads(call_command('qa_login_fixture', action, **(defaults | options), stdout=StringIO()))
 
     return manifest, root, run
+
+
+@pytest.mark.parametrize(('actor', 'route', 'staff', 'superuser'), [
+    (LIMITED_CLIENT, '/es-co/platform/login', False, False),
+    (STAFF_ACTOR, '/es-co/panel/login', True, False),
+    (SUPERUSER, '/es-co/panel/login', True, True),
+])
+def test_b04_controls_receive_references_with_their_real_roles(role_recipe, actor, route, staff, superuser):
+    _, _, run = role_recipe
+
+    issued = run(actor=actor, route=route, mode='login')
+
+    assert (issued['actor']['key'], issued['permissions']) == (
+        actor, {'panel_login': staff, 'company_accounting': superuser},
+    )
+
+
+def test_b04_limited_client_cannot_prepare_the_owner_project(role_recipe):
+    _, _, run = role_recipe
+
+    with pytest.raises(CommandError, match='no tiene acceso al proyecto'):
+        run(actor=LIMITED_CLIENT)
+
+
+def test_b04_rejects_a_manifest_with_the_previous_actor_catalog(role_recipe):
+    manifest, root, run = role_recipe
+    manifest['baseline']['actors'] = manifest['baseline']['actors'][:2]
+    write_private_json(root / 'qa-manifest.json', manifest)
+
+    with pytest.raises(CommandError, match='genera un corpus B04 nuevo'):
+        run()
 
 
 @pytest.mark.parametrize(('actor_index', 'can_evaluate'), [(0, True), (1, False)])
