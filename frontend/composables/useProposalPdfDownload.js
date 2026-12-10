@@ -1,4 +1,5 @@
 import { computed, ref, toValue, watch } from 'vue';
+import { downloadBlob } from '~/utils/downloadFile';
 
 /** Shared public download behavior for the floating control and closing link. */
 export function useProposalPdfDownload({ proposal, url, filename, isLegal = false }) {
@@ -28,23 +29,34 @@ export function useProposalPdfDownload({ proposal, url, filename, isLegal = fals
     isGenerating.value = true;
     errorMessage.value = '';
     try {
-      const response = await fetch(toValue(url));
-      if (response.status === 410 && !toValue(isLegal)) {
-        expiredResponse.value = true;
+      const requestUrl = toValue(url);
+      const downloadName = toValue(filename);
+      const legal = toValue(isLegal);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const response = attempt
+          ? await fetch(requestUrl, { cache: 'reload' })
+          : await fetch(requestUrl);
+        if (response.status === 410 && !legal) {
+          expiredResponse.value = true;
+          return;
+        }
+        if (!response.ok) throw new Error(`PDF request failed: ${response.status}`);
+
+        let blob;
+        try {
+          blob = await response.blob();
+        } catch (error) {
+          // A public download can receive HTTP 200 headers before its body is interrupted.
+          if (attempt || legal || !(error instanceof TypeError)) throw error;
+          continue;
+        }
+
+        const type = blob.type.split(';')[0].trim();
+        if (type !== 'application/pdf' || !blob.size) {
+          throw new Error('Invalid proposal PDF response');
+        }
+        downloadBlob(blob, downloadName);
         return;
-      }
-      if (!response.ok) throw new Error(`PDF request failed: ${response.status}`);
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      try {
-        link.href = objectUrl;
-        link.download = toValue(filename);
-        document.body.appendChild(link);
-        link.click();
-      } finally {
-        link.remove();
-        URL.revokeObjectURL(objectUrl);
       }
     } catch {
       errorMessage.value = language.value === 'en'

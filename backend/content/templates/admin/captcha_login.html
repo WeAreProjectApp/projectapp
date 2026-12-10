@@ -1,33 +1,53 @@
 {% extends "admin/login.html" %}
 {% load i18n static %}
 
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'content/admin-login.css' %}" {% csp_nonce_attr %}>
+{% endblock %}
+
 {% block extrahead %}
 {{ block.super }}
 {% if form.captcha_enabled %}<script src="{% static 'content/admin-captcha.js' %}" defer></script>{% endif %}
 {% endblock %}
 
+{% block bodyclass %}{{ block.super }} pa-admin-login{% endblock %}
+
+{% block branding %}
+<h1 id="site-name" lang="es">
+  <a href="{% url 'admin:index' %}">{% translate 'Administración de ProjectApp' %}</a>
+</h1>
+{% if user.is_anonymous %}{% include "admin/color_theme_toggle.html" %}{% endif %}
+{% endblock %}
+
 {% block content %}
-{% if form.errors %}
-<div role="alert">
-  {% for error in form.non_field_errors %}<p class="errornote">{{ error }}</p>{% endfor %}
-  {% if not form.non_field_errors %}<p class="errornote">{% translate 'Please correct the error below.' %}</p>{% endif %}
-</div>
-{% endif %}
-<div id="content-main">
+<div id="content-main" lang="es">
+  {% if form.errors %}
+  <div role="alert">
+    {% for error in form.non_field_errors %}<p class="errornote">{{ error }}</p>{% endfor %}
+    {% if not form.non_field_errors %}<p class="errornote">{% translate 'Revisa los campos indicados.' %}</p>{% endif %}
+  </div>
+  {% endif %}
   {% if user.is_authenticated %}
   <p class="errornote">{% blocktranslate trimmed %}You are authenticated as {{ username }}, but are not authorized to access this page. Would you like to login to a different account?{% endblocktranslate %}</p>
   {% endif %}
-  <p><a href="/panel/login?next={{ next|urlencode }}">Entrar con código por correo o Google</a></p>
+
   <form action="{{ app_path }}" method="post" id="login-form">
     {% csrf_token %}
-    <div class="form-row">{{ form.username.errors }}{{ form.username.label_tag }} {{ form.username }}</div>
+    <input type="hidden" name="next" value="{{ next }}">
     <div class="form-row">
-      {{ form.password.errors }}{{ form.password.label_tag }} {{ form.password }}
-      <input type="hidden" name="next" value="{{ next }}">
+      <label for="{{ form.username.id_for_label }}">{% translate 'Usuario' %}</label>
+      {{ form.username }}
+      {{ form.username.errors }}
+    </div>
+    <div class="form-row">
+      <label for="{{ form.password.id_for_label }}">{% translate 'Contraseña' %}</label>
+      {{ form.password }}
+      {{ form.password.errors }}
     </div>
     {% url 'admin_password_reset' as password_reset_url %}
     {% if password_reset_url %}
-    <div class="password-reset-link"><a href="{{ password_reset_url }}">{% translate 'Forgotten your login credentials?' %}</a></div>
+    <div class="password-reset-link"><a href="{{ password_reset_url }}">{% translate '¿Olvidaste tus datos de acceso?' %}</a></div>
     {% endif %}
     {% if form.captcha_enabled %}
     <div id="login-captcha" class="form-row" data-site-key="{{ form.captcha_site_key }}"
@@ -42,8 +62,9 @@
     </div>
     {% endif %}
     <div class="submit-row">
-      <input type="submit" value="{% translate 'Log in' %}" {% if form.captcha_enabled %}disabled aria-describedby="captcha-status"{% endif %}>
+      <input type="submit" value="{% translate 'Iniciar sesión' %}" {% if form.captcha_enabled %}disabled aria-describedby="captcha-status"{% endif %}>
     </div>
   </form>
+  <p class="login-alternative"><a href="/panel/login?next={{ next|urlencode }}">{% translate 'Entrar con código por correo o Google' %}</a></p>
 </div>
 {% endblock %}

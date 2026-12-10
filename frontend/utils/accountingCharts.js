@@ -66,3 +66,25 @@ export function cardDebtSeries(snapshots, { fromMonth = 1, toMonth = 12 } = {}) 
     data: byCard.get(card).sort((a, b) => a.x.localeCompare(b.x)),
   }));
 }
+
+/** Plot every filtered record for one card, including captures on the same date. */
+export function cardSnapshotHistorySeries(snapshots) {
+  const rows = [...snapshots].sort((left, right) =>
+    left.snapshot_date.localeCompare(right.snapshot_date)
+      || (left.created_at ?? '').localeCompare(right.created_at ?? '')
+      || Number(left.id) - Number(right.id),
+  );
+  const measures = [
+    { name: 'Disponible', field: 'available_amount' },
+    { name: 'Deuda', field: 'debt_amount' },
+  ];
+
+  return measures.map(({ name, field }) => ({
+    name,
+    data: rows.map((row) => ({
+      snapshotId: row.id,
+      x: Date.parse(row.snapshot_date),
+      y: Number(row[field]),
+    })),
+  }));
+}

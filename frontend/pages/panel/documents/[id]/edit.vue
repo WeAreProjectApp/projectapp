@@ -833,6 +833,8 @@
       :secondary-text="confirmState.secondaryText"
       :secondary-variant="confirmState.secondaryVariant"
       :secondary-hint="confirmState.secondaryHint"
+      :fit-actions="confirmState.fitActions"
+      :size="confirmState.fitActions ? 'lg' : 'md'"
       :loading="confirmState.busy"
       @confirm="handleConfirmed"
       @secondary="handleSecondaryAction"

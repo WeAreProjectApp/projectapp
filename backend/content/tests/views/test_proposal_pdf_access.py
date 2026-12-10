@@ -8,8 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
 from pypdf import PdfReader
+from rest_framework.test import APIClient
 
-from content.models import ProposalSection
+from content.models import ProposalDocument, ProposalSection
 from content.throttles import ProposalPdfThrottle
 
 pytestmark = pytest.mark.django_db
@@ -37,6 +38,61 @@ def pdf_proposal(sent_proposal):
         order=2, content_json={'purpose': 'Observable technical content'},
     )
     return sent_proposal
+
+
+def test_sent_single_proposal_downloads_all_three_pdfs(admin_client, pdf_proposal, record_property):
+    """One sent proposal without a generated contract can still deliver every annex."""
+    assert pdf_proposal.contract_modality == 'single'
+    assert pdf_proposal.status == 'sent'
+    assert not pdf_proposal.is_expired
+    assert not ProposalDocument.objects.filter(
+        proposal=pdf_proposal, document_type=ProposalDocument.DOC_TYPE_CONTRACT,
+    ).exists()
+    technical = pdf_proposal.sections.get(section_type='technical_document')
+    technical.content_json['epics'] = [{
+        'epicKey': 'PDF', 'title': 'Descargas', 'requirements': [{
+            'flowKey': 'PDF-01', 'title': 'Verificar anexos',
+            'description': 'Revisar el archivo emitido para el expediente.',
+        }],
+    }]
+    technical.save(update_fields=['content_json'])
+    ProposalSection.objects.create(
+        proposal=pdf_proposal, section_type='context_diagnostic', title='Contexto y diagnóstico',
+        order=3, content_json={
+            'title': 'Contexto y diagnóstico',
+            'paragraphs': ['La etapa inicial requiere una <b>revisión del proceso</b>.'],
+            'issues': ['Validar cada documento antes de enviarlo.'],
+        },
+    )
+
+    def formal_url(kind):
+        return reverse('formalization-pdf', kwargs={'proposal_id': pdf_proposal.pk, 'kind': kind})
+
+    guest = APIClient()
+    public_url = reverse('download-proposal-pdf', kwargs={'proposal_uuid': pdf_proposal.uuid})
+    downloads = (
+        ('panel_commercial', admin_client.get(formal_url('commercial')), 'Observable commercial content'),
+        ('panel_technical', admin_client.get(formal_url('technical')), 'Verificar anexos'),
+        ('public_commercial', guest.get(public_url), 'Observable commercial content'),
+    )
+    for name, response, expected_text in downloads:
+        record_property(f'{name}_status', response.status_code)
+        record_property(f'{name}_bytes', len(response.content))
+        assert response.status_code == 200, name
+        assert response['Content-Type'] == 'application/pdf', name
+        declared_length = int(response['Content-Length'])
+        assert declared_length == len(response.content), name
+        record_property(f'{name}_content_length', declared_length)
+        assert response['Content-Disposition'].startswith('attachment;'), name
+        if name.startswith('panel_'):
+            assert response['Cache-Control'] == 'private, no-store', name
+
+        pdf = PdfReader(io.BytesIO(response.content), strict=True)
+        assert len(pdf.pages) > 0, name
+        record_property(f'{name}_pages', len(pdf.pages))
+        text = '\n'.join(page.extract_text() for page in pdf.pages)
+        assert expected_text in text, name
+    assert guest.get(formal_url('commercial')).status_code == 401
 
 
 @freeze_time('2026-09-29T12:00:00Z')
