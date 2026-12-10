@@ -202,6 +202,10 @@
         <ProposalPromptTab :proposal="proposal" />
       </div>
 
+      <div v-if="activeTab === 'requirements-discovery' && proposal.requirements_discovery_available" class="max-w-7xl mx-auto">
+        <ProposalRequirementsDiscoveryTab :proposal-id="proposal.id" />
+      </div>
+
       <!-- Tab: Desarrollo (checklist Markdown) -->
       <div v-if="visitedTabs.has('development')" v-show="activeTab === 'development'">
         <DevChecklistTab
@@ -519,6 +523,7 @@ const DevChecklistTab = lazyTab(() => import('~/components/panel/proposal/DevChe
 const ProposalActivityTab = lazyTab(() => import('~/components/panel/proposal/ProposalActivityTab.vue'));
 const ProposalJsonTab = lazyTab(() => import('~/components/panel/proposal/ProposalJsonTab.vue'));
 const ProposalPromptTab = lazyTab(() => import('~/components/panel/proposal/ProposalPromptTab.vue'));
+const ProposalRequirementsDiscoveryTab = lazyTab(() => import('~/components/panel/proposal/ProposalRequirementsDiscoveryTab.vue'));
 import ProposalStatusSelect from '~/components/panel/proposal/ProposalStatusSelect.vue';
 import { useProposalNavigation } from '~/composables/useProposalNavigation';
 import BaseResponsiveTabs from '~/components/base/BaseResponsiveTabs.vue';
@@ -570,6 +575,7 @@ const technicalItemLinkOptions = computed(() =>
 const { activeTab, activeGroup, tabs, subTabs, visitedTabs } = useProposalNavigation({
   query: route.query,
   status: computed(() => isCurrentProposal.value ? proposal.value.status : null),
+  requirementsDiscoveryAvailable: computed(() => isCurrentProposal.value && proposal.value.requirements_discovery_available),
 });
 const technicalSubTab = ref('editor');
 

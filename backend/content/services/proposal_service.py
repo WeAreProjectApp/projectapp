@@ -4551,7 +4551,11 @@ def build_proposal_from_json(validated_data):
     for section in resolved_sections:
         ProposalSection.objects.create(proposal=proposal, **section)
 
-    known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt'}
+    from content.services import proposal_requirements_discovery as discovery
+
+    if discovery.JSON_KEY in sections_data:
+        discovery.save(proposal, sections_data[discovery.JSON_KEY], creating_proposal=True)
+    known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt', discovery.JSON_KEY}
     provided_keys = set(sections_data.keys())
     unmapped_keys = sorted(provided_keys - known_keys)
     return proposal, unmapped_keys
@@ -4797,7 +4801,11 @@ def apply_proposal_json_update(proposal, validated_data):
         ),
     )
 
-    known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt'}
+    from content.services import proposal_requirements_discovery as discovery
+
+    if discovery.JSON_KEY in sections_data:
+        discovery.save(proposal, sections_data[discovery.JSON_KEY])
+    known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt', discovery.JSON_KEY}
     provided_keys = set(sections_data.keys())
     unmapped_keys = sorted(provided_keys - known_keys)
     return proposal, updated_sections, unmapped_keys

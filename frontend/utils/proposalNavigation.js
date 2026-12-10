@@ -6,6 +6,7 @@ export const proposalNavigationGroups = [
     id: 'proposal', label: 'Propuesta', sections: [
       { id: 'sections', label: 'Secciones' },
       { id: 'technical', label: 'Detalle técnico' },
+      { id: 'requirements-discovery', label: 'Levantamiento de requerimientos' },
       { id: 'hour-rate', label: 'Paquetes de requerimientos' },
       { id: 'prompt', label: 'Prompt' },
       { id: 'json', label: 'JSON' },
@@ -37,10 +38,14 @@ export const proposalNavigationGroups = [
   },
 ];
 
-export function availableProposalGroups(status) {
+export function availableProposalGroups(status, requirementsDiscoveryAvailable = false) {
   return proposalNavigationGroups.map((group) => ({
     ...group,
-    sections: group.sections.filter((section) => !status || !section.statuses || section.statuses.includes(status)),
+    sections: group.sections.filter((section) => !status || (
+      section.id === 'requirements-discovery'
+        ? requirementsDiscoveryAvailable
+        : !section.statuses || section.statuses.includes(status)
+    )),
   })).filter((group) => group.sections.length > 0);
 }
 
@@ -50,8 +55,8 @@ export function proposalGroupForSection(section) {
 
 /** Accept existing leaf links and new group/section links without discarding
  * a status-gated destination while the proposal is still loading. */
-export function resolveProposalSection(query, status) {
-  const groups = availableProposalGroups(status);
+export function resolveProposalSection(query, status, requirementsDiscoveryAvailable = false) {
+  const groups = availableProposalGroups(status, requirementsDiscoveryAvailable);
   const tab = query.tab || 'general';
   if (tab === 'communication' && query.section === 'resources') return 'resources';
   const group = groups.find((entry) => entry.id === tab);

@@ -1,8 +1,8 @@
 <template>
   <div>
     <div
-      class="flex gap-1 mb-6 rounded-xl p-1 max-w-md"
-      :class="trackClass"
+      class="flex gap-1 mb-6 rounded-xl p-1"
+      :class="[trackClass, $slots.requirements ? 'flex-wrap max-w-2xl' : 'max-w-md']"
     >
       <button
         type="button"
@@ -18,12 +18,23 @@
       >
         Detalle técnico
       </button>
+      <button
+        v-if="$slots.requirements"
+        type="button"
+        :class="tabButtonClass('requirements')"
+        @click="select('requirements')"
+      >
+        Levantamiento de requerimientos
+      </button>
     </div>
     <div v-show="modelValue === 'commercial'">
       <slot name="commercial" />
     </div>
     <div v-show="modelValue === 'technical'">
       <slot name="technical" />
+    </div>
+    <div v-if="$slots.requirements && modelValue === 'requirements'">
+      <slot name="requirements" />
     </div>
   </div>
 </template>
@@ -35,7 +46,7 @@ const props = defineProps({
   modelValue: {
     type: String,
     required: true,
-    validator: (v) => v === 'commercial' || v === 'technical',
+    validator: (v) => ['commercial', 'technical', 'requirements'].includes(v),
   },
   /** Use track + tab styles aligned with admin defaults page (dark mode). */
   darkTrack: { type: Boolean, default: false },

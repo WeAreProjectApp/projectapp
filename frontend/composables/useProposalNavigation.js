@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, toValue, watch } from 'vue';
 import {
   availableProposalGroups,
   proposalGroupForSection,
@@ -6,11 +6,12 @@ import {
   resolveProposalSection,
 } from '~/utils/proposalNavigation';
 
-export function useProposalNavigation({ query, status }) {
-  const activeTab = ref(resolveProposalSection(query, status.value));
+export function useProposalNavigation({ query, status, requirementsDiscoveryAvailable }) {
+  const canSeeRequirements = () => toValue(requirementsDiscoveryAvailable);
+  const activeTab = ref(resolveProposalSection(query, status.value, canSeeRequirements()));
   let hasLoadedStatus = Boolean(status.value);
   const rememberedSections = reactive({});
-  const groups = computed(() => availableProposalGroups(status.value));
+  const groups = computed(() => availableProposalGroups(status.value, canSeeRequirements()));
   const visitedTabs = ref(new Set());
   const activeGroup = computed({
     get: () => proposalGroupForSection(activeTab.value)?.id || 'general',
@@ -31,11 +32,11 @@ export function useProposalNavigation({ query, status }) {
     rememberedSections[proposalGroupForSection(section)?.id || 'general'] = section;
   }, { immediate: true, flush: 'sync' });
 
-  watch(status, (value) => {
+  watch([status, canSeeRequirements], ([value]) => {
     if (!value) return;
     if (!hasLoadedStatus) {
       hasLoadedStatus = true;
-      activeTab.value = resolveProposalSection(query, value);
+      activeTab.value = resolveProposalSection(query, value, canSeeRequirements());
       return;
     }
     const group = groups.value.find((entry) => entry.id === activeGroup.value);

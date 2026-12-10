@@ -13,6 +13,15 @@ function sourcePayload(payload, snapshot) {
   return { ...payload, source_hash: hash };
 }
 
+function normalizeProposalJsonError(error) {
+  const normalized = normalizeApiError(error);
+  const issues = error.response?.data?.sections?.requirementsDiscovery;
+  if (!issues) return normalized;
+  const fields = typeof issues === 'object' ? Object.values(issues) : [issues];
+  const message = fields.flat(Infinity).filter((item) => typeof item === 'string').join(' ');
+  return { ...normalized, message: message || normalized.message };
+}
+
 export const useProposalStore = defineStore('proposals', {
   /**
    * State of the Proposal store.
@@ -217,11 +226,16 @@ export const useProposalStore = defineStore('proposals', {
       } catch (error) {
         this.error = 'create_from_json_failed';
         console.error('Error creating proposal from JSON:', error);
-        return { success: false, errors: error.response?.data, ...normalizeApiError(error) };
+        return { success: false, errors: error.response?.data, ...normalizeProposalJsonError(error) };
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false;
       }
+    },
+
+    async fetchRequirementsDiscovery(id) {
+      const response = await get_request('proposals/' + id + '/requirements-discovery/');
+      return response.data;
     },
 
     /**
@@ -253,7 +267,7 @@ export const useProposalStore = defineStore('proposals', {
       } catch (error) {
         this.error = 'update_from_json_failed';
         console.error('Error updating proposal from JSON:', error);
-        return { success: false, errors: error.response?.data, ...normalizeApiError(error) };
+        return { success: false, errors: error.response?.data, ...normalizeProposalJsonError(error) };
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false;

@@ -475,6 +475,10 @@ Antes de emitir el JSON, verifica UNO POR UNO estos puntos. Si alguno falla, cor
 
 ---
 
+## TERCER DOCUMENTO FUNCIONAL
+
+Consolida los compromisos de la propuesta comercial y sus IDs de alcance. Una vez generado el detalle técnico, usa el Prompt «Levantamiento de requerimientos» para generar el Markdown funcional. Incorpora su objeto requirementsDiscovery junto a las demás secciones sólo cuando exista un documento completo. Los tres documentos deben conservar el mismo alcance.
+
 ## FORMATO DE SALIDA
 
 Tu respuesta debe ser **únicamente** el JSON completo, válido, listo para importar. Sin texto antes ni después. Sin bloques de código markdown. Solo el JSON.

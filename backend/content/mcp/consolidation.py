@@ -5,6 +5,7 @@ from pathlib import Path
 
 from content.mcp import registry
 from content.mcp.canonical_schemas import complete_canonical_schema
+from content.mcp.proposal_document_review import with_document_review
 from content.mcp.income_tools import build_income_tools
 from content.mcp.module_catalog import (
     ACCOUNTING_SUPERSEDED, CANONICAL_FOR, FINANCIAL_PROJECT_TOOLS, INTEGRITY_TOOLS, MODULE_CONNECTORS,
@@ -20,10 +21,10 @@ REPLACED_INCOME_NAMES = frozenset({
 })
 CATALOG_VERSIONS = {
     'operations': '3.2.0',
-    'commercial': '6.9.0', 'accounting': '3.2.0', 'accounting-ledger': '4.1.0',
+    'commercial': '6.10.1', 'accounting': '3.2.0', 'accounting-ledger': '4.1.0',
     'accounting-billing': '4.1.0',
     'blog': '2.1.1', 'documents': '8.3.0', 'communications': '3.2.0',
-    'diagnostics': '2.1.1', 'proposals': '6.4.0', 'content': '3.1.1',
+    'diagnostics': '2.1.1', 'proposals': '6.5.1', 'content': '3.1.1',
     'building-with-us': '3.1.2', 'building-on-demand': '4.1.2',
     'additional-modules': '4.1.2', 'offerings': '2.1.1', 'programs': '3.1.1',
     'projects': '7.0.0', 'data-integrity': '1.0.1',
@@ -70,7 +71,7 @@ def build_catalogs(sources, replace, common, *, pre_split=None):
             module_id=MODULE_CONNECTORS[canonical][0],
             version=CATALOG_VERSIONS.get(slug, f'{int(source.version.split(".")[0]) + 1}.0.0'),
         )
-        raw[slug] = _unique(tool for group in source.sources for tool in group)
+        raw[slug] = _unique(with_document_review(tool) for group in source.sources for tool in group)
 
     canonical_raw = {}
     for slug, (_, members) in MODULE_CONNECTORS.items():

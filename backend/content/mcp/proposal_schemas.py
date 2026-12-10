@@ -156,13 +156,40 @@ COMPOSED_EMAIL = object_schema({
     ]},
     'doc_refs': {'oneOf': [{'type': 'array', 'items': JSON_OBJECT}, TEXT]},
 }, ('subject', 'recipient_emails'))
+REQUIREMENTS_DISCOVERY_FIELDS = {
+    'schema_version': {
+        'type': 'integer', 'enum': [1],
+        'description': 'Versión del esquema del levantamiento. Usa 1.',
+    },
+    'markdown': {
+        'type': 'string', 'minLength': 1,
+        'description': 'Documento funcional completo en Markdown, con IDs REQ únicos, descripción y resultado esperado.',
+    },
+    'revision': {
+        'type': 'string', 'pattern': '^[0-9a-f]{64}$',
+        'description': 'Huella del documento obtenida en la consulta. Es obligatoria para reemplazar el contenido vigente.',
+    },
+}
+REQUIREMENTS_DISCOVERY = object_schema(REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'markdown'))
+
+PROPOSAL_JSON_IMPORT = writable_schema(ProposalFromJSONSerializer, open_fields={
+    'sections': (
+        'Secciones indexadas por su nombre JSON. requirementsDiscovery es opcional.',
+        'El panel valida las claves y el contenido según la sección de la propuesta.',
+    ),
+})
+PROPOSAL_JSON_IMPORT['properties']['sections']['properties'] = {
+    'requirementsDiscovery': REQUIREMENTS_DISCOVERY,
+}
+
 PAYLOAD_SCHEMAS.update({
-    'update_proposal_from_json': writable_schema(ProposalFromJSONSerializer, open_fields={
-        'sections': (
-            'Secciones indexadas por su nombre JSON, con el contenido editable de cada una.',
-            'El panel valida las claves y el contenido según la sección de la propuesta.',
-        ),
-    }),
+    'create_proposal_requirements_discovery': object_schema({
+        key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key != 'revision'
+    }, ('schema_version', 'markdown')),
+    'update_proposal_requirements_discovery': object_schema(
+        REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'markdown', 'revision'),
+    ),
+    'update_proposal_from_json': PROPOSAL_JSON_IMPORT,
     'create_proposal_section': object_schema({'section_type': TEXT, 'title': TEXT}, ('section_type',)),
     'reorder_proposal_sections': object_schema({'sections': {
         'type': 'array', 'items': object_schema({'id': NUMBER, 'order': {'type': 'integer'}}, ('id', 'order')),

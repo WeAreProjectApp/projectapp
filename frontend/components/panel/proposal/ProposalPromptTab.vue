@@ -112,12 +112,16 @@
       Prompt técnico personalizado. «Restaurar original» vuelve al texto por defecto.
     </p>
     </template>
+    <template #requirements>
+      <ProposalRequirementsDiscoveryPrompt />
+    </template>
   </PromptSubTabsPanel>
 </template>
 
 <script setup>
 import { onMounted, ref } from 'vue';
 import PromptSubTabsPanel from '~/components/panel/PromptSubTabsPanel.vue';
+import ProposalRequirementsDiscoveryPrompt from '~/components/panel/proposal/ProposalRequirementsDiscoveryPrompt.vue';
 import { useSellerPrompt } from '~/composables/useSellerPrompt';
 import { useTechnicalPrompt } from '~/composables/useTechnicalPrompt';
 import { usePanelNotify } from '~/composables/usePanelNotify';
