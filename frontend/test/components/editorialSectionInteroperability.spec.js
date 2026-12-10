@@ -178,6 +178,7 @@ describe.each([
     editor.commands.setTextSelection({ from: 1, to: phrase.length + 1 });
     editor.commands.toggleBold();
     await wrapper.vm.$nextTick();
+    expect(wrapper.get('.tiptap').get('strong').text()).toBe(phrase);
     await assertPreviewAndReopen(wrapper);
   });
 
