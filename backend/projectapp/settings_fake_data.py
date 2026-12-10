@@ -26,6 +26,7 @@ from .settings import *  # noqa: E402,F401,F403
 DJANGO_ENV = 'development'
 IS_PRODUCTION = False
 FAKE_DATA_ALLOWED = True
+ROOT_URLCONF = 'projectapp.urls_fake_data'
 DEBUG = True
 SECRET_KEY = (FAKE_DATA_ROOT / 'private/django-key').read_text().strip()
 os.environ.pop('PROJECT_ACCESS_CIPHER_KEY', None)
