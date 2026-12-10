@@ -1056,6 +1056,9 @@
             Prompt técnico personalizado. «Restaurar original» vuelve al texto por defecto.
           </p>
           </template>
+          <template #requirements>
+            <ProposalRequirementsDiscoveryPrompt />
+          </template>
         </PromptSubTabsPanel>
 
         <div class="mt-4 bg-info-soft border border-info-strong/30 rounded-lg px-4 py-3">
@@ -1110,6 +1113,7 @@
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
 import { reactive, ref, computed, onMounted, watch } from 'vue';
 import PromptSubTabsPanel from '~/components/panel/PromptSubTabsPanel.vue';
+import ProposalRequirementsDiscoveryPrompt from '~/components/panel/proposal/ProposalRequirementsDiscoveryPrompt.vue';
 import { get_request } from '~/stores/services/request_http';
 import { DEFAULT_HOSTING_PERCENT } from '~/stores/proposals_constants';
 import { useSellerPrompt } from '~/composables/useSellerPrompt';
@@ -1732,7 +1736,7 @@ async function handleJsonSubmit() {
     jsonWarnings.value = result.data?.warnings || [];
     showPostCreateModal.value = true;
   } else {
-    errorMsg.value = formatError(result.errors);
+    errorMsg.value = result.errors?.sections?.requirementsDiscovery ? result.message : formatError(result.errors);
   }
 }
 </script>

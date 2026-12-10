@@ -43,6 +43,10 @@ No copies estos prompts a un reference. Léelos cuando se ejecuta la skill para 
 
 Obtén estos datos con la exportación activa descrita en `draft-creation.md`. No uses `get_hardcoded_defaults()` cuando exista acceso al entorno real: omitiría personalizaciones administrables.
 
+## Levantamiento de requerimientos
+
+El Prompt del Panel genera un bloque opcional `requirementsDiscovery` con `schema_version` igual a `1` y el documento Markdown. Usa la propuesta comercial y el detalle técnico completos para preparar el contenido funcional. La exportación incluye `revision` cuando el levantamiento ya existe. Conserva esa revisión para actualizarlo desde JSON. Las propuestas sin levantamiento conservan su contrato de importación anterior.
+
 ## Contratos invariantes
 
 - `content_json` se entrega directamente como props de componentes Vue: preservar claves y tipos es obligatorio.

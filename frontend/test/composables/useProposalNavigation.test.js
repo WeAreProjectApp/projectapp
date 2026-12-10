@@ -3,14 +3,15 @@ import { useProposalNavigation } from '~/composables/useProposalNavigation';
 
 function createNavigation(query, initialStatus) {
   const status = ref(initialStatus);
+  const requirementsDiscoveryAvailable = ref(false);
   const scope = effectScope();
   let navigation;
 
   scope.run(() => {
-    navigation = useProposalNavigation({ query, status });
+    navigation = useProposalNavigation({ query, status, requirementsDiscoveryAvailable });
   });
 
-  return { ...navigation, status, stop: () => scope.stop() };
+  return { ...navigation, status, requirementsDiscoveryAvailable, stop: () => scope.stop() };
 }
 
 describe('useProposalNavigation', () => {
@@ -23,6 +24,27 @@ describe('useProposalNavigation', () => {
   afterEach(() => {
     navigation?.stop();
     window.history.replaceState(null, '', '/');
+  });
+
+  it('opens the deep linked discovery tab when the proposal API grants access', async () => {
+    navigation = createNavigation({ tab: 'proposal', section: 'requirements-discovery' }, null);
+    expect([...navigation.visitedTabs.value]).toEqual([]);
+    navigation.requirementsDiscoveryAvailable.value = true;
+    navigation.status.value = 'negotiating';
+    await nextTick();
+
+    expect(navigation.activeTab.value).toBe('requirements-discovery');
+    expect(navigation.subTabs.value.map((tab) => tab.id)).toContain('requirements-discovery');
+  });
+
+  it('closes discovery when the current proposal has not reached negotiation', async () => {
+    navigation = createNavigation({ tab: 'proposal', section: 'requirements-discovery' }, null);
+    navigation.status.value = 'rejected';
+    await nextTick();
+
+    expect(navigation.activeTab.value).toBe('general');
+    navigation.activeGroup.value = 'proposal';
+    expect(navigation.subTabs.value.map((tab) => tab.id)).not.toContain('requirements-discovery');
   });
 
   // Fails if returning to a group discards the last tool selected by the editor.

@@ -125,6 +125,10 @@ Antes de emitir el JSON, verifica UNO POR UNO estos puntos contra el JSON del pa
 7. **Claves:** \`flowKey\`s únicos y kebab; \`priority\` ∈ {\`critical\`, \`high\`, \`medium\`, \`low\`, \`""\`}.
 8. **Esquema:** todas las claves de primer nivel presentes, sin claves extra, JSON parseable.
 
+## CONTINUIDAD DOCUMENTAL
+
+Conserva los vínculos con la propuesta comercial. Usa este objeto terminado, junto con el JSON comercial, como insumo del Prompt «Levantamiento de requerimientos». El detalle técnico mantiene su contrato JSON propio.
+
 ## FORMATO DE SALIDA
 
 Devuelve **únicamente** un objeto JSON válido: el contenido de \`technicalDocument\` descrito arriba. Sin markdown alrededor, sin texto antes ni después. **No** devuelvas el JSON entero de la propuesta. **No** incluyas comentarios estilo \`//\` ni claves que no estén en el esquema.
