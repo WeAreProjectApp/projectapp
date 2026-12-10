@@ -52,6 +52,9 @@ STORAGES = {
     },
     'dbbackup': {
         **STORAGES['dbbackup'],  # noqa: F405
-        'OPTIONS': {'location': str(TEST_FILE_ROOT / 'dbbackup')},
+        'OPTIONS': {
+            **STORAGES['dbbackup']['OPTIONS'],  # noqa: F405
+            'location': str(TEST_FILE_ROOT / 'dbbackup'),
+        },
     },
 }

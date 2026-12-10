@@ -190,6 +190,9 @@ STORAGES = {
         'OPTIONS': {
             'location': PRIVATE_MEDIA_ROOT,
             'base_url': None,
+            # Only the app user reads these files, including for authenticated views.
+            'file_permissions_mode': 0o600,
+            'directory_permissions_mode': 0o700,
         },
     },
     'staticfiles': {
@@ -199,6 +202,9 @@ STORAGES = {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
         'OPTIONS': {
             'location': config('BACKUP_STORAGE_PATH', default='/var/backups/projectapp'),
+            # Only the app user reads dumps, via the backup units and tasks.
+            'file_permissions_mode': 0o600,
+            'directory_permissions_mode': 0o700,
         },
     },
 }
@@ -559,6 +565,7 @@ LOGGING = {
 REQUIREMENT_ESTIMATES_FOLDER_ID = config('REQUIREMENT_ESTIMATES_FOLDER_ID', default=None, cast=lambda value: int(value) if value else None)
 
 # Enable after installing the internal Nginx commercial-video location.
+# First revisit the private storage modes so nginx can traverse directories and read files.
 VIDEO_USE_X_ACCEL_REDIRECT = config('VIDEO_USE_X_ACCEL_REDIRECT', default=False, cast=bool)
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
