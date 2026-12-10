@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { waitForNuxtApp } from '../e2e/helpers/navigation.js'
 
@@ -50,19 +51,48 @@ function checkExpiry(fixture) {
   if (Date.now() >= fixture.expires_at * 1000) throw new RoleSessionError('La referencia de ingreso venció.')
 }
 
-async function verifyOrigin(fixture) {
-  let identity
+const unavailableProxyStatuses = new Set([502, 503, 504])
+
+async function probeOrigin(url, timeout) {
+  let response
   try {
-    const response = await fetch(new URL('/api/qa-role-context/', fixture.origin), {
-      redirect: 'error', signal: AbortSignal.timeout(5_000), cache: 'no-store',
+    response = await fetch(url, {
+      redirect: 'manual', signal: AbortSignal.timeout(timeout), cache: 'no-store',
     })
-    if (response.ok) identity = await response.json()
   } catch {
-    throw new RoleSessionError('No se pudo acreditar la copia QA DEV en el origen solicitado.')
+    return undefined
   }
-  if (identity?.id !== fixture.copy.id || identity?.sha !== fixture.copy.sha) {
+  if (unavailableProxyStatuses.has(response.status)) return undefined
+  if (!response.ok) {
     throw new RoleSessionError('El origen no sirve la copia QA DEV de la referencia.')
   }
+
+  try {
+    return await response.json()
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new RoleSessionError('El origen no sirve la copia QA DEV de la referencia.')
+    }
+    return undefined
+  }
+}
+
+async function verifyOrigin(fixture) {
+  const url = new URL('/api/qa-role-context/', fixture.origin)
+  for (let attempt = 0; attempt < 3; attempt++) {
+    checkExpiry(fixture)
+    const timeout = Math.max(1, Math.min(5_000, fixture.expires_at * 1_000 - Date.now()))
+    const identity = await probeOrigin(url, timeout)
+    checkExpiry(fixture)
+    if (identity !== undefined) {
+      if (identity?.id !== fixture.copy.id || identity?.sha !== fixture.copy.sha) {
+        throw new RoleSessionError('El origen no sirve la copia QA DEV de la referencia.')
+      }
+      return
+    }
+    if (attempt < 2) await delay(400)
+  }
+  throw new RoleSessionError('No se pudo acreditar la copia QA DEV en el origen solicitado.')
 }
 
 function matchesRoute(actual, expected) {

@@ -24,7 +24,7 @@ export default defineConfig({
     },
     {
       command: 'npm run dev -- --host 127.0.0.1 --strictPort --port ' + origin.port,
-      url: origin.href,
+      url: new URL('/api/qa-role-context/', origin).href,
       timeout: 120_000,
       reuseExistingServer: false,
       env: {

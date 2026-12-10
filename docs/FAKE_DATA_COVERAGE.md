@@ -468,7 +468,10 @@ npm --prefix frontend run --silent qa:role-session -- \
   y los accesos permanecen en la raíz privada de la copia. La evidencia de
   entrega usa la identidad de copia, SHA, actor, origen, ruta y resultado.
   El lanzador rechaza la referencia vencida y coteja el origen antes de abrir
-  un contexto y antes de ejecutar el ingreso explícito.
+  un contexto y antes de ejecutar el ingreso explícito. Ante una falla de
+  transporte o una respuesta temporal del proxy, repite la comprobación hasta
+  tres intentos dentro de la vigencia. Una identidad distinta se rechaza en
+  la primera respuesta.
 
 ### Preflight desde el host de frontend
 

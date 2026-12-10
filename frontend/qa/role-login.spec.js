@@ -141,8 +141,39 @@ test('rejects a private reference reused for another origin, route or actor', as
   }
 })
 
+test('the origin probe can recover a temporarily unavailable QA proxy', async ({ roleLogin }) => {
+  const entry = recipe.profile === 'b04' ? '/es-co/platform/login' : '/es-co/panel/login'
+  const { issued } = issue('probe-runtime-copy', actors[0].key, entry, { mode: 'login' })
+  let probes = 0
+  const proxy = createServer((_request, response) => {
+    probes += 1
+    if (probes === 1) {
+      response.writeHead(503)
+      response.end()
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify(issued.copy))
+  })
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve))
+  try {
+    const retryOrigin = 'http://127.0.0.1:' + proxy.address().port
+    const { options } = issue('temporary-proxy', actors[0].key, entry, { mode: 'login', origin: retryOrigin })
+
+    const result = await roleLogin(options)
+
+    expect(result).toMatchObject({ fixture: { mode: 'login', copy: issued.copy } })
+    expect(probes).toBe(2)
+  } finally {
+    await new Promise((resolve) => proxy.close(resolve))
+  }
+})
+
+
 test('a matching origin must serve the prepared QA copy', async ({ roleLogin }) => {
+  let probes = 0
   const server = createServer((_request, response) => {
+    probes += 1
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ id: 'another-copy', sha: common['expected-sha'] }))
   })
@@ -152,6 +183,7 @@ test('a matching origin must serve the prepared QA copy', async ({ roleLogin }) 
     const route = recipe.profile === 'b04' ? '/es-co' + baseline.route : '/es-co/panel/documents'
     const { options } = issue('wrong-served-copy', actors[0].key, route, { origin: foreignOrigin })
     await expect(roleLogin(options)).rejects.toThrow('origen no sirve la copia QA DEV')
+    expect(probes).toBe(1)
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }
