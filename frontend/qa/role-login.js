@@ -12,8 +12,7 @@ export const test = base.extend({
     let active
     try {
       await use(async (options) => {
-        const session = await openRoleSession(browser, options)
-        await active?.close()
+        const session = await openRoleSession(browser, options, { previousContext: active })
         active = session.context
         if (!session.page) return { fixture: session.fixture }
         return { fixture: session.fixture, page: session.page }

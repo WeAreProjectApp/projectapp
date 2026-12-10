@@ -5,7 +5,9 @@ copia, permisos, origen y ruta, con una referencia privada de vigencia
 limitada. Los guiones de acceso reciben la precondición y ejecutan su propio
 flujo. Cobertura en copias ficticias B04, staff y SU. El lanzador de QA conserva el
 contexto operable de la copia asignada y usa el formulario ordinario como
-estímulo explícito cuando el guion lo requiere. [Receta de QA](../docs/FAKE_DATA_COVERAGE.md#fixture-base-de-inicio-de-sesión-por-rol)
+estímulo explícito cuando el guion lo requiere. El expediente privado ofrece
+un cliente Windows para la titular cuando el ejecutor está en DEV.
+[Receta de QA](../docs/FAKE_DATA_COVERAGE.md#fixture-base-de-inicio-de-sesión-por-rol)
 
 ## ProjectApp · Ingresos de socios en Bolsillo
 

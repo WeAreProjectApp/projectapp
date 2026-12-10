@@ -175,16 +175,21 @@ async function authenticate(page, fixture, target) {
     if (target) {
       await page.waitForURL((url) => matchesRoute(url, target), { waitUntil: 'domcontentloaded' })
       await waitForNuxtApp(page)
-      if (!matchesRoute(new URL(page.url()), target)) {
-        throw new RoleSessionError('La aplicación redirigió al actor a otra vista.')
-      }
     } else if (fixture.surface === 'platform') {
       await page.waitForURL((url) => url.origin === fixture.origin && !matchesRoute(url, entry))
       await waitForNuxtApp(page)
     }
     checkExpiry(fixture)
-    if (!await readActor(page, fixture)) {
+    const destination = new URL(page.url())
+    if (destination.origin !== fixture.origin) {
+      throw new RoleSessionError('La aplicación redirigió el ingreso fuera del origen de la copia.')
+    }
+    const actor = await readActor(page, fixture)
+    if (!actor) {
       throw new RoleSessionError('El formulario no abrió la sesión del actor ficticio.')
+    }
+    if (target && !matchesRoute(destination, target)) {
+      throw new RoleSessionError('El actor esperado quedó en una vista o filtros distintos de la referencia. Ruta: ' + destination.pathname)
     }
   } catch (error) {
     if (error instanceof RoleSessionError) throw error
@@ -193,10 +198,11 @@ async function authenticate(page, fixture, target) {
   }
 }
 
-export async function openRoleSession(browser, options, { openLoginForm = false } = {}) {
+export async function openRoleSession(browser, options, { openLoginForm = false, previousContext } = {}) {
   const fixture = roleFixture('resolve', options)
   await verifyOrigin(fixture)
   checkExpiry(fixture)
+  await previousContext?.close()
   if (fixture.mode !== 'prepare' && !(fixture.mode === 'login' && openLoginForm)) {
     return { fixture }
   }

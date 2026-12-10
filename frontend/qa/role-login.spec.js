@@ -60,7 +60,7 @@ test('Plataforma authenticates two actors and isolates the change-request role',
 
 test('Panel authenticates with the real session and keeps staff outside accounting', async ({ roleLogin }) => {
   test.skip(recipe.profile !== 'su', 'Requires the Panel actors')
-  const route = '/es-co/panel/documents'
+  const route = '/es-co/panel/documents?by=project'
   const { options: ownerOptions } = issue('panel-owner', actors[0].key, route)
   const { options: staffOptions } = issue('panel-staff', actors[1].key, route)
   const incomeUrl = origin + '/api/accounting/incomes/'

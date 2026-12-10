@@ -3,11 +3,16 @@ import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
 import { openRoleSession, RoleSessionError } from './role-login-session.js'
 import { openDocumentHistory, openRequests } from './role-session-actions.js'
+import { pinRoleSessionMailbox, serveRoleSessionMailbox } from './role-session-mailbox.js'
 
 const required = ['expected-sha', 'case', 'actor', 'origin', 'route']
 const stringOptions = [...required, 'mode', 'project-id', 'workspace-id']
 const options = Object.fromEntries(stringOptions.map((name) => [name, { type: 'string' }]))
 options.headed = { type: 'boolean' }
+for (const name of ['exchange-dir', 'recipient', 'attempt', 'client-fingerprint']) {
+  options[name] = { type: 'string' }
+}
+options['allow-case-actions'] = { type: 'boolean' }
 const actions = new Map([
   ['check', () => ({})],
   ['login', (session) => session.submitLogin()],
@@ -30,7 +35,10 @@ async function main() {
   } catch {
     throw new RoleSessionError('Usa las opciones documentadas de la referencia de QA DEV.')
   }
-  const { headed, ...reference } = values
+  const {
+    headed, recipient, attempt, 'client-fingerprint': fingerprint, 'exchange-dir': directory,
+    'allow-case-actions': allowCaseActions, ...reference
+  } = values
   reference.mode ??= 'prepare'
   if (required.some((name) => !reference[name]) || !['prepare', 'login'].includes(reference.mode)) {
     throw new RoleSessionError('Indica SHA, caso, actor, origen, ruta y modo prepare o login.')
@@ -40,10 +48,15 @@ async function main() {
     throw new RoleSessionError('Desactiva los diagnósticos de Playwright para abrir la sesión de QA.')
   }
 
+  const mailbox = directory ? await pinRoleSessionMailbox({ directory, recipient, attempt, fingerprint }) : null
   const browser = await chromium.launch({ headless: !headed })
   let commands
   try {
     const session = await openRoleSession(browser, reference, { openLoginForm: true })
+    if (mailbox) {
+      await serveRoleSessionMailbox(session, mailbox, actions, allowCaseActions, report)
+      return
+    }
     const { fixture } = session
     commands = createInterface({ input: process.stdin, crlfDelay: Infinity })
     report('ready', {

@@ -205,10 +205,8 @@ def test_role_recipe_returns_a_client_precondition_without_a_project(role_recipe
 
 def test_role_recipe_registration_requires_the_pending_client(role_recipe):
     _, _, run = role_recipe
-    pending = get_user_model().objects.create_user(username=PENDING_CLIENT, email=PENDING_CLIENT)
-    profile = UserProfile.objects.create(
-        user=pending, role='client', is_onboarded=False, email_verified=False,
-    )
+    pending = get_user_model().objects.select_related('profile').get(username=PENDING_CLIENT)
+    profile = pending.profile
     options = {'mode': 'register', 'route': '/es-co/platform/login'}
 
     with pytest.raises(CommandError, match='cliente pendiente del catálogo'):
