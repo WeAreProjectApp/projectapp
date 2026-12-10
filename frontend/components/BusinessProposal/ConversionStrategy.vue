@@ -13,7 +13,7 @@
 
         <div class="grid lg:grid-cols-12 gap-10 items-start">
           <div class="lg:col-span-8 space-y-8">
-            <div data-animate="fade-up" class="text-text-default/80 font-light leading-relaxed text-lg md:text-xl" v-html="linkify(content.intro, content.text_formats?.['/intro'])" />
+            <div data-animate="fade-up" class="text-text-default/80 font-light leading-relaxed text-lg md:text-xl" data-testid="conversion-strategy-intro" v-html="renderProposalIntro(content.intro, content.text_formats?.['/intro'])" />
 
             <div data-animate="fade-up-stagger" class="grid md:grid-cols-2 gap-6">
               <div
@@ -60,6 +60,7 @@
 import { ref } from 'vue';
 import { useSectionAnimations } from '~/composables/useSectionAnimations';
 import { linkify } from '~/composables/useLinkify';
+import { renderProposalIntro } from '~/utils/proposalIntro';
 
 const sectionRef = ref(null);
 useSectionAnimations(sectionRef);

@@ -164,3 +164,31 @@ class TestDeleteProposalSection:
         )
         response = api_client.delete(_delete_url(section))
         assert response.status_code in (401, 403)
+
+class TestUpdateProposalIntroduction:
+    @pytest.mark.parametrize(('section_type', 'field'), [
+        ('conversion_strategy', 'intro'),
+        ('investment', 'introText'),
+    ])
+    def test_persists_editorial_intro_for_public_reopen(
+        self, admin_client, api_client, prop, section_type, field,
+    ):
+        create = admin_client.post(_create_url(prop), {'section_type': section_type}, format='json')
+        assert create.status_code == 201
+        section = create.data['section']
+        content = section['content_json']
+        content[field] = 'Una **máquina de ventas** y texto plano.'
+        content.setdefault('text_formats', {})[f'/{field}'] = 'markdown_html_v1'
+
+        update = admin_client.patch(
+            reverse('update-proposal-section', args=[section['id']]),
+            {'content_json': content},
+            format='json',
+        )
+
+        assert update.status_code == 200
+        public = api_client.get(reverse('retrieve-public-proposal', args=[prop.uuid]))
+        assert public.status_code == 200
+        reopened = next(item for item in public.data['sections'] if item['id'] == section['id'])
+        assert reopened['content_json'][field] == content[field]
+        assert reopened['content_json']['text_formats'][f'/{field}'] == 'markdown_html_v1'

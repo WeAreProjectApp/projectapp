@@ -1,4 +1,5 @@
-import { withEditorialFormats } from '~/utils/editorialMetadata';
+import { fieldFormat, setFieldFormat, withEditorialFormats } from '~/utils/editorialMetadata';
+import { normalizeProposalIntro } from '~/utils/proposalIntro';
 /**
  * Pure utility functions for SectionEditor.vue.
  *
@@ -656,8 +657,18 @@ export function buildSavePayload(form, sectionType, pasteMode, pasteText, sectio
   };
 }
 
+const INTRO_FIELDS = { conversion_strategy: 'intro', investment: 'introText' };
+
 export function buildFormFromJson(json, type, proposalData) {
-  return withEditorialFormats(json, buildFormValues(json, type, proposalData));
+  const form = withEditorialFormats(json, buildFormValues(json, type, proposalData));
+  const field = INTRO_FIELDS[type];
+  if (field) {
+    const format = fieldFormat(form, `/${field}`);
+    const normalized = normalizeProposalIntro(form[field], format);
+    form[field] = normalized.source;
+    if (normalized.format !== format) setFieldFormat(form, `/${field}`, normalized.format);
+  }
+  return form;
 }
 export function formToJson(formData, type) {
   return withEditorialFormats(formData, formValuesToJson(formData, type));
