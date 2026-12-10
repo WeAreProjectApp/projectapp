@@ -115,6 +115,7 @@ test.describe('Proposal View Navigation', () => {
     const next = page.getByTestId('nav-next');
     const viewport = page.getByTestId('proposal-reading-viewport');
     await expect(previous).toHaveCount(0);
+    await expect(next).toHaveAccessibleName('Siguiente');
     await next.click();
     await expect(page.getByRole('heading', { name: 'Enfoque propuesto', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Descargar PDF', exact: true }).click({ trial: true });

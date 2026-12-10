@@ -1362,7 +1362,7 @@ onBeforeUnmount(() => {
 }
 
 .proposal-reader-layout {
-  --proposal-navigation-side: 8.5rem;
+  --proposal-navigation-side: 5.5rem;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   block-size: 100vh;
@@ -1406,6 +1406,15 @@ onBeforeUnmount(() => {
     border: 0;
     pointer-events: none;
     z-index: 40;
+  }
+
+  .proposal-reader-layout :deep(.nav-side) {
+    padding-inline: 0.25rem;
+  }
+
+  .proposal-reader-layout :deep(.nav-side svg) {
+    inline-size: 1rem;
+    block-size: 1rem;
   }
 
   .proposal-reader-layout :deep(.nav-side--right) {
