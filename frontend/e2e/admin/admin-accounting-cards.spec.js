@@ -104,6 +104,12 @@ async function gotoCards(page) {
   ).toBeVisible({ timeout: 25_000 });
 }
 
+async function openCardsFromSummary(page) {
+  await page.goto('/panel/accounting', { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('accounting-subnav-cards').click();
+  await expect(page.getByRole('heading', { name: 'Tarjetas', exact: true })).toBeVisible();
+}
+
 test.describe('Admin Accounting Cards', () => {
   test.beforeEach(async ({ page }) => {
     await setAuthLocalStorage(page, {
@@ -152,7 +158,8 @@ test.describe('Admin Accounting Cards', () => {
       debt_amount: String(5678 - index * 40),
     }));
     await mockApi(page, buildHandler({ rows: [...rows].reverse(), calls: [] }));
-    await gotoCards(page);
+    // quality: allow-deep-link (start at the accounting landing page and open Tarjetas through its navigation)
+    await openCardsFromSummary(page);
 
     const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
     const tooltip = chart.locator('.apexcharts-tooltip.apexcharts-active');
@@ -176,13 +183,14 @@ test.describe('Admin Accounting Cards', () => {
   test('uses the existing card filter to choose one history', {
     tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
-    await page.setViewportSize({ width: 412, height: 915 });
     await mockApi(page, buildHandler({
       rows: [snapshotRow(), snapshotRow({ id: 2, card_name: 'T.C 0655' })],
       calls: [],
       catalog: [...DEFAULT_CATALOG, { ...DEFAULT_CATALOG[0], id: 2, name: 'T.C 0655' }],
     }));
-    await gotoCards(page);
+    // quality: allow-deep-link (start at the accounting landing page and open Tarjetas through its navigation)
+    await openCardsFromSummary(page);
+    await page.setViewportSize({ width: 412, height: 915 });
 
     const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
     await expect(chart).toHaveCount(0);
@@ -199,7 +207,8 @@ test.describe('Admin Accounting Cards', () => {
     tag: [...ADMIN_ACCOUNTING_CARDS, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
     await mockApi(page, buildHandler({ rows: [snapshotRow()], calls: [] }));
-    await gotoCards(page);
+    // quality: allow-deep-link (start at the accounting landing page and open Tarjetas through its navigation)
+    await openCardsFromSummary(page);
     const chart = page.getByRole('region', { name: 'Historial de disponible y deuda' });
     await expect(chart).toBeVisible();
 

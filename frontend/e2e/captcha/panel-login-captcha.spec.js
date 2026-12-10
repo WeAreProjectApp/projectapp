@@ -11,6 +11,13 @@ test.describe('Panel CAPTCHA', () => {
     await page.getByLabel('Contraseña', { exact: true }).fill(captchaCredentials.password)
   }
 
+  async function openLoginFromPanel(page) {
+    await page.goto('/es-co/panel/login?next=%2Fapi%2Fauth%2Fcheck%2F', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('link', { name: 'Entrar con contraseña', exact: true }).click()
+    await page.getByLabel('Usuario', { exact: true }).fill(captchaCredentials.email)
+    await page.getByLabel('Contraseña', { exact: true }).fill(captchaCredentials.password)
+  }
+
   test('opens the native challenge from the panel entry on mobile', {
     tag: [...ADMIN_LOGIN, '@outcome:display', '@role:admin'],
   }, async ({ page }, testInfo) => {
@@ -40,7 +47,8 @@ test.describe('Panel CAPTCHA', () => {
       await page.emulateMedia({ colorScheme })
       await page.setViewportSize({ width: 320, height: 800 })
       await mockCaptchaProvider(page, testInfo.testId)
-      await openLogin(page)
+      // quality: allow-deep-link (the public panel login is the entry point and its password link opens Django)
+      await openLoginFromPanel(page)
 
       await expect(page.getByRole('heading', { name: 'Administración de ProjectApp' })).toBeVisible()
       await expect(page.locator('#branding .theme-toggle')).toBeVisible()
@@ -63,7 +71,8 @@ test.describe('Panel CAPTCHA', () => {
     tag: [...ADMIN_LOGIN, '@outcome:display', '@role:admin'],
   }, async ({ page }, testInfo) => {
     await mockCaptchaProvider(page, testInfo.testId)
-    await openLogin(page)
+    // quality: allow-deep-link (the public panel login is the entry point and its password link opens Django)
+    await openLoginFromPanel(page)
 
     await page.getByRole('link', { name: 'Entrar con código por correo o Google' }).click()
 
