@@ -76,6 +76,25 @@
       </span>
     </div>
 
+    <template v-if="!store.isLoading && store.error !== 'fetch_failed'">
+      <CardSnapshotHistoryChart
+        v-if="selectedCard && filteredRecords.length"
+        :key="selectedCard"
+        :card-name="selectedCard"
+        :snapshots="filteredRecords"
+        class="mb-4"
+      />
+      <div
+        v-else-if="!selectedCard && knownCards.length"
+        class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-muted bg-surface p-4"
+      >
+        <p class="text-sm text-text-muted">Selecciona una sola tarjeta para ver su historial.</p>
+        <BaseButton variant="secondary" size="sm" @click="isFilterPanelOpen = true">
+          Elegir tarjeta
+        </BaseButton>
+      </div>
+    </template>
+
     <!-- Error -->
     <AccountingErrorState
       v-if="store.error === 'fetch_failed'"
@@ -230,6 +249,7 @@ import BaseEmptyState from '~/components/base/BaseEmptyState.vue';
 import AccountingFilterPanel from '~/components/accounting/AccountingFilterPanel.vue';
 import AccountingExportButton from '~/components/accounting/AccountingExportButton.vue';
 import CardSnapshotFormModal from '~/components/accounting/CardSnapshotFormModal.vue';
+import CardSnapshotHistoryChart from '~/components/accounting/charts/CardSnapshotHistoryChart.vue';
 import ProposalFilterTabs from '~/components/proposals/ProposalFilterTabs.vue';
 import BasePagination from '~/components/base/BasePagination.vue';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
@@ -334,6 +354,7 @@ const exportParams = computed(() =>
 // -------------------------------------------------------------------
 
 const filteredRecords = computed(() => applyFilters(store.cardSnapshots));
+const selectedCard = computed(() => currentFilters.cardName.length === 1 ? currentFilters.cardName[0] : '');
 
 const latestDebtTotal = computed(() => {
   const latestByCard = new Map();

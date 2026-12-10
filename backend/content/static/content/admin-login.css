@@ -1,0 +1,175 @@
+/* Match the Panel palette within the native Django login. */
+body.pa-admin-login {
+  color-scheme: light dark;
+  --login-page: light-dark(#f1f5f9, #001713);
+  --login-card: light-dark(#fff, #002921);
+  --login-text: light-dark(#111827, #f9fafb);
+  --login-muted: light-dark(#596273, #d1d5db);
+  --login-border: light-dark(#e5e7eb, #31574e);
+  --login-field-border: light-dark(#667085, #9ca3af);
+  --login-accent: light-dark(#065f46, #6ee7b7);
+  --login-on-accent: light-dark(#fff, #002921);
+  --login-focus: light-dark(#065f46, #34d399);
+  --login-error: light-dark(#991b1b, #fca5a5);
+  --login-error-bg: light-dark(#fee2e2, #442527);
+
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  background: var(--login-page);
+  color: var(--login-text);
+}
+
+html[data-theme="light"] body.pa-admin-login {
+  color-scheme: light;
+}
+
+html[data-theme="dark"] body.pa-admin-login {
+  color-scheme: dark;
+}
+
+.pa-admin-login #container {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 1.5rem));
+  min-width: 0;
+  margin: 1.5rem auto;
+  border: 1px solid var(--login-border);
+  border-radius: 1rem;
+  background: var(--login-card);
+  box-shadow: 0 0.75rem 2rem rgb(0 23 19 / 0.12);
+}
+
+.pa-admin-login #header,
+.pa-admin-login #content {
+  box-sizing: border-box;
+  width: 100%;
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.pa-admin-login #header {
+  height: auto;
+  border-bottom: 1px solid var(--login-border);
+  border-radius: 1rem 1rem 0 0;
+  background: var(--login-card);
+  color: var(--login-text);
+}
+
+.pa-admin-login #branding {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.pa-admin-login #site-name {
+  margin: 0;
+  color: var(--login-text);
+  font-size: clamp(1.125rem, 4vw, 1.4rem);
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: start;
+}
+
+.pa-admin-login #site-name a {
+  color: inherit;
+}
+
+.pa-admin-login .theme-toggle {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.5rem;
+  color: var(--login-text);
+}
+
+.pa-admin-login #login-form {
+  display: grid;
+  gap: 0.875rem;
+  margin: 0;
+}
+
+.pa-admin-login #login-form .form-row {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0;
+}
+
+.pa-admin-login #login-form label {
+  color: var(--login-text);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.pa-admin-login #login-form :is(input[type="text"], input[type="password"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--login-field-border);
+  border-radius: 0.5rem;
+  background: var(--login-page);
+  color: var(--login-text);
+  font-size: 1rem;
+}
+
+.pa-admin-login #login-form :is([aria-invalid="true"], .errors input) {
+  border-color: var(--login-error);
+}
+
+.pa-admin-login #login-form .submit-row {
+  padding: 0;
+  margin: 0;
+}
+
+.pa-admin-login #login-form input[type="submit"] {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--login-accent);
+  color: var(--login-on-accent);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pa-admin-login #login-form input[type="submit"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.pa-admin-login #captcha-status {
+  margin: 0;
+  color: var(--login-muted);
+  overflow-wrap: anywhere;
+}
+
+.pa-admin-login #captcha-retry {
+  justify-self: start;
+}
+
+.pa-admin-login .login-alternative {
+  margin: 1rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--login-border);
+  text-align: center;
+}
+
+.pa-admin-login :is(.login-alternative, .password-reset-link) a {
+  color: var(--login-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.pa-admin-login :is(a, button, input):focus-visible {
+  outline: 2px solid var(--login-focus);
+  outline-offset: 3px;
+}
+
+.pa-admin-login #content-main :is(.errornote, .errorlist li) {
+  background: var(--login-error-bg);
+  border-color: var(--login-error);
+  color: var(--login-error);
+}
