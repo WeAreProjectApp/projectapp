@@ -164,7 +164,13 @@
                   <BaseButton variant="primary" size="md" :loading="savingSectionIds.has(section.id)" @click="save">
                     {{ savingSectionIds.has(section.id) ? 'Guardando...' : 'Guardar Sección' }}
                   </BaseButton>
-                  <BaseButton variant="secondary" size="md" :disabled="savingSectionIds.has(section.id)" @click="preview">
+                  <BaseButton
+                    variant="secondary"
+                    size="md"
+                    :disabled="savingSectionIds.has(section.id)"
+                    disabled-reason="El guardado de esta sección está en curso."
+                    @click="preview"
+                  >
                     <BaseActionIcon action="view" />
                     Previsualizar
                   </BaseButton>
