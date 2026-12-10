@@ -127,13 +127,13 @@ export const test = base.extend({
     try {
       await use(async (options) => {
         const fixture = roleFixture('resolve', options)
+        await verifyOrigin(fixture)
+        checkExpiry(fixture)
         if (fixture.mode !== 'prepare') {
           await active?.close()
           active = null
           return { fixture }
         }
-        await verifyOrigin(fixture)
-        checkExpiry(fixture)
         await active?.close()
         const context = await browser.newContext({ serviceWorkers: 'block' })
         active = context

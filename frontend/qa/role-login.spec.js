@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test'
 import { readFileSync, statSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { roleFixture, test } from './role-login.js'
@@ -77,6 +78,27 @@ test('rejects a private reference reused for another origin, route or actor', as
   await expect(roleLogin({ ...options, origin: 'http://127.0.0.1:9' })).rejects.toThrow('otro contexto')
   await expect(roleLogin({ ...options, route: differentRoute })).rejects.toThrow('otro contexto')
   await expect(roleLogin({ ...options, actor: actors[1].key })).rejects.toThrow('otro contexto')
+  if (recipe.profile === 'b04') {
+    expect(() => roleFixture('issue', {
+      ...options, case: 'foreign-project', 'project-id': baseline.project.id + 1,
+    })).toThrow('proyecto solicitado no coincide con la ruta')
+  }
+})
+
+test('a matching origin must serve the prepared QA copy', async ({ roleLogin }) => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ id: 'another-copy', sha: common['expected-sha'] }))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const foreignOrigin = 'http://127.0.0.1:' + server.address().port
+    const route = recipe.profile === 'b04' ? '/es-co' + baseline.route : '/es-co/panel/documents'
+    const { options } = issue('wrong-served-copy', actors[0].key, route, { origin: foreignOrigin })
+    await expect(roleLogin(options)).rejects.toThrow('origen no sirve la copia QA DEV')
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
 })
 
 test('an expired reference is refused before opening a browser session', async ({ roleLogin }) => {

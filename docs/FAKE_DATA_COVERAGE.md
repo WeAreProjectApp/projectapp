@@ -420,6 +420,7 @@ cada copia.
   "mode": "prepare",
   "actor": {"key": "qa-b04-client@example.test", "role": "client"},
   "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": false},
+  "copy": {"id": "copia-b04-de-ejemplo", "sha": "0000000000000000000000000000000000000000"},
   "origin": "http://127.0.0.1:4171",
   "route": "/es-co/platform/projects/42/changes",
   "scope": {"project_id": 42, "client_user_id": 54, "workspace_id": 8}
