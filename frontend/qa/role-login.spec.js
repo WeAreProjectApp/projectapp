@@ -12,6 +12,11 @@ const { recipe, baseline } = JSON.parse(readFileSync(join(root, 'qa-manifest.jso
 const actors = baseline.actors
 const origin = process.env.QA_ROLE_ORIGIN
 const common = { origin, 'expected-sha': process.env.QA_ROLE_SHA }
+const alternateActorRejection = {
+  b04: 'otro contexto',
+  staff: 'no pertenece al perfil preparado',
+  su: 'otro contexto',
+}
 
 function issue(caseKey, actor, route, input = {}) {
   const options = { ...common, case: caseKey, actor, route, ...input }
@@ -98,6 +103,7 @@ test('staff continues on the assigned document while a second context stays anon
   test.skip(recipe.profile !== 'staff', 'Requires the staff document corpus')
   const actor = actors[0]
   const document = baseline.documents.history
+  const latest = baseline.history.comparison.at(-1)
   const route = '/es-co/panel/documents/' + document.id + '/edit'
   const { options } = issue('staff-assigned-document', actor.key, route)
   const session = await openRoleSession(browser, options)
@@ -107,7 +113,7 @@ test('staff continues on the assigned document while a second context stays anon
     expect(rejected.ok()).toBe(false)
     await expect(session.page.getByTestId('doc-editor-title')).toHaveText(document.title)
     expect(await openDocumentHistory(session)).toEqual({ section: 'Historial' })
-    await expect(session.page.getByTestId('history-entry-21')).toBeVisible()
+    await expect(session.page.getByRole('checkbox', { name: 'Seleccionar versión ' + latest.number })).toBeVisible()
 
     expect(await session.check()).toMatchObject({
       authenticated: true, actor: { key: actor.key, staff: true, superuser: false }, route,
@@ -127,7 +133,7 @@ test('rejects a private reference reused for another origin, route or actor', as
   expect(statSync(reference).mode & 0o777).toBe(0o600)
   await expect(roleLogin({ ...options, origin: 'http://127.0.0.1:9' })).rejects.toThrow('otro contexto')
   await expect(roleLogin({ ...options, route: differentRoute })).rejects.toThrow('otro contexto')
-  await expect(roleLogin({ ...options, actor: actors[1].key })).rejects.toThrow('otro contexto')
+  await expect(roleLogin({ ...options, actor: actors[1].key })).rejects.toThrow(alternateActorRejection[recipe.profile])
   if (recipe.profile === 'b04') {
     expect(() => roleFixture('issue', {
       ...options, case: 'foreign-project', 'project-id': baseline.project.id + 1,
