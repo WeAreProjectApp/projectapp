@@ -1477,7 +1477,7 @@ async function handleDownloadPdf(template = null) {
   if (!(await guardedExport('download'))) return;
   isDownloading.value = true;
   const result = await documentStore.downloadPdf(
-    route.params.id, form.title || 'document', template);
+    route.params.id, form.title || 'document', template, { retryOnNetworkError: true });
   isDownloading.value = false;
   if (!result.success) {
     notify.error({ title: 'No se pudo descargar el PDF', detail: result.message });

@@ -3,6 +3,9 @@
  */
 import { setActivePinia, createPinia } from 'pinia'
 import { useDocumentStore } from '../../stores/documents'
+import { downloadBlob } from '~/utils/downloadFile'
+
+jest.mock('~/utils/downloadFile', () => ({ downloadBlob: jest.fn() }))
 
 jest.mock('../../stores/services/request_http', () => ({
   get_request: jest.fn(),
@@ -272,32 +275,21 @@ describe('useDocumentStore', () => {
   })
 
   describe('downloadPdf', () => {
-    beforeEach(() => {
-      global.URL.createObjectURL = jest.fn(() => 'blob:x')
-      global.URL.revokeObjectURL = jest.fn()
-    })
+    const editorOptions = { retryOnNetworkError: true }
+    const networkError = { code: 'ERR_NETWORK' }
 
-    it('requests the pdf blob and triggers a download', async () => {
-      get_request.mockResolvedValue({ data: new Blob(['x']) })
-      const clickSpy = jest.fn()
-      jest.spyOn(document, 'createElement').mockReturnValue({
-        href: '', setAttribute: jest.fn(), click: clickSpy, remove: jest.fn(),
-      })
-      jest.spyOn(document.body, 'appendChild').mockImplementation(() => {})
+    it('requests the PDF blob under the document filename', async () => {
+      get_request.mockResolvedValueOnce({ data: new Blob(['x']) })
 
       const result = await store.downloadPdf(3, 'My Doc')
       expect(get_request).toHaveBeenCalledWith(
         'documents/3/pdf/', { responseType: 'blob' })
-      expect(clickSpy).toHaveBeenCalled()
+      expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'My Doc.pdf')
       expect(result.success).toBe(true)
     })
 
     it('appends the template query when given a valid style', async () => {
-      get_request.mockResolvedValue({ data: new Blob(['x']) })
-      jest.spyOn(document, 'createElement').mockReturnValue({
-        href: '', setAttribute: jest.fn(), click: jest.fn(), remove: jest.fn(),
-      })
-      jest.spyOn(document.body, 'appendChild').mockImplementation(() => {})
+      get_request.mockResolvedValueOnce({ data: new Blob(['x']) })
 
       await store.downloadPdf(1, 't', 'friendly')
       expect(get_request).toHaveBeenCalledWith(
@@ -305,15 +297,81 @@ describe('useDocumentStore', () => {
     })
 
     it('ignores an unknown template value', async () => {
-      get_request.mockResolvedValue({ data: new Blob(['x']) })
-      jest.spyOn(document, 'createElement').mockReturnValue({
-        href: '', setAttribute: jest.fn(), click: jest.fn(), remove: jest.fn(),
-      })
-      jest.spyOn(document.body, 'appendChild').mockImplementation(() => {})
+      get_request.mockResolvedValueOnce({ data: new Blob(['x']) })
 
       await store.downloadPdf(1, 't', 'bogus')
       expect(get_request).toHaveBeenCalledWith(
         'documents/1/pdf/', { responseType: 'blob' })
+    })
+
+    it.each(['friendly', 'professional'])('recovers an interrupted editor transfer in %s', async (style) => {
+      const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
+      const request = [`documents/3/pdf/?template=${style}`, { responseType: 'blob' }]
+      get_request.mockRejectedValueOnce(networkError).mockResolvedValueOnce({ status: 200, data: pdf })
+
+      const result = await store.downloadPdf(3, 'Report', style, editorOptions)
+
+      expect(get_request.mock.calls).toEqual([request, request])
+      expect(downloadBlob.mock.calls).toEqual([[pdf, 'Report.pdf']])
+      expect(result.success).toBe(true)
+    })
+
+    it('reports a persistent network interruption after the retry', async () => {
+      get_request.mockRejectedValue(networkError)
+
+      const result = await store.downloadPdf(3, 'Report', 'professional', editorOptions)
+
+      expect(get_request).toHaveBeenCalledTimes(2)
+      expect(downloadBlob).not.toHaveBeenCalled()
+      expect(result).toMatchObject({ success: false, message: 'No se pudo descargar el PDF.' })
+    })
+
+    it('keeps the definitive permission response', async () => {
+      const data = new Blob(['{"detail":"Sin permiso para este documento."}'], { type: 'application/json' })
+      get_request.mockRejectedValueOnce({ code: 'ERR_NETWORK', response: { status: 403, data } })
+
+      const result = await store.downloadPdf(3, 'Report', 'professional', editorOptions)
+
+      expect(get_request).toHaveBeenCalledTimes(1)
+      expect(downloadBlob).not.toHaveBeenCalled()
+      expect(result).toMatchObject({ success: false, status: 403, message: 'Sin permiso para este documento.' })
+    })
+
+    it.each(['ERR_CANCELED', 'ECONNABORTED'])('leaves the %s result definitive', async (code) => {
+      get_request.mockRejectedValueOnce({ code })
+
+      const result = await store.downloadPdf(3, 'Report', 'professional', editorOptions)
+
+      expect(get_request).toHaveBeenCalledTimes(1)
+      expect(downloadBlob).not.toHaveBeenCalled()
+      expect(result.success).toBe(false)
+    })
+
+    it.each([
+      ['a list download', 'friendly', {}],
+      ['an uploaded PDF', null, editorOptions],
+    ])('uses a single request for %s', async (_label, style, options) => {
+      get_request.mockRejectedValueOnce(networkError)
+
+      const result = await store.downloadPdf(3, 'Report', style, options)
+
+      expect(get_request).toHaveBeenCalledTimes(1)
+      expect(downloadBlob).not.toHaveBeenCalled()
+      expect(result.success).toBe(false)
+    })
+
+    it.each([
+      ['an empty PDF', 200, new Blob([], { type: 'application/pdf' })],
+      ['a non-PDF response', 200, new Blob(['<html>login</html>'], { type: 'text/html' })],
+      ['a partial response', 206, new Blob(['%PDF-1.4'], { type: 'application/pdf' })],
+    ])('rejects %s from the editor GET', async (_label, status, data) => {
+      get_request.mockResolvedValueOnce({ status, data })
+
+      const result = await store.downloadPdf(3, 'Report', 'professional', editorOptions)
+
+      expect(get_request).toHaveBeenCalledTimes(1)
+      expect(downloadBlob).not.toHaveBeenCalled()
+      expect(result.success).toBe(false)
     })
 
     it('returns an error result on failure', async () => {
