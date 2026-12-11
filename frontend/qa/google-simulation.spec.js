@@ -118,17 +118,61 @@ for (const variant of ['staff', 'inactive', 'absent']) {
   })
 }
 
-test('Google simulation keeps CSRF and nonce consumption on the ordinary endpoint', async ({ browser }) => {
+test('CSRF protects an unconsumed Google challenge with a valid nonce', async ({ browser }) => {
+  const flow = await googleForm(browser, 'staff')
+  try {
+    const baseline = snapshot()
+    expect(baseline.open_google_panel_challenges).toBe(1)
+    const payload = { credential: flow.credential, next: target }
+    const refused = await flow.page.request.post(origin + endpoint, {
+      data: payload, headers: { Referer: origin + '/es-co/panel/login' },
+    })
+    expect(refused.status()).toBe(403)
+    expect(refused.headers()['content-type']).toContain('text/html')
+    expect((await refused.text()).includes('CSRF token missing.')).toBe(true)
+    const anonymous = await flow.page.request.get(origin + '/api/qa-admission-actor/?surface=panel')
+    expect(await anonymous.json()).toEqual({ authenticated: false })
+    expect(snapshot()).toEqual(baseline)
+
+    const verification = flow.page.waitForResponse((response) => new URL(response.url()).pathname === endpoint)
+    await flow.provider.click()
+    const verified = await verification
+    expect(verified.status()).toBe(200)
+    expect(verified.request().postDataJSON().credential === flow.credential).toBe(true)
+    await flow.page.waitForURL((url) => url.origin === origin && url.pathname + url.search === target)
+    const signedIn = await flow.page.request.get(origin + '/api/qa-admission-actor/?surface=panel')
+    expect(await signedIn.json()).toMatchObject({ authenticated: true, actor: { id: fixture.cases.staff.id } })
+    const consumed = snapshot()
+    expect(consumed.open_google_panel_challenges).toBe(0)
+    expect(consumed.staff_google_panel_logins - baseline.staff_google_panel_logins).toBe(1)
+
+    const config = await flow.page.request.get(origin + '/api/auth/config/')
+    const { csrf_token: token } = await config.json()
+    const replay = await flow.page.request.post(origin + endpoint, {
+      data: payload, headers: { 'X-CSRFToken': token, Referer: origin + target },
+    })
+    expect(replay.status()).toBe(403)
+    expect((await replay.json()).detail).toContain('Vuelve a iniciar')
+    expect(snapshot()).toEqual(consumed)
+    console.log(JSON.stringify({
+      mode: fixture.mode, case: fixture.case_id, variant: 'csrf_valid_nonce', sha: baseline.sha,
+      origin, without_csrf: refused.status(), with_csrf: verified.status(), replay: replay.status(),
+      challenge_delta_on_denial: 0, challenge_delta_on_success: -1, functional_attempts: 0,
+    }))
+  } finally {
+    await flow.context.close()
+  }
+})
+
+test('an incorrect Google nonce consumes the challenge without admitting the identity', async ({ browser }) => {
   const flow = await googleForm(browser, 'staff', target, { wrongNonce: true })
   try {
     const payload = { credential: flow.credential, next: target }
-    const withoutCsrf = await flow.page.request.post(origin + endpoint, { data: payload })
-    expect(withoutCsrf.status()).toBe(403)
-
     const verification = flow.page.waitForResponse((response) => new URL(response.url()).pathname === endpoint)
     await flow.provider.click()
     const wrongNonce = await verification
     expect(wrongNonce.status()).toBe(403)
+    expect((await wrongNonce.json()).detail).toContain('No pudimos iniciar sesión')
     const headers = await wrongNonce.request().allHeaders()
     const replay = await flow.page.request.post(origin + endpoint, {
       data: payload, headers: { 'X-CSRFToken': headers['x-csrftoken'], Referer: origin + '/es-co/panel/login' },
