@@ -203,7 +203,7 @@ export async function openRoleSession(browser, options, { openLoginForm = false,
   await verifyOrigin(fixture)
   checkExpiry(fixture)
   await previousContext?.close()
-  if (fixture.mode !== 'prepare' && !(fixture.mode === 'login' && openLoginForm)) {
+  if (fixture.mode !== 'prepare' && !openLoginForm) {
     return { fixture }
   }
 

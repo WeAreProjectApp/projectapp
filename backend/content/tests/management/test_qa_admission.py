@@ -1,0 +1,91 @@
+"""Contract checks for the isolated admission configuration."""
+
+from uuid import uuid4
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.urls import NoReverseMatch, reverse
+
+from content import fake_qa_admission, fake_qa_google
+from content.fake_qa_copy import SETTINGS_MODULE
+
+
+@pytest.fixture
+def runtime_marker(tmp_path, settings, monkeypatch):
+    """Provide a private disposable root with a single verified corpus."""
+    boot_id = str(uuid4())
+    sha = 'a' * 40
+    copy = {'id': 'b' * 64, 'sha': sha}
+    (tmp_path / 'private').mkdir(mode=0o700)
+    settings.STATIC_ROOT = tmp_path / 'static'
+    monkeypatch.setattr(fake_qa_admission, 'prepared_context', lambda *_: (tmp_path, {}, copy))
+    monkeypatch.setattr(fake_qa_admission, 'boot_identity', lambda: boot_id)
+    path = fake_qa_admission.prepare_runtime(sha, 'http://127.0.0.1:4171', 'http://127.0.0.1:4172')
+    monkeypatch.setenv(fake_qa_admission.RUNTIME_FILE_ENV, str(path))
+    return copy, boot_id
+
+
+def test_backend_marker_matches_the_prepared_copy(runtime_marker):
+    """A process exposes its own launch and verified code identity."""
+    copy, boot_id = runtime_marker
+    marker = fake_qa_admission.backend_runtime()
+    assert (marker['component'], marker['copy_id'], marker['sha'], marker['boot_id']) == (
+        'django', copy['id'], copy['sha'], boot_id,
+    )
+    assert marker['instance_id'] == fake_qa_admission.backend_runtime()['instance_id']
+
+
+def test_backend_marker_refuses_a_previous_boot(runtime_marker, monkeypatch):
+    """A marker left behind by WSL cannot admit the recovered copy."""
+    monkeypatch.setattr(fake_qa_admission, 'boot_identity', lambda: str(uuid4()))
+    with pytest.raises(CommandError, match='no pertenece'):
+        fake_qa_admission.backend_runtime()
+
+
+@pytest.mark.parametrize('name', ['qa-admission-actor', 'qa-admission-runtime'])
+def test_admission_route_is_absent_in_the_application_urlconf(name):
+    """The new reads are registered only under the disposable URLconf."""
+    with pytest.raises(NoReverseMatch):
+        reverse(name)
+
+
+@pytest.mark.parametrize(('settings_module', 'production', 'opt_in', 'client_id'), [
+    ('projectapp.settings_prod', True, '1', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, True, '1', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, False, '', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, False, '1', 'another-configured-client'),
+])
+def test_google_double_refuses_unapproved_configuration(
+    settings, monkeypatch, settings_module, production, opt_in, client_id,
+):
+    """Production, absent opt-in or a different client stops before loading an identity."""
+    settings.SETTINGS_MODULE = settings_module
+    settings.IS_PRODUCTION = production
+    settings.GOOGLE_OAUTH_CLIENT_ID = client_id
+    monkeypatch.setenv('QA_GOOGLE_SIMULATION', opt_in)
+    with pytest.raises(CommandError, match='habilitación expresa'):
+        call_command('qa_google_simulation', 'snapshot')
+
+
+@pytest.mark.parametrize('field', ['copy_id', 'origin'])
+def test_google_provider_refuses_an_attestation_from_another_context(monkeypatch, tmp_path, field):
+    """A prepared certificate cannot be reused across origins or disposable copies."""
+    identity = {'copy_id': 'copied-here', 'origin': 'http://127.0.0.1:8181'}
+    monkeypatch.setattr(fake_qa_google, '_context', lambda: (tmp_path, {}, tmp_path / 'fixture.json', identity))
+    foreign = {
+        'schema_version': 1, 'mode': 'GOOGLE SIMULADO',
+        'identity': {**identity, field: 'mismatched'},
+        'client_id': fake_qa_google.CLIENT_ID, 'key_id': fake_qa_google.KEY_ID,
+    }
+    monkeypatch.setattr(fake_qa_google, 'read_private_json', lambda _path: foreign)
+    with pytest.raises(CommandError, match='no pertenece'):
+        fake_qa_google.load_provider()
+
+
+def test_google_certificate_transport_refuses_unrelated_destinations():
+    """The replacement has a single read-only provider operation."""
+    transport = fake_qa_google.certificate_transport({'public_pem': 'fictitious-public-material'})
+    assert transport(fake_qa_google.CERTS_URL).status == 200
+    with pytest.raises(RuntimeError, match='lectura del certificado'):
+        transport('https://example.test/unrelated')

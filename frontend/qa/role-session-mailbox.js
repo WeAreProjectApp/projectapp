@@ -114,6 +114,7 @@ export async function serveRoleSessionMailbox(session, mailbox, actions, allowCa
     origin: fixture.origin, scope: fixture.scope, expected_actor: fixture.actor,
   }
   const allowed = new Set(['check', 'quit'])
+  if (actions.has('preflight')) allowed.add('preflight')
   if (allowCaseActions) {
     if (fixture.mode === 'login') allowed.add('login')
     if (fixture.surface === 'platform' && fixture.scope.project_id) allowed.add('requests')
@@ -165,7 +166,7 @@ export async function serveRoleSessionMailbox(session, mailbox, actions, allowCa
         try {
           const result = await actions.get(request.action)(session)
           response.event = 'observed'
-          response.result = { ...result, ...await session.check() }
+          response.result = request.action === 'preflight' ? result : { ...result, ...await session.check() }
         } catch (error) {
           response.event = 'rejected'
           response.reason = error instanceof RoleSessionError ? error.message : 'La acción no se completó en esta copia.'
