@@ -1,5 +1,6 @@
 """Manual closure-email evidence is frozen before its single SMTP attempt."""
 import hashlib
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -66,6 +67,21 @@ def _send(context, preparation, **overrides):
     return closure_email.send_stage_email(
         context.project.pk, context.admin, preparation['id'], data,
     )
+
+
+@pytest.mark.parametrize(('snapshot', 'expected'), [
+    ({'channel': 'platform'}, 'platform'),
+    ({'channel': 'email'}, 'email'),
+    ({'channel': 'whatsapp'}, 'whatsapp'),
+    ({'channel': 'meeting'}, 'meeting'),
+    ({'channel': 'document'}, 'document'),
+    ({'channel': 'unknown'}, 'platform'),
+    ({'channel': None}, 'platform'),
+    ({}, 'platform'),
+])
+def test_closure_channel_preserves_supported_values_and_fallback(snapshot, expected):
+    review = SimpleNamespace(source_snapshot=snapshot)
+    assert closure_email._review_channel(review) == expected
 
 
 def test_prepare_requires_every_requirement_to_be_approved(context):
