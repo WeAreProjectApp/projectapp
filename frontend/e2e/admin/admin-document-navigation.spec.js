@@ -347,17 +347,20 @@ const octoberDocuments = [
 }));
 const octoberContext = { by: 'client', folder: '369', client: '2', focus: '61' };
 
-function setupOctoberNavigation(page) {
+function setupOctoberNavigation(page, { rows = octoberDocuments, facetName = 'Cliente de prueba' } = {}) {
   return setupNavigationApi(page, {
     initialMode: 'client',
     folders: [octoberFolder],
     details: octoberDocuments,
     navigation: {
       ...navigationPayload,
-      clients: [{ ...navigationPayload.clients[0], id: 2, name: 'Cliente de prueba' }],
+      clients: [
+        navigationPayload.clients[0],
+        { ...navigationPayload.clients[0], id: 2, name: facetName },
+      ],
     },
     rowsFor: (params) => {
-      if (params.get('client') === '2' && params.get('folder') === '369') return octoberDocuments;
+      if (params.get('client') === '2' && params.get('folder') === '369') return rows;
       if (params.get('client') === String(entityDocument.client)) return [entityDocument];
       return [unassignedDocument];
     },
@@ -376,13 +379,15 @@ async function holdOctoberClientName(page) {
   return release;
 }
 
-async function expectOctoberContext(page) {
+async function expectOctoberContext(page, clientName = 'Cliente de prueba') {
   await expectListContext(page, octoberContext);
   await expect(page.getByTestId('documents-mode-client')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('documents-navigation-client-2')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('folder-header-name')).toHaveText('10 - Octubre');
-  await expect(page.getByTestId('documents-filter-client')).toHaveValue('Cliente de prueba');
-  await expect(page.getByTestId(/^document-row-/)).toHaveCount(octoberDocuments.length);
+  await expect(page.getByTestId('documents-filter-client')).toHaveValue(clientName);
+  const rows = page.getByTestId(/^document-row-/);
+  await expect.poll(() => rows.evaluateAll(elements => elements.map(element => element.dataset.testid)))
+    .toEqual(['document-row-118', 'document-row-61']);
   await expect(page.getByTestId('document-row-118')).toBeVisible();
   await expect(page.getByTestId('document-row-61')).toBeVisible();
   await expect(page.getByTestId('document-open-61')).toBeFocused();
@@ -570,6 +575,23 @@ test.describe('Admin document project/client navigation', () => {
     }
 
     await expectOctoberContext(page);
+    expect(scopedDocumentRequests(api.documentRequests)).toEqual([['369', '2']]);
+  });
+
+  test('uses the matching navigation facet when document rows have no client name', {
+    tag: [...ADMIN_DOCUMENT_NAVIGATION, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const facetName = 'Cliente vigente de navegación';
+    const rowsWithoutNames = octoberDocuments.map(document => ({
+      ...document, client_name: null, client_display_name: null,
+    }));
+    const api = await setupOctoberNavigation(page, { rows: rowsWithoutNames, facetName });
+
+    // quality: allow-deep-link (the restored filter must resolve from the navigation facets)
+    // quality: allow-no-interaction (the direct link is the only input to this case)
+    await page.goto(`/es-co/panel/documents?${new URLSearchParams(octoberContext)}`, { waitUntil: 'domcontentloaded' });
+
+    await expectOctoberContext(page, facetName);
     expect(scopedDocumentRequests(api.documentRequests)).toEqual([['369', '2']]);
   });
 
