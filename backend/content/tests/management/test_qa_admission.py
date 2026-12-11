@@ -1,5 +1,6 @@
 """Contract checks for the isolated admission configuration."""
 
+from stat import S_IMODE
 from uuid import uuid4
 
 import pytest
@@ -8,11 +9,12 @@ from django.core.management.base import CommandError
 from django.test import RequestFactory, override_settings
 from django.urls import NoReverseMatch, reverse
 
+from accounts.access_models import GoogleIdentity
 from accounts.models import UserProfile
 from accounts.services.access import complete_access
 from content import fake_qa_admission, fake_qa_binding, fake_qa_google, fake_qa_login
 from content.fake_qa_copy import SETTINGS_MODULE
-from content.fake_qa_profiles import PENDING_CLIENT
+from content.fake_qa_profiles import LIMITED_CLIENT, PENDING_CLIENT, PROFILE_ACTORS, STAFF_ACTOR
 
 
 @pytest.fixture
@@ -123,21 +125,23 @@ def test_admission_route_is_absent_in_the_application_urlconf(name):
         reverse(name)
 
 
-@pytest.mark.parametrize(('settings_module', 'production', 'opt_in', 'client_id'), [
-    ('projectapp.settings_prod', True, '1', fake_qa_google.CLIENT_ID),
-    (SETTINGS_MODULE, True, '1', fake_qa_google.CLIENT_ID),
-    (SETTINGS_MODULE, False, '', fake_qa_google.CLIENT_ID),
-    (SETTINGS_MODULE, False, '1', 'another-configured-client'),
+@pytest.mark.parametrize(('settings_module', 'production', 'django_env', 'opt_in', 'client_id'), [
+    ('projectapp.settings_prod', False, 'development', '1', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, True, 'development', '1', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, False, 'production', '1', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, False, 'development', '', fake_qa_google.CLIENT_ID),
+    (SETTINGS_MODULE, False, 'development', '1', 'another-configured-client'),
 ])
 def test_google_double_refuses_unapproved_configuration(
-    settings, monkeypatch, settings_module, production, opt_in, client_id,
+    monkeypatch, settings_module, production, django_env, opt_in, client_id,
 ):
-    """Production, absent opt-in or a different client stops before loading an identity."""
-    settings.SETTINGS_MODULE = settings_module
-    settings.IS_PRODUCTION = production
-    settings.GOOGLE_OAUTH_CLIENT_ID = client_id
+    """Isolate each configuration guard before the provider reads identities."""
+    monkeypatch.setenv('DJANGO_ENV', django_env)
     monkeypatch.setenv('QA_GOOGLE_SIMULATION', opt_in)
-    with pytest.raises(CommandError, match='habilitación expresa'):
+    with (
+        override_settings(SETTINGS_MODULE=settings_module, IS_PRODUCTION=production, GOOGLE_OAUTH_CLIENT_ID=client_id),
+        pytest.raises(CommandError, match='habilitación expresa'),
+    ):
         call_command('qa_google_simulation', 'snapshot')
 
 
@@ -162,3 +166,206 @@ def test_google_certificate_transport_refuses_unrelated_destinations():
     assert transport(fake_qa_google.CERTS_URL).status == 200
     with pytest.raises(RuntimeError, match='lectura del certificado'):
         transport('https://example.test/unrelated')
+
+
+@pytest.fixture
+def admission_actor_url(runtime_marker, settings, monkeypatch):
+    """Mount the admission URLconf with a verified test manifest."""
+    copy, _ = runtime_marker
+    settings.ROOT_URLCONF = 'projectapp.urls_fake_data'
+    manifest = {'baseline': {'project': {'id': 42}}}
+    monkeypatch.setattr(
+        'projectapp.urls_fake_data.prepared_context',
+        lambda: (settings.FAKE_DATA_ROOT, manifest, copy),
+    )
+    return reverse('qa-admission-actor')
+
+
+@pytest.fixture
+def staff_recipe_actors(django_user_model):
+    """Use the actual access catalog in the disposable Django database."""
+    actors = {}
+    for email, (role, staff, superuser) in PROFILE_ACTORS['staff'].items():
+        actor = django_user_model.objects.create_user(
+            username=email, email=email, is_staff=staff, is_superuser=superuser,
+        )
+        UserProfile.objects.create(
+            user=actor, role=role, is_onboarded=True, email_verified=True, profile_completed=True,
+        )
+        actors[email] = actor
+    return actors
+
+
+@override_settings(ROOT_URLCONF='projectapp.urls_fake_data')
+def test_admission_runtime_serves_the_marker_and_reports_when_it_is_missing(runtime_marker, client, monkeypatch):
+    """The isolated HTTP probe exposes its current marker and fails closed when absent."""
+    copy, boot_id = runtime_marker
+    url = reverse('qa-admission-runtime')
+    marker = client.get(url)
+    assert marker.status_code == 200
+    assert {key: marker.json()[key] for key in ('component', 'sha', 'copy_id', 'boot_id')} == {
+        'component': 'django', 'sha': copy['sha'], 'copy_id': copy['id'], 'boot_id': boot_id,
+    }
+    assert 'no-store' in marker.headers['Cache-Control']
+
+    monkeypatch.delenv(fake_qa_admission.RUNTIME_FILE_ENV)
+    missing = client.get(url)
+    assert (missing.status_code, missing.json()) == (503, {'code': 'qa_runtime_unavailable'})
+
+
+def test_admission_actor_reports_anonymous_for_the_ordinary_entry(admission_actor_url, client):
+    """The precondition for a login does not authenticate a visitor."""
+    response = client.get(admission_actor_url, {'surface': 'panel'})
+    assert (response.status_code, response.json()) == (200, {'authenticated': False})
+
+
+@pytest.mark.django_db
+def test_admission_actor_reports_effective_panel_permissions(admission_actor_url, client, staff_recipe_actors):
+    """Report the actual staff identity and its ordinary Panel access."""
+    actor = staff_recipe_actors[STAFF_ACTOR]
+    client.force_login(actor)
+    response = client.get(admission_actor_url, {'surface': 'panel'})
+    assert response.status_code == 200
+    assert response.json() == {
+        'authenticated': True,
+        'actor': {'id': actor.pk, 'role': UserProfile.ROLE_ADMIN, 'staff': True, 'superuser': False},
+        'permissions': {'panel_login': True, 'company_accounting': False},
+        'scope': {},
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('actor_key', 'surface'), [(LIMITED_CLIENT, 'panel'), (STAFF_ACTOR, 'platform')])
+def test_admission_actor_refuses_a_session_outside_its_permissions(
+    admission_actor_url, client, staff_recipe_actors, actor_key, surface,
+):
+    """Enforce role and authentication surface independently of the browser's claimed scope."""
+    client.force_login(staff_recipe_actors[actor_key])
+    response = client.get(admission_actor_url, {'surface': surface})
+    assert (response.status_code, response.json()) == (403, {'code': 'qa_actor_rejected'})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('project_id', ['not-an-id', 41])
+def test_admission_actor_refuses_a_malformed_or_foreign_project(
+    admission_actor_url, client, staff_recipe_actors, project_id,
+):
+    """An eligible session must still match the finite scope of the current recipe."""
+    client.force_login(staff_recipe_actors[STAFF_ACTOR])
+    response = client.get(admission_actor_url, {'surface': 'panel', 'project_id': project_id})
+    assert (response.status_code, response.json()) == (403, {'code': 'qa_scope_rejected'})
+
+
+def test_admission_actor_refuses_an_unrecognised_surface(admission_actor_url, client):
+    """The endpoint accepts only the supported authentication surfaces."""
+    response = client.get(admission_actor_url, {'surface': 'unknown'})
+    assert (response.status_code, response.json()) == (400, {'code': 'qa_surface_invalid'})
+
+
+def test_admission_actor_requires_a_verified_copy(admission_actor_url, client, monkeypatch):
+    """A missing copy attestation hides the actor probe."""
+    def unprepared_copy():
+        raise CommandError('Missing test copy attestation')
+
+    monkeypatch.setattr('projectapp.urls_fake_data.prepared_context', unprepared_copy)
+    assert client.get(admission_actor_url, {'surface': 'panel'}).status_code == 404
+
+
+@pytest.fixture
+def google_recipe(runtime_marker, settings, monkeypatch):
+    """Enable the local provider for this isolated runtime and recipe."""
+    copy, _ = runtime_marker
+    recipe = {'profile': 'staff', 'seed': 231, 'anchor_date': '2026-11-06'}
+    monkeypatch.setenv('DJANGO_ENV', 'development')
+    monkeypatch.setenv('QA_GOOGLE_SIMULATION', '1')
+    monkeypatch.setattr(
+        fake_qa_google, 'prepared_context',
+        lambda _sha: (settings.FAKE_DATA_ROOT, {'recipe': recipe}, copy),
+    )
+    with override_settings(
+        SETTINGS_MODULE=SETTINGS_MODULE, IS_PRODUCTION=False, GOOGLE_OAUTH_CLIENT_ID=fake_qa_google.CLIENT_ID,
+    ):
+        yield recipe
+
+
+@pytest.mark.django_db
+def test_google_provider_prepares_and_loads_the_fictitious_staff_recipe(google_recipe, staff_recipe_actors):
+    """Read the real private fixture and account effects after preparing the provider."""
+    staff = staff_recipe_actors[STAFF_ACTOR]
+    user_model = type(staff)
+    path = fake_qa_google.prepare_provider()
+    provider = fake_qa_google.load_provider()
+    assert S_IMODE(path.stat().st_mode) == 0o600
+    assert provider['cases']['staff'] == {
+        'email': STAFF_ACTOR, 'subject': fake_qa_google.SUBJECTS['staff'], 'id': staff.pk,
+    }
+
+    inactive = user_model.objects.get(username=fake_qa_google.INACTIVE_EMAIL)
+    assert inactive.is_staff and not inactive.is_active and not inactive.has_usable_password()
+    assert inactive.profile.role == staff.profile.role
+    assert provider['cases']['inactive']['id'] == inactive.pk
+    assert not user_model.objects.filter(email=fake_qa_google.ABSENT_EMAIL).exists()
+    assert set(GoogleIdentity.objects.values_list('user_id', 'subject')) == {
+        (staff.pk, fake_qa_google.SUBJECTS['staff']), (inactive.pk, fake_qa_google.SUBJECTS['inactive']),
+    }
+
+
+@pytest.mark.django_db
+def test_google_provider_refuses_repreparation_and_keeps_the_snapshot(
+    google_recipe, staff_recipe_actors, django_user_model,
+):
+    """A second preparation of the same runtime preserves account and access evidence."""
+    initial_user_count = django_user_model.objects.count()
+    fake_qa_google.prepare_provider()
+    summary = fake_qa_google.identity_snapshot()
+    assert summary['mode'] == 'GOOGLE SIMULADO'
+    assert (summary['seed'], summary['anchor_date']) == (231, '2026-11-06')
+    assert (summary['users'], summary['links']) == (initial_user_count + 1, 2)
+    assert (summary['google_panel_logins'], summary['staff_google_panel_logins']) == (0, 0)
+    with pytest.raises(CommandError, match='ya tiene un proveedor simulado'):
+        fake_qa_google.prepare_provider()
+    assert fake_qa_google.identity_snapshot() == summary
+
+
+def test_google_preparation_refuses_an_unassigned_recipe(google_recipe):
+    """An otherwise isolated runtime still needs the staff recipe for this case."""
+    google_recipe['profile'] = 'su'
+    with pytest.raises(CommandError, match='requiere la receta ficticia de staff'):
+        fake_qa_google.prepare_provider()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('email', 'message'), [
+    (fake_qa_google.INACTIVE_EMAIL, 'no conserva los permisos'),
+    (fake_qa_google.ABSENT_EMAIL, 'ausente ya pertenece'),
+])
+def test_google_preparation_preserves_a_conflicting_local_account(
+    google_recipe, staff_recipe_actors, django_user_model, email, message,
+):
+    """Reject an existing account that contradicts the recipe without leaving a link or account."""
+    account = django_user_model.objects.create_user(username=email, email=email, is_staff=True)
+    count = django_user_model.objects.count()
+    with pytest.raises(CommandError, match=message):
+        fake_qa_google.prepare_provider()
+    account.refresh_from_db()
+    assert account.is_active and account.is_staff
+    assert django_user_model.objects.count() == count
+    assert not GoogleIdentity.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('actor_key', 'subject', 'message'), [
+    (LIMITED_CLIENT, fake_qa_google.SUBJECTS['staff'], 'pertenece a otro actor'),
+    (STAFF_ACTOR, 'previously-linked-subject', 'difiere de la receta'),
+])
+def test_google_preparation_preserves_existing_links_on_conflict(
+    google_recipe, staff_recipe_actors, django_user_model, actor_key, subject, message,
+):
+    """Keep existing identity ownership and roll back provision of the companion actor."""
+    link = GoogleIdentity.objects.create(user=staff_recipe_actors[actor_key], subject=subject)
+    count = django_user_model.objects.count()
+    with pytest.raises(CommandError, match=message):
+        fake_qa_google.prepare_provider()
+    assert list(GoogleIdentity.objects.values_list('pk', 'user_id', 'subject')) == [(link.pk, link.user_id, subject)]
+    assert django_user_model.objects.count() == count
+    assert not django_user_model.objects.filter(username=fake_qa_google.INACTIVE_EMAIL).exists()
