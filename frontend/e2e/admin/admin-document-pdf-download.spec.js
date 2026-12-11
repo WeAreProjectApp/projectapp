@@ -36,13 +36,13 @@ const mockDocument = {
   updated_at: '2026-08-18T10:00:00Z',
 };
 
-function baseHandler(extra = () => null) {
+function baseHandler(extra = () => null, document = mockDocument) {
   return async (ctx) => {
     const { apiPath } = ctx;
     const fromExtra = await extra(ctx);
     if (fromExtra) return fromExtra;
     if (apiPath === 'auth/check/') return authCheck;
-    if (apiPath === 'documents/1/detail/') return json(mockDocument);
+    if (apiPath === 'documents/1/detail/') return json(document);
     if (apiPath === 'accounting/projects/') return json({ results: [] });
     if (apiPath === 'document-folders/') return json([]);
     if (apiPath === 'document-tags/') return json([]);
@@ -62,6 +62,19 @@ function pdfStub(calls) {
     calls.push(route.request().url());
     return { status: 200, contentType: 'application/pdf', body: '%PDF-1.4 fake' };
   };
+}
+
+const editorPdfPath = `/api/documents/${mockDocument.id}/pdf/`;
+
+function routeEditorPdf(page, operations, respond) {
+  let attempts = 0;
+  return page.route((url) => url.pathname === editorPdfPath, (route) => {
+    const request = route.request();
+    const { pathname, search } = new URL(request.url());
+    operations.push(`${request.method()} ${pathname}${search}`);
+    attempts += 1;
+    return respond(route, attempts);
+  });
 }
 
 const pagesLine = (page) => page.getByTestId('doc-included-pages');
@@ -158,70 +171,79 @@ test.describe('Admin Document — Descargar PDF', () => {
     });
   }
 
-  test('recovers the PDF download after saving the pending covers', {
-    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
-  }, async ({ page }) => {
-    const operations = [];
-    const downloaded = [];
-    const pdf = pdfFixture('Saved document without cover');
-    let saved = mockDocument;
-    let requests = 0;
-    page.on('download', (download) => downloaded.push(download));
-    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-    await mockApi(page, baseHandler(({ apiPath, method, route }) => {
-      if (apiPath === 'documents/1/update/' && method === 'PATCH') {
-        operations.push('PATCH');
-        saved = { ...saved, ...route.request().postDataJSON(), updated_at: '2026-08-18T11:00:00Z' };
-        return json(saved);
-      }
-      return null;
-    }));
-    await page.route('**/api/documents/1/pdf/?template=professional', (route) => {
-      operations.push(route.request().method());
-      requests += 1;
-      if (requests === 1) return route.abort('connectionclosed');
-      return route.fulfill({ status: 200, contentType: 'application/pdf', body: pdf });
+  for (const [template, label, storedTemplate] of [
+    ['professional', 'Profesional', 'friendly'],
+    ['friendly', 'Amigable', 'professional'],
+  ]) {
+    const storedDocument = { ...mockDocument, template_style: storedTemplate };
+    const menuItem = `Descargar PDF · ${label}`;
+    const pdfRequest = `GET ${editorPdfPath}?template=${template}`;
+
+    test(`recovers the ${template} PDF download after saving the pending covers`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      const operations = [];
+      const downloaded = [];
+      const pdf = pdfFixture(`Saved ${template} document without cover`);
+      let saved = storedDocument;
+      page.on('download', (download) => downloaded.push(download));
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await mockApi(page, baseHandler(({ apiPath, method, route }) => {
+        if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+          operations.push('PATCH');
+          saved = { ...saved, ...route.request().postDataJSON(), updated_at: '2026-08-18T11:00:00Z' };
+          return json(saved);
+        }
+        return null;
+      }, storedDocument));
+      await routeEditorPdf(page, operations, (route, attempt) => {
+        if (attempt === 1) return route.abort('connectionclosed');
+        return route.fulfill({ status: 200, contentType: 'application/pdf', body: pdf });
+      });
+      await openEditor(page);
+      await portadaToggle(page).click();
+
+      await page.getByTestId('doc-document-actions-trigger').click();
+      await page.getByRole('menuitem', { name: menuItem, exact: true }).click();
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByTestId('confirm-modal-confirm').click();
+
+      const download = await downloadPromise;
+      expect(await readFile(await download.path())).toEqual(pdf);
+      expect(download.suggestedFilename()).toBe('Contrato de Servicios.pdf');
+      await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
+      await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
+      expect(saved.include_portada).toBe(false);
+      expect(operations).toEqual(['PATCH', pdfRequest, pdfRequest]);
+      expect(downloaded).toHaveLength(1);
     });
-    await openEditor(page);
-    await portadaToggle(page).click();
 
-    await page.getByTestId('doc-document-actions-trigger').click();
-    await page.getByRole('menuitem', { name: 'Descargar PDF · Profesional', exact: true }).click();
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByTestId('confirm-modal-confirm').click();
+    test(`shows a failure after a second interrupted ${template} PDF response`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+    }, async ({ page }) => {
+      const operations = [];
+      const downloaded = [];
+      page.on('download', (download) => downloaded.push(download));
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await mockApi(page, baseHandler(({ apiPath, method }) => {
+        if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+          operations.push('PATCH');
+          return json(storedDocument);
+        }
+        return null;
+      }, storedDocument));
+      await routeEditorPdf(page, operations, (route) => route.abort('connectionclosed'));
+      await openEditor(page);
 
-    const download = await downloadPromise;
-    expect(await readFile(await download.path())).toEqual(pdf);
-    expect(download.suggestedFilename()).toBe('Contrato de Servicios.pdf');
-    await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
-    await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
-    expect(saved.include_portada).toBe(false);
-    expect(operations).toEqual(['PATCH', 'GET', 'GET']);
-    expect(downloaded).toHaveLength(1);
-  });
+      await page.getByTestId('doc-document-actions-trigger').click();
+      await page.getByRole('menuitem', { name: menuItem, exact: true }).click();
 
-  test('shows a failure after a second interrupted editor response', {
-    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
-  }, async ({ page }) => {
-    const requests = [];
-    const downloaded = [];
-    page.on('download', (download) => downloaded.push(download));
-    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-    await mockApi(page, baseHandler());
-    await page.route('**/api/documents/1/pdf/?template=friendly', (route) => {
-      requests.push(route.request().method());
-      return route.abort('connectionclosed');
+      await expect(page.getByText('No se pudo descargar el PDF', { exact: true }).first()).toBeVisible();
+      await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
+      expect(operations).toEqual([pdfRequest, pdfRequest]);
+      expect(downloaded).toHaveLength(0);
     });
-    await openEditor(page);
-
-    await page.getByTestId('doc-document-actions-trigger').click();
-    await page.getByRole('menuitem', { name: 'Descargar PDF · Amigable', exact: true }).click();
-
-    await expect(page.getByText('No se pudo descargar el PDF', { exact: true }).first()).toBeVisible();
-    await expect(page.getByTestId('doc-document-actions-trigger')).toBeEnabled();
-    expect(requests).toEqual(['GET', 'GET']);
-    expect(downloaded).toHaveLength(0);
-  });
+  }
 
   test('choosing the stored version downloads without saving the pending covers', {
     tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
