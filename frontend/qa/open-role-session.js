@@ -1,7 +1,8 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
-import { openRoleSession, RoleSessionError } from './role-login-session.js'
+import { verifyAssignment } from './admission-browser.js'
+import { bindAdmission, openRoleSession, RoleSessionError } from './role-login-session.js'
 import { openDocumentHistory, openRequests } from './role-session-actions.js'
 import { pinRoleSessionMailbox, serveRoleSessionMailbox } from './role-session-mailbox.js'
 
@@ -9,10 +10,11 @@ const required = ['expected-sha', 'case', 'actor', 'origin', 'route']
 const stringOptions = [...required, 'mode', 'project-id', 'workspace-id']
 const options = Object.fromEntries(stringOptions.map((name) => [name, { type: 'string' }]))
 options.headed = { type: 'boolean' }
-for (const name of ['exchange-dir', 'recipient', 'attempt', 'client-fingerprint']) {
+for (const name of ['exchange-dir', 'recipient', 'attempt', 'client-fingerprint', 'browser-ref']) {
   options[name] = { type: 'string' }
 }
 options['allow-case-actions'] = { type: 'boolean' }
+options.require = { type: 'string', multiple: true, default: [] }
 const actions = new Map([
   ['check', () => ({})],
   ['login', (session) => session.submitLogin()],
@@ -37,11 +39,14 @@ async function main() {
   }
   const {
     headed, recipient, attempt, 'client-fingerprint': fingerprint, 'exchange-dir': directory,
-    'allow-case-actions': allowCaseActions, ...reference
+    'allow-case-actions': allowCaseActions, 'browser-ref': browserRef, require: capabilities, ...reference
   } = values
   reference.mode ??= 'prepare'
-  if (required.some((name) => !reference[name]) || !['prepare', 'login'].includes(reference.mode)) {
-    throw new RoleSessionError('Indica SHA, caso, actor, origen, ruta y modo prepare o login.')
+  if (required.some((name) => !reference[name]) || !['prepare', 'login', 'register', 'recover'].includes(reference.mode)) {
+    throw new RoleSessionError('Indica SHA, caso, actor, origen, ruta y un modo de acceso.')
+  }
+  if (capabilities.length && !browserRef) {
+    throw new RoleSessionError('Vincula las capacidades al navegador titular del preflight.')
   }
   if ((process.env.PWDEBUG && process.env.PWDEBUG !== '0')
       || /(^|[,\s])\*|pw:/.test(process.env.DEBUG || '')) {
@@ -53,8 +58,19 @@ async function main() {
   let commands
   try {
     const session = await openRoleSession(browser, reference, { openLoginForm: true })
+    const available = new Map(actions)
+    if (browserRef) {
+      const assignment = bindAdmission(reference, {
+        attempt, browser: browserRef, instance: session.browserInstance, capabilities,
+      })
+      verifyAssignment(assignment)
+      available.set('preflight', () => session.page.evaluate(async (input) => {
+        const { inspectAdmission } = await import('/__qa/admission/client.js')
+        return inspectAdmission(input, window)
+      }, assignment))
+    }
     if (mailbox) {
-      await serveRoleSessionMailbox(session, mailbox, actions, allowCaseActions, report)
+      await serveRoleSessionMailbox(session, mailbox, available, allowCaseActions, report)
       return
     }
     const { fixture } = session
@@ -67,10 +83,10 @@ async function main() {
       const command = input.trim()
       if (command === 'quit') break
       try {
-        const action = actions.get(command)
-        if (!action) throw new RoleSessionError('Comandos disponibles: login, check, requests, history y quit.')
+        const action = available.get(command)
+        if (!action) throw new RoleSessionError('Acción de QA no disponible para este intento.')
         const evidence = await action(session)
-        report(command, { ...evidence, ...await session.check() })
+        report(command, command === 'preflight' ? evidence : { ...evidence, ...await session.check() })
       } catch (error) {
         report('error', { message: describe(error) })
       }

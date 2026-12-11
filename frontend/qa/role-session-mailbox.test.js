@@ -71,7 +71,11 @@ test('a qualified client can check the same context once per request and close i
     context: { close: async () => states.push('closed') },
     check: async () => ({ authenticated: false, route: '/es-co/platform/login' }),
   }
-  const actions = new Map([['check', () => states.push('checked')], ['login', () => states.push('login')]])
+  const admission = { status: 'ADMITIDO', case_id: fixture.case, observed: { authenticated: false } }
+  const actions = new Map([
+    ['check', () => states.push('checked')], ['login', () => states.push('login')],
+    ['preflight', () => admission],
+  ])
   const worker = serveRoleSessionMailbox(session, mailbox, actions, false, () => {})
   const ready = await readJson(join(mailbox.directory, 'offer.json'))
   const secret = privateDecrypt({
@@ -84,7 +88,8 @@ test('a qualified client can check the same context once per request and close i
   const checked = await send(mailbox.directory, secret, 1, offer.channel, id, 'check')
   const repeated = await send(mailbox.directory, secret, 2, offer.channel, id, 'check')
   const reserved = await send(mailbox.directory, secret, 3, offer.channel, randomUUID(), 'login')
-  const closed = await send(mailbox.directory, secret, 4, offer.channel, randomUUID(), 'quit')
+  const preflight = await send(mailbox.directory, secret, 4, offer.channel, randomUUID(), 'preflight')
+  const closed = await send(mailbox.directory, secret, 5, offer.channel, randomUUID(), 'quit')
   await worker
 
   assert.equal(checked.result.route, '/es-co/platform/login')
@@ -92,6 +97,7 @@ test('a qualified client can check the same context once per request and close i
   assert.equal(repeated.event, 'rejected')
   assert.match(repeated.reason, /repetida/)
   assert.equal(reserved.event, 'rejected')
+  assert.deepEqual(preflight.result, admission)
   assert.equal(closed.event, 'closed')
   assert.deepEqual(states, ['checked', 'closed'])
   await assert.rejects(access(join(mailbox.directory, 'offer.json')), { code: 'ENOENT' })

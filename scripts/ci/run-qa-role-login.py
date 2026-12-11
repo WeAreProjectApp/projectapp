@@ -30,7 +30,11 @@ def private_file(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('profile', choices=('b04', 'staff', 'su'))
-    profile = parser.parse_args().profile
+    parser.add_argument('--google-simulated', action='store_true')
+    options = parser.parse_args()
+    profile = options.profile
+    if options.google_simulated and profile != 'staff':
+        parser.error('The Google simulation uses the dedicated staff recipe.')
     repo = Path(__file__).resolve().parents[2]
     if not (repo / '.git').is_dir() or os.path.lexists(repo / 'backend' / '.env'):
         parser.error('Use a standalone isolated checkout without backend/.env.')
@@ -57,15 +61,24 @@ def main():
             QA_ROLE_PYTHON=sys.executable, QA_ROLE_SHA=sha,
         )
 
-        def manage(*args):
-            subprocess.run(
+        def manage(*args, result=False):
+            return subprocess.run(
                 [sys.executable, 'manage.py', *args, '--settings=projectapp.settings_fake_data'],
-                cwd=repo / 'backend', env=env, check=True,
+                cwd=repo / 'backend', env=env, check=True, text=True, stdout=subprocess.PIPE if result else None,
             )
 
         manage('migrate', '--noinput', '--verbosity=0')
         manage('prepare_fake_qa', '--profile', profile, '--expected-sha', sha,
                '--count', '2', '--seed', '231', '--anchor-date', '2026-11-06')
+        launch = manage(
+            'prepare_qa_admission', '--expected-sha', sha, '--origin', origin,
+            '--api-origin', f'http://127.0.0.1:{backend_port}', result=True,
+        )
+        env['QA_ADMISSION_RUNTIME_FILE'] = launch.stdout.strip()
+        if options.google_simulated:
+            env.update(QA_GOOGLE_SIMULATION='1', GOOGLE_OAUTH_CLIENT_ID='projectapp-qa-simulated.invalid')
+            fixture = manage('qa_google_simulation', 'prepare', result=True)
+            env['QA_GOOGLE_FIXTURE_FILE'] = fixture.stdout.strip()
         subprocess.run(
             ['npm', 'exec', '--', 'playwright', 'test', '--config', 'playwright.qa-role-login.config.js'],
             cwd=repo / 'frontend', env=env, check=True,

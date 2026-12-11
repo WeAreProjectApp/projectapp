@@ -512,6 +512,67 @@ autenticación. Las credenciales de los actores y el estado del navegador
 permanecen en la copia. Si el cliente o el expediente no pasa su
 comprobación efectiva, se devuelve la preparación a Estabilidad.
 
+### Admisión por caso y por intento
+
+Con el corpus aprobado, parte del worktree limpio y de los puertos reservados.
+Desde `backend/`, con la raíz ficticia de esa copia ya configurada, ejecuta
+`python manage.py prepare_qa_admission --expected-sha "$QA_SHA" --origin "$QA_ORIGIN" --api-origin "$QA_API_ORIGIN" --settings=projectapp.settings_fake_data`.
+La salida identifica el archivo del arranque. Entrega el mismo archivo como
+`QA_ADMISSION_RUNTIME_FILE` a Django y Nuxt en esa copia. Django se inicia
+sin recarga automática. Nuxt usa `DJANGO_DEV_TARGET="$QA_API_ORIGIN"`.
+Cada proceso expone su generación y su SHA. El control cruza las respuestas de
+Nuxt, `/api/version/`, `/api/qa-role-context/` y el arranque de Django desde el origen titular.
+
+Genera la asignación con `npm --prefix frontend run --silent qa:admission-assignment --`
+y los parámetros de la referencia ya emitida, `--attempt`, `--browser` y
+`--browser-instance`. La titular abre `/__qa/admission` en su navegador asignado
+y confirma la instancia visible por el expediente privado. Usa esa instancia
+al emitir la asignación. El cotejo valida el vínculo local del intento y
+vuelve a resolver la referencia privada para acreditar la elegibilidad y los
+permisos efectivos de la receta. Para retomar en otra instancia se emite un
+intento nuevo con comprobación vigente.
+Añade `--require file_select` o `--require download` sólo si el guion lo exige.
+La titular pega la asignación y abre la vista del caso en el mismo contexto. Para una sola selección sirve un `.txt`
+con el contenido `ProjectApp QA preflight` y un salto de línea final. Para
+comprobar una descarga, descárgala desde el comprobador y selecciona ese mismo
+archivo de vuelta. Cada asignación o contexto nuevo renueva el comprobante y
+requiere una selección propia. La selección lee sus bytes en el navegador. El comprobador
+acredita la carga, el actor y el ámbito sin enviar el archivo a la aplicación.
+En `login`, `register` y `recover` la vista sigue anónima para el acto autorizado.
+
+En el cliente privado de escritorio, el lanzador acepta `--browser-ref` y
+`--attempt` para ofrecer la acción neutra `preflight`. La acción inspecciona
+el mismo contexto que abre la receta. Cuando se requiere una capacidad de
+archivo, usa el comprobador en el navegador que la titular operará.
+
+Conserva el recibo saneado de cada hito con
+`npm --prefix frontend run --silent qa:admission-receipt -- append` y el JSON
+del evento por entrada estándar. Lee un intento con
+`npm --prefix frontend run --silent qa:admission-receipt -- show CASO INTENTO`.
+Los hitos sin evidencia quedan `N/D`. Una interrupción o un cambio de copia,
+origen, actor, navegador, arranque o SHA guarda el último punto seguro y
+requiere un preflight posterior al corte observado y compatible con la última
+recuperación acreditada. Si falta la hora de la recuperación, conserva `N/D` y
+deja la readmisión pendiente hasta tener un corte comprobable. Guarda los tiempos reales de asignación, inicio,
+`DEV LISTO`, primera acción, esperas, recuperación, dictamen y devolución.
+
+### PA-315-C02 con Google simulado
+
+CI usa `python scripts/ci/run-qa-role-login.py staff --google-simulated`.
+Este lanzador usa el perfil `staff`, semilla `231`, ancla `2026-11-06` y una
+raíz descartable. Habilita expresamente el doble para el cliente ficticio y
+para el mismo arranque, copia y origen. Ajusta el proveedor de certificados
+sólo en el proceso técnico de Django e intercepta el cliente Google sólo en
+el navegador Playwright de esa prueba. ProjectApp recibe el desafío, verifica
+la credencial y decide con su flujo ordinario.
+
+Los resultados `GOOGLE SIMULADO` del job `qa-role-login (staff)` enlazan el
+SHA, copia, origen, semilla y ancla con los tres escenarios. La prueba coteja
+estado de sesión, destino y deltas de usuarios, vínculos y eventos de acceso
+Google en Panel. La credencial, la
+clave desechable y el nonce quedan en la copia técnica y el navegador titular
+de la prueba. El job conserva cero intentos funcionales de C02.
+
 ### Preflight desde el host de frontend
 
 1. DevQA enlaza el manifiesto con `DEV LISTO` y documenta los procesos que

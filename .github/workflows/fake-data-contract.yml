@@ -9,6 +9,7 @@ on:
       - 'scripts/ci/run-qa-role-login.py'
       - 'frontend/qa/**'
       - 'frontend/playwright.qa-role-login.config.js'
+      - 'frontend/nuxt.config.ts'
       - '.github/workflows/fake-data-contract.yml'
   workflow_dispatch:
 
@@ -79,7 +80,11 @@ jobs:
       - name: Verify the private QA mailbox protocol
         if: matrix.profile == 'b04'
         working-directory: frontend
-        run: node --test qa/role-session-mailbox.test.js
+        run: node --test qa/role-session-mailbox.test.js qa/admission-receipts.test.js
 
       - name: Verify role login in a disposable QA DEV copy
         run: python scripts/ci/run-qa-role-login.py ${{ matrix.profile }}
+
+      - name: Verify the Google simulation in a separate staff copy
+        if: matrix.profile == 'staff'
+        run: python scripts/ci/run-qa-role-login.py staff --google-simulated
