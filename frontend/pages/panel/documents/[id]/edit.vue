@@ -93,7 +93,7 @@
             ? `Hilo · ${documentStore.currentDocument.thread_summary.document_count}`
             : 'Enlazar documentos' }}
         </BaseButton>
-        <div class="flex justify-end whitespace-nowrap" data-testid="doc-document-actions">
+        <div ref="documentActionsRef" class="flex justify-end whitespace-nowrap" data-testid="doc-document-actions">
           <BaseActionMenu
             v-if="!documentStore.currentDocument?.proposal_source"
             :items="downloadItems"
@@ -850,7 +850,7 @@ import ProposalSharedBinary from '~/components/BusinessProposal/admin/ProposalSh
 import VatBreakdown from '~/components/accounting/VatBreakdown.vue';
 import UploadedPdfPanel from '~/components/panel/documents/UploadedPdfPanel.vue';
 import EntityHistoryTabs from '~/components/history/EntityHistoryTabs.vue';
-import { reactive, ref, computed, onMounted } from 'vue';
+import { reactive, ref, computed, onMounted, nextTick } from 'vue';
 import MarkdownPreviewModal from '~/components/panel/documents/MarkdownPreviewModal.vue';
 import DocumentPdfPreviewModal from '~/components/panel/documents/DocumentPdfPreviewModal.vue';
 import PdfPreviewPane from '~/components/base/PdfPreviewPane.vue';
@@ -956,6 +956,7 @@ const savedClientId = ref(null);
 const savedClientLabel = ref('');
 const savedProjectId = ref(null);
 const savedProjectName = ref('');
+const documentActionsRef = ref(null);
 const isDownloading = ref(false);
 const showFullPreview = ref(false);
 const showPdfPreview = ref(false);
@@ -1558,16 +1559,46 @@ const downloadItems = computed(() => {
   ];
 });
 
+async function restorePdfActionFocus(documentId, closingDialog) {
+  await nextTick();
+  const actions = documentActionsRef.value;
+  const trigger = actions?.querySelector('button[aria-haspopup="menu"]');
+  if (route.params.id !== documentId || confirmState.value.open || !trigger?.isConnected || trigger.disabled) {
+    return;
+  }
+
+  const { activeElement, body } = trigger.ownerDocument;
+  // Escape puede devolver el foco al menú mientras termina su transición.
+  const closingMenu = trigger.getAttribute('aria-expanded') === 'false'
+    && actions.contains(activeElement?.closest('[role="menu"]'));
+  // Si el usuario enfocó otro control durante la descarga, se respeta.
+  if (!activeElement || activeElement === body || closingMenu || closingDialog?.contains(activeElement)) {
+    trigger.focus({ preventScroll: true });
+  }
+}
+
 async function handleDownloadPdf(template = null) {
   // El archivo lo arma el servidor con lo guardado: con cambios en pantalla
   // hay que decidir primero cuál de las dos versiones se descarga.
-  if (!(await guardedExport('download'))) return;
+  const documentId = route.params.id;
+  const restoreFocus = hasChanges.value;
+  const canDownload = await guardedExport('download');
+  const closingDialog = restoreFocus ? document.activeElement?.closest('[role="dialog"]') : null;
+  if (!canDownload) {
+    if (restoreFocus) await restorePdfActionFocus(documentId, closingDialog);
+    return;
+  }
+
   isDownloading.value = true;
-  const result = await documentStore.downloadPdf(
-    route.params.id, form.title || 'document', template, { retryOnNetworkError: true });
-  isDownloading.value = false;
-  if (!result.success) {
-    notify.error({ title: 'No se pudo descargar el PDF', detail: result.message });
+  try {
+    const result = await documentStore.downloadPdf(
+      documentId, form.title || 'document', template, { retryOnNetworkError: true });
+    if (!result.success) {
+      notify.error({ title: 'No se pudo descargar el PDF', detail: result.message });
+    }
+  } finally {
+    isDownloading.value = false;
+    if (restoreFocus) await restorePdfActionFocus(documentId, closingDialog);
   }
 }
 
