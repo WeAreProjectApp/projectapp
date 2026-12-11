@@ -72,8 +72,8 @@ html[data-theme="dark"] body.pa-admin-login {
   text-align: start;
 }
 
-.pa-admin-login #site-name a {
-  color: inherit;
+.pa-admin-login #header #site-name a {
+  color: var(--login-text);
 }
 
 .pa-admin-login .theme-toggle {
