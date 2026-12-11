@@ -531,7 +531,8 @@ abre `/__qa/admission` en su origen QA DEV, pega la asignación y abre la vista
 del caso desde ese mismo contexto. Para una sola selección sirve un `.txt`
 con el contenido `ProjectApp QA preflight` y un salto de línea final. Para
 comprobar una descarga, descárgala desde el comprobador y selecciona ese mismo
-archivo de vuelta. La selección lee sus bytes en el navegador. El comprobador
+archivo de vuelta. Cada asignación o contexto nuevo renueva el comprobante y
+requiere una selección propia. La selección lee sus bytes en el navegador. El comprobador
 acredita la carga, el actor y el ámbito sin enviar el archivo a la aplicación.
 En `login`, `register` y `recover` la vista sigue anónima para el acto autorizado.
 
@@ -546,7 +547,9 @@ del evento por entrada estándar. Lee un intento con
 `npm --prefix frontend run --silent qa:admission-receipt -- show CASO INTENTO`.
 Los hitos sin evidencia quedan `N/D`. Una interrupción o un cambio de copia,
 origen, actor, navegador, arranque o SHA guarda el último punto seguro y
-requiere un preflight vigente. Guarda los tiempos reales de asignación, inicio,
+requiere un preflight posterior al corte observado y compatible con la última
+recuperación acreditada. Si falta la hora de la recuperación, conserva `N/D` y
+deja la readmisión pendiente hasta tener un corte comprobable. Guarda los tiempos reales de asignación, inicio,
 `DEV LISTO`, primera acción, esperas, recuperación, dictamen y devolución.
 
 ### PA-315-C02 con Google simulado

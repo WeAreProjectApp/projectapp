@@ -39,18 +39,71 @@ test('keeps unknown milestones separate from sourced attempt timestamps', () => 
 })
 
 test('keeps the last safe point until the changed runtime has a fresh preflight', () => {
-  const prior = receipt('preflight', { observed: identity, status: 'ADMITIDO' })
-  const interruption = receipt('interruption', { status: 'BLOQUEADO', reason: 'transport_unavailable' })
-  const recovered = receipt('recovery', { observed: { ...identity, boot_id: secondBoot } })
+  const prior = receipt('preflight', { observed: identity, status: 'ADMITIDO', observed_at_utc: '2026-12-11T14:00:00Z' })
+  const interruption = receipt('interruption', {
+    status: 'BLOQUEADO', reason: 'transport_unavailable', observed_at_utc: '2026-12-11T14:02:00Z',
+  })
+  const recovered = receipt('recovery', {
+    observed: { ...identity, boot_id: secondBoot }, observed_at_utc: '2026-12-11T14:03:00Z',
+  })
   const pending = summarizeAttempt([prior, interruption, recovered])
   assert.equal(pending.status, 'BLOQUEADO')
   assert.ok(pending.revalidate.includes('wsl_boot'))
   assert.equal(pending.last_safe.observed.boot_id, firstBoot)
 
-  const recheck = receipt('preflight', { status: 'ADMITIDO', observed: { ...identity, boot_id: secondBoot } })
+  const recheck = receipt('preflight', {
+    status: 'ADMITIDO', observed: { ...identity, boot_id: secondBoot }, observed_at_utc: '2026-12-11T14:04:00Z',
+  })
   const resumed = summarizeAttempt([prior, interruption, recovered, recheck])
   assert.equal(resumed.status, 'ADMITIDO')
   assert.equal(resumed.last_safe.observed.boot_id, secondBoot)
+})
+
+const lastGood = receipt('preflight', {
+  event_id: 'a'.repeat(32), observed_at_utc: '2026-12-11T14:00:00Z', observed: identity, status: 'ADMITIDO',
+})
+const outage = receipt('interruption', {
+  observed_at_utc: '2026-12-11T14:02:00Z', status: 'BLOQUEADO', reason: 'wsl_down',
+})
+const afterOutage = receipt('recovery', {
+  observed_at_utc: '2026-12-11T14:03:00Z', observed: { ...identity, boot_id: secondBoot },
+})
+
+const oldPreflights = [
+  ['replayed', lastGood],
+  ['delayed', { ...lastGood, event_id: 'b'.repeat(32), observed_at_utc: '2026-12-11T14:00:30Z' }],
+  ['contradictory', { ...lastGood, event_id: 'c'.repeat(32), observed_at_utc: '2026-12-11T14:04:00Z' }],
+  ['undated', { ...lastGood, event_id: 'd'.repeat(32), observed_at_utc: 'N/D' }],
+]
+for (const [kind, old] of oldPreflights) {
+  test('does not reopen admission from a ' + kind + ' preflight', () => {
+    const closed = summarizeAttempt([lastGood, outage, afterOutage, old])
+    assert.equal(closed.status, 'BLOQUEADO')
+    assert.ok(closed.revalidate.includes('wsl_down'))
+    assert.ok(closed.revalidate.includes('wsl_boot'))
+    assert.equal(closed.last_safe.observed.boot_id, firstBoot)
+  })
+}
+
+test('reopens admission with a newer preflight from the accredited recovery', () => {
+  const fresh = receipt('preflight', {
+    observed_at_utc: '2026-12-11T14:05:00Z', observed: { ...identity, boot_id: secondBoot }, status: 'ADMITIDO',
+  })
+  const opened = summarizeAttempt([lastGood, outage, afterOutage, oldPreflights[1][1], fresh])
+  assert.equal(opened.status, 'ADMITIDO')
+  assert.equal(opened.last_safe.observed.boot_id, secondBoot)
+  assert.equal(opened.last_safe.observed_at_utc, '2026-12-11T14:05:00.000Z')
+})
+
+test('keeps an undated recovery pending until its time can be sourced', () => {
+  const withoutTime = { ...afterOutage, observed_at_utc: 'N/D' }
+  const fresh = receipt('preflight', {
+    observed_at_utc: '2026-12-11T14:05:00Z', observed: { ...identity, boot_id: secondBoot }, status: 'ADMITIDO',
+  })
+  const pending = summarizeAttempt([lastGood, outage, withoutTime, fresh])
+  assert.equal(pending.status, 'BLOQUEADO')
+  assert.equal(pending.timeline.recovery[0].observed_at_utc, 'N/D')
+  assert.equal(summarizeAttempt([lastGood, outage, withoutTime, afterOutage, fresh]).status, 'ADMITIDO')
 })
 
 test('blocks a preflight with incomplete runtime or capability evidence', () => {

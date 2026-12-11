@@ -104,6 +104,15 @@ function validPreflight(event) {
     && (event.required_capabilities ?? []).every((key) => event.capabilities[key] === 'COMPROBADO')
 }
 
+const runtimeFields = ['copy', 'origin', 'revision', 'nuxt', 'django', 'wsl_boot', 'launch', 'frontend_instance', 'api_instance']
+
+function differentContext(expected, current, keys = Object.keys(current)) {
+  if (!expected) return []
+  return keys.filter((key) => current[key] !== undefined && current[key] !== 'N/D'
+    && expected[key] !== undefined && expected[key] !== 'N/D'
+    && JSON.stringify(current[key]) !== JSON.stringify(expected[key]))
+}
+
 export function summarizeAttempt(rawEvents) {
   const events = rawEvents.map(normalizeReceipt)
   if (!events.length) throw new Error('El intento todavía no tiene recibos.')
@@ -112,32 +121,58 @@ export function summarizeAttempt(rawEvents) {
     throw new Error('La correlación exige un único caso e intento.')
   }
   const timeline = Object.fromEntries(phases.map((phase) => [phase, []]))
+  const seen = new Set()
   let pending = ['preflight']
   let lastSafe = null
   let anchor = null
+  let admittedAt = -Infinity
+  let recheckAfter = -Infinity
+  let unknownBoundary = false
+  let recovered = null
+  let returned = false
   for (const event of events) {
     timeline[event.phase].push(event)
+    if (returned || (event.event_id && seen.has(event.event_id))) continue
+    if (event.event_id) seen.add(event.event_id)
+
+    const at = event.observed_at_utc === 'N/D' ? null : Date.parse(event.observed_at_utc)
     const current = fingerprint(event)
-    const drift = anchor ? Object.keys(current).filter((key) =>
-      current[key] !== undefined && current[key] !== 'N/D'
-      && anchor[key] !== undefined && anchor[key] !== 'N/D'
-      && JSON.stringify(current[key]) !== JSON.stringify(anchor[key])) : []
-    if (drift.length) pending = [...new Set([...pending, ...drift])]
-    if (event.status === 'BLOQUEADO' || event.phase === 'interruption' || event.phase === 'return') {
-      pending = [...new Set([...pending, event.reason ?? event.phase])]
-    }
-    if (event.phase === 'dev_ready' && !anchor && event.status === 'COMPROBADO') lastSafe = event
     if (validPreflight(event)) {
+      const freshnessRequired = recheckAfter !== -Infinity || admittedAt !== -Infinity
+      if (unknownBoundary || (at === null ? freshnessRequired : at <= Math.max(admittedAt, recheckAfter))) continue
+      if (differentContext(recovered?.identity, current, runtimeFields).length) {
+        pending = [...new Set([...pending, 'recuperacion_distinta'])]
+        continue
+      }
+      admittedAt = at ?? admittedAt
       anchor = current
       pending = []
       lastSafe = event
-    } else if (!pending.length && event.status === 'COMPROBADO') {
+      continue
+    }
+
+    if (at !== null && at < admittedAt) continue
+    const drift = differentContext(anchor, current)
+    const recovery = event.phase === 'recovery' && event.status === 'COMPROBADO'
+    returned = event.phase === 'return'
+    const interruption = event.status === 'BLOQUEADO' || event.phase === 'interruption' || returned
+    if (drift.length || interruption || recovery) {
+      const followsBoundary = at !== null && at >= recheckAfter
+      pending = [...new Set([...pending, ...drift, ...(interruption || recovery ? [event.reason ?? event.phase] : [])])]
+      if (recovery && (at ?? -Infinity) >= (recovered?.at ?? -Infinity)) {
+        recovered = { identity: current, at }
+      }
+      if (recovery && followsBoundary) unknownBoundary = false
+      if (at === null) unknownBoundary = true
+      else recheckAfter = Math.max(recheckAfter, at)
+    }
+    if ((event.phase === 'dev_ready' && !anchor || !pending.length) && event.status === 'COMPROBADO') {
       lastSafe = event
     }
   }
   return {
     case_id, attempt_id,
-    status: events.at(-1).phase === 'return' ? 'DEVUELTO' : pending.length ? 'BLOQUEADO' : 'ADMITIDO',
+    status: returned ? 'DEVUELTO' : pending.length ? 'BLOQUEADO' : 'ADMITIDO',
     revalidate: pending,
     last_safe: lastSafe ?? 'N/D',
     timeline: Object.fromEntries(Object.entries(timeline).map(([phase, records]) => [phase, records.length ? records : 'N/D'])),

@@ -200,23 +200,79 @@ function wirePage() {
   const output = document.querySelector('#qa-result')
   const fileState = document.querySelector('#qa-file-state')
   const download = document.querySelector('#qa-download')
-  const downloadText = probeText + crypto.randomUUID() + '\n'
-  download.href = URL.createObjectURL(new Blob([downloadText], { type: 'text/plain' }))
-  let caseWindow
+  const selector = document.querySelector('#qa-file')
+  let active
+  let artifact
   let fileEvidence = {}
-  let fileSequence = 0
+  let sequence = 0
   const assignment = () => JSON.parse(assignmentInput.value)
+  const assignmentKey = (input) => JSON.stringify([
+    input.case_id, input.attempt_id, input.copy_id, input.origin, input.expected_sha, input.route,
+    input.access_mode, input.surface, input.browser_ref, input.expires_at, input.actor, input.scope, input.capabilities,
+  ])
 
-  document.querySelector('#qa-file').addEventListener('change', async (event) => {
-    const sequence = ++fileSequence
+  function resetArtifacts(context) {
+    sequence++
+    fileEvidence = {}
+    selector.value = ''
+    selector.disabled = !context
+    fileState.textContent = ''
+    if (artifact) URL.revokeObjectURL(artifact.url)
+    if (!context) {
+      artifact = undefined
+      download.removeAttribute('href')
+      return
+    }
+    const text = probeText + crypto.randomUUID() + '\n'
+    artifact = { context, text, url: URL.createObjectURL(new Blob([text], { type: 'text/plain' })) }
+    download.href = artifact.url
+  }
+
+  function clearAssignment() {
+    active = undefined
+    resetArtifacts()
+    output.textContent = ''
+  }
+
+  function currentArtifact() {
+    try {
+      const input = assignment()
+      const caseWindow = active?.caseWindow
+      if (active?.key === assignmentKey(input) && caseWindow && !caseWindow.closed
+          && Date.now() < input.expires_at * 1000
+          && sameRoute(new URL(caseWindow.location.href), verifyAssignment(input))) {
+        const nuxt = caseWindow.__projectappQaAdmission
+        if (nuxt?.instance_id) {
+          const context = browserInstance(caseWindow) + ':' + nuxt.instance_id
+          if (artifact?.context !== context) resetArtifacts(context)
+          return artifact
+        }
+      }
+    } catch {
+      // The case tab is not available in this browser context.
+    }
+    if (artifact) resetArtifacts()
+    return undefined
+  }
+
+  resetArtifacts()
+  assignmentInput.addEventListener('input', clearAssignment)
+  download.addEventListener('click', (event) => {
+    if (!currentArtifact()) event.preventDefault()
+  })
+
+  selector.addEventListener('change', async (event) => {
+    const file = event.target.files[0]
+    const proof = currentArtifact()
+    if (!proof) return
+    const started = ++sequence
     fileEvidence = {}
     fileState.textContent = 'Comprobando archivo…'
-    const file = event.target.files[0]
     const content = file && file.size <= 256 ? await file.text().catch(() => '') : ''
-    if (sequence !== fileSequence) return
-    fileEvidence = { file_select: content === probeText || content === downloadText, download: content === downloadText }
+    if (started !== sequence || currentArtifact() !== proof) return
+    fileEvidence = { file_select: content === probeText || content === proof.text, download: content === proof.text }
     fileState.textContent = fileEvidence.download ? 'Descarga y selección verificadas.'
-      : fileEvidence.file_select ? 'Selección verificada.' : 'Usa el archivo de prueba de esta preparación.'
+      : fileEvidence.file_select ? 'Selección verificada.' : 'Usa el archivo de prueba de este intento.'
   })
 
   document.querySelector('#qa-open-case').addEventListener('click', () => {
@@ -226,9 +282,22 @@ function wirePage() {
       if (target.origin !== location.origin || Date.now() >= input.expires_at * 1000) {
         throw new Error('La asignación pertenece a otro origen o venció.')
       }
-      caseWindow = window.open(target.href, 'qa-' + input.attempt_id)
+      const key = assignmentKey(input)
+      if (active?.key === key && currentArtifact()) {
+        active.caseWindow.focus()
+        output.textContent = 'Vista del caso abierta.'
+        return
+      }
+      clearAssignment()
+      const caseWindow = window.open(target.href, 'qa-' + input.case_id + '-' + input.attempt_id)
+      if (caseWindow) {
+        active = { key, caseWindow }
+        selector.disabled = false
+        download.href = '#'
+      }
       output.textContent = caseWindow ? 'Vista del caso abierta.' : 'El navegador bloqueó la apertura de la vista.'
     } catch (error) {
+      clearAssignment()
       output.textContent = error instanceof SyntaxError ? 'Pega una asignación válida.' : error.message
     }
   })
@@ -236,7 +305,15 @@ function wirePage() {
   document.querySelector('#qa-check').addEventListener('click', async () => {
     output.textContent = 'Comprobando…'
     try {
-      output.textContent = JSON.stringify(await inspectAdmission(assignment(), caseWindow, fileEvidence), null, 2)
+      const before = currentArtifact()
+      const started = sequence
+      const result = await inspectAdmission(assignment(), active?.caseWindow, fileEvidence)
+      if (started !== sequence) return
+      if (currentArtifact() !== before) {
+        output.textContent = 'Cambió el contexto del navegador. Repite la comprobación.'
+        return
+      }
+      output.textContent = JSON.stringify(result, null, 2)
     } catch {
       output.textContent = 'La asignación o la precondición del navegador es inválida.'
     }

@@ -64,6 +64,47 @@ test('the titular browser verifies the synthetic download by selecting its bytes
       },
       capabilities: { file_select: 'COMPROBADO', download: 'COMPROBADO' },
     })
+
+    // Keep a file selection from the first attempt in flight while assigning the next.
+    await probe.evaluate(() => {
+      const original = File.prototype.text
+      window.qaOriginalFileText = original
+      File.prototype.text = function () {
+        const bytes = original.call(this)
+        return new Promise((resolve) => { window.qaCompleteOldSelection = async () => resolve(await bytes) })
+      }
+    })
+    await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles(downloadPath)
+    await expect.poll(() => probe.evaluate(() => typeof window.qaCompleteOldSelection)).toBe('function')
+
+    const next = { ...assignment, attempt_id: 'files-second' }
+    await probe.getByLabel('Asignación del intento').fill(JSON.stringify(next))
+    const nextViewOpened = probe.waitForEvent('popup')
+    await probe.getByRole('button', { name: 'Abrir vista del caso' }).click()
+    const nextPage = await nextViewOpened
+    await expect(nextPage.getByRole('heading', { name: 'Solicitudes de cambio' })).toBeVisible()
+    await probe.evaluate(async () => {
+      File.prototype.text = window.qaOriginalFileText
+      await window.qaCompleteOldSelection()
+    })
+    await check.click()
+    await expect(output).toContainText('capacidad_del_navegador_pendiente')
+    expect(JSON.parse(await output.textContent())).toMatchObject({
+      attempt_id: 'files-second', status: 'BLOQUEADO',
+      capabilities: { file_select: 'PENDIENTE', download: 'PENDIENTE' },
+    })
+
+    await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles(downloadPath)
+    await expect(probe.locator('#qa-file-state')).toHaveText('Usa el archivo de prueba de este intento.')
+    const newDownload = probe.waitForEvent('download')
+    await probe.getByRole('link', { name: 'Descargar comprobante de prueba' }).click()
+    const newPath = await (await newDownload).path()
+    expect(readFileSync(newPath, 'utf8')).not.toBe(readFileSync(downloadPath, 'utf8'))
+    await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles(newPath)
+    await expect(probe.locator('#qa-file-state')).toHaveText('Descarga y selección verificadas.')
+    await check.click()
+    await expect(output).toContainText('ADMITIDO')
+    expect(JSON.parse(await output.textContent())).toMatchObject({ attempt_id: 'files-second', status: 'ADMITIDO' })
   } finally {
     await session.context.close()
   }
