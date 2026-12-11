@@ -14,6 +14,8 @@ import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
 import { pdfFixture } from '../helpers/pdf.js';
+import { textContrast } from '../helpers/text-contrast.js';
+import { contrastRatio } from '../../utils/themeContrast.js';
 import { ADMIN_DOCUMENT_PDF_DOWNLOAD, ADMIN_DOCUMENT_PDF_PREVIEW } from '../helpers/flow-tags.js';
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -90,6 +92,78 @@ async function openEditor(page) {
     .toHaveValue('Contrato de Servicios', { timeout: 60_000 });
 }
 const portadaToggle = (page) => page.getByTestId('doc-cover-portada').getByRole('switch');
+const actionsTrigger = (page) => page.getByTestId('doc-document-actions-trigger');
+const pendingProjectDialog = (page) => page.getByRole('dialog', { name: 'Proyecto sin guardar' });
+const professionalOption = 'Descargar PDF · Profesional';
+const projectOptions = [
+  { id: 41, name: 'Proyecto guardado' },
+  { id: 42, name: 'Proyecto pendiente' },
+];
+const persistedProjectPdf = pdfFixture('Original saved project');
+const updatedProjectPdf = pdfFixture('New saved project');
+const professionalRequest = `GET ${editorPdfPath}?template=professional`;
+
+async function selectPendingProject(page) {
+  await page.getByTestId('doc-project-select').fill(projectOptions[1].name);
+  await page.getByTestId('doc-project-select-option-42').click();
+}
+
+async function requestProfessionalPdf(page) {
+  await actionsTrigger(page).click();
+  await page.getByRole('menuitem', { name: professionalOption, exact: true }).click();
+}
+
+async function expectFocusOnActions(page) {
+  const trigger = actionsTrigger(page);
+  await expect(pendingProjectDialog(page)).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).toBeFocused({ timeout: 4_000 });
+}
+
+async function prepareProjectDownload(page, { waitForPdf } = {}) {
+  let saved = { ...mockDocument, project: projectOptions[0].id };
+  const operations = [];
+  const downloaded = [];
+  page.on('download', (download) => downloaded.push(download));
+
+  // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+  await mockApi(page, baseHandler(({ apiPath, method, route }) => {
+    if (apiPath === 'accounting/projects/') return json({ results: projectOptions });
+    if (apiPath === 'documents/1/detail/') return json(saved);
+    if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+      operations.push(`PATCH /api/${apiPath}`);
+      saved = { ...saved, ...route.request().postDataJSON(), updated_at: '2026-08-18T11:00:00Z' };
+      return json(saved);
+    }
+    return null;
+  }));
+  await routeEditorPdf(page, operations, async (route) => {
+    await waitForPdf;
+    const body = saved.project === projectOptions[1].id ? updatedProjectPdf : persistedProjectPdf;
+    return route.fulfill({ status: 200, contentType: 'application/pdf', body });
+  });
+  await openEditor(page);
+  await expect(page.getByTestId('doc-project-select')).toHaveValue(projectOptions[0].name);
+  await selectPendingProject(page);
+  return { operations, downloaded };
+}
+
+async function setEditorTheme(page, theme) {
+  const root = page.locator('html');
+  const isDark = () => root.evaluate((html) => html.classList.contains('dark'));
+  if (await isDark() !== (theme === 'dark')) {
+    const label = theme === 'dark' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro';
+    await page.getByRole('button', { name: label }).first().click();
+  }
+  await expect.poll(isDark).toBe(theme === 'dark');
+}
+
+function opaqueColorHex(color) {
+  const channels = color.match(/^rgb\((\d+), (\d+), (\d+)\)$/)?.slice(1);
+  if (!channels) throw new Error(`Expected an opaque computed color, received ${color}`);
+  return `#${channels.map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}`;
+}
 
 test.describe('Admin Document — Descargar PDF', () => {
   test.setTimeout(90_000);
@@ -122,26 +196,18 @@ test.describe('Admin Document — Descargar PDF', () => {
       await page.setViewportSize({ width: 784, height: 751 });
       await mockApi(page, baseHandler(({ apiPath }) => (
         apiPath === 'accounting/projects/'
-          ? json({ results: [{ id: 42, name: 'Proyecto de prueba P3' }] })
+          ? json({ results: projectOptions })
           : null
       )));
       await openEditor(page);
-      const root = page.locator('html');
-      const isDark = await root.evaluate((html) => html.classList.contains('dark'));
-      if (isDark !== (theme === 'dark')) {
-        await page.getByRole('button', { name: theme === 'dark' ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro' }).first().click();
-      }
-      await expect.poll(() => root.evaluate((html) => html.classList.contains('dark'))).toBe(theme === 'dark');
-
-      await page.getByTestId('doc-project-select').click();
-      await page.getByTestId('doc-project-select-option-42').click();
-      await page.getByTestId('doc-document-actions-trigger').click();
-      await page.getByRole('menuitem', { name: 'Descargar PDF · Profesional', exact: true }).click();
+      await setEditorTheme(page, theme);
+      await selectPendingProject(page);
+      await requestProfessionalPdf(page);
 
       const modal = page.getByRole('dialog', { name: 'Proyecto sin guardar' });
       const buttons = modal.getByTestId('base-modal-actions').getByRole('button');
       await expect(buttons).toHaveText(['Seguir editando', 'Descargar lo guardado', 'Guardar y descargar']);
-      for (const [width, row] of [[784, true], [580, true], [520, false], [390, false], [320, false]]) {
+      for (const [width, row] of [[1440, true], [784, true], [580, true], [520, false], [390, false], [320, false]]) {
         await page.setViewportSize({ width, height: 751 });
         await expect.poll(async () => {
           const [first, second, third] = await buttons.evaluateAll((elements) => elements.map((element) => {
@@ -159,6 +225,10 @@ test.describe('Admin Document — Descargar PDF', () => {
         await expect(buttons.nth(1)).toBeFocused();
         await page.keyboard.press('Tab');
         await expect(buttons.nth(2)).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(buttons.nth(1)).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(buttons.nth(0)).toBeFocused();
       }
 
       await buttons.nth(0).click();
@@ -168,8 +238,131 @@ test.describe('Admin Document — Descargar PDF', () => {
       const standardFooter = page.getByRole('dialog').getByTestId('base-modal-actions');
       await expect(standardFooter.getByRole('button')).toHaveCount(2);
       await expect(standardFooter).toHaveCSS('flex-direction', 'column-reverse');
+      const confirm = standardFooter.getByTestId('confirm-modal-confirm');
+      await expect(confirm).toHaveClass(/\bbg-danger-strong\b/);
+    });
+
+    test(`PA-328 distinguishes the save action from the footer in ${theme}`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:display'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await page.setViewportSize({ width: 784, height: 751 });
+      await mockApi(page, baseHandler(({ apiPath }) => (
+        apiPath === 'accounting/projects/' ? json({ results: projectOptions }) : null
+      )));
+      await openEditor(page);
+      await setEditorTheme(page, theme);
+      await selectPendingProject(page);
+      await requestProfessionalPdf(page);
+      const primary = pendingProjectDialog(page).getByRole('button', { name: 'Guardar y descargar' });
+      await page.mouse.move(0, 0);
+
+      for (const width of [390, 784, 1440]) {
+        await page.setViewportSize({ width, height: 850 });
+        const labelRatio = await textContrast(primary);
+        const colors = await primary.evaluate((button) => {
+          const buttonStyle = getComputedStyle(button);
+          const footer = button.closest('[data-testid="base-modal-actions"]');
+          return {
+            foreground: buttonStyle.color,
+            fill: buttonStyle.backgroundColor,
+            border: buttonStyle.borderTopColor,
+            footer: getComputedStyle(footer).backgroundColor,
+          };
+        });
+        const sample = `${theme}/${width}: ${JSON.stringify(colors)}`;
+
+        expect.soft(labelRatio, sample).toBeGreaterThanOrEqual(4.5);
+        expect.soft(contrastRatio(opaqueColorHex(colors.fill), opaqueColorHex(colors.footer)), sample)
+          .toBeGreaterThanOrEqual(3);
+      }
     });
   }
+
+  for (const dismissal of ['Escape', 'Seguir editando']) {
+    test(`PA-328 returns focus after ${dismissal}`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      const { operations, downloaded } = await prepareProjectDownload(page);
+      if (dismissal === 'Escape') {
+        await actionsTrigger(page).press('Enter');
+        await page.keyboard.press('End');
+        await page.keyboard.press('Enter');
+        await expect(pendingProjectDialog(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+      } else {
+        await requestProfessionalPdf(page);
+        await pendingProjectDialog(page).getByRole('button', { name: dismissal }).click();
+      }
+
+      await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
+      expect(operations).toEqual([]);
+      expect(downloaded).toHaveLength(0);
+      await expectFocusOnActions(page);
+    });
+  }
+
+  test('PA-328 returns focus after downloading the stored project', {
+    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+    const { operations, downloaded } = await prepareProjectDownload(page);
+    await requestProfessionalPdf(page);
+    const downloadPromise = page.waitForEvent('download');
+    await pendingProjectDialog(page).getByRole('button', { name: 'Descargar lo guardado' }).click();
+
+    const download = await downloadPromise;
+    expect(await readFile(await download.path())).toEqual(persistedProjectPdf);
+    expect(operations).toEqual([professionalRequest]);
+    expect(downloaded).toHaveLength(1);
+    await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
+    await expectFocusOnActions(page);
+  });
+
+  test('PA-328 resumes tabbing from Actions after saving the pending project', {
+    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+    const { operations, downloaded } = await prepareProjectDownload(page);
+    await requestProfessionalPdf(page);
+    const downloadPromise = page.waitForEvent('download');
+    await pendingProjectDialog(page).getByRole('button', { name: 'Guardar y descargar' }).click();
+
+    const download = await downloadPromise;
+    expect(await readFile(await download.path())).toEqual(updatedProjectPdf);
+    expect(operations).toEqual(['PATCH /api/documents/1/update/', professionalRequest]);
+    expect(downloaded).toHaveLength(1);
+    await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
+    await expectFocusOnActions(page);
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('doc-cancel')).toBeFocused();
+  });
+
+  test('PA-328 preserves focus chosen during a delayed download', {
+    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const { promise, resolve } = Promise.withResolvers();
+    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+    await prepareProjectDownload(page, { waitForPdf: promise });
+    await requestProfessionalPdf(page);
+    const title = page.getByRole('textbox', { name: /^T[ií]tulo\s*\*?$/i });
+    const downloadPromise = page.waitForEvent('download');
+
+    try {
+      await pendingProjectDialog(page).getByRole('button', { name: 'Descargar lo guardado' }).click();
+      await expect(pendingProjectDialog(page)).toHaveCount(0);
+      await expect(actionsTrigger(page)).toHaveText('Descargando…');
+      await title.click();
+      await expect(title).toBeFocused();
+    } finally {
+      resolve();
+    }
+
+    await downloadPromise;
+    await expect(actionsTrigger(page)).toHaveText('Acciones');
+    await expect(title).toBeFocused();
+  });
 
   for (const [template, label, storedTemplate] of [
     ['professional', 'Profesional', 'friendly'],
