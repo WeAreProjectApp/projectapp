@@ -138,6 +138,32 @@ test('a stale Nuxt response blocks the cut even when Django serves the expected 
   }
 })
 
+test('a Django outage preserves the served Nuxt revision', async ({ browser }) => {
+  test.skip(recipe.profile !== 'staff', 'Uses the ordinary Panel staff context.')
+  const options = reference('admission-django-outage', baseline.actors[0].key, '/es-co/panel/documents?by=project')
+  const session = await openRoleSession(browser, options)
+  try {
+    const assignment = bindAdmission(options, {
+      attempt: 'outage-first', browser: 'staff-context', instance: session.browserInstance,
+    })
+    expect(await inspect(session, assignment)).toMatchObject({ status: 'ADMITIDO' })
+    const unavailable = (route) => route.fulfill({ status: 503, json: { code: 'unavailable' } })
+    await session.page.route('**/api/**', unavailable)
+    expect(await inspect(session, assignment)).toMatchObject({
+      status: 'BLOQUEADO', reason: 'django_sin_respuesta_verificable',
+      observed: { frontend_sha: sha, api_sha: 'N/D', frontend_instance: expect.any(String) },
+    })
+    await session.page.unroute('**/api/**', unavailable)
+    await session.page.route('**/api/qa-admission-binding/**', unavailable)
+    expect(await inspect(session, assignment)).toMatchObject({
+      status: 'BLOQUEADO', reason: 'vinculo_privado_sin_respuesta_verificable',
+      observed: { frontend_sha: sha, api_sha: sha },
+    })
+  } finally {
+    await session.context.close()
+  }
+})
+
 test('the same titular view refuses a foreign actor assignment', async ({ browser }) => {
   test.skip(recipe.profile !== 'b04', 'Requires the B04 client and team.')
   const actual = reference('admission-foreign-actor', baseline.actors[0].key, '/es-co' + baseline.route)

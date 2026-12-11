@@ -74,8 +74,14 @@ async function probe(path, options = {}) {
     const response = await fetch(path, {
       ...options, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
     })
-    if (!response.ok) return { http_error: response.status }
-    return response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
+    const data = response.headers.get('content-type')?.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null
+    if (!response.ok) return {
+      http_error: response.status,
+      ...(response.status === 403 && data?.matched === false ? { matched: false } : {}),
+    }
+    return data
   } catch {
     return null
   }
@@ -165,19 +171,24 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
     probe('/api/version/'),
     probe('/api/qa-admission-binding/?' + binding),
   ])
-  if (privateBinding?.matched !== true) return finish('asignacion_privada_no_acreditada')
   receipt.observed.frontend_sha = /^[a-f0-9]{40}$/.test(nuxt?.sha) ? nuxt.sha : 'N/D'
   receipt.observed.api_sha = /^[a-f0-9]{40}$/.test(backendVersion?.commit) ? backendVersion.commit : 'N/D'
+  const nuxtMatches = runtimeMatches(nuxt, 'nuxt', assignment)
+  const apiMatches = runtimeMatches(api, 'django', assignment)
+  if (nuxtMatches) receipt.observed.frontend_instance = nuxt.instance_id
+  if (apiMatches) receipt.observed.api_instance = api.instance_id
+  const verifiedRuntime = apiMatches ? api : nuxtMatches ? nuxt : null
+  if (verifiedRuntime) {
+    receipt.observed.launch_id = verifiedRuntime.launch_id
+    receipt.observed.boot_id = verifiedRuntime.boot_id
+    receipt.observed.runtime = verifiedRuntime.runtime
+  }
   if (!nuxt || nuxt.http_error) return finish('nuxt_sin_respuesta_verificable')
   if ([api, copy, backendVersion].some((value) => !value || value.http_error)) return finish('django_sin_respuesta_verificable')
   if (Date.now() >= assignment.expires_at * 1000) return finish('referencia_vencida')
-  if (!runtimeMatches(nuxt, 'nuxt', assignment) || !runtimeMatches(api, 'django', assignment)
-      || copy.id !== assignment.copy_id) return finish('copia_o_proxy_ajenos')
-  receipt.observed.frontend_instance = nuxt.instance_id
-  receipt.observed.api_instance = api.instance_id
-  receipt.observed.launch_id = api.launch_id
-  receipt.observed.boot_id = api.boot_id
-  receipt.observed.runtime = api.runtime
+  if (!nuxtMatches || !apiMatches || copy.id !== assignment.copy_id) return finish('copia_o_proxy_ajenos')
+  if (privateBinding?.matched === false) return finish('asignacion_privada_no_acreditada')
+  if (privateBinding?.matched !== true || privateBinding.http_error) return finish('vinculo_privado_sin_respuesta_verificable')
   if (api.boot_id !== nuxt.boot_id || api.launch_id !== nuxt.launch_id || api.runtime !== nuxt.runtime
       || api.api_origin !== nuxt.api_origin) return finish('arranque_distinto')
   if (nuxt.sha !== assignment.expected_sha) return finish('sha_nuxt_distinto')
