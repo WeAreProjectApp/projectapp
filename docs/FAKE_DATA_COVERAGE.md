@@ -524,11 +524,14 @@ Cada proceso expone su generación y su SHA. El control cruza las respuestas de
 Nuxt, `/api/version/`, `/api/qa-role-context/` y el arranque de Django desde el origen titular.
 
 Genera la asignación con `npm --prefix frontend run --silent qa:admission-assignment --`
-y los parámetros de la referencia ya emitida, `--attempt` y `--browser`.
+y los parámetros de la referencia ya emitida, `--attempt`, `--browser` y
+`--browser-instance`. La titular abre `/__qa/admission` en su navegador asignado
+y confirma la instancia visible por el expediente privado. Usa esa instancia
+al emitir la asignación. El cotejo valida el vínculo local del intento y los
+permisos efectivos de la receta. Para retomar en otra instancia se emite un
+intento nuevo con comprobación vigente.
 Añade `--require file_select` o `--require download` sólo si el guion lo exige.
-Entrega esa asignación por el expediente privado. Desde el navegador titular
-abre `/__qa/admission` en su origen QA DEV, pega la asignación y abre la vista
-del caso desde ese mismo contexto. Para una sola selección sirve un `.txt`
+La titular pega la asignación y abre la vista del caso en el mismo contexto. Para una sola selección sirve un `.txt`
 con el contenido `ProjectApp QA preflight` y un salto de línea final. Para
 comprobar una descarga, descárgala desde el comprobador y selecciona ese mismo
 archivo de vuelta. Cada asignación o contexto nuevo renueva el comprobante y
@@ -564,7 +567,8 @@ la credencial y decide con su flujo ordinario.
 
 Los resultados `GOOGLE SIMULADO` del job `qa-role-login (staff)` enlazan el
 SHA, copia, origen, semilla y ancla con los tres escenarios. La prueba coteja
-estado de sesión, destino y deltas de usuarios y vínculos. La credencial, la
+estado de sesión, destino y deltas de usuarios, vínculos y eventos de acceso
+Google en Panel. La credencial, la
 clave desechable y el nonce quedan en la copia técnica y el navegador titular
 de la prueba. El job conserva cero intentos funcionales de C02.
 

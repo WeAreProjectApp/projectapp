@@ -7,7 +7,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.urls import NoReverseMatch, reverse
 
-from content import fake_qa_admission, fake_qa_google
+from content import fake_qa_admission, fake_qa_binding, fake_qa_google
 from content.fake_qa_copy import SETTINGS_MODULE
 
 
@@ -19,6 +19,7 @@ def runtime_marker(tmp_path, settings, monkeypatch):
     copy = {'id': 'b' * 64, 'sha': sha}
     (tmp_path / 'private').mkdir(mode=0o700)
     settings.STATIC_ROOT = tmp_path / 'static'
+    settings.FAKE_DATA_ROOT = tmp_path
     monkeypatch.setattr(fake_qa_admission, 'prepared_context', lambda *_: (tmp_path, {}, copy))
     monkeypatch.setattr(fake_qa_admission, 'boot_identity', lambda: boot_id)
     path = fake_qa_admission.prepare_runtime(sha, 'http://127.0.0.1:4171', 'http://127.0.0.1:4172')
@@ -43,7 +44,39 @@ def test_backend_marker_refuses_a_previous_boot(runtime_marker, monkeypatch):
         fake_qa_admission.backend_runtime()
 
 
-@pytest.mark.parametrize('name', ['qa-admission-actor', 'qa-admission-runtime'])
+@pytest.fixture
+def bound_assignment(runtime_marker):
+    """Produce the private registry entry for a single confirmed browser."""
+    copy, _ = runtime_marker
+    fixture = {
+        'case': 'pa-371', 'origin': 'http://127.0.0.1:4171', 'route': '/es-co/platform/projects/35',
+        'copy': copy, 'mode': 'prepare', 'surface': 'platform', 'actor': {'id': 7, 'role': 'admin'},
+        'permissions': {'panel_login': False, 'company_accounting': False, 'evaluate_requests': True},
+        'scope': {'project_id': 35}, 'expires_at': int(fake_qa_binding.timezone.now().timestamp()) + 120,
+    }
+    proof = {'attempt': 'first', 'browser': 'titular', 'instance': str(uuid4()), 'capabilities': []}
+    return fixture, proof, fake_qa_binding.bind_browser(fixture, **proof)
+
+
+def test_browser_binding_corroborates_the_private_assignment(bound_assignment):
+    """The origin reads only the match result for its sealed assignment."""
+    fixture, proof, assignment = bound_assignment
+    digest = fake_qa_binding._digest(assignment)
+    assert assignment['permissions'] == fixture['permissions']
+    assert fake_qa_binding.binding_matches(fixture['case'], proof['attempt'], proof['instance'], digest)
+    assert not fake_qa_binding.binding_matches(fixture['case'], proof['attempt'], str(uuid4()), digest)
+    assert not fake_qa_binding.binding_matches(fixture['case'], proof['attempt'], proof['instance'], 'c' * 64)
+
+
+def test_browser_binding_refuses_a_different_instance_for_the_same_attempt(bound_assignment):
+    """Rebinding requires a new attempt, even for an identical role reference."""
+    fixture, proof, _ = bound_assignment
+    new_instance = {**proof, 'instance': str(uuid4())}
+    with pytest.raises(CommandError, match='navegador titular'):
+        fake_qa_binding.bind_browser(fixture, **new_instance)
+
+
+@pytest.mark.parametrize('name', ['qa-admission-actor', 'qa-admission-runtime', 'qa-admission-binding'])
 def test_admission_route_is_absent_in_the_application_urlconf(name):
     """The new reads are registered only under the disposable URLconf."""
     with pytest.raises(NoReverseMatch):

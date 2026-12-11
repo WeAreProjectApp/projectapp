@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import CommandError
 from django.db import transaction
 
-from accounts.access_models import GoogleIdentity
+from accounts.access_models import AccessEvent, GoogleIdentity
 from accounts.models import UserProfile
 from content.fake_qa_admission import backend_runtime
 from content.fake_qa_copy import SETTINGS_MODULE, copy_lock, read_private_json, write_private_json
@@ -134,8 +134,11 @@ def identity_snapshot():
     users = list(get_user_model().objects.order_by('id').values_list('id', 'email', 'is_active', 'is_staff', 'is_superuser'))
     links = list(GoogleIdentity.objects.order_by('id').values_list('id', 'user_id', 'subject'))
     digest = sha256(json.dumps([users, links], ensure_ascii=True).encode()).hexdigest()
+    logins = AccessEvent.objects.filter(action='login', method='google', surface='panel')
     return {
         'mode': fixture['mode'], 'sha': fixture['identity']['sha'], 'origin': fixture['identity']['origin'],
         'seed': fixture['seed'], 'anchor_date': fixture['anchor_date'],
         'users': len(users), 'links': len(links), 'identity_digest': digest,
+        'google_panel_logins': logins.count(),
+        'staff_google_panel_logins': logins.filter(user_id=fixture['cases']['staff']['id']).count(),
     }

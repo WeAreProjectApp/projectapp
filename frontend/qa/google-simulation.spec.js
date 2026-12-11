@@ -18,12 +18,12 @@ function snapshot() {
   return JSON.parse(raw)
 }
 
-function credentialFor(actor, nonce) {
+function credentialFor(actor, nonce, audience = fixture.client_id) {
   const now = Math.floor(Date.now() / 1000)
   const encode = (object) => Buffer.from(JSON.stringify(object), 'utf8').toString('base64url')
   const header = encode({ alg: 'RS256', typ: 'JWT', kid: fixture.key_id })
   const payload = encode({
-    iss: 'https://accounts.google.com', aud: fixture.client_id, exp: now + 120, iat: now,
+    iss: 'https://accounts.google.com', aud: audience, exp: now + 120, iat: now,
     sub: actor.subject, email: actor.email, email_verified: true, hd: 'example.test', nonce,
   })
   const message = header + '.' + payload
@@ -46,7 +46,7 @@ const script = [
   '} } };',
 ].join('\n')
 
-async function googleForm(browser, variant, next = target, { wrongNonce = false } = {}) {
+async function googleForm(browser, variant, next = target, { wrongNonce = false, audience } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' })
   try {
     await context.route('**/*', (route) =>
@@ -58,7 +58,7 @@ async function googleForm(browser, variant, next = target, { wrongNonce = false 
           || new URL(caller.frame.url()).origin !== origin || clientId !== fixture.client_id || !nonce) {
         throw new Error('El doble corresponde a otro origen, cliente o contexto.')
       }
-      credential = credentialFor(fixture.cases[variant], wrongNonce ? nonce + '-wrong' : nonce)
+      credential = credentialFor(fixture.cases[variant], wrongNonce ? nonce + '-wrong' : nonce, audience)
       return credential
     })
     await page.route(providerScript, (route) =>
@@ -90,7 +90,6 @@ for (const variant of ['staff', 'inactive', 'absent']) {
       const response = await verification
       expect(response.status()).toBe(variant === 'staff' ? 200 : 403)
       if (variant === 'staff') {
-        expect((await response.json()).redirect).toBe(target)
         await flow.page.waitForURL((url) => url.origin === origin && url.pathname + url.search === target)
         expect((await (await flow.page.request.get(origin + '/api/qa-admission-actor/?surface=panel')).json()))
           .toMatchObject({ authenticated: true, actor: { id: fixture.cases.staff.id, role: 'admin', staff: true, superuser: false } })
@@ -101,12 +100,16 @@ for (const variant of ['staff', 'inactive', 'absent']) {
           .toEqual({ authenticated: false })
       }
       const final = snapshot()
-      expect(final).toEqual(baseline)
+      expect(final.identity_digest).toBe(baseline.identity_digest)
+      const loginDelta = final.google_panel_logins - baseline.google_panel_logins
+      const staffLoginDelta = final.staff_google_panel_logins - baseline.staff_google_panel_logins
+      expect([loginDelta, staffLoginDelta]).toEqual(variant === 'staff' ? [1, 1] : [0, 0])
       console.log(JSON.stringify({
         mode: fixture.mode, case: fixture.case_id, variant, origin, sha: baseline.sha,
         copy_id: fixture.identity.copy_id, seed: baseline.seed, anchor_date: baseline.anchor_date,
         http_status: response.status(), authenticated: variant === 'staff',
         users_delta: final.users - baseline.users, links_delta: final.links - baseline.links,
+        google_panel_login_delta: loginDelta, staff_google_panel_login_delta: staffLoginDelta,
         functional_attempts: 0,
       }))
     } finally {
@@ -139,14 +142,37 @@ test('Google simulation keeps CSRF and nonce consumption on the ordinary endpoin
   }
 })
 
+test('the ordinary Google verifier rejects a credential with a foreign audience', async ({ browser }) => {
+  const baseline = snapshot()
+  const flow = await googleForm(browser, 'staff', target, { audience: 'foreign-qa-client.invalid' })
+  try {
+    const verified = flow.page.waitForResponse((response) => new URL(response.url()).pathname === endpoint)
+    await flow.provider.click()
+    const response = await verified
+    expect(response.status()).toBe(403)
+    expect((await response.json()).detail).toContain('No pudimos verificar la cuenta de Google')
+    const identity = await flow.page.request.get(origin + '/api/qa-admission-actor/?surface=panel')
+    expect(await identity.json()).toEqual({ authenticated: false })
+    expect(snapshot()).toEqual(baseline)
+  } finally {
+    await flow.context.close()
+  }
+})
+
 test('Google simulation falls back to an internal destination for a foreign next', async ({ browser }) => {
   const flow = await googleForm(browser, 'staff', 'https://example.test/foreign')
   try {
     const verification = flow.page.waitForResponse((response) => new URL(response.url()).pathname === endpoint)
+    const navigation = flow.page.waitForRequest((request) => {
+      const url = new URL(request.url())
+      return request.isNavigationRequest() && request.frame() === flow.page.mainFrame()
+        && url.origin === origin && /^\/(?:es-co\/|en-us\/)?panel\/?$/.test(url.pathname)
+    })
     await flow.provider.click()
-    const reply = await verification
-    expect(reply.status()).toBe(200)
-    expect((await reply.json()).redirect).toBe('/panel/')
+    expect((await verification).status()).toBe(200)
+    const destination = new URL((await navigation).url())
+    expect(destination.origin).toBe(origin)
+    expect(destination.search).toBe('')
   } finally {
     await flow.context.close()
   }

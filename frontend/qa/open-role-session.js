@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { chromium } from '@playwright/test'
-import { buildAssignment, verifyAssignment } from './admission-browser.js'
-import { openRoleSession, RoleSessionError } from './role-login-session.js'
+import { verifyAssignment } from './admission-browser.js'
+import { bindAdmission, openRoleSession, RoleSessionError } from './role-login-session.js'
 import { openDocumentHistory, openRequests } from './role-session-actions.js'
 import { pinRoleSessionMailbox, serveRoleSessionMailbox } from './role-session-mailbox.js'
 
@@ -60,7 +60,9 @@ async function main() {
     const session = await openRoleSession(browser, reference, { openLoginForm: true })
     const available = new Map(actions)
     if (browserRef) {
-      const assignment = buildAssignment(session.fixture, { attempt, browser: browserRef, capabilities })
+      const assignment = bindAdmission(reference, {
+        attempt, browser: browserRef, instance: session.browserInstance, capabilities,
+      })
       verifyAssignment(assignment)
       available.set('preflight', () => session.page.evaluate(async (input) => {
         const { inspectAdmission } = await import('/__qa/admission/client.js')

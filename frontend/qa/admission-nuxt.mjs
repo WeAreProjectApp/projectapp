@@ -49,6 +49,7 @@ function page(nonce) {
   return '<!doctype html><html lang="es"><meta charset="utf-8">'
     + '<meta name="viewport" content="width=device-width, initial-scale=1">'
     + '<title>Preflight de QA DEV</title><main><h1>Preflight de QA DEV</h1>'
+    + '<p>Instancia titular <output id="qa-browser-instance"></output></p>'
     + '<label for="qa-assignment">Asignación del intento</label><br>'
     + '<textarea id="qa-assignment" rows="5" cols="55"></textarea><br>'
     + '<a id="qa-download" download="projectapp-qa-preflight.txt">Descargar comprobante de prueba</a><br>'

@@ -12,7 +12,8 @@ from rest_framework.permissions import AllowAny
 from accounts.authentication import SessionJWTAuthentication
 from accounts.services.access import eligible
 from content.fake_qa_admission import backend_runtime
-from content.fake_qa_login import _scope, prepared_context
+from content.fake_qa_binding import binding_matches
+from content.fake_qa_login import _permissions, _scope, prepared_context
 from projectapp.urls import urlpatterns as application_urls
 
 
@@ -67,12 +68,26 @@ def qa_admission_actor(request):
         'actor': {
             'id': actor.pk, 'role': actor.profile.role, 'staff': actor.is_staff, 'superuser': actor.is_superuser,
         },
-        'scope': scope,
+        'scope': scope, 'permissions': _permissions(actor, scope),
     })
+
+
+@never_cache
+@require_safe
+def qa_admission_binding(request):
+    try:
+        matched = binding_matches(
+            request.GET.get('case'), request.GET.get('attempt'),
+            request.GET.get('browser_instance'), request.GET.get('assignment_sha256'),
+        )
+    except CommandError:
+        matched = False
+    return JsonResponse({'matched': matched}, status=200 if matched else 403)
 
 
 urlpatterns = [
     path('api/qa-role-context/', qa_role_context, name='qa-role-context'),
+    path('api/qa-admission-binding/', qa_admission_binding, name='qa-admission-binding'),
     path('api/qa-admission-runtime/', qa_admission_runtime, name='qa-admission-runtime'),
     path('api/qa-admission-actor/', qa_admission_actor, name='qa-admission-actor'),
     *application_urls,

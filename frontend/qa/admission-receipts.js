@@ -27,6 +27,11 @@ function scope(value) {
     || Number.isSafeInteger(value?.[key]) && value[key] > 0).map((key) => [key, value[key]]))
 }
 
+function permissionsFor(value) {
+  return Object.fromEntries(['panel_login', 'company_accounting', 'evaluate_requests']
+    .filter((key) => typeof value?.[key] === 'boolean').map((key) => [key, value[key]]))
+}
+
 function actor(value) {
   return Number.isSafeInteger(value?.id) && value.id > 0 && ref.test(value.role ?? '')
     ? { id: value.id, role: value.role }
@@ -61,6 +66,7 @@ export function normalizeReceipt(event) {
     }),
     ...(actor(event.expected_actor) ? { expected_actor: actor(event.expected_actor) } : {}),
     ...(event.expected_scope ? { expected_scope: scope(event.expected_scope) } : {}),
+    ...(event.expected_permissions ? { expected_permissions: permissionsFor(event.expected_permissions) } : {}),
     ...(Array.isArray(event.required_capabilities) ? {
       required_capabilities: ['file_select', 'download'].filter((key) => event.required_capabilities.includes(key)),
     } : {}),
@@ -75,6 +81,7 @@ export function normalizeReceipt(event) {
       ...(typeof observed.authenticated === 'boolean' ? { authenticated: observed.authenticated } : {}),
       ...(actor(observed.actor) ? { actor: actor(observed.actor) } : {}),
       ...(observed.scope ? { scope: scope(observed.scope) } : {}),
+      ...(observed.permissions ? { permissions: permissionsFor(observed.permissions) } : {}),
     },
   }
 }
@@ -83,7 +90,8 @@ function fingerprint(event) {
   const { observed } = event
   return {
     copy: event.copy_id, origin: event.origin, revision: event.expected_sha, actor: event.expected_actor,
-    scope: event.expected_scope, mode: event.access_mode, browser: event.browser_ref,
+    scope: event.expected_scope, permissions: event.expected_permissions,
+    mode: event.access_mode, browser: event.browser_ref,
     nuxt: observed.frontend_sha, django: observed.api_sha, wsl_boot: observed.boot_id,
     launch: observed.launch_id, frontend_instance: observed.frontend_instance,
     api_instance: observed.api_instance, browser_instance: observed.browser_instance,
@@ -100,6 +108,7 @@ function validPreflight(event) {
       ? observed.authenticated === true && observed.actor?.id === event.expected_actor.id
         && observed.actor.role === event.expected_actor.role
         && Object.entries(event.expected_scope ?? {}).every(([key, value]) => observed.scope?.[key] === value)
+        && Object.entries(event.expected_permissions ?? {}).every(([key, value]) => observed.permissions?.[key] === value)
       : observed.authenticated === false)
     && (event.required_capabilities ?? []).every((key) => event.capabilities[key] === 'COMPROBADO')
 }

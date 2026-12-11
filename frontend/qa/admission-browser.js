@@ -5,26 +5,25 @@ const supportedCapabilities = ['file_select', 'download']
 const referencePattern = /^[a-z0-9][a-z0-9._:-]{0,95}$/i
 const roleSurfaces = ['panel', 'platform']
 
-export function buildAssignment(fixture, { attempt, browser, capabilities = [] }) {
-  return {
-    schema_version: 1,
-    case_id: fixture.case,
-    attempt_id: attempt,
-    origin: fixture.origin,
-    route: fixture.route,
-    copy_id: fixture.copy.id,
-    expected_sha: fixture.copy.sha,
-    access_mode: fixture.mode,
-    surface: fixture.surface,
-    actor: {
-      id: fixture.actor.id, role: fixture.actor.role,
-      staff: fixture.permissions.panel_login, superuser: fixture.permissions.company_accounting,
-    },
-    scope: fixture.scope,
-    expires_at: fixture.expires_at,
-    browser_ref: browser,
-    capabilities: [...new Set(capabilities)],
+const instancePattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+let nativeBrowserInstance
+
+export function browserProof() {
+  return globalThis.__projectappQaBrowserInstance ?? (nativeBrowserInstance ??= crypto.randomUUID())
+}
+
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]))
   }
+  return value
+}
+
+async function assignmentDigest(assignment) {
+  const bytes = new TextEncoder().encode(JSON.stringify(sortKeys(assignment)))
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('')
 }
 
 function expectedRoute(assignment) {
@@ -40,6 +39,7 @@ function expectedRoute(assignment) {
 export function verifyAssignment(assignment) {
   if (assignment?.schema_version !== 1 || !referencePattern.test(assignment.case_id ?? '')
       || !referencePattern.test(assignment.attempt_id ?? '') || !referencePattern.test(assignment.browser_ref ?? '')
+      || !instancePattern.test(assignment.browser_instance ?? '')
       || !roleSurfaces.includes(assignment.surface)
       || (assignment.access_mode !== 'prepare' && !authModes.has(assignment.access_mode))
       || !/^[a-f0-9]{40}$/.test(assignment.expected_sha) || !/^[a-f0-9]{64}$/.test(assignment.copy_id)
@@ -52,6 +52,11 @@ export function verifyAssignment(assignment) {
       || !Array.isArray(assignment.capabilities)
       || !assignment.capabilities.every((capability) => supportedCapabilities.includes(capability))) {
     throw new Error('La asignación de admisión no es válida.')
+  }
+  const permissionKeys = ['panel_login', 'company_accounting', ...(assignment.scope.project_id ? ['evaluate_requests'] : [])]
+  if (!assignment.permissions || Object.keys(assignment.permissions).length !== permissionKeys.length
+      || !permissionKeys.every((key) => typeof assignment.permissions[key] === 'boolean')) {
+    throw new Error('La asignación no contiene los permisos efectivos de la receta.')
   }
   return expectedRoute(assignment)
 }
@@ -116,6 +121,7 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
     source: 'navegador',
     expected_actor: { id: assignment.actor.id, role: assignment.actor.role },
     expected_scope: assignment.scope,
+    expected_permissions: assignment.permissions,
     required_capabilities: assignment.capabilities,
     observed: {},
     phase: 'preflight',
@@ -128,11 +134,16 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
 
   if (location.origin !== assignment.origin) return finish('otro_origen')
   if (Date.now() >= assignment.expires_at * 1000) return finish('referencia_vencida')
+  const titular = browserProof()
+  receipt.observed.browser_instance = titular
+  if (titular !== assignment.browser_instance) return finish('navegador_titular_distinto')
+  let viewInstance
   try {
-    if (!caseWindow || caseWindow.closed || !sameRoute(new URL(caseWindow.location.href), target)) {
+    if (!caseWindow || caseWindow.closed || (caseWindow !== window && caseWindow.opener !== window)
+        || !sameRoute(new URL(caseWindow.location.href), target)) {
       return finish('vista_del_caso_no_acreditada')
     }
-    receipt.observed.browser_instance = browserInstance(caseWindow)
+    viewInstance = browserInstance(caseWindow)
     receipt.observed.route = target.pathname
   } catch {
     return finish('navegador_o_vista_ajena')
@@ -142,13 +153,19 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
   if (assignment.scope.project_id) query.set('project_id', assignment.scope.project_id)
   const access = assignment.surface === 'platform' ? localStorage.getItem('platform_access_token') : null
   const headers = access ? { Authorization: 'Bearer ' + access } : undefined
-  const [nuxt, api, copy, active, backendVersion] = await Promise.all([
+  const binding = new URLSearchParams({
+    case: assignment.case_id, attempt: assignment.attempt_id, browser_instance: titular,
+    assignment_sha256: await assignmentDigest(assignment),
+  })
+  const [nuxt, api, copy, active, backendVersion, privateBinding] = await Promise.all([
     probe(prefix + '/identity'),
     probe('/api/qa-admission-runtime/'),
     probe('/api/qa-role-context/'),
     probe('/api/qa-admission-actor/?' + query, { headers }),
     probe('/api/version/'),
+    probe('/api/qa-admission-binding/?' + binding),
   ])
+  if (privateBinding?.matched !== true) return finish('asignacion_privada_no_acreditada')
   receipt.observed.frontend_sha = /^[a-f0-9]{40}$/.test(nuxt?.sha) ? nuxt.sha : 'N/D'
   receipt.observed.api_sha = /^[a-f0-9]{40}$/.test(backendVersion?.commit) ? backendVersion.commit : 'N/D'
   if (!nuxt || nuxt.http_error) return finish('nuxt_sin_respuesta_verificable')
@@ -178,7 +195,7 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
   if (!active || active.http_error) return finish('identidad_sin_respuesta_verificable')
   try {
     if (!sameRoute(new URL(caseWindow.location.href), target)
-        || browserInstance(caseWindow) !== receipt.observed.browser_instance) return finish('navegador_o_vista_ajena')
+        || browserInstance(caseWindow) !== viewInstance) return finish('navegador_o_vista_ajena')
   } catch {
     return finish('navegador_o_vista_ajena')
   }
@@ -187,6 +204,10 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
   if (active.authenticated) {
     receipt.observed.actor = { id: active.actor.id, role: active.actor.role }
     receipt.observed.scope = assignment.scope
+    receipt.observed.permissions = Object.fromEntries(Object.keys(assignment.permissions).map((key) => [key, active.permissions?.[key]]))
+    if (Object.entries(assignment.permissions).some(([key, value]) => active.permissions?.[key] !== value)) {
+      return finish('permiso_del_guion_distinto')
+    }
   }
   const statuses = Object.fromEntries(assignment.capabilities.map((capability) =>
     [capability, fileEvidence[capability] === true ? 'COMPROBADO' : 'PENDIENTE']))
@@ -198,6 +219,7 @@ function wirePage() {
   const assignmentInput = document.querySelector('#qa-assignment')
   if (!assignmentInput) return
   const output = document.querySelector('#qa-result')
+  document.querySelector('#qa-browser-instance').textContent = browserProof()
   const fileState = document.querySelector('#qa-file-state')
   const download = document.querySelector('#qa-download')
   const selector = document.querySelector('#qa-file')
@@ -208,7 +230,8 @@ function wirePage() {
   const assignment = () => JSON.parse(assignmentInput.value)
   const assignmentKey = (input) => JSON.stringify([
     input.case_id, input.attempt_id, input.copy_id, input.origin, input.expected_sha, input.route,
-    input.access_mode, input.surface, input.browser_ref, input.expires_at, input.actor, input.scope, input.capabilities,
+    input.access_mode, input.surface, input.browser_ref, input.browser_instance, input.expires_at,
+    input.actor, input.scope, input.permissions, input.capabilities,
   ])
 
   function resetArtifacts(context) {
@@ -279,6 +302,7 @@ function wirePage() {
     try {
       const input = assignment()
       const target = verifyAssignment(input)
+      if (input.browser_instance !== browserProof()) throw new Error('La asignación pertenece a otro navegador titular.')
       if (target.origin !== location.origin || Date.now() >= input.expires_at * 1000) {
         throw new Error('La asignación pertenece a otro origen o venció.')
       }

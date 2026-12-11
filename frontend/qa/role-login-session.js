@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -13,15 +14,19 @@ const fixtureOptions = new Set([
   'expected-sha', 'case', 'actor', 'origin', 'route', 'mode', 'project-id', 'workspace-id', 'ttl',
 ])
 
-export function roleFixture(action, options) {
-  const args = ['manage.py', 'qa_login_fixture', action, '--settings=projectapp.settings_fake_data']
-  for (const [key, value] of Object.entries(options)) {
+function fixtureArguments(options) {
+  return Object.entries(options).flatMap(([key, value]) => {
     if (!fixtureOptions.has(key)) throw new RoleSessionError('Opción de fixture desconocida.')
-    if (value !== undefined) args.push('--' + key, String(value))
-  }
+    return value === undefined ? [] : ['--' + key, String(value)]
+  })
+}
+
+function qaResult(command, args) {
   let output
   try {
-    output = execFileSync(process.env.QA_ROLE_PYTHON || 'python3', args, {
+    output = execFileSync(process.env.QA_ROLE_PYTHON || 'python3', [
+      'manage.py', command, '--settings=projectapp.settings_fake_data', ...args,
+    ], {
       cwd: backendDir, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
     })
   } catch (error) {
@@ -29,6 +34,19 @@ export function roleFixture(action, options) {
     throw new RoleSessionError(known?.[1] || 'No se pudo verificar la referencia de ingreso en QA DEV.')
   }
   return JSON.parse(output)
+}
+
+export function roleFixture(action, options) {
+  return qaResult('qa_login_fixture', [action, ...fixtureArguments(options)])
+}
+
+export function bindAdmission(reference, { attempt, browser, instance, capabilities = [] }) {
+  if (![attempt, browser, instance].every((value) => typeof value === 'string' && value)) {
+    throw new RoleSessionError('Indica el intento, la referencia y la instancia del navegador titular.')
+  }
+  const flags = ['--attempt', attempt, '--browser', browser, '--browser-instance', instance,
+    ...capabilities.flatMap((capability) => ['--require', capability])]
+  return qaResult('bind_qa_admission', [...fixtureArguments(reference), ...flags])
 }
 
 function actorPassword(fixture) {
@@ -214,7 +232,11 @@ export async function openRoleSession(browser, options, { openLoginForm = false,
   }
 
   const context = await browser.newContext({ serviceWorkers: 'block' })
+  const browserInstance = randomUUID()
   try {
+    await context.addInitScript((instance) => {
+      Object.defineProperty(globalThis, '__projectappQaBrowserInstance', { value: instance })
+    }, browserInstance)
     await context.route('**/*', (route) => (
       new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort()
     ))
@@ -230,7 +252,7 @@ export async function openRoleSession(browser, options, { openLoginForm = false,
     }
 
     return {
-      fixture, context, page,
+      fixture, context, page, browserInstance,
       async submitLogin() {
         if (fixture.mode !== 'login' || !matchesRoute(new URL(page.url()), entry)) {
           throw new RoleSessionError('La referencia debe estar en su formulario ordinario de ingreso.')

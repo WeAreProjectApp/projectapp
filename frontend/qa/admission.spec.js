@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { buildAssignment } from './admission-browser.js'
-import { openRoleSession, roleFixture } from './role-login-session.js'
+import { bindAdmission, openRoleSession, roleFixture } from './role-login-session.js'
 
 const origin = process.env.QA_ROLE_ORIGIN
 const sha = process.env.QA_ROLE_SHA
@@ -26,11 +25,13 @@ test('the titular browser verifies the synthetic download by selecting its bytes
   const options = reference('admission-files', baseline.actors[1].key, '/es-co' + baseline.route)
   const session = await openRoleSession(browser, options)
   try {
-    const assignment = buildAssignment(session.fixture, {
-      attempt: 'files-first', browser: 'b04-titular', capabilities: ['file_select', 'download'],
-    })
     const probe = await session.context.newPage()
     await probe.goto(origin + '/__qa/admission')
+    const instanceOutput = probe.locator('#qa-browser-instance')
+    await expect(instanceOutput).toHaveText(/^[a-f0-9-]{36}$/)
+    const instance = await instanceOutput.textContent()
+    const browserBinding = { browser: 'b04-titular', instance, capabilities: ['file_select', 'download'] }
+    const assignment = bindAdmission(options, { ...browserBinding, attempt: 'files-first' })
     await probe.getByLabel('Asignación del intento').fill(JSON.stringify(assignment))
     const viewOpened = probe.waitForEvent('popup')
     await probe.getByRole('button', { name: 'Abrir vista del caso' }).click()
@@ -74,10 +75,12 @@ test('the titular browser verifies the synthetic download by selecting its bytes
         return new Promise((resolve) => { window.qaCompleteOldSelection = async () => resolve(await bytes) })
       }
     })
-    await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles(downloadPath)
+    await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles({
+      name: 'selection-in-progress.txt', mimeType: 'text/plain', buffer: readFileSync(downloadPath),
+    })
     await expect.poll(() => probe.evaluate(() => typeof window.qaCompleteOldSelection)).toBe('function')
 
-    const next = { ...assignment, attempt_id: 'files-second' }
+    const next = bindAdmission(options, { ...browserBinding, attempt: 'files-second' })
     await probe.getByLabel('Asignación del intento').fill(JSON.stringify(next))
     const nextViewOpened = probe.waitForEvent('popup')
     await probe.getByRole('button', { name: 'Abrir vista del caso' }).click()
@@ -115,7 +118,7 @@ test('a stale Nuxt response blocks the cut even when Django serves the expected 
   const options = reference('admission-stale-nuxt', baseline.actors[0].key, '/es-co/panel/documents?by=project')
   const session = await openRoleSession(browser, options)
   try {
-    const assignment = buildAssignment(session.fixture, { attempt: 'staff-1', browser: 'staff-context' })
+    const assignment = bindAdmission(options, { attempt: 'staff-1', browser: 'staff-context', instance: session.browserInstance })
     const identity = '**/__qa/admission/identity'
     const initial = await inspect(session, assignment)
     expect(initial).toMatchObject({ status: 'ADMITIDO', observed: { frontend_sha: sha, api_sha: sha } })
@@ -137,12 +140,68 @@ test('a stale Nuxt response blocks the cut even when Django serves the expected 
 
 test('the same titular view refuses a foreign actor assignment', async ({ browser }) => {
   test.skip(recipe.profile !== 'b04', 'Requires the B04 client and team.')
-  const options = reference('admission-foreign-actor', baseline.actors[1].key, '/es-co' + baseline.route)
+  const actual = reference('admission-foreign-actor', baseline.actors[0].key, '/es-co' + baseline.route)
+  const other = reference('admission-expected-actor', baseline.actors[1].key, '/es-co' + baseline.route)
+  const session = await openRoleSession(browser, actual)
+  try {
+    const proof = { attempt: 'actor-check', browser: 'b04-titular', instance: session.browserInstance }
+    expect(await inspect(session, bindAdmission(other, proof))).toMatchObject({
+      status: 'BLOQUEADO', reason: 'actor_o_ambito_distinto',
+    })
+    expect(await inspect(session, bindAdmission(actual, proof))).toMatchObject({ status: 'ADMITIDO' })
+  } finally {
+    await session.context.close()
+  }
+})
+
+test('the original assignment refuses a second browser context', async ({ browser }) => {
+  test.skip(recipe.profile !== 'b04', 'Requires the B04 client.')
+  const options = reference('admission-bound-browser', baseline.actors[1].key, '/es-co' + baseline.route)
+  const first = await openRoleSession(browser, options)
+  try {
+    const second = await openRoleSession(browser, options)
+    try {
+      const proof = { attempt: 'browser-one', browser: 'titular', instance: first.browserInstance }
+      const assignment = bindAdmission(options, proof)
+      expect(await inspect(first, assignment)).toMatchObject({ status: 'ADMITIDO' })
+      expect(await inspect(second, assignment)).toMatchObject({
+        status: 'BLOQUEADO', reason: 'navegador_titular_distinto',
+      })
+      const pasted = { ...assignment, browser_instance: second.browserInstance }
+      expect(await inspect(second, pasted)).toMatchObject({
+        status: 'BLOQUEADO', reason: 'asignacion_privada_no_acreditada',
+      })
+      expect(() => bindAdmission(options, { ...proof, instance: second.browserInstance })).toThrow(/navegador titular/)
+      const newProof = { ...proof, attempt: 'browser-two', instance: second.browserInstance }
+      expect(await inspect(second, bindAdmission(options, newProof))).toMatchObject({ status: 'ADMITIDO' })
+    } finally {
+      await second.context.close()
+    }
+  } finally {
+    await first.context.close()
+  }
+})
+
+test('the correct actor is blocked if a required permission no longer agrees', async ({ browser }) => {
+  test.skip(recipe.profile !== 'b04', 'Uses the B04 Platform administrator.')
+  const options = reference('admission-effective-permission', baseline.actors[0].key, '/es-co' + baseline.route)
   const session = await openRoleSession(browser, options)
   try {
-    const assignment = buildAssignment(session.fixture, { attempt: 'wrong-actor-first', browser: 'b04-titular' })
-    const other = { ...assignment, actor: { ...assignment.actor, id: baseline.actors[0].id } }
-    expect(await inspect(session, other)).toMatchObject({ status: 'BLOQUEADO', reason: 'actor_o_ambito_distinto' })
+    const assignment = bindAdmission(options, {
+      attempt: 'permissions-first', browser: 'b04-titular', instance: session.browserInstance,
+    })
+    expect(assignment.permissions.evaluate_requests).toBe(true)
+    const endpoint = '**/api/qa-admission-actor/**'
+    await session.page.route(endpoint, async (route) => {
+      const response = await route.fetch()
+      const original = await response.json()
+      await route.fulfill({ response, json: { ...original, permissions: { ...original.permissions, evaluate_requests: false } } })
+    })
+    expect(await inspect(session, assignment)).toMatchObject({
+      status: 'BLOQUEADO', reason: 'permiso_del_guion_distinto',
+      observed: { actor: { id: baseline.actors[0].id, role: 'admin' }, permissions: { evaluate_requests: false } },
+    })
+    await session.page.unroute(endpoint)
     expect(await inspect(session, assignment)).toMatchObject({ status: 'ADMITIDO' })
   } finally {
     await session.context.close()
@@ -161,7 +220,9 @@ for (const [mode, route] of anonymousCases) {
     const options = reference('admission-' + mode, actor, route, mode)
     const session = await openRoleSession(browser, options, { openLoginForm: true })
     try {
-      const assignment = buildAssignment(session.fixture, { attempt: mode + '-first', browser: 'anonymous-b04' })
+      const assignment = bindAdmission(options, {
+        attempt: mode + '-first', browser: 'anonymous-b04', instance: session.browserInstance,
+      })
       expect(await inspect(session, assignment)).toMatchObject({
         status: 'ADMITIDO', access_mode: mode, observed: { route, authenticated: false },
       })

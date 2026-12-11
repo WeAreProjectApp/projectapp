@@ -144,21 +144,25 @@ def _scope(manifest, actor, route_project, project_id, workspace_id):
     }
 
 
+def _permissions(actor, scope):
+    permissions = {'panel_login': actor.is_staff, 'company_accounting': actor.is_superuser}
+    if 'project_id' in scope:
+        permits_changes = platform_features.enabled(actor, 'platform.change_requests')
+        permissions['evaluate_requests'] = permits_changes and delivery_access.is_admin(actor)
+    return permissions
+
+
 def _fixture(manifest, context, *, case, actor, mode, origin, route, project_id, workspace_id):
     _check_origin(origin)
     surface, route_project = _route(route, mode)
     actor = _actor(manifest, actor, mode, surface)
     scope = _scope(manifest, actor, route_project, project_id, workspace_id)
-    permissions = {'panel_login': actor.is_staff, 'company_accounting': actor.is_superuser}
-    if 'project_id' in scope:
-        permits_changes = platform_features.enabled(actor, 'platform.change_requests')
-        permissions['evaluate_requests'] = permits_changes and delivery_access.is_admin(actor)
 
     child = {
         'schema_version': SCHEMA_VERSION, 'case': case, 'mode': mode, 'surface': surface,
         'profile': manifest['recipe']['profile'], 'copy': context, 'origin': origin, 'route': route,
         'actor': {'key': actor.username, 'id': actor.pk, 'role': actor.profile.role},
-        'permissions': permissions, 'scope': scope,
+        'permissions': _permissions(actor, scope), 'scope': scope,
     }
     return child, access.identity_digest(actor)
 
