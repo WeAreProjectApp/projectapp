@@ -1,6 +1,10 @@
 """Persistence contracts for the Document Manager rich-text editor."""
+from hashlib import sha256
+
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import reverse
+from rest_framework.test import APIClient
 
 from content.models import Document
 
@@ -114,3 +118,94 @@ def test_patch_rejects_unsafe_rich_html_without_changing_document(admin_client):
     assert (
         original.content_markdown, original.text_formats, original.client_custom_notes,
     ) == original_values
+
+
+def _markdown_fingerprint(markdown):
+    encoded = markdown.encode('utf-8')
+    return encoded, sha256(encoded).hexdigest()
+
+
+def _document_revisions(client, document_id):
+    response = client.get(reverse('entity-history-list', args=['document', document_id]))
+    assert response.status_code == 200
+    return response.json()['results']
+
+
+def _document_revision(client, document_id, revision_id):
+    response = client.get(reverse('entity-history-version', args=['document', document_id, revision_id]))
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_patch_restores_literal_markdown_in_detail_and_history(admin_client):
+    without_lf = '# Acta ficticia\n\nÚltima línea.'
+    original = without_lf + '\n'
+    document = Document.objects.create(
+        title='Acta ficticia', content_markdown=original, text_formats=RICH_FORMAT,
+    )
+    detail_url = reverse('retrieve-document', args=[document.pk])
+    update_url = reverse('update-document', args=[document.pk])
+    revisions = _document_revisions(admin_client, document.pk)
+    earlier_sources = [(revisions[0]['id'], original)]
+
+    for markdown in (without_lf, original):
+        updated = admin_client.patch(update_url, {'content_markdown': markdown}, format='json')
+        assert updated.status_code == 200
+        document.refresh_from_db()
+        detail = admin_client.get(detail_url)
+        assert detail.status_code == 200
+        current = _document_revisions(admin_client, document.pk)
+        revision = _document_revision(admin_client, document.pk, current[0]['id'])
+
+        expected = _markdown_fingerprint(markdown)
+        assert {
+            'database': _markdown_fingerprint(document.content_markdown),
+            'detail': _markdown_fingerprint(detail.json()['content_markdown']),
+            'snapshot': _markdown_fingerprint(revision['snapshot']['content_markdown']),
+        } == {'database': expected, 'detail': expected, 'snapshot': expected}
+        assert len(current) == len(revisions) + 1
+        assert revision['previous_id'] == revisions[0]['id']
+        earlier_sources.append((current[0]['id'], markdown))
+        revisions = current
+
+    for revision_id, markdown in earlier_sources[:-1]:
+        revision = _document_revision(admin_client, document.pk, revision_id)
+        assert _markdown_fingerprint(revision['snapshot']['content_markdown']) == _markdown_fingerprint(markdown)
+
+
+def test_json_creation_keeps_the_final_line_feed(admin_client):
+    markdown = '# Documento ficticio\n\nÚltima línea.\n'
+
+    created = admin_client.post(reverse('create-document'), {
+        'title': 'Documento ficticio', 'content_markdown': markdown,
+    }, format='json')
+    assert created.status_code == 201
+    document_id = created.json()['id']
+    detail = admin_client.get(reverse('retrieve-document', args=[document_id]))
+
+    assert detail.status_code == 200
+    expected = _markdown_fingerprint(markdown)
+    assert _markdown_fingerprint(detail.json()['content_markdown']) == expected
+
+    revisions = _document_revisions(admin_client, document_id)
+    assert len(revisions) == 1
+    first_revision = _document_revision(admin_client, document_id, revisions[0]['id'])
+    assert first_revision['number'] == 1
+    assert _markdown_fingerprint(first_revision['snapshot']['content_markdown']) == expected
+
+
+def test_markdown_patch_requires_staff_and_leaves_existing_revision(admin_client):
+    original = '# Documento ficticio\n'
+    document = Document.objects.create(title='Documento ficticio', content_markdown=original)
+    revisions = _document_revisions(admin_client, document.pk)
+    update_url = reverse('update-document', args=[document.pk])
+    customer = APIClient()
+    customer.force_authenticate(get_user_model().objects.create_user(username='markdown-client'))
+
+    for client, status in [(APIClient(), 401), (customer, 403)]:
+        response = client.patch(update_url, {'content_markdown': '# Otro texto\n'}, format='json')
+        assert response.status_code == status
+
+    document.refresh_from_db()
+    assert document.content_markdown == original
+    assert _document_revisions(admin_client, document.pk) == revisions
