@@ -340,6 +340,61 @@ test.describe('Admin Document Observation Delete', () => {
     });
   }
 
+  test('shows a later restoration of an observation deleted by this session', {
+    tag: [...ADMIN_DOCUMENT_OBSERVATION_DELETE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const original = note(51, 'Observación de autor ficticio', {
+      episode: null, created_by: 8700, updated_at: '2026-08-26T09:00:00.000100-05:00',
+    });
+    const deletedAt = '2026-08-26T14:00:00.000200Z';
+    const restored = { ...original, updated_at: '2026-08-26T09:00:00.000300-05:00' };
+    const other = note(52, 'Observación adicional', { episode: null, created_by: 8701 });
+    const document = makeDocument([original]);
+    document.active_states = [];
+    let olderReadbackPending = false;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'documents/1/notes/51/' && method === 'DELETE') {
+        olderReadbackPending = true;
+        document.notes = [restored, other];
+        return json({ deleted_note_ids: [original.id], closed_episode_ids: [], deleted_at: deletedAt });
+      }
+      if (apiPath === 'documents/1/state-episodes/' && method === 'POST') {
+        const activeEpisode = { ...episode([]), origin: 'manual' };
+        document.active_states = [activeEpisode];
+        return json(activeEpisode, 201);
+      }
+      if (apiPath === 'documents/1/detail/' && olderReadbackPending) {
+        olderReadbackPending = false;
+        return json({ ...document, notes: [original] });
+      }
+      return baseRoutes(apiPath, document);
+    });
+
+    const isDetailRead = response => response.request().method() === 'GET'
+      && new URL(response.url()).pathname === '/api/documents/1/detail/';
+    const row = page.getByTestId('document-observation-51');
+    await openObservations(page);
+    await page.getByTestId('document-observation-delete-51').click();
+    const previousDetail = page.waitForResponse(isDetailRead);
+    await page.getByTestId('document-observation-confirm-delete').click();
+    expect((await (await previousDetail).json()).notes).toEqual([original]);
+    await expect(page.getByTestId('document-state-selector')).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await page.getByTestId('client-note-cancel').click();
+
+    await page.getByTestId('document-state-add-select').selectOption('20');
+    const [currentDetail] = await Promise.all([
+      page.waitForResponse(isDetailRead),
+      page.getByTestId('document-state-add').click(),
+    ]);
+    expect((await currentDetail.json()).notes).toEqual([restored, other]);
+    await expect(page.getByTestId('document-state-needs-fix').first()).toBeVisible();
+    await page.getByTestId('doc-client-note-open').click();
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(original.content);
+    await expect(page.getByTestId('document-observation-52')).toHaveCount(1);
+  });
+
   test('keeps the confirmation open after a deletion failure', {
     tag: [...ADMIN_DOCUMENT_OBSERVATION_DELETE, '@role:admin', '@outcome:failure'],
   }, async ({ page }) => {

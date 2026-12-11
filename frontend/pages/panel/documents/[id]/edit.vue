@@ -1147,10 +1147,22 @@ function isActiveObservationForDocument(note, documentId) {
   return note?.id != null && !note.deleted_at && String(note.document ?? documentId) === documentId;
 }
 
-function reflectsObservationChange(note, confirmed) {
-  if (!confirmed) return !note;
+function isLaterObservationVersion(value, reference) {
+  const current = Date.parse(value);
+  const confirmed = Date.parse(reference);
+  if (current !== confirmed) return current > confirmed;
+
+  // Django conserva microsegundos y Date.parse sólo conserva milisegundos.
+  const remainder = (version) => (version.match(/\.(\d+)(?:Z|[+-]\d{2}:\d{2})$/)?.[1] ?? '')
+    .padEnd(6, '0').slice(3, 6);
+  return remainder(value) > remainder(reference);
+}
+
+function reflectsObservationChange(note, change) {
+  const confirmed = change.note;
+  if (!confirmed) return !note || isLaterObservationVersion(note.updated_at, change.deletedAt);
   if (!note || note.created_by !== confirmed.created_by) return false;
-  if (Date.parse(note.updated_at) > Date.parse(confirmed.updated_at)) return true;
+  if (isLaterObservationVersion(note.updated_at, confirmed.updated_at)) return true;
 
   const fields = ['title', 'content', 'episode', 'status', 'resolution_note'];
   return fields.every(field => note[field] === confirmed[field])
@@ -1172,12 +1184,15 @@ function applyObservationReadback(detail, documentId, revisionAtRequest) {
       ([id, confirmed]) => reflectsObservationChange(readback.get(id), confirmed),
     );
     if (!reflectsChanges) return;
-    confirmedObservationChanges.clear();
+    // Conserva la marca de baja hasta recibir una versión activa posterior del mismo ID.
+    for (const [id, change] of confirmedObservationChanges) {
+      if (change.note || !change.deletedAt || readback.has(id)) confirmedObservationChanges.delete(id);
+    }
   }
   normalizedNotes.value = notes;
 }
 
-function refreshObservationWorkflow({ documentId, upserted, deletedIds }) {
+function refreshObservationWorkflow({ documentId, upserted, deletedIds, deletedAt }) {
   const id = String(documentId);
   if (id !== String(route.params.id)) return;
   if (confirmedObservationDocumentId !== id) {
@@ -1191,13 +1206,13 @@ function refreshObservationWorkflow({ documentId, upserted, deletedIds }) {
   for (const noteId of deletedIds) {
     const key = String(noteId);
     notesById.delete(key);
-    confirmedObservationChanges.set(key, null);
+    confirmedObservationChanges.set(key, { deletedAt });
   }
   for (const note of upserted) {
     if (!isActiveObservationForDocument(note, id)) continue;
     const key = String(note.id);
     notesById.set(key, note);
-    confirmedObservationChanges.set(key, note);
+    confirmedObservationChanges.set(key, { note });
   }
   normalizedNotes.value = [...notesById.values()]
     .sort((left, right) => left.order - right.order || left.id - right.id);

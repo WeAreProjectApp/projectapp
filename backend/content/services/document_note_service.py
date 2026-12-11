@@ -201,8 +201,8 @@ def finish_note(
 
 @historical_write
 @transaction.atomic
-def delete_notes(document, *, note_ids, actor=None):
-    """Soft-delete one or more notes atomically and reconcile note states."""
+def delete_notes(document, *, note_ids, actor=None, include_deleted_at=False):
+    """Soft-delete notes atomically, optionally returning the persisted deletion time."""
     note_ids = list(note_ids)
     if not note_ids:
         raise DocumentNoteError(
@@ -285,11 +285,14 @@ def delete_notes(document, *, note_ids, actor=None):
         )
         for note in notes
     ])
-    return {
+    result = {
         'deleted_note_ids': sorted(note.id for note in notes),
         'closed_episode_ids': sorted(closed_episode_ids),
         'state_closed': bool(closed_episode_ids),
     }
+    if include_deleted_at:
+        result['deleted_at'] = now.isoformat()
+    return result
 
 
 @historical_write

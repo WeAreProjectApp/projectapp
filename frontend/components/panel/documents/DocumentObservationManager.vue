@@ -362,12 +362,13 @@ watch(
 
 watch(busy, (value) => emit('busy-change', value), { immediate: true });
 
-function publishNotes({ upserted = [], deletedIds = [] }) {
+function publishNotes({ upserted = [], deletedIds = [], deletedAt = null }) {
   emit('update:notes', localNotes.value.map((note) => ({ ...note })));
   emit('workflow-changed', {
     documentId: props.documentId,
     upserted: upserted.map(note => ({ ...note })),
     deletedIds,
+    deletedAt,
   });
 }
 
@@ -529,7 +530,7 @@ async function confirmDelete() {
   selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id));
   loadedTrash.value = false;
   loadedEvents.value = false;
-  publishNotes({ deletedIds });
+  publishNotes({ deletedIds, deletedAt: result.data?.deleted_at });
   backToList();
 }
 
