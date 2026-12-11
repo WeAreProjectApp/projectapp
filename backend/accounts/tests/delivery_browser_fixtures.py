@@ -3,6 +3,7 @@ import base64
 import hashlib
 import secrets
 from contextlib import nullcontext
+from datetime import timedelta
 from unittest.mock import patch
 
 from content.models import (
@@ -249,8 +250,9 @@ def create_browser_fixture(key, *, mode=None):
         )
     if publication.status_code not in (200, 201):
         raise RuntimeError(f'Fixture publication failed: {publication.data}')
-    if mode in {'closure-approved', 'closure-smtp-failure', 'review-partial'}:
-        api.force_authenticate(client)
+    historical = mode == 'closure-historical-document'
+    if historical or mode in {'closure-approved', 'closure-smtp-failure', 'review-partial'}:
+        api.force_authenticate(admin if historical else client)
         decisions = [
             {'requirement_id': item.pk, 'version': item.version, 'decision': 'approved'}
             for item in (transfer, mail)
@@ -258,11 +260,28 @@ def create_browser_fixture(key, *, mode=None):
         if mode == 'review-partial':
             decisions[0]['message'] = 'El traslado quedó conforme.'
             decisions[1].update(decision='objected', message='El correo aún no llega.')
-        reviewed = api.post(base + f'stages/{stage.pk}/review/', {
+        payload = {
             'expected_version': publication.data['version'], 'request_id': f'close-{suffix}',
             'decisions': decisions,
             'message': 'Conformidad registrada desde la revisión.',
-        }, format='json')
+        }
+        action = 'review'
+        if historical:
+            evidence = Document.objects.create(
+                document_type=document_type, title='Aprobación histórica PA-369',
+                content_markdown='# Aprobación\nEl cliente ficticio aprobó la etapa.',
+                project=project, client_user=client,
+            )
+            evidence.generated_file.save('historical-approval.pdf', ContentFile(pdf_bytes('Aprobación ficticia')))
+            payload.update(
+                client_statement=True, evidence_message='Apruebo la etapa.',
+                original_reviewer='Revisor ficticio PA-369',
+                occurred_at=(timezone.now() - timedelta(days=1)).isoformat(),
+                evidence_channel='document', evidence_document_ids=[evidence.pk],
+                external_reference='Documento ficticio que acredita la conformidad.',
+            )
+            action = 'historical-approvals'
+        reviewed = api.post(base + f'stages/{stage.pk}/{action}/', payload, format='json')
         if reviewed.status_code != 200:
             raise RuntimeError(f'Fixture review failed: {reviewed.data}')
     result = {

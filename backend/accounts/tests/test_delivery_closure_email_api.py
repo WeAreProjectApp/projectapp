@@ -1,18 +1,26 @@
 """JWT closure-email routes preserve personal previews and explicit sending."""
 import hashlib
+import io
+from datetime import timedelta
+from html import unescape
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.files.base import ContentFile
 from django.db import connection, transaction
+from django.utils import timezone
+from django.utils.html import strip_tags
+from pypdf import PdfReader
 from rest_framework.test import APIClient
 
-from accounts.models import DeliveryEvidenceEmail, DeliveryEvidenceEmailAttempt, Project, UserProfile
+from accounts.models import DeliveryEvidenceEmail, DeliveryEvidenceEmailAttempt, Project, RequirementReview, UserProfile
 from accounts.services import delivery_workflow as delivery
 from accounts.services.tokens import get_tokens_for_user
+from accounts.tests.delivery_authoring_helpers import pdf_bytes
 from accounts.tests.delivery_helpers import build_delivery_context, decisions, publish, version
-from content.models import EmailDeliverySnapshot
+from content.models import Document, EmailDeliverySnapshot
 
 
 pytestmark = pytest.mark.django_db
@@ -65,6 +73,45 @@ def send_payload(context, preparation, *, request_id='api-email-send', **options
 def send(context, preparation, *, request_id='api-email-send', **options):
     return api_for(context.admin).post(route(context, f'closure-emails/{preparation["id"]}/send/'),
                                       send_payload(context, preparation, request_id=request_id, **options), format='json')
+
+
+@pytest.fixture
+def document_approved(context):
+    publish(context)
+    document = Document.objects.create(
+        project=context.project, client_user=context.client, title='Aprobación histórica PA-369',
+        content_markdown='# Aprobación\nEl cliente ficticio aprobó el requerimiento.',
+    )
+    original_pdf = pdf_bytes('Aprobación histórica PA-369')
+    document.generated_file.save('historical-approval.pdf', ContentFile(original_pdf))
+
+    assert (context.admin.is_staff, context.admin.is_superuser) == (False, False)
+    historical_response = api_for(context.admin).post(
+        route(context, f'stages/{context.stage.pk}/historical-approvals/'),
+        {
+            **decisions(context, (context.first, 'approved'), request_id='api-historical-document'),
+            'client_statement': True, 'evidence_message': 'Apruebo el requerimiento.',
+            'original_reviewer': 'Revisor ficticio PA-369',
+            'occurred_at': (timezone.now() - timedelta(days=1)).isoformat(),
+            'evidence_channel': 'document', 'evidence_document_ids': [document.pk],
+            'external_reference': 'Aprobación ficticia recibida en PDF.',
+        },
+        format='json',
+    )
+    assert historical_response.status_code == 200, historical_response.data
+    review = RequirementReview.objects.get(requirement=context.first, publication__stage=context.stage)
+    evidence = review.document_evidence.get(document=document)
+    assert (review.source_snapshot['channel'], review.evidence_document_ids, evidence.sha256) == (
+        'document', [document.pk], hashlib.sha256(original_pdf).hexdigest(),
+    )
+
+    client_response = api_for(context.client).post(
+        route(context, f'stages/{context.stage.pk}/review/'),
+        decisions(context, (context.second, 'approved'), request_id='api-platform-review'),
+        format='json',
+    )
+    assert client_response.status_code == 200, client_response.data
+    return context, review
 
 
 def test_prepare_route_retains_the_reviewable_email(approved):
@@ -198,6 +245,48 @@ def test_repeated_send_returns_the_existing_attempt(approved):
     assert repeated.data['status'] == 'sent'
     assert len(repeated.data['attempts']) == 1
     assert len(mail.outbox) == 1
+
+
+def test_document_channel_survives_the_reviewed_preview_and_local_send(document_approved):
+    context, review = document_approved
+    prepared = prepare(context, include_record_pdf=True)
+    admin = api_for(context.admin)
+    preview_response = admin.get(route(context, f'closure-emails/{prepared["id"]}/'))
+    assert preview_response.status_code == 200
+    preview = preview_response.data
+
+    historical = next(row for row in preview['closure_history']['reviews'] if row['id'] == review.pk)
+    assert (historical['channel'], historical['publication_id'], historical['requirement_version']) == (
+        'document', review.publication_id, review.requirement_version,
+    )
+    assert (preview['id'], preview['manifest_sha256'], preview['status'], mail.outbox) == (
+        prepared['id'], prepared['manifest_sha256'], 'prepared', [],
+    )
+
+    record, = preview['attachments']
+    pdf = admin.get(record['download_url'])
+    assert (pdf.status_code, hashlib.sha256(pdf.content).hexdigest()) == (200, record['sha256'])
+
+    historical_line = f'{review.original_reviewer} — canal: document'
+    pdf_text = ' '.join(
+        page.extract_text() for page in PdfReader(io.BytesIO(pdf.content)).pages
+    )
+    for representation in (preview['text_body'], unescape(strip_tags(preview['html_body'])), pdf_text):
+        assert historical_line in ' '.join(representation.split())
+
+    sent = send(context, preview)
+    repeated = send(context, preview, request_id='another-document-send-click')
+    attempt, = sent.data['attempts']
+    assert (sent.status_code, repeated.status_code, repeated.data['status'], repeated.data['attempts']) == (
+        200, 200, 'sent', [attempt],
+    )
+
+    message, = mail.outbox
+    assert (message.body, list(message.alternatives), list(message.attachments)) == (
+        preview['text_body'],
+        [(preview['html_body'], 'text/html')],
+        [(record['filename'], pdf.content, 'application/pdf')],
+    )
 
 
 def test_send_route_requires_human_review(approved):

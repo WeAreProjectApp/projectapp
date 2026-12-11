@@ -141,6 +141,22 @@ test('admin sends exactly one reviewed closure email', {
   expect(probe.emails[0]).toMatchObject({ status: 'sent', attempt_count: 1, to: [data.client.email] })
 })
 
+test('admin previews the document channel of a historical approval', {
+  tag: ['@flow:platform-delivery-closure-email', '@module:platform', '@priority:P1', '@role:platform-admin', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the authenticated Platform portal is the entry point; the project and Entregas are reached through UI clicks)
+  const data = await closureFixture(request, testInfo, 'closure-historical-document')
+  await enterPortalAndOpenWorkspace(page, request, data)
+  await openClosureEmail(page, data)
+  await page.getByTestId('delivery-closure-include-record').getByRole('checkbox').check()
+  await page.getByTestId('delivery-closure-prepare').click()
+
+  await expect(page.getByTestId('delivery-closure-body')).toContainText('Revisor ficticio PA-369 — canal: document')
+  await expect(page.getByTestId('delivery-closure-preview')).toContainText('constancia-cierre-etapa.pdf')
+  const probe = await closureProbe(request, testInfo)
+  expect(probe.outbox_count).toBe(0)
+})
+
 test('admin prepares a linked closure resend without sending it', {
   tag: ['@flow:platform-delivery-closure-email', '@module:platform', '@priority:P1', '@role:platform-admin', '@outcome:success'],
 }, async ({ page, request }, testInfo) => {

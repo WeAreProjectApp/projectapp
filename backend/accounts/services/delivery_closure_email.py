@@ -115,7 +115,8 @@ def _public_requirement_snapshot(snapshot):
 
 def _review_channel(review):
     channel = review.source_snapshot.get('channel', 'platform')
-    return channel if channel in {'platform', 'email', 'whatsapp', 'meeting'} else 'platform'
+    valid_channels = {'platform', 'email', 'whatsapp', 'meeting', 'document'}
+    return channel if channel in valid_channels else 'platform'
 
 
 def _closure_cutoff(project, stage, final_reviews):
