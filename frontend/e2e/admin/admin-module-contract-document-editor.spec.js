@@ -13,6 +13,7 @@ import {
   ADMIN_BUILDING_ON_DEMAND_CONTRACT,
   ADMIN_BUILDING_WITH_US_CONTRACT,
   ADMIN_DOCUMENT_EDIT,
+  ADMIN_DOCUMENT_PDF_DOWNLOAD,
   ADMIN_PROGRAM_CONTRACT_EDIT,
 } from '../helpers/flow-tags.js';
 import {
@@ -259,6 +260,38 @@ test.describe('Admin shared module contract documents', () => {
       await page.getByTestId('doc-module-contract-link').click();
       await expect(contract.moduleVersion(page)).toContainText('Versión 22');
       await expect(contract.moduleBody(page)).toContainText('Cláusula sincronizada desde el Gestor.');
+    });
+
+    test(`PA-328 returns focus after cancelling the ${contract.label} PDF download`, {
+      tag: [...contract.tags, ...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+    }, async ({ page }) => {
+      const state = createState(contract);
+      const revisedSource = `${contract.initialMarkdown}\n\nCláusula pendiente de revisión.`;
+      const pdfRequests = [];
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === `/api/documents/${contract.documentId}/pdf/`) {
+          pdfRequests.push(request.method());
+        }
+      });
+      await installContractApi(page, contract, state);
+      await openDocumentEditor(page, contract);
+
+      const source = await fillContractSource(page, revisedSource);
+      await page.getByTestId('doc-contract-change-note').fill('Aclara una cláusula pendiente.');
+      const actions = page.getByTestId('doc-document-actions-trigger');
+      await actions.click();
+      await page.getByRole('menuitem', { name: 'Descargar PDF', exact: true }).click();
+      const dialog = page.getByRole('dialog').filter({ hasText: 'La descarga se arma con la última versión guardada.' });
+      await expect(dialog.getByRole('button', { name: 'Guardar y descargar' })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Seguir editando' }).click();
+
+      await expect(dialog).toHaveCount(0);
+      await expect(actions).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('doc-document-actions').locator('[role="menu"]')).toHaveCount(0);
+      await expect(source).toHaveValue(revisedSource);
+      expect(state.requestPayload).toBeNull();
+      expect(pdfRequests).toEqual([]);
+      await expect(actions).toBeFocused();
     });
 
     test(`requires a change reason for ${contract.label} contract source`, {

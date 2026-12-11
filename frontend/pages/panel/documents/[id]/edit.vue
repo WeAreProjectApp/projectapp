@@ -1561,15 +1561,18 @@ const downloadItems = computed(() => {
 
 async function restorePdfActionFocus(documentId, closingDialog) {
   await nextTick();
-  const trigger = documentActionsRef.value?.querySelector('button[aria-haspopup="menu"]');
+  const actions = documentActionsRef.value;
+  const trigger = actions?.querySelector('button[aria-haspopup="menu"]');
   if (route.params.id !== documentId || confirmState.value.open || !trigger?.isConnected || trigger.disabled) {
     return;
   }
 
-  // La opción que abrió el diálogo ya se desmontó al cerrarse el menú.
-  // Si durante la descarga el usuario enfocó otro control, se respeta.
   const { activeElement, body } = trigger.ownerDocument;
-  if (!activeElement || activeElement === body || closingDialog?.contains(activeElement)) {
+  // Escape puede devolver el foco al menú mientras termina su transición.
+  const closingMenu = trigger.getAttribute('aria-expanded') === 'false'
+    && actions.contains(activeElement?.closest('[role="menu"]'));
+  // Si el usuario enfocó otro control durante la descarga, se respeta.
+  if (!activeElement || activeElement === body || closingMenu || closingDialog?.contains(activeElement)) {
     trigger.focus({ preventScroll: true });
   }
 }
@@ -1578,7 +1581,7 @@ async function handleDownloadPdf(template = null) {
   // El archivo lo arma el servidor con lo guardado: con cambios en pantalla
   // hay que decidir primero cuál de las dos versiones se descarga.
   const documentId = route.params.id;
-  const restoreFocus = template !== null && hasChanges.value;
+  const restoreFocus = hasChanges.value;
   const canDownload = await guardedExport('download');
   const closingDialog = restoreFocus ? document.activeElement?.closest('[role="dialog"]') : null;
   if (!canDownload) {

@@ -70,7 +70,7 @@ const editorPdfPath = `/api/documents/${mockDocument.id}/pdf/`;
 
 function routeEditorPdf(page, operations, respond) {
   let attempts = 0;
-  return page.route((url) => url.pathname === editorPdfPath, (route) => {
+  return page.route((url) => url.pathname === editorPdfPath && !url.searchParams.has('inline'), (route) => {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
     operations.push(`${request.method()} ${pathname}${search}`);
@@ -95,34 +95,62 @@ const portadaToggle = (page) => page.getByTestId('doc-cover-portada').getByRole(
 const actionsTrigger = (page) => page.getByTestId('doc-document-actions-trigger');
 const pendingProjectDialog = (page) => page.getByRole('dialog', { name: 'Proyecto sin guardar' });
 const professionalOption = 'Descargar PDF · Profesional';
+const originalOption = /^(Descargar PDF original|Download original PDF)$/;
+const originalDocument = {
+  ...mockDocument,
+  content_format: 'pdf',
+  content_markdown: '',
+  pdf: { version: 1, filename: 'Documento original.pdf', text_status: 'indexed' },
+};
 const projectOptions = [
   { id: 41, name: 'Proyecto guardado' },
   { id: 42, name: 'Proyecto pendiente' },
 ];
 const persistedProjectPdf = pdfFixture('Original saved project');
 const updatedProjectPdf = pdfFixture('New saved project');
+const originalPdf = pdfFixture('Original uploaded PDF');
 const professionalRequest = `GET ${editorPdfPath}?template=professional`;
+const downloadScenarios = [
+  {
+    label: 'Markdown',
+    document: mockDocument,
+    option: professionalOption,
+    request: professionalRequest,
+    storedPdf: persistedProjectPdf,
+    savedPdf: updatedProjectPdf,
+  },
+  {
+    label: 'the original PDF',
+    document: originalDocument,
+    option: originalOption,
+    request: `GET ${editorPdfPath}`,
+    storedPdf: originalPdf,
+    savedPdf: originalPdf,
+  },
+];
 
 async function selectPendingProject(page) {
   await page.getByTestId('doc-project-select').fill(projectOptions[1].name);
   await page.getByTestId('doc-project-select-option-42').click();
 }
 
-async function requestProfessionalPdf(page) {
+async function requestPdf(page, option = professionalOption) {
   await actionsTrigger(page).click();
-  await page.getByRole('menuitem', { name: professionalOption, exact: true }).click();
+  await page.getByRole('menuitem', { name: option, exact: true }).click();
 }
 
 async function expectFocusOnActions(page) {
   const trigger = actionsTrigger(page);
   await expect(pendingProjectDialog(page)).toHaveCount(0);
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('doc-document-actions').locator('[role="menu"]')).toHaveCount(0);
   await expect(trigger).toBeEnabled();
   await expect(trigger).toBeFocused({ timeout: 4_000 });
 }
 
-async function prepareProjectDownload(page, { waitForPdf } = {}) {
-  let saved = { ...mockDocument, project: projectOptions[0].id };
+async function prepareProjectDownload(page, { document = mockDocument, waitForPdf } = {}) {
+  let saved = { ...document, project: projectOptions[0].id };
+  const originalFile = document.content_format === 'pdf' ? originalPdf : null;
   const operations = [];
   const downloaded = [];
   page.on('download', (download) => downloaded.push(download));
@@ -131,6 +159,9 @@ async function prepareProjectDownload(page, { waitForPdf } = {}) {
   await mockApi(page, baseHandler(({ apiPath, method, route }) => {
     if (apiPath === 'accounting/projects/') return json({ results: projectOptions });
     if (apiPath === 'documents/1/detail/') return json(saved);
+    if (apiPath === 'documents/1/pdf/' && originalFile) {
+      return { status: 200, contentType: 'application/pdf', body: originalFile };
+    }
     if (apiPath === 'documents/1/update/' && method === 'PATCH') {
       operations.push(`PATCH /api/${apiPath}`);
       saved = { ...saved, ...route.request().postDataJSON(), updated_at: '2026-08-18T11:00:00Z' };
@@ -140,13 +171,13 @@ async function prepareProjectDownload(page, { waitForPdf } = {}) {
   }));
   await routeEditorPdf(page, operations, async (route) => {
     await waitForPdf;
-    const body = saved.project === projectOptions[1].id ? updatedProjectPdf : persistedProjectPdf;
+    const body = originalFile ?? (saved.project === projectOptions[1].id ? updatedProjectPdf : persistedProjectPdf);
     return route.fulfill({ status: 200, contentType: 'application/pdf', body });
   });
   await openEditor(page);
   await expect(page.getByTestId('doc-project-select')).toHaveValue(projectOptions[0].name);
   await selectPendingProject(page);
-  return { operations, downloaded };
+  return { operations, downloaded, getSavedDocument: () => saved };
 }
 
 async function setEditorTheme(page, theme) {
@@ -202,7 +233,7 @@ test.describe('Admin Document — Descargar PDF', () => {
       await openEditor(page);
       await setEditorTheme(page, theme);
       await selectPendingProject(page);
-      await requestProfessionalPdf(page);
+      await requestPdf(page);
 
       const modal = page.getByRole('dialog', { name: 'Proyecto sin guardar' });
       const buttons = modal.getByTestId('base-modal-actions').getByRole('button');
@@ -253,7 +284,7 @@ test.describe('Admin Document — Descargar PDF', () => {
       await openEditor(page);
       await setEditorTheme(page, theme);
       await selectPendingProject(page);
-      await requestProfessionalPdf(page);
+      await requestPdf(page);
       const primary = pendingProjectDialog(page).getByRole('button', { name: 'Guardar y descargar' });
       await page.mouse.move(0, 0);
 
@@ -279,65 +310,69 @@ test.describe('Admin Document — Descargar PDF', () => {
     });
   }
 
-  for (const dismissal of ['Escape', 'Seguir editando']) {
-    test(`PA-328 returns focus after ${dismissal}`, {
-      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+  for (const scenario of downloadScenarios) {
+    for (const dismissal of ['Escape', 'Seguir editando']) {
+      test(`PA-328 returns focus after ${dismissal} for ${scenario.label}`, {
+        tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:failure'],
+      }, async ({ page }) => {
+        // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+        const { operations, downloaded } = await prepareProjectDownload(page, { document: scenario.document });
+        if (dismissal === 'Escape') {
+          await actionsTrigger(page).press('Enter');
+          await page.keyboard.press('End');
+          await page.keyboard.press('Enter');
+          await expect(pendingProjectDialog(page)).toBeVisible();
+          await page.keyboard.press('Escape');
+        } else {
+          await requestPdf(page, scenario.option);
+          await pendingProjectDialog(page).getByRole('button', { name: dismissal }).click();
+        }
+
+        await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
+        expect(operations).toEqual([]);
+        expect(downloaded).toHaveLength(0);
+        await expectFocusOnActions(page);
+      });
+    }
+
+    test(`PA-328 returns focus after downloading the stored version for ${scenario.label}`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
     }, async ({ page }) => {
       // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-      const { operations, downloaded } = await prepareProjectDownload(page);
-      if (dismissal === 'Escape') {
-        await actionsTrigger(page).press('Enter');
-        await page.keyboard.press('End');
-        await page.keyboard.press('Enter');
-        await expect(pendingProjectDialog(page)).toBeVisible();
-        await page.keyboard.press('Escape');
-      } else {
-        await requestProfessionalPdf(page);
-        await pendingProjectDialog(page).getByRole('button', { name: dismissal }).click();
-      }
+      const { operations, downloaded, getSavedDocument } = await prepareProjectDownload(page, { document: scenario.document });
+      await requestPdf(page, scenario.option);
+      const downloadPromise = page.waitForEvent('download');
+      await pendingProjectDialog(page).getByRole('button', { name: 'Descargar lo guardado' }).click();
 
+      const download = await downloadPromise;
+      expect(await readFile(await download.path())).toEqual(scenario.storedPdf);
+      expect(operations).toEqual([scenario.request]);
+      expect(getSavedDocument().project).toBe(projectOptions[0].id);
+      expect(downloaded).toHaveLength(1);
       await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
-      expect(operations).toEqual([]);
-      expect(downloaded).toHaveLength(0);
       await expectFocusOnActions(page);
     });
+
+    test(`PA-328 resumes tabbing from Actions after saving and downloading ${scenario.label}`, {
+      tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      const { operations, downloaded, getSavedDocument } = await prepareProjectDownload(page, { document: scenario.document });
+      await requestPdf(page, scenario.option);
+      const downloadPromise = page.waitForEvent('download');
+      await pendingProjectDialog(page).getByRole('button', { name: 'Guardar y descargar' }).click();
+
+      const download = await downloadPromise;
+      expect(await readFile(await download.path())).toEqual(scenario.savedPdf);
+      expect(operations).toEqual(['PATCH /api/documents/1/update/', scenario.request]);
+      expect(getSavedDocument().project).toBe(projectOptions[1].id);
+      expect(downloaded).toHaveLength(1);
+      await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
+      await expectFocusOnActions(page);
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('doc-cancel')).toBeFocused();
+    });
   }
-
-  test('PA-328 returns focus after downloading the stored project', {
-    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
-  }, async ({ page }) => {
-    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-    const { operations, downloaded } = await prepareProjectDownload(page);
-    await requestProfessionalPdf(page);
-    const downloadPromise = page.waitForEvent('download');
-    await pendingProjectDialog(page).getByRole('button', { name: 'Descargar lo guardado' }).click();
-
-    const download = await downloadPromise;
-    expect(await readFile(await download.path())).toEqual(persistedProjectPdf);
-    expect(operations).toEqual([professionalRequest]);
-    expect(downloaded).toHaveLength(1);
-    await expect(page.getByTestId('doc-field-dirty-project')).toBeVisible();
-    await expectFocusOnActions(page);
-  });
-
-  test('PA-328 resumes tabbing from Actions after saving the pending project', {
-    tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
-  }, async ({ page }) => {
-    // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
-    const { operations, downloaded } = await prepareProjectDownload(page);
-    await requestProfessionalPdf(page);
-    const downloadPromise = page.waitForEvent('download');
-    await pendingProjectDialog(page).getByRole('button', { name: 'Guardar y descargar' }).click();
-
-    const download = await downloadPromise;
-    expect(await readFile(await download.path())).toEqual(updatedProjectPdf);
-    expect(operations).toEqual(['PATCH /api/documents/1/update/', professionalRequest]);
-    expect(downloaded).toHaveLength(1);
-    await expect(page.getByTestId('doc-unsaved-notice')).toBeHidden();
-    await expectFocusOnActions(page);
-    await page.keyboard.press('Tab');
-    await expect(page.getByTestId('doc-cancel')).toBeFocused();
-  });
 
   test('PA-328 preserves focus chosen during a delayed download', {
     tag: [...ADMIN_DOCUMENT_PDF_DOWNLOAD, '@role:admin', '@outcome:success'],
@@ -345,7 +380,7 @@ test.describe('Admin Document — Descargar PDF', () => {
     const { promise, resolve } = Promise.withResolvers();
     // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
     await prepareProjectDownload(page, { waitForPdf: promise });
-    await requestProfessionalPdf(page);
+    await requestPdf(page);
     const title = page.getByRole('textbox', { name: /^T[ií]tulo\s*\*?$/i });
     const downloadPromise = page.waitForEvent('download');
 
