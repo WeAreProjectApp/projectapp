@@ -262,6 +262,84 @@ test.describe('Admin Document Observation Delete', () => {
     await expect(page.getByTestId('document-observation-51')).toContainText('Recuperar esta observación.');
   });
 
+  const observationReadbacks = [
+    { name: 'applies the current detail after deleting and restoring an observation', current: true },
+    { name: 'keeps deletion and restoration when the detail is behind', current: false },
+  ];
+
+  for (const { name, current } of observationReadbacks) {
+    test(name, {
+      tag: [...ADMIN_DOCUMENT_OBSERVATION_DELETE, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      const original = note(51, 'Observación recuperable', { episode: null, created_by: 8700 });
+      const hidden = { ...original, deleted_at: '2026-08-26T14:00:00Z', deleted_by: 8700 };
+      const afterDeletion = note(52, 'Otra observación del servidor', { episode: null, created_by: 8701 });
+      const afterRestoration = note(53, 'Observación adicional', { episode: null, created_by: 8702 });
+      const document = makeDocument([original]);
+      document.active_states = [];
+      let nextReadback;
+      await mockApi(page, async ({ apiPath, method, route }) => {
+        if (apiPath === 'documents/1/notes/51/' && method === 'DELETE') {
+          nextReadback = current ? [afterDeletion] : [original];
+          document.notes = [afterDeletion];
+          return json({ deleted_note_ids: [original.id], closed_episode_ids: [] });
+        }
+        if (apiPath === 'documents/1/notes/' && method === 'GET'
+          && new URL(route.request().url()).searchParams.get('scope') === 'deleted') {
+          return json([hidden]);
+        }
+        if (apiPath === 'documents/1/notes/51/restore/' && method === 'POST') {
+          const restoredNotes = [original, afterDeletion, afterRestoration];
+          nextReadback = current ? restoredNotes : document.notes;
+          document.notes = restoredNotes;
+          return json({ note: original, state_reopened: false });
+        }
+        if (apiPath === 'documents/1/detail/' && nextReadback) {
+          const notes = nextReadback;
+          nextReadback = null;
+          return json({ ...document, notes });
+        }
+        return baseRoutes(apiPath, document);
+      });
+
+      const isDetailRead = response => response.request().method() === 'GET'
+        && new URL(response.url()).pathname === '/api/documents/1/detail/';
+      const row = page.getByTestId('document-observation-51');
+      const second = page.getByTestId('document-observation-52');
+      const third = page.getByTestId('document-observation-53');
+      await openObservations(page);
+      await page.getByTestId('document-observation-delete-51').click();
+      const deletedDetail = page.waitForResponse(isDetailRead);
+      await page.getByTestId('document-observation-confirm-delete').click();
+      expect((await (await deletedDetail).json()).notes).toEqual(current ? [afterDeletion] : [original]);
+      await expect(page.getByTestId('document-state-selector')).toBeVisible();
+      await expect(row).toHaveCount(0);
+      // Also exercise restoration if the readback omitted the other observation.
+      await expect.soft(second).toHaveCount(current ? 1 : 0);
+
+      await page.getByTestId('document-observation-tab-trash').click();
+      await expect(page.getByTestId('document-observation-trash')).toContainText(original.content);
+      const restoredDetail = page.waitForResponse(isDetailRead);
+      await page.getByTestId('document-observation-restore-51').click();
+      expect((await (await restoredDetail).json()).notes)
+        .toEqual(current ? [original, afterDeletion, afterRestoration] : [afterDeletion]);
+      await page.getByTestId('document-observation-tab-active').click();
+      await expect(row).toHaveCount(1);
+      await expect(third).toHaveCount(current ? 1 : 0);
+
+      await page.getByTestId('client-note-cancel').click();
+      await page.getByTestId('doc-client-note-open').click();
+      await expect(row).toHaveCount(1);
+      await expect(third).toHaveCount(current ? 1 : 0);
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByTestId('doc-client-note-open').click();
+      await expect(row).toHaveCount(1);
+      await expect(second).toHaveCount(1);
+      await expect(third).toHaveCount(1);
+    });
+  }
+
   test('keeps the confirmation open after a deletion failure', {
     tag: [...ADMIN_DOCUMENT_OBSERVATION_DELETE, '@role:admin', '@outcome:failure'],
   }, async ({ page }) => {

@@ -8,6 +8,7 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
+import { waitForNuxtApp } from '../helpers/navigation.js';
 import { ADMIN_DOCUMENT_EDIT } from '../helpers/flow-tags.js';
 
 test.setTimeout(60_000);
@@ -135,7 +136,6 @@ test.describe('Admin Document Return Navigation', () => {
   });
 });
 
-
 const activeFolder = {
   ...folder,
   id: 9,
@@ -179,6 +179,28 @@ async function installActiveReturnApi(page) {
   });
 }
 
+async function holdActiveListQuery(page) {
+  await waitForNuxtApp(page);
+  return page.evaluateHandle(() => {
+    const router = document.getElementById('__nuxt').__vue_app__.config.globalProperties.$router;
+    let release;
+    let pendingFolder;
+    const pending = new Promise(resolve => { release = resolve; });
+    const stop = router.beforeEach((to, from) => {
+      if (to.path !== from.path || from.query.scope !== 'archived' || to.query.scope) return;
+      pendingFolder = to.query.folder;
+      return pending;
+    });
+    return {
+      pendingFolder: () => pendingFolder,
+      release: () => {
+        stop();
+        release();
+      },
+    };
+  });
+}
+
 async function expectEditorReturnsToActiveFolder(page, view) {
   const openPrefix = view === 'grid' ? 'document-card-open-' : 'document-open-';
   const rowPrefix = view === 'grid' ? 'document-card-' : 'document-row-';
@@ -186,14 +208,14 @@ async function expectEditorReturnsToActiveFolder(page, view) {
   const opener = page.getByTestId(openPrefix + openedDocument.id);
   await opener.click();
 
-  const back = page.getByRole('link', { name: 'Volver a «Destino de QA»', exact: true }).first();
-  await expect(back).toBeVisible();
+  await expect(page.getByTestId('doc-editor-header')).toBeVisible();
   const from = new URL(new URL(page.url()).searchParams.get('from'), page.url());
   expect(from.searchParams.get('folder')).toBe(String(activeFolder.id));
   expect(from.searchParams.get('scope') ?? 'active').toBe('active');
   expect(from.searchParams.get('view') ?? 'list').toBe(view);
   expect(from.searchParams.get('focus')).toBe(String(openedDocument.id));
 
+  const back = page.getByRole('link', { name: 'Volver a «Destino de QA»', exact: true }).first();
   const destinationBrowse = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.pathname === '/api/documents/browse/'
@@ -227,10 +249,20 @@ test.describe('Admin Document Active Return', () => {
     // quality: allow-deep-link (the archived folder is the saved starting state)
     await page.goto('/panel/documents?folder=7&scope=archived', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('document-row-1')).toBeVisible();
-    await page.getByTestId('doc-state-active').click();
-    await page.getByTestId('folder-panel').getByText(activeFolder.name, { exact: true }).click();
+    const heldRoute = await holdActiveListQuery(page);
+    try {
+      await page.getByTestId('doc-state-active').click();
+      await page.getByTestId('folder-panel').getByText(activeFolder.name, { exact: true }).click();
+      await expect.poll(() => heldRoute.evaluate(gate => gate.pendingFolder())).toBe(String(activeFolder.id));
+      const previousQuery = new URL(page.url()).searchParams;
+      expect(previousQuery.get('folder')).toBe(String(folder.id));
+      expect(previousQuery.get('scope')).toBe('archived');
 
-    await expectEditorReturnsToActiveFolder(page, 'list');
+      await expectEditorReturnsToActiveFolder(page, 'list');
+    } finally {
+      await heldRoute.evaluate(gate => gate.release());
+      await heldRoute.dispose();
+    }
   });
 
   test('returns to the ordinary active gallery', {
@@ -238,6 +270,8 @@ test.describe('Admin Document Active Return', () => {
   }, async ({ page }) => {
     // quality: allow-deep-link (an existing active folder in gallery view is the control)
     await page.goto('/panel/documents?folder=9&view=grid', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('doc-state-active')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('doc-view-grid')).toHaveAttribute('aria-selected', 'true');
 
     await expectEditorReturnsToActiveFolder(page, 'grid');
   });

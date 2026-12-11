@@ -772,8 +772,7 @@
       :immutable-content="pdfPreviewDocument || contractMirror"
       :saving="documentStore.isUpdating"
       @submit="saveClientNote"
-      @update:notes="updateObservationNotes"
-      @workflow-changed="refreshWorkflow({ refreshObservations: false })"
+      @workflow-changed="refreshObservationWorkflow"
     />
 
     <DocumentStateHistoryModal
@@ -965,6 +964,8 @@ const showStateHistory = ref(false);
 const showThreadModal = ref(false);
 const workflowEpisodes = ref([]);
 const normalizedNotes = ref([]);
+const confirmedObservationChanges = new Map();
+let confirmedObservationDocumentId;
 let observationRevision = 0;
 const copiedMarkdown = ref(false);
 const documentCommunications = ref({ count: 0, results: [] });
@@ -1142,27 +1143,81 @@ function assignClientNote(note) {
   form.client_custom_notes = note.customNotes;
 }
 
-function updateObservationNotes(notes) {
-  observationRevision += 1;
+function isActiveObservationForDocument(note, documentId) {
+  return note?.id != null && !note.deleted_at && String(note.document ?? documentId) === documentId;
+}
+
+function reflectsObservationChange(note, confirmed) {
+  if (!confirmed) return !note;
+  if (!note || note.created_by !== confirmed.created_by) return false;
+  if (Date.parse(note.updated_at) > Date.parse(confirmed.updated_at)) return true;
+
+  const fields = ['title', 'content', 'episode', 'status', 'resolution_note'];
+  return fields.every(field => note[field] === confirmed[field])
+    && note.text_formats?.['/content'] === confirmed.text_formats?.['/content'];
+}
+
+function applyObservationReadback(detail, documentId, revisionAtRequest) {
+  if (
+    revisionAtRequest !== observationRevision
+    || documentId !== String(route.params.id)
+    || documentId !== String(detail.id)
+    || !Array.isArray(detail.notes)
+  ) return;
+
+  const notes = detail.notes.filter(note => isActiveObservationForDocument(note, documentId));
+  if (confirmedObservationDocumentId === documentId && confirmedObservationChanges.size) {
+    const readback = new Map(notes.map(note => [String(note.id), note]));
+    const reflectsChanges = [...confirmedObservationChanges].every(
+      ([id, confirmed]) => reflectsObservationChange(readback.get(id), confirmed),
+    );
+    if (!reflectsChanges) return;
+    confirmedObservationChanges.clear();
+  }
   normalizedNotes.value = notes;
 }
 
-function applyObservationReadback(detail, revisionAtRequest) {
-  if (revisionAtRequest === observationRevision) {
-    normalizedNotes.value = Array.isArray(detail.notes) ? detail.notes : [];
+function refreshObservationWorkflow({ documentId, upserted, deletedIds }) {
+  const id = String(documentId);
+  if (id !== String(route.params.id)) return;
+  if (confirmedObservationDocumentId !== id) {
+    confirmedObservationDocumentId = id;
+    confirmedObservationChanges.clear();
   }
+
+  const notesById = new Map(normalizedNotes.value
+    .filter(note => isActiveObservationForDocument(note, id))
+    .map(note => [String(note.id), note]));
+  for (const noteId of deletedIds) {
+    const key = String(noteId);
+    notesById.delete(key);
+    confirmedObservationChanges.set(key, null);
+  }
+  for (const note of upserted) {
+    if (!isActiveObservationForDocument(note, id)) continue;
+    const key = String(note.id);
+    notesById.set(key, note);
+    confirmedObservationChanges.set(key, note);
+  }
+  normalizedNotes.value = [...notesById.values()]
+    .sort((left, right) => left.order - right.order || left.id - right.id);
+  return refreshWorkflow();
 }
 
-async function refreshWorkflow({ refreshObservations = true } = {}) {
-  const id = route.params.id;
-  const revisionAtRequest = observationRevision;
-  const result = await documentStore.fetchDocument(id);
-  if (!result.success || !result.data || route.params.id !== id) return;
+async function refreshWorkflow() {
+  const documentId = String(route.params.id);
+  const revisionAtRequest = ++observationRevision;
+  const result = await documentStore.fetchDocument(documentId);
+  if (
+    !result.success || !result.data
+    || revisionAtRequest !== observationRevision
+    || documentId !== String(route.params.id)
+    || documentId !== String(result.data.id)
+  ) return;
   workflowEpisodes.value = Array.isArray(result.data.active_states)
     ? result.data.active_states
     : [];
-  // Tras una mutación, la lista ya incorpora la confirmación del servidor.
-  if (refreshObservations) applyObservationReadback(result.data, revisionAtRequest);
+  applyObservationReadback(result.data, documentId, revisionAtRequest);
 }
 
 function notePayload(note) {
@@ -1334,7 +1389,7 @@ function handleSharedSourceUpdated(source) {
 
 async function reloadDocument() {
   const id = route.params.id;
-  const revisionAtRequest = observationRevision;
+  const revisionAtRequest = ++observationRevision;
   loadError.value = false;
   const [result, , , usageResult, emailUsageResult] = await Promise.all([
     documentStore.fetchDocument(id),
@@ -1372,7 +1427,7 @@ async function reloadDocument() {
     workflowEpisodes.value = Array.isArray(result.data.active_states)
       ? result.data.active_states
       : [];
-    applyObservationReadback(result.data, revisionAtRequest);
+    applyObservationReadback(result.data, String(id), revisionAtRequest);
     form.template_style = result.data.template_style || 'professional';
     lockedCuenta.value = (
       result.data.document_type_code === 'collection_account'
