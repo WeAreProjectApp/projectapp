@@ -137,6 +137,8 @@ const props = defineProps({
   modelValue: { type: [Number, null], default: null },
   /** Pre-fill input when editing an existing proposal that already has a client. */
   initialLabel: { type: String, default: '' },
+  /** Rótulo provisional de una selección cuyo nombre aún se está cargando. */
+  fallbackLabel: { type: String, default: '' },
   placeholder: { type: String, default: 'Buscar cliente por nombre, email o empresa...' },
   clearLabel: { type: String, default: '' },
   inputId: { type: String, default: '' },
@@ -201,11 +203,11 @@ watch(
   { immediate: true },
 );
 const listboxId = `${useId()}-listbox`;
-const inputText = ref(props.initialLabel || '');
-// El nombre del cliente que está REALMENTE enlazado, separado de lo que se
-// teclea encima: es lo que se restaura al cerrar sin elegir y lo que nombra el
-// hint mientras se busca.
-const committedLabel = ref(props.initialLabel || '');
+const inputText = ref(props.initialLabel || props.fallbackLabel);
+// El rótulo confirmado se restaura al cerrar una búsqueda sin elegir.
+const committedLabel = ref(inputText.value);
+let committedClientId = props.modelValue;
+const isEditingSearch = ref(false);
 const isOpen = ref(false);
 const hasSearched = ref(false);
 const results = ref([]);
@@ -303,6 +305,7 @@ const runSearch = async (query, { append = false } = {}) => {
 const debouncedSearch = useDebounceFn(runSearch, 200);
 
 const onInput = () => {
+  if (!isCatalog.value) isEditingSearch.value = true;
   // Invalidate the request that belongs to the previous text immediately;
   // otherwise it could resolve during the 200 ms debounce window and flash a
   // result set for a query the input no longer contains.
@@ -338,11 +341,13 @@ const loadMore = () => runSearch(inputText.value.trim(), { append: true });
 const selectClient = (client) => {
   emit('update:modelValue', client.id);
   emit('select', client);
+  committedClientId = client.id;
   committedLabel.value = client.name;
   if (isCatalog.value) {
     highlightIndex.value = results.value.findIndex((result) => result.id === client.id);
     return;
   }
+  isEditingSearch.value = false;
   inputText.value = client.name;
   closeDropdown();
 };
@@ -360,7 +365,9 @@ const clearSelection = () => {
   emit('update:modelValue', null);
   emit('select', null);
   inputText.value = '';
+  committedClientId = null;
   committedLabel.value = '';
+  isEditingSearch.value = false;
   results.value = [];
   hasSearched.value = false;
   hasMore.value = false;
@@ -383,8 +390,9 @@ const closeDropdown = (opts) => {
   isOpen.value = false;
   highlightIndex.value = -1;
   const restore = !(opts && opts.restore === false);
-  if (restore && props.modelValue !== null && inputText.value !== committedLabel.value) {
+  if (restore && props.modelValue !== null) {
     inputText.value = committedLabel.value;
+    isEditingSearch.value = false;
   }
 };
 
@@ -448,6 +456,7 @@ const emitCreateNew = () => {
   // Lo tecleado ES el nombre del cliente nuevo: se vuelve la etiqueta enlazada
   // en vez de perderse contra el cliente anterior.
   committedLabel.value = typed;
+  isEditingSearch.value = false;
   closeDropdown({ restore: false });
 };
 
@@ -456,34 +465,35 @@ const emitCreateNew = () => {
 // -------------------------------------------------------------------
 
 watch(
-  () => props.initialLabel,
-  (newLabel) => {
+  () => [props.modelValue, props.initialLabel, props.fallbackLabel],
+  ([clientId, initialLabel, fallbackLabel], [previousId, previousLabel]) => {
     if (isCatalog.value) {
-      committedLabel.value = newLabel || '';
+      committedLabel.value = initialLabel || '';
       return;
     }
-    // Los dos casos del input son excluyentes (uno exige rótulo, el otro que no
-    // lo haya), pero NINGUNO puede cortar el watcher: la sincronización de
-    // `committedLabel` de más abajo tiene que correr siempre.
-    if (!inputText.value && newLabel) {
-      inputText.value = newLabel;
-    } else if (!newLabel && props.modelValue == null) {
-      // Retirar el rótulo con el valor ya vacío es el padre diciendo «esto se
-      // fue» — una sugerencia que se retracta, un formulario que se resetea. El
-      // input no puede seguir mostrando al cliente anterior: decía tener uno
-      // cuando ya no lo tenía. Con un cliente elegido no se toca nada.
-      inputText.value = '';
+
+    if (clientId !== null) {
+      const localLabel = clientId === committedClientId ? committedLabel.value : '';
+      // Al elegir otro cliente, el padre puede seguir mostrando el nombre anterior.
+      const parentLabel = clientId !== previousId && initialLabel === previousLabel && localLabel
+        ? ''
+        : initialLabel;
+      committedClientId = clientId;
+      committedLabel.value = parentLabel || localLabel || fallbackLabel;
+      if (!isEditingSearch.value) inputText.value = committedLabel.value;
+      return;
     }
-    // El padre reetiqueta tras guardar; sincronizar sin pisar algo que el
-    // usuario esté tecleando encima en ese momento.
-    //
-    // Va SIEMPRE, y ahí estuvo el bug: la hidratación de la página real entra
-    // por la primera rama (el documento llega por red, así que el picker nace
-    // sin rótulo), y cortar el watcher ahí dejaba `committedLabel` vacío para
-    // siempre. Después, al salir del campo, el restore escribía ese vacío y
-    // borraba el cliente de la pantalla.
+
+    committedClientId = null;
+    if (!initialLabel) {
+      inputText.value = '';
+      committedLabel.value = '';
+      isEditingSearch.value = false;
+      return;
+    }
+    if (!inputText.value) inputText.value = initialLabel;
     if (inputText.value === committedLabel.value || !committedLabel.value) {
-      committedLabel.value = newLabel || '';
+      committedLabel.value = initialLabel;
     }
   },
 );

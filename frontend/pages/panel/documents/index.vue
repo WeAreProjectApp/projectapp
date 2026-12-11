@@ -1523,14 +1523,13 @@ function handleProjectFilter(value) {
   documentStore.setBrowseFilters({ project: value });
 }
 
-// Label para rehidratar el autocomplete en un deep link (?client=<id>): se
-// resuelve de las filas ya cargadas para no gastar un fetch extra; sin filas
-// el fallback numérico al menos dice QUÉ filtro está puesto.
+// Las filas y las facetas autorizadas identifican el nombre del filtro vigente.
 const associationClientLabel = computed(() => {
   const id = documentStore.activeClientId;
   if (typeof id !== 'number') return '';
-  const row = documentStore.documents.find((d) => d.client === id);
-  return row?.client_display_name || `Cliente #${id}`;
+  const row = documentStore.documents.find((document) => document.client === id);
+  const client = navigationStore.facets.clients?.find((entry) => entry.id === id);
+  return row?.client_display_name || client?.name || '';
 });
 
 /** Editar la carpeta desde donde se la está usando: su fila o su cabecera. */

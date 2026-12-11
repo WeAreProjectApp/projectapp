@@ -219,6 +219,35 @@ describe('ClientAutocomplete', () => {
     expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('Cliente Actual');
   });
 
+  it('replaces a provisional label after resolving the current client', async () => {
+    const wrapper = mountAutocomplete({ modelValue: 68, fallbackLabel: 'Cliente #68' });
+    const input = wrapper.get('[data-testid="client-autocomplete-input"]');
+    expect(input.element.value).toBe('Cliente #68');
+
+    await wrapper.setProps({ initialLabel: 'Cliente resuelto' });
+
+    expect(input.element.value).toBe('Cliente resuelto');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+  });
+
+  it.each(['otra búsqueda', ''])('keeps the draft %j while the selected client is resolved', async (draft) => {
+    mockStore.searchClients.mockResolvedValueOnce({ success: true, data: [] });
+    const wrapper = mountAutocomplete({ modelValue: 68, fallbackLabel: 'Cliente #68' });
+    const input = wrapper.get('[data-testid="client-autocomplete-input"]');
+    await input.setValue(draft);
+
+    await wrapper.setProps({ initialLabel: 'Cliente resuelto' });
+    await flushPromises();
+
+    expect(input.element.value).toBe(draft);
+    expect(wrapper.get('[data-testid="client-autocomplete-linked"]').text()).toContain('Cliente resuelto');
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+    clickOutside();
+    await nextTick();
+    expect(input.element.value).toBe('Cliente resuelto');
+  });
+
   it('commits the new client when one is picked after typing over another', async () => {
     mockStore.searchClients.mockResolvedValueOnce({
       success: true,
@@ -237,8 +266,18 @@ describe('ClientAutocomplete', () => {
     await flushPromises();
     await wrapper.get('[data-testid="client-autocomplete-option-77"]').trigger('click');
 
+    const input = wrapper.get('[data-testid="client-autocomplete-input"]');
+    expect(input.element.value).toBe('Otro Cliente');
+
+    await wrapper.setProps({ modelValue: 77, fallbackLabel: 'Cliente #77' });
+    expect(input.element.value).toBe('Otro Cliente');
+
+    await wrapper.setProps({ initialLabel: '' });
+    expect(input.element.value).toBe('Otro Cliente');
+
+    await wrapper.setProps({ initialLabel: 'Otro Cliente SAS' });
+    expect(input.element.value).toBe('Otro Cliente SAS');
     expect(wrapper.emitted('update:modelValue')).toEqual([[77]]);
-    expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('Otro Cliente');
   });
 
   it('leaves the typed text alone when closing without any committed client', async () => {
