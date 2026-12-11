@@ -772,7 +772,8 @@
       :immutable-content="pdfPreviewDocument || contractMirror"
       :saving="documentStore.isUpdating"
       @submit="saveClientNote"
-      @workflow-changed="refreshWorkflow"
+      @update:notes="updateObservationNotes"
+      @workflow-changed="refreshWorkflow({ refreshObservations: false })"
     />
 
     <DocumentStateHistoryModal
@@ -964,6 +965,7 @@ const showStateHistory = ref(false);
 const showThreadModal = ref(false);
 const workflowEpisodes = ref([]);
 const normalizedNotes = ref([]);
+let observationRevision = 0;
 const copiedMarkdown = ref(false);
 const documentCommunications = ref({ count: 0, results: [] });
 const documentEmailUsage = ref({ count: 0, results: [] });
@@ -1140,13 +1142,27 @@ function assignClientNote(note) {
   form.client_custom_notes = note.customNotes;
 }
 
-async function refreshWorkflow() {
-  const result = await documentStore.fetchDocument(route.params.id);
-  if (!result.success || !result.data) return;
+function updateObservationNotes(notes) {
+  observationRevision += 1;
+  normalizedNotes.value = notes;
+}
+
+function applyObservationReadback(detail, revisionAtRequest) {
+  if (revisionAtRequest === observationRevision) {
+    normalizedNotes.value = Array.isArray(detail.notes) ? detail.notes : [];
+  }
+}
+
+async function refreshWorkflow({ refreshObservations = true } = {}) {
+  const id = route.params.id;
+  const revisionAtRequest = observationRevision;
+  const result = await documentStore.fetchDocument(id);
+  if (!result.success || !result.data || route.params.id !== id) return;
   workflowEpisodes.value = Array.isArray(result.data.active_states)
     ? result.data.active_states
     : [];
-  normalizedNotes.value = Array.isArray(result.data.notes) ? result.data.notes : [];
+  // Tras una mutación, la lista ya incorpora la confirmación del servidor.
+  if (refreshObservations) applyObservationReadback(result.data, revisionAtRequest);
 }
 
 function notePayload(note) {
@@ -1318,6 +1334,7 @@ function handleSharedSourceUpdated(source) {
 
 async function reloadDocument() {
   const id = route.params.id;
+  const revisionAtRequest = observationRevision;
   loadError.value = false;
   const [result, , , usageResult, emailUsageResult] = await Promise.all([
     documentStore.fetchDocument(id),
@@ -1355,7 +1372,7 @@ async function reloadDocument() {
     workflowEpisodes.value = Array.isArray(result.data.active_states)
       ? result.data.active_states
       : [];
-    normalizedNotes.value = Array.isArray(result.data.notes) ? result.data.notes : [];
+    applyObservationReadback(result.data, revisionAtRequest);
     form.template_style = result.data.template_style || 'professional';
     lockedCuenta.value = (
       result.data.document_type_code === 'collection_account'

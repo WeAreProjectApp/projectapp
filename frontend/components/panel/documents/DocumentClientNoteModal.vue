@@ -245,7 +245,7 @@
         :readonly="readonly"
         allow-delete-when-readonly
         class="border-t border-border-muted pt-5"
-        @update:notes="localNotes = $event"
+        @update:notes="updateObservations"
         @workflow-changed="emit('workflow-changed')"
         @busy-change="observationBusy = $event"
       />
@@ -313,7 +313,7 @@ const props = defineProps({
   saving: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:modelValue', 'submit', 'workflow-changed']);
+const emit = defineEmits(['update:modelValue', 'update:notes', 'submit', 'workflow-changed']);
 const notify = usePanelNotify();
 const clipboardFeedback = useClipboardFeedback();
 const validationAttempted = ref(false);
@@ -381,6 +381,11 @@ watch(
   (notes) => { localNotes.value = notes.map((note) => ({ ...note })); },
   { deep: true },
 );
+
+function updateObservations(notes) {
+  localNotes.value = notes;
+  emit('update:notes', notes);
+}
 
 function updateOpenState(open) {
   if (!open && isBusy.value) return;
