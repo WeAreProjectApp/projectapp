@@ -94,6 +94,31 @@ async function expectPendingDataModel(page) {
   await expect(item).toBeInViewport({ ratio: 1 });
   await expect(badge).toBeVisible();
   await expect(badge).toHaveText('PRONTO', { useInnerText: true });
+  const hierarchy = await badge.evaluate(element => {
+    const badgeStyle = getComputedStyle(element);
+    const labelStyle = getComputedStyle(element.parentElement);
+    const transparent = 'rgba(0, 0, 0, 0)';
+
+    // The pending row is transparent, so find the surface painted behind it.
+    let surface = element.parentElement;
+    while (surface.parentElement && getComputedStyle(surface).backgroundColor === transparent) {
+      surface = surface.parentElement;
+    }
+    return {
+      badgeSize: Number.parseFloat(badgeStyle.fontSize),
+      labelSize: Number.parseFloat(labelStyle.fontSize),
+      badgeFill: badgeStyle.backgroundColor,
+      outsideFill: getComputedStyle(surface).backgroundColor,
+      padded: [
+        badgeStyle.paddingInlineStart, badgeStyle.paddingInlineEnd,
+        badgeStyle.paddingBlockStart, badgeStyle.paddingBlockEnd,
+      ].every(value => Number.parseFloat(value) > 0),
+    };
+  });
+  expect(hierarchy.badgeSize, 'PRONTO is smaller than the module label').toBeLessThan(hierarchy.labelSize);
+  expect(hierarchy.badgeFill, 'PRONTO has a painted surface').not.toBe('rgba(0, 0, 0, 0)');
+  expect(hierarchy.badgeFill, 'PRONTO fill differs from the surrounding surface').not.toBe(hierarchy.outsideFill);
+  expect(hierarchy.padded, 'PRONTO has a surface around its text').toBe(true);
   await expect(item).toHaveAttribute('aria-disabled', 'true');
   await expect(projectNav.getByRole('link', { name: /Modelo de datos/ })).toHaveCount(0);
   expect(await item.getAttribute('href')).toBeNull();
