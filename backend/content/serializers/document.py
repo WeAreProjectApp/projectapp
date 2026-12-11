@@ -492,7 +492,7 @@ class DocumentCreateUpdateSerializer(EditorialModelSerializer):
         )
         extra_kwargs = {
             'title': {'required': True},
-            'content_markdown': {'required': False},
+            'content_markdown': {'required': False, 'trim_whitespace': False},
             'content_json': {'required': False},
         }
 
