@@ -527,7 +527,8 @@ Genera la asignación con `npm --prefix frontend run --silent qa:admission-assig
 y los parámetros de la referencia ya emitida, `--attempt`, `--browser` y
 `--browser-instance`. La titular abre `/__qa/admission` en su navegador asignado
 y confirma la instancia visible por el expediente privado. Usa esa instancia
-al emitir la asignación. El cotejo valida el vínculo local del intento y los
+al emitir la asignación. El cotejo valida el vínculo local del intento y
+vuelve a resolver la referencia privada para acreditar la elegibilidad y los
 permisos efectivos de la receta. Para retomar en otra instancia se emite un
 intento nuevo con comprobación vigente.
 Añade `--require file_select` o `--require download` sólo si el guion lo exige.

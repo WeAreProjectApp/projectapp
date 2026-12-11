@@ -5,10 +5,14 @@ from uuid import uuid4
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.test import RequestFactory, override_settings
 from django.urls import NoReverseMatch, reverse
 
-from content import fake_qa_admission, fake_qa_binding, fake_qa_google
+from accounts.models import UserProfile
+from accounts.services.access import complete_access
+from content import fake_qa_admission, fake_qa_binding, fake_qa_google, fake_qa_login
 from content.fake_qa_copy import SETTINGS_MODULE
+from content.fake_qa_profiles import PENDING_CLIENT
 
 
 @pytest.fixture
@@ -45,16 +49,18 @@ def test_backend_marker_refuses_a_previous_boot(runtime_marker, monkeypatch):
 
 
 @pytest.fixture
-def bound_assignment(runtime_marker):
+def bound_assignment(runtime_marker, monkeypatch):
     """Produce the private registry entry for a single confirmed browser."""
     copy, _ = runtime_marker
     fixture = {
         'case': 'pa-371', 'origin': 'http://127.0.0.1:4171', 'route': '/es-co/platform/projects/35',
-        'copy': copy, 'mode': 'prepare', 'surface': 'platform', 'actor': {'id': 7, 'role': 'admin'},
+        'copy': copy, 'mode': 'prepare', 'surface': 'platform',
+        'actor': {'id': 7, 'role': 'admin', 'key': 'qa-team@example.test'},
         'permissions': {'panel_login': False, 'company_accounting': False, 'evaluate_requests': True},
         'scope': {'project_id': 35}, 'expires_at': int(fake_qa_binding.timezone.now().timestamp()) + 120,
     }
     proof = {'attempt': 'first', 'browser': 'titular', 'instance': str(uuid4()), 'capabilities': []}
+    monkeypatch.setattr(fake_qa_binding, 'role_fixture', lambda *_a, **_kw: fixture)
     return fixture, proof, fake_qa_binding.bind_browser(fixture, **proof)
 
 
@@ -74,6 +80,40 @@ def test_browser_binding_refuses_a_different_instance_for_the_same_attempt(bound
     new_instance = {**proof, 'instance': str(uuid4())}
     with pytest.raises(CommandError, match='navegador titular'):
         fake_qa_binding.bind_browser(fixture, **new_instance)
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF='projectapp.urls_fake_data')
+def test_registration_binding_stops_after_ordinary_first_access(
+    runtime_marker, client, django_user_model, settings, monkeypatch,
+):
+    """An anonymous preflight cannot reuse a first-access reference that was consumed."""
+    copy, _ = runtime_marker
+    account = django_user_model.objects.create_user(username=PENDING_CLIENT, email=PENDING_CLIENT)
+    UserProfile.objects.create(user=account, role=UserProfile.ROLE_CLIENT, is_onboarded=False, email_verified=False)
+    manifest = {'recipe': {'profile': 'staff'}}
+    monkeypatch.setattr(fake_qa_login, 'prepared_context', lambda *_a, **_kw: (settings.FAKE_DATA_ROOT, manifest, copy))
+    options = {
+        'expected_sha': copy['sha'], 'ttl': 120, 'case': 'admission-register', 'actor': PENDING_CLIENT,
+        'origin': 'http://127.0.0.1:4171', 'route': '/es-co/platform/login', 'mode': 'register',
+        'project_id': None, 'workspace_id': None,
+    }
+    instance = str(uuid4())
+    fixture = fake_qa_login.role_fixture('issue', **options)
+    assignment = fake_qa_binding.bind_browser(fixture, attempt='first', browser='titular', instance=instance, capabilities=[])
+    query = {
+        'case': fixture['case'], 'attempt': 'first', 'browser_instance': instance,
+        'assignment_sha256': fake_qa_binding._digest(assignment),
+    }
+    assert client.get(reverse('qa-admission-binding'), query).json() == {'matched': True}
+
+    request = RequestFactory().post('/api/auth/platform/email-verify/')
+    complete_access(account, method='code', surface='platform', request=request)
+    with pytest.raises(CommandError, match='ya no está pendiente'):
+        fake_qa_login.role_fixture('resolve', **options)
+
+    denied = client.get(reverse('qa-admission-binding'), query)
+    assert (denied.status_code, denied.json()) == (403, {'matched': False})
 
 
 @pytest.mark.parametrize('name', ['qa-admission-actor', 'qa-admission-runtime', 'qa-admission-binding'])

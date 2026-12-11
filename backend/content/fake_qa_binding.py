@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from content.fake_qa_admission import backend_runtime
 from content.fake_qa_copy import copy_lock, read_private_json, write_private_json
+from content.fake_qa_login import DEFAULT_TTL, role_fixture
 
 
 REFERENCE = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}')
@@ -56,6 +57,14 @@ def bind_browser(fixture, *, attempt, browser, instance, capabilities):
     marker = {
         'launch_id': runtime['launch_id'], 'expires_at': fixture['expires_at'],
         'browser_instance': instance, 'assignment_sha256': _digest(assignment),
+        'fixture_sha256': _digest(fixture),
+        'reference': {
+            'expected_sha': fixture['copy']['sha'],
+            'case': fixture['case'], 'actor': fixture['actor']['key'],
+            'origin': fixture['origin'], 'route': fixture['route'], 'mode': fixture['mode'],
+            'project_id': fixture['scope'].get('project_id'), 'workspace_id': fixture['scope'].get('workspace_id'),
+            'ttl': DEFAULT_TTL,
+        },
     }
     with copy_lock(Path(settings.FAKE_DATA_ROOT)):
         if path.exists() or path.is_symlink():
@@ -71,12 +80,21 @@ def binding_matches(case, attempt, instance, digest):
         return False
     runtime = backend_runtime()
     marker = read_private_json(_path(case, attempt))
-    return (
-        marker.get('launch_id') == runtime['launch_id']
-        and isinstance(marker.get('expires_at'), int)
-        and timezone.now().timestamp() < marker['expires_at']
-        and isinstance(marker.get('browser_instance'), str)
-        and isinstance(marker.get('assignment_sha256'), str)
-        and compare_digest(marker['browser_instance'], instance)
-        and compare_digest(marker['assignment_sha256'], digest)
-    )
+    if (
+        marker.get('launch_id') != runtime['launch_id']
+        or type(marker.get('expires_at')) is not int
+        or timezone.now().timestamp() >= marker['expires_at']
+        or not isinstance(marker.get('browser_instance'), str)
+        or not isinstance(marker.get('assignment_sha256'), str)
+        or not compare_digest(marker['browser_instance'], instance)
+        or not compare_digest(marker['assignment_sha256'], digest)
+        or not isinstance(marker.get('reference'), dict)
+        or not isinstance(marker.get('fixture_sha256'), str)
+    ):
+        return False
+
+    try:
+        current = role_fixture('resolve', **marker['reference'])
+    except CommandError:
+        return False
+    return compare_digest(marker['fixture_sha256'], _digest(current))
