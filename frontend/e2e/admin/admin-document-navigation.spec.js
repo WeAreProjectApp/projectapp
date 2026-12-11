@@ -356,10 +356,24 @@ function setupOctoberNavigation(page) {
       ...navigationPayload,
       clients: [{ ...navigationPayload.clients[0], id: 2, name: 'Cliente de prueba' }],
     },
-    rowsFor: params => params.get('client') === '2' && params.get('folder') === '369'
-      ? octoberDocuments
-      : [unassignedDocument],
+    rowsFor: (params) => {
+      if (params.get('client') === '2' && params.get('folder') === '369') return octoberDocuments;
+      if (params.get('client') === String(entityDocument.client)) return [entityDocument];
+      return [unassignedDocument];
+    },
   });
+}
+
+async function holdOctoberClientName(page) {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === '/api/documents/navigation/' || (
+    url.pathname === '/api/documents/browse/' && url.searchParams.get('client') === octoberContext.client
+  ), async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  return release;
 }
 
 async function expectOctoberContext(page) {
@@ -367,6 +381,8 @@ async function expectOctoberContext(page) {
   await expect(page.getByTestId('documents-mode-client')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('documents-navigation-client-2')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('folder-header-name')).toHaveText('10 - Octubre');
+  await expect(page.getByTestId('documents-filter-client')).toHaveValue('Cliente de prueba');
+  await expect(page.getByTestId(/^document-row-/)).toHaveCount(octoberDocuments.length);
   await expect(page.getByTestId('document-row-118')).toBeVisible();
   await expect(page.getByTestId('document-row-61')).toBeVisible();
   await expect(page.getByTestId('document-open-61')).toBeFocused();
@@ -528,7 +544,13 @@ test.describe('Admin document project/client navigation', () => {
     await expectOctoberContext(page);
 
     const beforeReload = api.documentRequests.length;
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    const releaseName = await holdOctoberClientName(page);
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('documents-filter-client')).toHaveValue('Cliente #2');
+    } finally {
+      releaseName();
+    }
     await expectOctoberContext(page);
     expect(scopedDocumentRequests(api.documentRequests.slice(beforeReload))).toEqual([['369', '2']]);
   });
@@ -537,12 +559,47 @@ test.describe('Admin document project/client navigation', () => {
     tag: [...ADMIN_DOCUMENT_NAVIGATION, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
     const api = await setupOctoberNavigation(page);
-    // quality: allow-deep-link (the address is the input to this regression)
-    // quality: allow-no-interaction (direct address entry must recover the folder and focus without extra clicks)
-    await page.goto(`/es-co/panel/documents?${new URLSearchParams(octoberContext)}`, { waitUntil: 'domcontentloaded' });
+    const releaseName = await holdOctoberClientName(page);
+    try {
+      // quality: allow-deep-link (the address is the input to this regression)
+      // quality: allow-no-interaction (direct address entry must recover the folder and focus without extra clicks)
+      await page.goto(`/es-co/panel/documents?${new URLSearchParams(octoberContext)}`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('documents-filter-client')).toHaveValue('Cliente #2');
+    } finally {
+      releaseName();
+    }
 
     await expectOctoberContext(page);
     expect(scopedDocumentRequests(api.documentRequests)).toEqual([['369', '2']]);
+  });
+
+  test('keeps the newly selected client when the previous name arrives late', {
+    tag: [...ADMIN_DOCUMENT_NAVIGATION, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupOctoberNavigation(page);
+    await page.route('**/api/proposals/client-profiles/search/?**', (route) => route.fulfill(jsonResponse([
+      { id: 7, name: 'Cliente Atlas SAS', email: 'atlas@example.test', is_email_placeholder: false },
+    ])));
+    const releaseName = await holdOctoberClientName(page);
+    const filter = page.getByTestId('documents-filter-client');
+
+    try {
+      // quality: allow-deep-link (an earlier client filter is restored from the address)
+      await page.goto('/es-co/panel/documents?by=client&client=2', { waitUntil: 'domcontentloaded' });
+      await expect(filter).toHaveValue('Cliente #2');
+
+      await filter.fill('Atlas');
+      await page.getByTestId('client-autocomplete-option-7').click();
+      await expect(filter).toHaveValue('Cliente Atlas SAS');
+    } finally {
+      releaseName();
+    }
+
+    await expect(page.getByTestId('documents-navigation-client-2')).toBeVisible();
+    await expectListContext(page, { by: 'client', client: '7' });
+    await expect(page.getByTestId('document-row-501')).toBeVisible();
+    await expect(page.getByTestId('document-row-61')).toHaveCount(0);
+    await expect(filter).toHaveValue('Cliente Atlas SAS');
   });
 
   test('contains an unbroken project name inside the folder header', {

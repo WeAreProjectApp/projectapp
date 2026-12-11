@@ -49,6 +49,7 @@ function toggleProjectNone() {
           :key="client === 'none' ? 'client-none' : 'client-picker'"
           :model-value="typeof client === 'number' ? client : null"
           :initial-label="clientLabel"
+          :fallback-label="typeof client === 'number' ? `Cliente #${client}` : ''"
           :show-linked-hint="false"
           placeholder="Filtrar por cliente..."
           test-id="documents-filter-client"
