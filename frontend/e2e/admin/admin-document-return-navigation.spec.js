@@ -8,6 +8,7 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
+import { waitForNuxtApp } from '../helpers/navigation.js';
 import { ADMIN_DOCUMENT_EDIT } from '../helpers/flow-tags.js';
 
 test.setTimeout(60_000);
@@ -132,5 +133,146 @@ test.describe('Admin Document Return Navigation', () => {
     expect(new URL(href, page.url()).pathname).toMatch(/\/panel\/documents\/?$/);
     await backLink.click();
     await expect(page).toHaveURL(/\/panel\/documents\/?$/);
+  });
+});
+
+const activeFolder = {
+  ...folder,
+  id: 9,
+  name: 'Destino de QA',
+  slug: 'destino-de-qa',
+  order: 1,
+  is_archived: false,
+  document_count: 2,
+  active_document_count: 2,
+  archived_document_count: 0,
+};
+
+const activeDocuments = documents.slice(0, 2).map((document, index) => ({
+  ...document,
+  id: index + 31,
+  title: 'Documento activo ' + (index + 1),
+  folder: activeFolder.id,
+  folder_name: activeFolder.name,
+  is_archived: false,
+  archived_at: null,
+  document_type_code: 'markdown',
+}));
+
+async function installActiveReturnApi(page) {
+  await mockApi(page, ({ apiPath, route }) => {
+    if (apiPath === 'auth/check/') return authCheck;
+    if (apiPath === 'document-folders/') return json([folder, activeFolder]);
+    if (apiPath === 'documents/counts/') {
+      return json({
+        documents: { active: 2, archived: 13, unfiled_active: 0, unfiled_archived: 0 },
+        folders: { active: 1, archived: 1 },
+      });
+    }
+    if (apiPath === 'documents/browse/') {
+      const params = new URL(route.request().url()).searchParams;
+      if (params.get('scope') === 'archived') return json(documents);
+      return json(params.get('folder') === String(activeFolder.id) ? activeDocuments : []);
+    }
+    const document = activeDocuments.find(item => apiPath === 'documents/' + item.id + '/detail/');
+    return document ? json(document) : null;
+  });
+}
+
+async function holdActiveListQuery(page) {
+  await waitForNuxtApp(page);
+  return page.evaluateHandle(() => {
+    const router = document.getElementById('__nuxt').__vue_app__.config.globalProperties.$router;
+    let release;
+    let pendingFolder;
+    const pending = new Promise(resolve => { release = resolve; });
+    const stop = router.beforeEach((to, from) => {
+      if (to.path !== from.path || from.query.scope !== 'archived' || to.query.scope) return;
+      pendingFolder = to.query.folder;
+      return pending;
+    });
+    return {
+      pendingFolder: () => pendingFolder,
+      release: () => {
+        stop();
+        release();
+      },
+    };
+  });
+}
+
+async function expectEditorReturnsToActiveFolder(page, view) {
+  const openPrefix = view === 'grid' ? 'document-card-open-' : 'document-open-';
+  const rowPrefix = view === 'grid' ? 'document-card-' : 'document-row-';
+  const openedDocument = activeDocuments[0];
+  const opener = page.getByTestId(openPrefix + openedDocument.id);
+  await opener.click();
+
+  await expect(page.getByTestId('doc-editor-header')).toBeVisible();
+  const from = new URL(new URL(page.url()).searchParams.get('from'), page.url());
+  expect(from.searchParams.get('folder')).toBe(String(activeFolder.id));
+  expect(from.searchParams.get('scope') ?? 'active').toBe('active');
+  expect(from.searchParams.get('view') ?? 'list').toBe(view);
+  expect(from.searchParams.get('focus')).toBe(String(openedDocument.id));
+
+  const back = page.getByRole('link', { name: 'Volver a «Destino de QA»', exact: true }).first();
+  const destinationBrowse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/documents/browse/'
+      && url.searchParams.get('folder') === String(activeFolder.id)
+      && url.searchParams.get('scope') === 'active';
+  });
+  await back.click();
+  expect((await destinationBrowse).status()).toBe(200);
+  await expectListContext(page, { folder: String(activeFolder.id), focus: String(openedDocument.id) });
+  await expect(page.getByTestId('doc-state-active')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('doc-view-' + view)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('folder-header-name')).toHaveText(activeFolder.name);
+  const rows = page.getByTestId(new RegExp('^' + rowPrefix + '\\d+$'));
+  await expect.poll(() => rows.evaluateAll(elements => elements.map(element => element.dataset.testid)))
+    .toEqual(activeDocuments.map(document => rowPrefix + document.id));
+  await expect(opener).toBeFocused();
+}
+
+test.describe('Admin Document Active Return', () => {
+  test.beforeEach(async ({ page }) => {
+    await setAuthLocalStorage(page, {
+      token: 'e2e-token',
+      userAuth: { id: 8713, role: 'admin', is_staff: true, is_superuser: false },
+    });
+    await installActiveReturnApi(page);
+  });
+
+  test('returns to the active destination after leaving archived', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the archived folder is the saved starting state)
+    await page.goto('/panel/documents?folder=7&scope=archived', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('document-row-1')).toBeVisible();
+    const heldRoute = await holdActiveListQuery(page);
+    try {
+      await page.getByTestId('doc-state-active').click();
+      await page.getByTestId('folder-panel').getByText(activeFolder.name, { exact: true }).click();
+      await expect.poll(() => heldRoute.evaluate(gate => gate.pendingFolder())).toBe(String(activeFolder.id));
+      const previousQuery = new URL(page.url()).searchParams;
+      expect(previousQuery.get('folder')).toBe(String(folder.id));
+      expect(previousQuery.get('scope')).toBe('archived');
+
+      await expectEditorReturnsToActiveFolder(page, 'list');
+    } finally {
+      await heldRoute.evaluate(gate => gate.release());
+      await heldRoute.dispose();
+    }
+  });
+
+  test('returns to the ordinary active gallery', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (an existing active folder in gallery view is the control)
+    await page.goto('/panel/documents?folder=9&view=grid', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('doc-state-active')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('doc-view-grid')).toHaveAttribute('aria-selected', 'true');
+
+    await expectEditorReturnsToActiveFolder(page, 'grid');
   });
 });

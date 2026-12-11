@@ -483,7 +483,7 @@ def update_document_note(request, document_id, note_id):
     if request.method == 'DELETE':
         try:
             result = delete_notes(
-                note.document, note_ids=[note.id], actor=request.user,
+                note.document, note_ids=[note.id], actor=request.user, include_deleted_at=True,
             )
         except (DocumentNoteError, DocumentStateError) as exc:
             return _state_error(exc, status.HTTP_409_CONFLICT)
@@ -539,6 +539,7 @@ def bulk_delete_document_notes(request, document_id):
             document,
             note_ids=serializer.validated_data['note_ids'],
             actor=request.user,
+            include_deleted_at=True,
         )
     except (DocumentNoteError, DocumentStateError) as exc:
         return _state_error(exc, status.HTTP_409_CONFLICT)

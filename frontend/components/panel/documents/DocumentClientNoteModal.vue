@@ -246,7 +246,7 @@
         allow-delete-when-readonly
         class="border-t border-border-muted pt-5"
         @update:notes="localNotes = $event"
-        @workflow-changed="emit('workflow-changed')"
+        @workflow-changed="emit('workflow-changed', $event)"
         @busy-change="observationBusy = $event"
       />
 

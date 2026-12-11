@@ -183,10 +183,9 @@ export function useDocumentFilterQuery(documentStore, {
     return false;
   }
 
-  function syncQuery() {
-    if (!hasAppliedQuery) return;
-
+  function buildQuery() {
     const query = { ...route.query };
+    if (!hasAppliedQuery) return query;
     const folder = documentStore.activeFolderId;
     const scope = documentStore.archiveScope;
     const tags = [...new Set(documentStore.activeTagIds || [])]
@@ -246,7 +245,12 @@ export function useDocumentFilterQuery(documentStore, {
     else delete query.page;
     if (Number.isInteger(focus) && focus > 0) query.focus = String(focus);
     else delete query.focus;
+    return query;
+  }
 
+  function syncQuery() {
+    if (!hasAppliedQuery) return;
+    const query = buildQuery();
     if (CONTROLLED_QUERY_KEYS.every(
       (key) => sameQueryValue(query[key], route.query[key]),
     )) return;
@@ -284,6 +288,7 @@ export function useDocumentFilterQuery(documentStore, {
     applyQueryToStore,
     validateFolder,
     isApplyingQuery,
+    buildQuery,
     syncQuery,
   };
 }

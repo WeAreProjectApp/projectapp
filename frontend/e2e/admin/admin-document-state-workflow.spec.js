@@ -148,7 +148,7 @@ test.describe('Admin Document State Workflow', () => {
   test.beforeEach(async ({ page }) => {
     await setAuthLocalStorage(page, {
       token: 'e2e-token',
-      userAuth: { id: 8700, role: 'admin', is_staff: true },
+      userAuth: { id: 8700, role: 'admin', is_staff: true, is_superuser: false },
     });
   });
 
@@ -292,6 +292,110 @@ test.describe('Admin Document State Workflow', () => {
     await expect(page.getByTestId('document-observation-list')).toContainText('El subtotal está duplicado.');
     await expect(page.getByTestId('document-state-needs-fix').first()).toBeVisible();
   });
+
+  const observationReadbacks = [
+    { name: 'keeps a saved observation after the detail refresh', firstDetailHasNote: true },
+    { name: 'keeps a saved observation when the detail is stale', firstDetailHasNote: false },
+  ];
+
+  for (const { name, firstDetailHasNote } of observationReadbacks) {
+    test(name, {
+      tag: [...ADMIN_DOCUMENT_STATE_WORKFLOW, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      const document = makeDocument();
+      const foreignObservation = { id: 54, document: 2, title: 'Otro documento', status: 'open' };
+      const writes = [];
+      let servesFirstReadback = true;
+      let releaseRefresh;
+      const pendingRefresh = new Promise((resolve) => { releaseRefresh = resolve; });
+      await mockApi(page, async ({ route, apiPath, method }) => {
+        if (apiPath === 'documents/1/notes/' && method === 'POST') {
+          const payload = route.request().postDataJSON();
+          writes.push(payload);
+          const note = {
+            id: 52,
+            document: 1,
+            episode: null,
+            title: payload.title,
+            content: payload.content,
+            text_formats: payload.text_formats,
+            status: 'open',
+            created_by: 8700,
+            created_by_name: 'Staff ficticio',
+          };
+          const remoteNote = {
+            id: 53,
+            document: 1,
+            episode: null,
+            title: 'Observación de otro actor',
+            content: 'Lectura confirmada en el servidor.',
+            status: 'open',
+            created_by: 8702,
+          };
+          document.notes.push(note, remoteNote);
+          return json(note, 201);
+        }
+        if (apiPath === 'documents/1/detail/' && writes.length && servesFirstReadback) {
+          servesFirstReadback = false;
+          await pendingRefresh;
+          const notes = firstDetailHasNote ? [...document.notes, foreignObservation] : [];
+          const readback = { ...document, notes };
+          return baseRoutes(apiPath, readback);
+        }
+        return baseRoutes(apiPath, document);
+      });
+      await openEditor(page);
+
+      const notes = page.getByTestId('document-client-note-modal');
+      const observation = notes.getByTestId('document-observation-52');
+      const otherObservation = notes.getByTestId('document-observation-53');
+      await page.getByTestId('doc-client-note-open').click();
+      await notes.getByRole('switch').click();
+      await notes.getByTestId('document-observation-title').fill('Revisar enlace');
+      await fillRichTextSource(notes.getByTestId('document-observation-content'), 'Validar el enlace en la copia de prueba.');
+
+      const isDetailRead = response => response.request().method() === 'GET'
+        && new URL(response.url()).pathname === '/api/documents/1/detail/';
+      const afterSave = page.waitForResponse(isDetailRead);
+      const createdResponse = page.waitForResponse(response => response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/api/documents/1/notes/');
+      try {
+        await notes.getByTestId('document-observation-add').click();
+        await expect(observation).toBeVisible();
+      } finally {
+        releaseRefresh();
+      }
+      const created = await createdResponse;
+      expect(created.status()).toBe(201);
+      const saved = await created.json();
+      expect(saved).toMatchObject({ id: 52, episode: null, created_by: 8700 });
+
+      const refreshed = await afterSave;
+      expect(refreshed.status()).toBe(200);
+      const readback = await refreshed.json();
+      expect(readback.client_custom_notes).toEqual([]);
+      expect(readback.notes).toEqual(firstDetailHasNote ? [...document.notes, foreignObservation] : []);
+      await expect(page.getByTestId('document-state-selector')).toBeVisible();
+      await expect(notes).toBeVisible();
+      await expect(notes.getByTestId('document-observation-tab-active')).toHaveAttribute('aria-selected', 'true');
+      await expect(observation).toHaveCount(1);
+      await expect(otherObservation).toHaveCount(firstDetailHasNote ? 1 : 0);
+      await page.getByTestId('client-note-cancel').click();
+      await page.getByTestId('doc-client-note-open').click();
+      await expect(observation).toHaveCount(1);
+      await expect(otherObservation).toHaveCount(firstDetailHasNote ? 1 : 0);
+      await expect(notes.getByTestId('document-observation-54')).toHaveCount(0);
+
+      const afterReload = page.waitForResponse(isDetailRead);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      expect((await (await afterReload).json()).notes).toEqual(document.notes);
+      await page.getByTestId('doc-client-note-open').click();
+      await expect(observation).toHaveCount(1);
+      await expect(otherObservation).toHaveCount(1);
+      await expect(observation).toContainText('Validar el enlace en la copia de prueba.');
+      expect(writes).toEqual([expect.objectContaining({ mark_needs_fix: false })]);
+    });
+  }
 
   test('rejects an incompatible active-state combination', {
     tag: [...ADMIN_DOCUMENT_STATE_WORKFLOW, '@role:admin', '@outcome:error'],
