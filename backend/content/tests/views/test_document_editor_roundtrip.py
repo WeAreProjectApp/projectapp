@@ -180,10 +180,18 @@ def test_json_creation_keeps_the_final_line_feed(admin_client):
         'title': 'Documento ficticio', 'content_markdown': markdown,
     }, format='json')
     assert created.status_code == 201
-    detail = admin_client.get(reverse('retrieve-document', args=[created.json()['id']]))
+    document_id = created.json()['id']
+    detail = admin_client.get(reverse('retrieve-document', args=[document_id]))
 
     assert detail.status_code == 200
-    assert _markdown_fingerprint(detail.json()['content_markdown']) == _markdown_fingerprint(markdown)
+    expected = _markdown_fingerprint(markdown)
+    assert _markdown_fingerprint(detail.json()['content_markdown']) == expected
+
+    revisions = _document_revisions(admin_client, document_id)
+    assert len(revisions) == 1
+    first_revision = _document_revision(admin_client, document_id, revisions[0]['id'])
+    assert first_revision['number'] == 1
+    assert _markdown_fingerprint(first_revision['snapshot']['content_markdown']) == expected
 
 
 def test_markdown_patch_requires_staff_and_leaves_existing_revision(admin_client):
