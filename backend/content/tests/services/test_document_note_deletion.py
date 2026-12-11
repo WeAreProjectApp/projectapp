@@ -1,5 +1,10 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from content.models import (
     Document,
@@ -49,6 +54,7 @@ def test_delete_moves_note_to_trash(document, admin_user):
     note.refresh_from_db()
     assert note.deleted_at is not None
     assert note.deleted_by == admin_user
+    assert set(result) == {'deleted_note_ids', 'closed_episode_ids', 'state_closed'}
     assert result['deleted_note_ids'] == [note.id]
 
 
@@ -203,6 +209,55 @@ def test_active_list_hides_deleted_note(admin_client, document, admin_user):
 
     assert response.status_code == 200
     assert response.json() == []
+
+
+@pytest.mark.parametrize('bulk', [False, True], ids=['single', 'bulk'])
+def test_delete_time_orders_a_later_restoration(
+    admin_client, document, admin_user, monkeypatch, bulk,
+):
+    """Order the REST deletion and another staff member's restoration by server time."""
+    old_time = datetime(2026, 8, 26, 14, 0, 0, 100, tzinfo=UTC)
+    deleted_at = old_time + timedelta(microseconds=100)
+    restored_at = deleted_at + timedelta(microseconds=100)
+    monkeypatch.setattr(timezone, 'now', lambda: old_time)
+    note = create_note(document, content='Observación recuperable', actor=admin_user)
+    note_ids = [note.id]
+    if bulk:
+        note_ids.append(create_note(document, content='Segunda observación', actor=admin_user).id)
+    monkeypatch.setattr(timezone, 'now', lambda: deleted_at)
+    if bulk:
+        response = admin_client.post(
+            reverse('bulk-delete-document-notes', args=[document.pk]),
+            {'note_ids': note_ids},
+            format='json',
+        )
+    else:
+        response = admin_client.delete(reverse('update-document-note', args=[document.pk, note.pk]))
+
+    assert response.status_code == 200
+    response_data = response.json()
+    assert {**response_data, 'deleted_at': parse_datetime(response_data['deleted_at'])} == {
+        'deleted_note_ids': note_ids, 'closed_episode_ids': [], 'state_closed': False,
+        'deleted_at': deleted_at,
+    }
+    trash = admin_client.get(reverse('document-notes', args=[document.pk]), {'scope': 'deleted'})
+    trash_versions = {item['id']: parse_datetime(item['deleted_at']) for item in trash.json()}
+    assert (trash.status_code, trash_versions) == (200, dict.fromkeys(note_ids, deleted_at))
+
+    restorer = get_user_model().objects.create_user(
+        username='pa367-restorer@example.test', is_staff=True, is_superuser=False,
+    )
+    admin_client.force_authenticate(restorer)
+    monkeypatch.setattr(timezone, 'now', lambda: restored_at)
+    restoration = admin_client.post(reverse('restore-document-note', args=[document.pk, note.pk]))
+    assert restoration.status_code == 200
+    restored = restoration.json()['note']
+    assert (
+        restored['id'], restored['created_by'], restored['deleted_at'], parse_datetime(restored['updated_at']),
+    ) == (note.pk, admin_user.pk, None, restored_at)
+    detail = admin_client.get(reverse('retrieve-document', args=[document.pk]))
+    assert (detail.status_code, detail.json()['notes']) == (200, [restored])
+    assert DocumentNoteEvent.objects.get(note=note, event_type='restored').actor == restorer
 
 
 def test_trash_list_returns_deleted_note(admin_client, document, admin_user):

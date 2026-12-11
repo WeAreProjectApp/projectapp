@@ -362,9 +362,14 @@ watch(
 
 watch(busy, (value) => emit('busy-change', value), { immediate: true });
 
-function publishNotes() {
+function publishNotes({ upserted = [], deletedIds = [], deletedAt = null }) {
   emit('update:notes', localNotes.value.map((note) => ({ ...note })));
-  emit('workflow-changed');
+  emit('workflow-changed', {
+    documentId: props.documentId,
+    upserted: upserted.map(note => ({ ...note })),
+    deletedIds,
+    deletedAt,
+  });
 }
 
 function resetTransientState() {
@@ -466,7 +471,7 @@ async function addObservation() {
   newNote.title = '';
   newNote.content = '';
   newNote.text_formats = {};
-  publishNotes();
+  publishNotes({ upserted: [result.data] });
 }
 
 async function saveEdit() {
@@ -484,7 +489,7 @@ async function saveEdit() {
     return;
   }
   Object.assign(actionNote.value, result.data);
-  publishNotes();
+  publishNotes({ upserted: [actionNote.value] });
   backToList();
 }
 
@@ -503,7 +508,7 @@ async function saveFinish() {
     return;
   }
   Object.assign(actionNote.value, result.data.note);
-  publishNotes();
+  publishNotes({ upserted: [actionNote.value] });
   backToList();
 }
 
@@ -520,11 +525,12 @@ async function confirmDelete() {
     errorMessage.value = result.message;
     return;
   }
-  localNotes.value = localNotes.value.filter((note) => !ids.includes(note.id));
+  const deletedIds = result.data?.deleted_note_ids ?? ids;
+  localNotes.value = localNotes.value.filter((note) => !deletedIds.includes(note.id));
   selectedIds.value = selectedIds.value.filter((id) => !ids.includes(id));
   loadedTrash.value = false;
   loadedEvents.value = false;
-  publishNotes();
+  publishNotes({ deletedIds, deletedAt: result.data?.deleted_at });
   backToList();
 }
 
@@ -543,7 +549,7 @@ async function restoreObservation(note) {
   localNotes.value.push(result.data.note);
   localNotes.value.sort((left, right) => left.order - right.order || left.id - right.id);
   loadedEvents.value = false;
-  publishNotes();
+  publishNotes({ upserted: [result.data.note] });
 }
 
 async function copyNote(note) {

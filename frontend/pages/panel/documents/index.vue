@@ -1603,7 +1603,7 @@ function handleMoved() {
 // y la lee el atajo de clic, así que no pueden apuntar a lugares distintos.
 function editToFor(doc) {
   if (!doc) return null;
-  const origin = documentOriginWithFocus(route, router, doc.id);
+  const origin = documentOriginWithFocus(route, router, doc.id, filterQuery.buildQuery());
   return localePath({
     path: `/panel/documents/${doc.id}/edit`,
     query: { from: origin },

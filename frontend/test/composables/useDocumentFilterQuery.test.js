@@ -4,6 +4,7 @@
 import {
   effectScope, reactive, ref, nextTick,
 } from 'vue'
+import { documentOriginWithFocus } from '../../utils/documentReturnNavigation'
 
 // Reactiva a propósito: el composable observa la ruta en los dos sentidos, y
 // con un objeto plano el watcher de atrás/adelante no llegaría a dispararse.
@@ -150,6 +151,30 @@ describe('useDocumentFilterQuery', () => {
     applyQueryToStore()
 
     expect(mockReplace).toHaveBeenCalledWith({ query: {} })
+  })
+
+  it('uses the displayed folder before a pending router replacement lands', async () => {
+    const viewMode = ref('list')
+    const focusedDocumentId = ref(null)
+    mockRoute.query = { folder: '7', scope: 'archived' }
+    await startFilterQuery({ viewMode, focusedDocumentId })
+    let nextQuery
+    mockReplace.mockImplementation(({ query }) => { nextQuery = query })
+
+    store.activeFolderId = 9
+    store.archiveScope = 'active'
+    viewMode.value = 'grid'
+    await nextTick()
+
+    expect(mockRoute.query).toEqual({ folder: '7', scope: 'archived' })
+    const route = { path: '/es-co/panel/documents', query: mockRoute.query }
+    const router = {
+      resolve: ({ path, query }) => ({ fullPath: path + '?' + new URLSearchParams(query) }),
+    }
+    const origin = documentOriginWithFocus(route, router, 31, nextQuery)
+
+    expect(Object.fromEntries(new URL(origin, 'https://projectapp.test').searchParams))
+      .toEqual({ folder: '9', view: 'grid', focus: '31' })
   })
 
   it('follows the browser back and forward buttons', async () => {

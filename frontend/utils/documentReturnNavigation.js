@@ -36,8 +36,8 @@ export function resolveDocumentReturn(rawOrigin, router, fallback) {
 }
 
 /** Adds the row/card to restore without mutating the live list URL. */
-export function documentOriginWithFocus(route, router, documentId) {
-  const query = { ...route.query, focus: String(documentId) };
+export function documentOriginWithFocus(route, router, documentId, listQuery = route.query) {
+  const query = { ...listQuery, focus: String(documentId) };
   return router.resolve({ path: route.path, query }).fullPath;
 }
 
