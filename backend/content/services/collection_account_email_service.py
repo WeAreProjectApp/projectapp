@@ -22,6 +22,7 @@ from content.services import email_log_service
 from content.services.collection_account_snapshot_service import (
     stored_collection_account_pdf,
 )
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_markdown import markdown_to_email_html
 from content.services.email_delivery_service import (
     EmailDeliveryGateway,
@@ -209,7 +210,7 @@ def send_collection_account_email(
         email.attach(
             email_parts['attachment_name'], pdf_bytes, 'application/pdf',
         )
-        EmailDeliveryGateway.send(
+        if not EmailDeliveryGateway.send(
             email,
             template_key=TEMPLATE_KEY,
             attachment_sources=[{
@@ -217,7 +218,8 @@ def send_collection_account_email(
                 'business_kind': 'collection_account',
                 'business_kind_label': 'Cuenta de cobro',
             }],
-        )
+        ):
+            raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
     except Exception as exc:
         logger.warning(
             'Failed to send collection account %s to %s: %s',
