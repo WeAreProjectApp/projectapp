@@ -113,6 +113,14 @@ según el contrato de envío. Una propuesta con proyecto conserva el cliente de
 ese vínculo. El PATCH de General envía sólo la identidad del perfil para
 vincularlo, sin propagar cambios al perfil.
 
+## PA-374 — cliente y destinatario al duplicar Propuestas
+
+`duplicate_proposal` crea un borrador con el cliente vinculado y los datos
+de contacto guardados en el original. Para un origen vinculado con correo
+propio, verifica el mismo `client.id` y el `client_email` de la propuesta
+en la copia, y comprueba su inclusión en `list_proposals` por `client_id`.
+Para un origen histórico, verifica `client: null` y los contactos originales.
+
 ## PA-270 — edición de porcentajes de pago en Propuestas
 
 Comercial 6.8.0 y Propuestas 6.4.0 exponen el campo opcional

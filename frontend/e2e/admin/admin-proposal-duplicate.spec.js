@@ -1,8 +1,8 @@
 /**
  * E2E tests for admin proposal duplicate flow.
  *
- * Covers: duplicate action from proposal list dropdown, redirect to
- * new duplicate's edit page.
+ * Covers: the duplicate action from the list and the client shown in
+ * the new draft's editor.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -15,11 +15,15 @@ const mockProposals = [
   { id: 1, uuid: 'aaa', title: 'Propuesta Original', client_name: 'Carlos', client_email: 'c@t.com', status: 'sent', total_investment: '5000000', currency: 'COP', view_count: 3, is_active: true, heat_score: 5, created_at: '2026-01-10T10:00:00Z', last_activity_at: '2026-01-10T10:00:00Z' },
 ];
 
+const mockClient = { id: 72, name: 'Carlos', email: 'perfil@pa374.test' };
+
 const mockDuplicated = {
   id: 50,
   uuid: 'dup-uuid',
   title: 'Propuesta Original (copia)',
   client_name: 'Carlos',
+  client: mockClient,
+  client_email: 'propuesta@pa374.test',
   status: 'draft',
   sections: [],
   requirement_groups: [],
@@ -35,10 +39,10 @@ test.describe('Admin Proposal Duplicate', () => {
     });
   });
 
-  test('duplicating a proposal from the list redirects to new edit page', {
+  test('duplicating a proposal opens the linked draft', {
     tag: [...ADMIN_PROPOSAL_DUPLICATE, '@role:admin'],
   }, async ({ page }) => {
-    let duplicated = false;
+    let duplicateRequests = 0;
     await mockApi(page, async ({ route, apiPath }) => {
       if (apiPath === 'auth/check/') return authCheck;
       if (apiPath === 'proposals/' && route.request().method() === 'GET') {
@@ -47,7 +51,7 @@ test.describe('Admin Proposal Duplicate', () => {
       if (apiPath === 'proposals/alerts/') return { status: 200, contentType: 'application/json', body: JSON.stringify([]) };
       if (apiPath === 'proposals/dashboard/') return { status: 200, contentType: 'application/json', body: JSON.stringify(dashboardData) };
       if (apiPath === 'proposals/1/duplicate/' && route.request().method() === 'POST') {
-        duplicated = true;
+        duplicateRequests += 1;
         return { status: 201, contentType: 'application/json', body: JSON.stringify(mockDuplicated) };
       }
       if (apiPath === 'proposals/50/detail/') {
@@ -70,6 +74,8 @@ test.describe('Admin Proposal Duplicate', () => {
 
     // Should redirect to the duplicated proposal's edit page
     await expect(page).toHaveURL(/\/panel\/proposals\/50\/edit/, { timeout: 15000 });
-    expect(duplicated).toBe(true);
+    await expect(page.getByTestId('proposal-general-client-name')).toHaveText(mockClient.name);
+    await expect(page.getByTestId('proposal-general-client-email')).toHaveText(mockClient.email);
+    expect(duplicateRequests).toBe(1);
   });
 });

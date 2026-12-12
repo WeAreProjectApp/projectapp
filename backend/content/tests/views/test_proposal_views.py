@@ -2222,12 +2222,110 @@ class TestDuplicateProposal:
     def _url(self, pk):
         return reverse('duplicate-proposal', kwargs={'proposal_id': pk})
 
+    @pytest.fixture
+    def linked_proposal(self, sent_proposal, make_client_profile):
+        sent_proposal.client = make_client_profile(email='perfil@pa374.test')
+        sent_proposal.client_email = 'propuesta@pa374.test'
+        sent_proposal.save(update_fields=['client', 'client_email'])
+        return sent_proposal
+
+    def test_duplicate_keeps_linked_client_contact(self, admin_client, linked_proposal):
+        response = admin_client.post(self._url(linked_proposal.pk))
+
+        assert response.status_code == 201
+        duplicate = BusinessProposal.objects.get(pk=response.data['id'])
+        assert duplicate.client_id == linked_proposal.client_id
+        assert duplicate.client_email == 'propuesta@pa374.test'
+        assert response.data['client']['id'] == linked_proposal.client_id
+        assert response.data['client']['email'] == 'perfil@pa374.test'
+        assert response.data['client_email'] == 'propuesta@pa374.test'
+
+    def test_duplicate_appears_in_linked_client_views(self, admin_client, linked_proposal, make_client_profile):
+        other_client = make_client_profile()
+        response = admin_client.post(self._url(linked_proposal.pk))
+        duplicate_id = response.data['id']
+        client_id = linked_proposal.client_id
+
+        proposals = admin_client.get(reverse('list-proposals'))
+        detail = admin_client.get(reverse('retrieve-proposal', kwargs={'proposal_id': duplicate_id}))
+        filtered = admin_client.get(reverse('list-proposals'), {'client_id': client_id})
+        other = admin_client.get(reverse('list-proposals'), {'client_id': other_client.pk})
+        client_detail = admin_client.get(reverse('retrieve-proposal-client', kwargs={'client_id': client_id}))
+
+        assert proposals.status_code == detail.status_code == filtered.status_code == other.status_code == 200
+        assert client_detail.status_code == 200
+        assert duplicate_id in {row['id'] for row in proposals.data}
+        assert detail.data['client']['id'] == client_id
+        expected_ids = {linked_proposal.pk, duplicate_id}
+        assert {row['id'] for row in filtered.data} == expected_ids
+        assert {row['id'] for row in client_detail.data['proposals']} == expected_ids
+        assert duplicate_id not in {row['id'] for row in other.data}
+
+    def test_duplicate_preserves_source_record(self, admin_client, linked_proposal):
+        linked_proposal.change_logs.create(change_type=ProposalChangeLog.ChangeType.SENT)
+        source = BusinessProposal.objects.filter(pk=linked_proposal.pk)
+        source_before = source.values().get()
+        history_before = list(linked_proposal.change_logs.values())
+        client_user = linked_proposal.client.user
+
+        response = admin_client.post(self._url(linked_proposal.pk))
+
+        assert response.status_code == 201
+        assert source.values().get() == source_before
+        assert list(linked_proposal.change_logs.values()) == history_before
+        client_user.refresh_from_db()
+        assert client_user.email == 'perfil@pa374.test'
+
+    def test_duplicate_keeps_historical_contact_unlinked(self, admin_client, original_proposal, make_client_profile):
+        matching_profile = make_client_profile(email=original_proposal.client_email)
+
+        response = admin_client.post(self._url(original_proposal.pk))
+
+        assert response.status_code == 201
+        duplicate = BusinessProposal.objects.get(pk=response.data['id'])
+        assert duplicate.client_id is None
+        assert response.data['client'] is None
+        assert duplicate.client_name == original_proposal.client_name
+        assert duplicate.client_email == matching_profile.user.email
+        assert duplicate.client_phone == original_proposal.client_phone
+        assert not matching_profile.proposals.exists()
+
+    def test_duplicate_does_not_send_email(self, admin_client, linked_proposal, mailoutbox):
+        response = admin_client.post(self._url(linked_proposal.pk))
+
+        assert response.status_code == 201
+        duplicate = BusinessProposal.objects.get(pk=response.data['id'])
+        assert not duplicate.email_logs.exists()
+        assert mailoutbox == []
+
+    @pytest.mark.parametrize(
+        ('url_name', 'url_parameter', 'identifier_field'),
+        [
+            ('retrieve-public-proposal', 'proposal_uuid', 'uuid'),
+            ('retrieve-public-proposal-by-slug', 'proposal_slug', 'slug'),
+        ],
+    )
+    def test_duplicate_keeps_public_preview_redacted(
+        self, admin_client, client, linked_proposal, url_name, url_parameter, identifier_field,
+    ):
+        duplicate = admin_client.post(self._url(linked_proposal.pk)).data
+        url = reverse(url_name, kwargs={url_parameter: duplicate[identifier_field]})
+
+        response = client.get(url)
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload['status'] == BusinessProposal.Status.DRAFT
+        assert {'client', 'client_email', 'client_phone'}.isdisjoint(payload)
+        assert BusinessProposal.objects.get(pk=duplicate['id']).view_count == 0
+
     def test_duplicates_proposal_returns_201(self, admin_client, proposal, proposal_section):
         response = admin_client.post(self._url(proposal.id))
         assert response.status_code == 201
         assert BusinessProposal.objects.count() == 2
         new = BusinessProposal.objects.exclude(pk=proposal.id).first()
         assert new.title == f'{proposal.title} (copia)'
+        assert new.uuid != proposal.uuid
         assert new.status == 'draft'
 
     def test_duplicated_proposal_has_sections(self, admin_client, proposal, proposal_section):
@@ -2239,9 +2337,9 @@ class TestDuplicateProposal:
     def test_creates_change_log_entry(self, admin_client, proposal):
         admin_client.post(self._url(proposal.id))
         new = BusinessProposal.objects.exclude(pk=proposal.id).first()
-        assert ProposalChangeLog.objects.filter(
-            proposal=new, change_type='duplicated'
-        ).exists()
+        event = new.change_logs.get()
+        assert event.change_type == ProposalChangeLog.ChangeType.DUPLICATED
+        assert f'(ID {proposal.id})' in event.description
 
     @pytest.fixture
     def original_proposal(self, db):

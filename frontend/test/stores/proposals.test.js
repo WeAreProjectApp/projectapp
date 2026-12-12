@@ -1052,9 +1052,14 @@ describe('useProposalStore', () => {
   });
 
   describe('duplicateProposal', () => {
-    it('duplicates proposal and prepends to list', async () => {
+    it('prepends the duplicate with its saved contact', async () => {
       store.proposals = [{ id: 1, title: 'Original' }];
-      const duplicated = { id: 2, title: 'Original (copy)' };
+      const duplicated = {
+        id: 2,
+        title: 'Original (copy)',
+        client: { id: 72, email: 'perfil@pa374.test' },
+        client_email: 'propuesta@pa374.test',
+      };
       create_request.mockResolvedValue({ data: duplicated });
 
       const result = await store.duplicateProposal(1);
