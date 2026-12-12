@@ -2,14 +2,15 @@ import { mount } from '@vue/test-utils'
 import DeliveryReviewForm from '../../../components/platform/delivery/DeliveryReviewForm.vue'
 import DeliveryDocumentPicker from '../../../components/platform/delivery/DeliveryDocumentPicker.vue'
 import spanish from '../../../locales/platformDelivery/es'
+import english from '../../../locales/platformDelivery/en'
 
 const createRequirement = (overrides = {}) => ({ id: 20, title: 'Check the invoice', version: 2, review_status: 'in_review', guide: { environment: 'Client test site' }, ...overrides })
 const createStage = (overrides = {}) => ({ id: 11, title: 'Invoice review', requirements: [createRequirement(), createRequirement({ id: 21, title: 'Check email', review_status: 'approved' }), createRequirement({ id: 22, title: 'Check totals' })], ...overrides })
-const translate = (key) => key.split('.').slice(1).reduce((value, part) => value?.[part], spanish) || key
+const translate = (messages, key) => key.split('.').slice(1).reduce((value, part) => value?.[part], messages) || key
 
 describe('Client requirement review', () => {
   const wrappers = []
-  beforeEach(() => { global.useI18n = () => ({ t: translate }) })
+  beforeEach(() => { global.useI18n = () => ({ t: (key) => translate(spanish, key) }) })
   afterEach(() => { wrappers.forEach((wrapper) => wrapper.unmount()); wrappers.length = 0; delete global.useI18n })
   const renderForm = (props = {}) => {
     const wrapper = mount(DeliveryReviewForm, {
@@ -63,6 +64,16 @@ describe('Client requirement review', () => {
     await wrapper.get('[data-testid="delivery-review-message-20"]').setValue('Invoice has the wrong total')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.emitted('submit')[0][0].decisions[0]).toEqual(expect.objectContaining({ decision: 'rejected', message: 'Invoice has the wrong total' }))
+  })
+
+  it.each([
+    ['es-CO', spanish, 'Cliente que aprobó'],
+    ['en-US', english, 'Client who approved'],
+  ])('labels the historical approver in %s', (_locale, messages, expectedLabel) => {
+    global.useI18n = () => ({ t: (key) => translate(messages, key) })
+    const wrapper = renderForm({ historical: true })
+
+    expect(wrapper.get('label[for="delivery-historical-reviewer"]').text()).toContain(expectedLabel)
   })
 
   it('requires client evidence for a historical approval', async () => {
