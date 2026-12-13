@@ -40,6 +40,14 @@ class BudgetExceeded(QaError):
     """A check ran out of time before it could decide compatibility."""
 
 
+class PreparationProcessesPending(QaError):
+    """Own preparation processes still need a verified return."""
+
+    def __init__(self, message, groups):
+        super().__init__(message)
+        self.groups = groups
+
+
 def digest_file(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -90,23 +98,49 @@ def runtime_env(data, origin="", api="", marker="", node=None):
 
 
 def command(args, *, cwd, env, deadline, label, log=None, payload=None):
-    kwargs = {"stderr": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True}
+    remaining(deadline)
+    kwargs = {"stderr": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True, "start_new_session": True,
+              "stdin": subprocess.PIPE if payload is not None else subprocess.DEVNULL}
     stream = None
     try:
         if log is not None:
             fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
             stream = os.fdopen(fd, "a", encoding="utf-8")
             kwargs.update(stdout=stream, stderr=subprocess.STDOUT)
-        result = subprocess.run(args, cwd=cwd, env=env, timeout=remaining(deadline), check=True,
-                                input=payload, **kwargs)
-    except subprocess.TimeoutExpired:
-        raise BudgetExceeded(f"Se agotó el presupuesto durante {label}.") from None
-    except (OSError, subprocess.CalledProcessError):
-        raise QaError(f"Falló {label}. Consulta la evidencia privada de la etapa.") from None
-    finally:
+        earliest_start = int(time.clock_gettime(time.CLOCK_BOOTTIME) * os.sysconf("SC_CLK_TCK"))
+        process = subprocess.Popen(args, cwd=cwd, env=env, **kwargs)
+    except OSError:
         if stream:
             stream.close()
-    return result.stdout.strip() if log is None else None
+        raise QaError(f"Falló el inicio de {label}. Consulta la evidencia privada de la etapa.") from None
+
+    identity = proc_stat(process.pid)
+    record = {
+        "pid": process.pid, "group": process.pid, "cwd": str(cwd), "boot_id": boot_id(),
+        "start_time": identity.started if identity else earliest_start,
+    }
+    try:
+        stdout, _ = process.communicate(input=payload, timeout=remaining(deadline))
+        if process.returncode != 0:
+            raise QaError(f"Falló {label}. Consulta la evidencia privada de la etapa.")
+        if log is not None and launch_group(record):
+            raise QaError(f"{label} terminó con procesos de preparación aún activos.")
+    except (subprocess.TimeoutExpired, QaError, OSError, KeyboardInterrupt) as error:
+        try:
+            drain_group(record, time.monotonic() + 5)
+        except (QaError, OSError):
+            raise PreparationProcessesPending(f"{label} conserva procesos pendientes de cierre.", [record]) from None
+        if isinstance(error, subprocess.TimeoutExpired):
+            raise BudgetExceeded(f"Se agotó el presupuesto durante {label}.") from None
+        raise
+    finally:
+        process.poll()
+        for pipe in (process.stdin, process.stdout, process.stderr):
+            if pipe is not None:
+                pipe.close()
+        if stream:
+            stream.close()
+    return stdout.strip() if log is None else None
 
 
 def git(repo, deadline, *args):
@@ -270,7 +304,7 @@ def schema_timing(path):
     return dict(zip(fields, path.read_text().split(), strict=True))
 
 
-def prepare_backend(path, checkout, data, deadline):
+def prepare_backend(path, checkout, data, deadline, schema_source=None):
     python = path / "python/bin/python"
     log = path / "prepare.log"
     env = minimal_env()
@@ -286,23 +320,39 @@ def prepare_backend(path, checkout, data, deadline):
         command([python, "-m", "pip", "check"], cwd=path, env=env, deadline=deadline,
                 label="la compatibilidad Python", log=log)
     timing = path / "sqlite-migrate.time"
-    schema_log = path / "sqlite-migrate.log"
-    with timed_phase(path, "sqlite_migrations", schema_log.name):
-        manage(python, checkout, ["migrate", "--noinput", "--verbosity", "0"], runtime_env(data),
-               deadline, log=schema_log, timing=timing)
+    if schema_source is None:
+        schema_log = path / "sqlite-migrate.log"
+        with timed_phase(path, "sqlite_migrations", schema_log.name):
+            manage(python, checkout, ["migrate", "--noinput", "--verbosity", "0"], runtime_env(data),
+                   deadline, log=schema_log, timing=timing)
+    else:
+        with timed_phase(path, "sqlite_schema_reuse", schema_source["artifact"] + "/manifest.json"):
+            if restore_sqlite(schema_source["path"], data / "db.sqlite3") != schema_source["schema"]:
+                raise QaError("El esquema recuperado cambió durante la cualificación.")
     return {"sqlite_migration_usage": schema_timing(timing), "python_inventory": python_inventory(python, path, deadline)}
 
 
-def qualify_dependencies(path, checkout, data, node, deadline, *, archive):
+def qualify_dependencies(path, checkout, data, node, deadline, *, archive, schema_source=None):
     # SQLite migrations require the Python environment. Node installation and
     # any warm-cache archive use independent files in the same isolated checkout.
     with ThreadPoolExecutor(max_workers=2) as workers:
-        backend = workers.submit(prepare_backend, path, checkout, data, deadline)
+        backend = workers.submit(prepare_backend, path, checkout, data, deadline, schema_source)
         frontend = workers.submit(install_frontend, path, checkout, node, deadline, archive=archive)
-        return {**backend.result(), **frontend.result()}
+        results, failures = {}, []
+        for phase in (backend, frontend):
+            try:
+                results.update(phase.result())
+            except Exception as error:
+                failures.append(error)
+    pending = [group for error in failures if isinstance(error, PreparationProcessesPending) for group in error.groups]
+    if pending:
+        raise PreparationProcessesPending("La versión conserva procesos de preparación pendientes.", pending)
+    if failures:
+        raise failures[0]
+    return results
 
 
-def build_version(path, repo, inputs, node, deadline, *, cold_checkout=None):
+def build_version(path, repo, inputs, node, deadline, *, cold_checkout=None, schema_source=None):
     start = utc_text()
     event(path, "prepare_start", "launcher")
     checkout = cold_checkout if cold_checkout is not None else path / "source"
@@ -310,7 +360,8 @@ def build_version(path, repo, inputs, node, deadline, *, cold_checkout=None):
     with timed_phase(path, "code_checkout"):
         git_checkout(repo, checkout, inputs["sha"], deadline)
     new_data_root(data)
-    dependencies = qualify_dependencies(path, checkout, data, node, deadline, archive=cold_checkout is None)
+    dependencies = qualify_dependencies(path, checkout, data, node, deadline,
+                                        archive=cold_checkout is None, schema_source=schema_source)
     template = path / "schema.sqlite3"
     (data / "db.sqlite3").replace(template)
     template.chmod(0o400)
@@ -324,6 +375,8 @@ def build_version(path, repo, inputs, node, deadline, *, cold_checkout=None):
     manifest = {
         "inputs": inputs, "schema": schema, "sqlite_sha256": sqlite_sha,
         **dependencies, "cold_checkout": str(cold_checkout) if cold_checkout is not None else None,
+        "sqlite_schema_source": {key: value for key, value in schema_source.items() if key != "path"}
+        if schema_source else None,
         "started_at_utc": start, "complete_at_utc": utc_text(),
     }
     write_json(path / "manifest.json", manifest)
@@ -353,7 +406,25 @@ def reusable_generation(versions, key, current, inputs, deadline):
         write_json(current, {"state": "invalidated"})
 
 
-def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout=None):
+def qualified_cold_schema(versions, key, artifact, inputs, deadline):
+    if not re.fullmatch(re.escape(key) + r"-cold-[0-9a-f]{12}", artifact):
+        raise QaError("La plantilla fría indicada pertenece a otra revisión o contrato.")
+    path = private_directory(versions / artifact)
+    manifest = private_json(path / "manifest.json")
+    evidence = path / "schema.sqlite3"
+    if (not manifest.get("cold_checkout") or manifest["inputs"] != inputs
+            or digest_file(evidence) != manifest["sqlite_sha256"]
+            or inspect_sqlite(evidence, clean=True) != manifest["schema"]):
+        raise QaError("La plantilla fría no conserva su huella o esquema limpio.")
+    remaining(deadline)
+    return {
+        "artifact": artifact, "path": evidence, "schema": manifest["schema"],
+        "sha256": manifest["sqlite_sha256"], "prepared_from_utc": manifest["started_at_utc"],
+        "prepared_to_utc": manifest["complete_at_utc"],
+    }
+
+
+def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout=None, from_cold_artifact=None):
     node, tools = toolchain(node_arg, repo, deadline)
     inputs = version_inputs(repo, sha, tools, deadline)
     key = digest_json(inputs)
@@ -361,6 +432,11 @@ def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout
     generation = key + ("-gen-" if reuse else "-cold-") + secrets.token_hex(6)
     lock = versions / ((key if reuse else generation) + ".lock")
     with locked(lock, wait=False):
+        if from_cold_artifact is not None and not reuse:
+            raise QaError("La ruta fría necesita construir su propio esquema.")
+        schema_source = qualified_cold_schema(versions, key, from_cold_artifact, inputs, deadline) if from_cold_artifact else None
+        for pending_file in versions.glob(key + "-*/preparation-processes.json"):
+            clear_pending_preparation(pending_file.parent)
         current = versions / (key + ".current.json")
         if reuse and current.exists():
             reusable = reusable_generation(versions, key, current, inputs, deadline)
@@ -368,9 +444,12 @@ def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout
                 return (*reusable, node, "reused")
         path = private_directory(versions / generation, create=True)
         try:
-            manifest = build_version(path, repo, inputs, node, deadline, cold_checkout=cold_checkout)
+            manifest = build_version(path, repo, inputs, node, deadline, cold_checkout=cold_checkout,
+                                     schema_source=schema_source)
         except (QaError, OSError, ValueError, sqlite3.Error) as error:
             message = str(error) if isinstance(error, QaError) else type(error).__name__
+            if isinstance(error, PreparationProcessesPending):
+                write_json(path / "preparation-processes.json", {"groups": error.groups})
             event(path, "prepare_failed", "launcher", reason=message)
             raise
         if reuse:
@@ -553,7 +632,40 @@ def stop_owned_members(members):
             os.close(fd)
 
 
+def drain_group(record, deadline):
+    notified = set()
+    while True:
+        members = launch_group(record)
+        if not members:
+            return
+        if time.monotonic() >= deadline:
+            raise QaError("El grupo sigue activo después del cierre controlado.")
+        newly_seen = {pid: identity for pid, identity in members.items() if (pid, identity) not in notified}
+        stop_owned_members(newly_seen)
+        notified.update(newly_seen.items())
+        time.sleep(0.1)
+
+
+def clear_pending_preparation(directory):
+    pending = directory / "preparation-processes.json"
+    if not pending.exists():
+        return
+    groups = private_json(pending)["groups"]
+    if groups:
+        try:
+            for record in groups:
+                drain_group(record, time.monotonic() + 5)
+        except (QaError, OSError):
+            raise PreparationProcessesPending("Aún hay una etapa de preparación activa.", groups) from None
+        write_json(pending, {"groups": []})
+
+
 def release_services(attempt):
+    pending = None
+    try:
+        clear_pending_preparation(attempt)
+    except PreparationProcessesPending as error:
+        pending = error
     runtime_file = attempt / "runtime.json"
     runtime = private_json(runtime_file) if runtime_file.exists() else {}
     finished, blocked = {}, []
@@ -566,24 +678,15 @@ def release_services(attempt):
         try:
             if origin.hostname != "127.0.0.1" or not origin.port:
                 raise QaError("No se puede acreditar el puerto reservado en el entorno local.")
-            deadline = time.monotonic() + 5
-            notified = set()
-            while True:
-                members = launch_group(record) if record else {}
-                listeners = listener_rows(attempt, origin.port, deadline + 2)
-                if not members and not listeners:
-                    finished[component] = {"group_empty": True, "port": origin.port, "port_free": True}
-                    break
-                if not members:
-                    raise QaError("El puerto tiene un listener ajeno o de procedencia pendiente.")
-                if time.monotonic() >= deadline:
-                    raise QaError("El grupo sigue activo después del cierre controlado.")
-                newly_seen = {pid: identity for pid, identity in members.items() if (pid, identity) not in notified}
-                stop_owned_members(newly_seen)
-                notified.update(newly_seen.items())
-                time.sleep(0.1)
+            if record:
+                drain_group(record, time.monotonic() + 5)
+            if listener_rows(attempt, origin.port, time.monotonic() + 2):
+                raise QaError("El puerto tiene un listener ajeno o de procedencia pendiente.")
+            finished[component] = {"group_empty": True, "port": origin.port, "port_free": True}
         except (QaError, OSError) as error:
             blocked.append(f"{component} · {error if isinstance(error, QaError) else type(error).__name__}")
+    if pending:
+        blocked.append(str(pending))
     if blocked:
         raise ReleaseBlocked(" / ".join(blocked), finished)
     return finished

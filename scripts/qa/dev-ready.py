@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from dev_ready_environment import (
-    check_binding, command, launch_services, manage, prepare_copy, prepare_version,
+    PreparationProcessesPending, check_binding, command, launch_services, manage, prepare_copy, prepare_version,
     release_services, remaining, runtime_env, verify_runtime,
 )
 from dev_ready_records import (
@@ -68,6 +68,8 @@ def python_for(runtime):
 
 
 def close_after_failure(root, assignment, attempt, error):
+    if isinstance(error, PreparationProcessesPending):
+        write_json(attempt / "preparation-processes.json", {"groups": error.groups})
     event(attempt, "failure", "launcher", reason=reason_for(error))
     try:
         released = release_services(attempt)
@@ -102,6 +104,7 @@ def start(root, args):
                   sqlite_sha256=manifest["sqlite_sha256"], node_modules_sha256=manifest["node_modules_sha256"],
                   installed_node_lock_sha256=manifest["installed_node_lock_sha256"],
                   sqlite_migration_usage=manifest["sqlite_migration_usage"],
+                  sqlite_schema_source=manifest["sqlite_schema_source"],
                   version_phases=[row for row in events_at(version) if row["phase"] in {"phase_start", "phase_end"}])
             corpus = prepare_copy(REPO, attempt, packet, version, manifest, deadline)
             runtime = launch_services(attempt, packet, version, node, deadline, args.frontend_port, args.api_port)
@@ -283,6 +286,7 @@ def note(root, args):
 def prepare(root, args):
     path, manifest, _, mode = prepare_version(
         root, REPO, args.sha, args.node, time.monotonic() + args.budget_seconds, reuse=True,
+        from_cold_artifact=args.from_cold_artifact,
     )
     return {"artifact": path.name, "mode": mode, **manifest}
 
@@ -300,6 +304,7 @@ def parse_args():
     prepare_cmd = tasks.add_parser("prepare-version")
     prepare_cmd.add_argument("--sha", required=True)
     prepare_cmd.add_argument("--budget-seconds", required=True, type=int)
+    prepare_cmd.add_argument("--from-cold-artifact", help="Reuse the verified empty schema of a cold run of this SHA")
     prepare_cmd.set_defaults(handler=prepare)
 
     start_cmd = tasks.add_parser("start")

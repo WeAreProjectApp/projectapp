@@ -4,24 +4,28 @@ import copy
 import importlib.util
 import os
 import signal
+import shutil
 import socket
 import subprocess
 import sqlite3
 import sys
 import tempfile
+import time
 from threading import Barrier
 import unittest
 from contextlib import closing, contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from dev_ready_environment import (
-    BudgetExceeded, boot_id, digest_file, inspect_sqlite, install_frontend, ports_for_launch, prepare_copy, prepare_version,
-    proc_stat, qualify_dependencies, release_services, restore_sqlite,
+    BudgetExceeded, PreparationProcessesPending, boot_id, digest_file, digest_json, inspect_sqlite,
+    install_frontend, ports_for_launch, prepare_backend, prepare_copy, prepare_version, qualified_cold_schema,
+    manage, minimal_env, proc_stat, qualify_dependencies, release_services, restore_sqlite,
 )
 from dev_ready_records import (
-    QaError, clock_difference, event, interval, private_json, register_attempt, report, state_root,
-    target_status, update_state, write_json,
+    QaError, clock_difference, event, interval, private_directory, private_json, register_attempt, report, state_root,
+    target_status, update_state, utc_text, write_json,
 )
 
 LAUNCHER_FILE = Path(__file__).with_name("dev-ready.py")
@@ -57,13 +61,15 @@ def dispatch(assignment_id="assignment-one", case_id="qa-382-t01"):
     }
 
 
-class DispatchTests(unittest.TestCase):
+class SandboxTest(unittest.TestCase):
     def setUp(self):
         self.area = tempfile.TemporaryDirectory()
         self.addCleanup(self.area.cleanup)
         self.root = state_root(Path(self.area.name).resolve(), launcher.REPO)
         self.packet = dispatch()
 
+
+class DispatchTests(SandboxTest):
     def test_preserves_original_timestamp_when_packet_is_incomplete(self):
         incomplete = {key: self.packet[key] for key in
                       ("assignment_id", "case_id", "sha", "assigned_at_utc", "source")}
@@ -227,7 +233,7 @@ sys.stdin.read(1)
     def test_does_not_consume_an_incompatible_prepared_version(self):
         module = sys.modules["dev_ready_environment"]
 
-        def create(path, repo, inputs, node, deadline, *, cold_checkout=None):
+        def create(path, repo, inputs, node, deadline, *, cold_checkout=None, schema_source=None):
             write_json(path / "manifest.json", inputs)
             return inputs
 
@@ -336,6 +342,105 @@ sys.stdin.read(1)
         self.assertEqual(first, second)
         self.assertEqual(mode, "reused")
         self.assertEqual(build.call_count, 1)
+
+
+class PreparationTests(SandboxTest):
+    @unittest.skipUnless(shutil.which("time", path=os.defpath), "requires GNU Time")
+    def test_migration_cannot_write_after_the_timed_budget_expires(self):
+        source = self.root / "source"
+        backend = source / "backend"
+        backend.mkdir(parents=True)
+        marker = backend / "late-write"
+        (backend / "manage.py").write_text(
+            "import time\nfrom pathlib import Path\ntime.sleep(0.60)\nPath('late-write').write_text('unexpected')\n"
+        )
+
+        with self.assertRaises(BudgetExceeded):
+            manage(sys.executable, source, ["migrate"], minimal_env(), time.monotonic() + 0.25,
+                   log=self.root / "migrate.log", timing=self.root / "migrate.time")
+
+        time.sleep(0.65)
+        self.assertFalse(marker.exists())
+
+
+    def test_start_holds_reservation_when_a_preparation_group_is_active(self):
+        packet_path = self.root / "dispatch-input.json"
+        write_json(packet_path, self.packet)
+        args = SimpleNamespace(assignment=packet_path, attempt="try-one", retry_of=None, reason=None, node=None, cold=True)
+        active_group = {"test": "sourced process marker"}
+        blocked = PreparationProcessesPending("Migración propia pendiente.", [active_group])
+        module = sys.modules["dev_ready_environment"]
+        with patch.object(launcher, "prepare_version", side_effect=blocked), patch.object(
+            module, "drain_group", side_effect=QaError("La migración sigue activa."),
+        ):
+            with self.assertRaises(PreparationProcessesPending):
+                launcher.start(self.root, args)
+
+        path = self.root / "assignments" / self.packet["assignment_id"]
+        status = report(path)
+        self.assertEqual(status["assigned_at_utc"], self.packet["assigned_at_utc"])
+        self.assertEqual(status["state"]["status"], "interrupted")
+        self.assertEqual(private_json(path / "try-one/preparation-processes.json")["groups"], [active_group])
+        with self.assertRaisesRegex(QaError, "recuperar el intento anterior"):
+            register_attempt(self.root, self.packet, "try-two", "try-one", "intento anterior pendiente")
+
+    def cold_schema(self):
+        versions = self.root / "versions"
+        inputs = {"sha": BASE_SHA}
+        key = digest_json(inputs)
+        cold = private_directory(versions / (key + "-cold-" + "1" * 12), create=True)
+        schema = cold / "schema.sqlite3"
+        with closing(sqlite3.connect(schema)) as seed:
+            seed.executescript("""
+                CREATE TABLE auth_user (id INTEGER);
+                CREATE TABLE django_session (id INTEGER);
+                CREATE TABLE django_migrations (app TEXT, name TEXT);
+                INSERT INTO django_migrations VALUES ('auth','0001_initial');
+            """)
+        manifest = {
+            "inputs": inputs, "schema": inspect_sqlite(schema, clean=True), "sqlite_sha256": digest_file(schema),
+            "started_at_utc": R, "complete_at_utc": utc_text(), "cold_checkout": "/checkout",
+        }
+        write_json(cold / "manifest.json", manifest)
+        return versions, cold, inputs, manifest
+
+    def test_qualifies_the_clean_schema_of_the_same_version(self):
+        versions, cold, inputs, manifest = self.cold_schema()
+        evidence = qualified_cold_schema(versions, digest_json(inputs), cold.name, inputs, time.monotonic() + 5)
+        self.assertEqual(evidence["sha256"], manifest["sqlite_sha256"])
+        self.assertEqual(evidence["prepared_from_utc"], R)
+        self.assertEqual(evidence["path"], cold / "schema.sqlite3")
+
+    def test_rejects_a_cold_schema_containing_an_actor(self):
+        versions, cold, inputs, manifest = self.cold_schema()
+        schema = cold / "schema.sqlite3"
+        with closing(sqlite3.connect(schema)) as database:
+            database.execute("INSERT INTO auth_user VALUES (1)")
+            database.commit()
+        write_json(cold / "manifest.json", {**manifest, "sqlite_sha256": digest_file(schema)})
+        with self.assertRaisesRegex(QaError, "contiene actores"):
+            qualified_cold_schema(versions, digest_json(inputs), cold.name, inputs, time.monotonic() + 5)
+
+
+    def test_preparation_restores_the_qualified_schema_without_replaying_migrations(self):
+        module = sys.modules["dev_ready_environment"]
+        versions, cold, inputs, manifest = self.cold_schema()
+        evidence = qualified_cold_schema(versions, digest_json(inputs), cold.name, inputs, time.monotonic() + 5)
+        work = private_directory(self.root / "prepared", create=True)
+        data = private_directory(work / "schema-data", create=True)
+        checkout = work / "source"
+        (checkout / "backend").mkdir(parents=True)
+        (checkout / "backend/requirements.txt").write_text("")
+        with (
+            patch.object(module, "command", return_value=""),
+            patch.object(module, "python_inventory", return_value="qualified"),
+            patch.object(module, "manage", side_effect=AssertionError("replayed migrations")),
+        ):
+            prepare_backend(work, checkout, data, time.monotonic() + 5, schema_source=evidence)
+        restored = data / "db.sqlite3"
+        self.assertEqual(inspect_sqlite(restored, clean=True), manifest["schema"])
+        self.assertEqual(digest_file(cold / "schema.sqlite3"), manifest["sqlite_sha256"])
+        self.assertNotEqual(restored.stat().st_ino, (cold / "schema.sqlite3").stat().st_ino)
 
 
 if __name__ == "__main__":
