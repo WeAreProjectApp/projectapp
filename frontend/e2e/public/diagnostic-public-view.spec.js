@@ -72,6 +72,7 @@ function buildPublicDiagnostic({ phase = 'initial', ...overrides } = {}) {
     title: 'Diagnóstico — TechCorp',
     client_name: 'TechCorp',
     status: 'sent',
+    can_download_pdf: true,
     language: 'es',
     initial_sent_at: '2026-04-16T10:00:00Z',
     final_sent_at: phase === 'final' ? '2026-04-16T11:00:00Z' : null,
@@ -120,6 +121,32 @@ function captureTracking(page) {
     }
   });
   return events;
+}
+
+// A document can unload before Playwright receives the intercepted beacon.
+async function recordSectionBeacons(page) {
+  await page.addInitScript(() => {
+    const payloads = new WeakMap();
+    const NativeBlob = window.Blob;
+    window.Blob = class extends NativeBlob {
+      constructor(parts, options) {
+        super(parts, options);
+        if (options?.type === 'application/json') payloads.set(this, parts[0]);
+      }
+    };
+    const sendBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, body) => {
+      if (!String(url).endsWith('/track-section/')) return sendBeacon(url, body);
+      const packets = JSON.parse(sessionStorage.getItem('diagnostic-section-beacons') || '[]');
+      packets.push({ url, payload: JSON.parse(payloads.get(body)) });
+      sessionStorage.setItem('diagnostic-section-beacons', JSON.stringify(packets));
+      return true;
+    };
+  });
+}
+
+function sectionBeacons(page) {
+  return page.evaluate(() => JSON.parse(sessionStorage.getItem('diagnostic-section-beacons') || '[]'));
 }
 
 async function openWithinApp(page, path) {
@@ -409,6 +436,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
   }, async ({ page }) => {
     const slug = 'pino-ficticio';
     const tracking = captureTracking(page);
+    await recordSectionBeacons(page);
     await mockPublicApi(page, buildPublicDiagnostic(), { slug });
     await page.route('**/pa380-leave-document', route => route.fulfill({
       contentType: 'text/html', body: '<h1>Destino de prueba</h1>',
@@ -423,17 +451,18 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     await page.goto('/pa380-leave-document');
 
     await expect(page.getByRole('heading', { name: 'Destino de prueba' })).toBeVisible();
-    await expect.poll(() => tracking.map(({ uuid, action }) => [uuid, action])).toEqual([
-      [TEST_UUID, 'track'], [TEST_UUID, 'track-section'],
-    ]);
-    expect(tracking[1].payload.session_id).toBe(tracking[0].payload.session_id);
-    expect(tracking[1].payload.section_type).toBe('purpose');
+    expect(await sectionBeacons(page)).toEqual([{
+      url: `/api/diagnostics/public/${TEST_UUID}/track-section/`,
+      payload: expect.objectContaining({ session_id: tracking[0].payload.session_id, section_type: 'purpose' }),
+    }]);
   });
 
   test('panel preview omits visit and section tracking', {
+    // quality: allow-deep-link (Panel opens this preview URL directly in a new tab)
     tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:display'],
   }, async ({ page }) => {
     const tracking = captureTracking(page);
+    await recordSectionBeacons(page);
     await mockPublicApi(page, buildPublicDiagnostic());
     await page.route('**/pa380-leave-document', route => route.fulfill({
       contentType: 'text/html', body: '<h1>Destino de prueba</h1>',
@@ -450,6 +479,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     await page.goto('/pa380-leave-document');
     await expect(page.getByRole('heading', { name: 'Destino de prueba' })).toBeVisible();
     expect(tracking).toEqual([]);
+    expect(await sectionBeacons(page)).toEqual([]);
   });
 
   test('clicking next advances the active section', {

@@ -52,6 +52,7 @@ const MOCK_DIAGNOSTIC = {
   title: 'Diagnóstico — AffordanceCo',
   client_name: 'AffordanceCo',
   status: 'sent',
+  can_download_pdf: true,
   language: 'es',
   initial_sent_at: '2026-04-20T10:00:00Z',
   final_sent_at: null,
@@ -64,16 +65,16 @@ const MOCK_DIAGNOSTIC = {
   render_context: { client_name: 'AffordanceCo', currency: 'COP' },
 };
 
-async function setupMock(page, { pdfStatus = 200, pdfBody = '%PDF-1.4 test' } = {}) {
+async function setupMock(page, { diagnostic = MOCK_DIAGNOSTIC } = {}) {
   await mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === `diagnostics/public/${TEST_UUID}/` && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_DIAGNOSTIC) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(diagnostic) };
     }
     if (apiPath === `diagnostics/public/${TEST_UUID}/track/` && method === 'POST') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ view_count: 1 }) };
     }
     if (apiPath === `diagnostics/public/${TEST_UUID}/pdf/` && method === 'GET') {
-      return { status: pdfStatus, contentType: 'application/pdf', body: pdfBody };
+      return { status: 200, contentType: 'application/pdf', body: '%PDF-1.4 test' };
     }
     return null;
   });
@@ -112,6 +113,29 @@ test.describe('Diagnostic Public — PDF Download', () => {
     const ct = res.headers()['content-type'] ?? '';
     expect(ct).toMatch(/pdf/i);
   });
+
+  for (const [status, notice] of [
+    ['expired', 'Este diagnóstico ha expirado.'],
+    ['finished', 'Este diagnóstico ya fue finalizado.'],
+  ]) {
+    test(`a terminal diagnostic in ${status} shows its notice without a PDF action`, {
+      tag: [...DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD, '@role:guest', '@outcome:display'],
+    }, async ({ page }) => {
+      const downloads = [];
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (path === `/api/diagnostics/public/${TEST_UUID}/pdf/`) downloads.push(path);
+      });
+      await setupMock(page, { diagnostic: { ...MOCK_DIAGNOSTIC, status, sections: [], can_download_pdf: false } });
+
+      // quality: allow-no-interaction (the terminal notice is the entire browser flow)
+      // quality: allow-deep-link (clients open the diagnostic directly from their link)
+      await page.goto(`/diagnostic/${TEST_UUID}/`, { waitUntil: 'domcontentloaded' });
+      await expect(page.getByText(notice)).toBeVisible();
+      await expect(page.getByTestId('download-diagnostic-pdf-btn')).toHaveCount(0);
+      expect(downloads).toEqual([]);
+    });
+  }
 
   test('PDF button shows spinner while generating and re-enables after', {
     tag: [...DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD, '@role:guest'],

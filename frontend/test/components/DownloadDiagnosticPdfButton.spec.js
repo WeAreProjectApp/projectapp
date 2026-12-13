@@ -68,10 +68,10 @@ describe('DownloadDiagnosticPdfButton', () => {
     global.fetch = jest.fn(() => new Promise(() => {}))
     const wrapper = mountButton()
     await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
-    expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').element.disabled).toBe(true)
   })
 
-  it('downloadPdf fetches from the correct URL using the store UUID', async () => {
+  it('downloadPdf fetches from the correct URL using the diagnostic UUID', async () => {
     mockSuccessfulFetch()
     const wrapper = mountButton()
     await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
@@ -121,8 +121,10 @@ describe('DownloadDiagnosticPdfButton', () => {
 
   it('downloadPdf does nothing when the diagnostic has no UUID', async () => {
     global.fetch = jest.fn()
-    const wrapper = mountButton({ uuid: null })
-    await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
+    const button = mountButton({ uuid: null }).get('[data-testid="download-diagnostic-pdf-btn"]')
+    await button.trigger('click')
+    expect(button.attributes('aria-label')).toBe('Descargar PDF')
+    expect(capturedLink).toBeNull()
     expect(global.fetch).not.toHaveBeenCalled()
   })
 })

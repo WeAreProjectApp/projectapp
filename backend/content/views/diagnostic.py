@@ -652,7 +652,7 @@ def track_public_diagnostic(request, diagnostic_uuid):
 def track_diagnostic_section_view(request, diagnostic_uuid):
     """Record per-section time spent on a public diagnostic with content."""
     diagnostic = get_object_or_404(WebAppDiagnostic, uuid=diagnostic_uuid)
-    if diagnostic.status not in diagnostic_service.PUBLIC_VISIBLE_STATUSES or diagnostic.is_expired:
+    if not diagnostic_service.public_content_available(diagnostic):
         return _public_diagnostic_unavailable()
     if is_staff_session(request):
         return Response({'ok': True, 'status': 'skipped'})
@@ -701,12 +701,8 @@ def download_public_diagnostic_pdf(request, diagnostic_uuid):
         WebAppDiagnostic.objects.select_related('client__user'),
         uuid=diagnostic_uuid,
     )
-    if diagnostic.status not in diagnostic_service.PUBLIC_VISIBLE_STATUSES:
-        return error_response(
-            'El diagnóstico no está disponible.',
-            code='not_available',
-            status=http_status.HTTP_404_NOT_FOUND,
-        )
+    if not diagnostic_service.public_content_available(diagnostic):
+        return _public_diagnostic_unavailable()
 
     pdf_bytes = DiagnosticPdfService.generate(diagnostic)
     if not pdf_bytes:

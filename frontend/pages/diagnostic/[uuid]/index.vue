@@ -172,7 +172,7 @@
           :language="diagnostic.language || 'es'"
         />
 
-        <DownloadDiagnosticPdfButton v-if="diagnostic?.uuid" :diagnostic="diagnostic" />
+        <DownloadDiagnosticPdfButton v-if="diagnostic?.can_download_pdf" :diagnostic="diagnostic" />
 
         <BaseButton
           unstyled
