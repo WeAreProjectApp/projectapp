@@ -1,3 +1,10 @@
+## PA-378 · ALCANCE DEL PDF ENVIADO Y ARCHIVADO
+
+El envío inicial, el reenvío y el envío múltiple generan cada PDF con la
+selección efectiva que usan las descargas de Panel y público. El archivo
+conserva los bytes del adjunto y el historial permite recuperar las versiones
+anteriores. Las pruebas usan propuestas ficticias y un buzón local.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos
