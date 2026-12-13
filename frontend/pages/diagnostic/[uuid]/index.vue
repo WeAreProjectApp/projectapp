@@ -363,8 +363,18 @@ function startJourney() {
 }
 
 async function reloadPublic() {
-  await store.fetchPublic(route.params.uuid);
+  const result = await store.fetchPublic(route.params.uuid);
+  if (!result.success) return;
+
+  sectionEnteredAt.value = Date.now();
+  markSectionVisited(sections.value[activeIndex.value]?.id);
+  if (!isPreview.value && !hasTrackedView) {
+    hasTrackedView = true;
+    void store.trackView(route.params.uuid, sessionId.value);
+  }
 }
+
+let hasTrackedView = false;
 const sessionId = ref('');
 const sectionEnteredAt = ref(0);
 const visitedIds = ref(new Set());
@@ -493,12 +503,7 @@ function generateSessionId() {
 onMounted(async () => {
   hydrateTheme();
   sessionId.value = generateSessionId();
-  await Promise.all([
-    store.fetchPublic(route.params.uuid),
-    isPreview.value ? null : store.trackView(route.params.uuid, sessionId.value),
-  ]);
-  sectionEnteredAt.value = Date.now();
-  markSectionVisited(sections.value[activeIndex.value]?.id);
+  await reloadPublic();
 });
 
 onBeforeUnmount(() => flushSectionTracking({ beacon: true }));

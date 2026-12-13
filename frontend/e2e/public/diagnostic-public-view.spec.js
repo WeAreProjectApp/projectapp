@@ -192,12 +192,17 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     await expect(page.getByText('Sección 3 de', { exact: false })).toBeVisible();
   });
 
-  test('an unknown or expired UUID shows the dedicated not-found message', {
-    // Bug this catches: a 404 that falls through to the generic
-    // retry-error branch instead of the dedicated not-found copy, confusing
-    // a genuinely-expired link with a transient network failure.
+  test('a hidden or unknown diagnostic shows not found without tracking a visit', {
+    // A hidden diagnostic must never start either tracking request.
     tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:failure'],
   }, async ({ page }) => {
+    const tracking = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === 'POST' && path.includes('/api/diagnostics/public/') && /\/track(?:-section)?\/$/.test(path)) {
+        tracking.push(path);
+      }
+    });
     await mockApi(page, async ({ apiPath }) => {
       if (apiPath === `diagnostics/public/${TEST_UUID}/`) {
         return { status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found.' }) };
@@ -212,6 +217,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     // Must NOT fall through to the generic retry-error branch.
     await expect(page.getByTestId('diagnostic-public-error')).toHaveCount(0);
     await expect(page.getByTestId('diagnostic-cover')).toHaveCount(0);
+    expect(tracking).toEqual([]);
   });
 
   test('a failed accept/reject response never falsely shows the accepted state', {

@@ -1,9 +1,12 @@
 """Targeted tests for the WebAppDiagnostic feature (JSON sections model)."""
 
+from datetime import timedelta
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 
-from content.models import DiagnosticChangeLog, WebAppDiagnostic
+from content.models import DiagnosticChangeLog, DiagnosticSectionView, WebAppDiagnostic
 from content.services import diagnostic_service
 
 # ── Service tests ──────────────────────────────────────────────────────────
@@ -493,6 +496,7 @@ def test_create_activity_requires_description(admin_client, diagnostic):
 
 
 def test_track_section_requires_session_and_type(api_client, diagnostic):
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
     response = api_client.post(
         f'/api/diagnostics/public/{diagnostic.uuid}/track-section/',
         {'section_type': 'purpose'}, format='json',
@@ -505,6 +509,57 @@ def test_public_retrieve_on_draft_is_hidden(api_client, diagnostic):
     response = api_client.get(f'/api/diagnostics/public/{diagnostic.uuid}/')
     assert response.status_code == 404
     assert response.json()['code'] == 'not_available'
+
+
+
+@pytest.mark.parametrize('past_expiry', [False, True], ids=['no-expiry', 'past-expiry'])
+def test_hidden_diagnostic_public_requests_leave_no_visit(api_client, diagnostic, past_expiry):
+    """An anonymous opening of a hidden diagnostic has no persistent effects."""
+    if past_expiry:
+        diagnostic.expires_at = timezone.now() - timedelta(days=1)
+        diagnostic.save(update_fields=['expires_at'])
+    original_sections = list(diagnostic.sections.values())
+    original_history = list(diagnostic.change_logs.values())
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+    session = {'session_id': 'qa-draft-session'}
+
+    responses = [
+        api_client.get(public_url),
+        api_client.get(f'/api/diagnostics/public/by-slug/{diagnostic.slug}/'),
+        api_client.post(f'{public_url}track/', session, format='json'),
+        api_client.post(f'{public_url}track-section/', {
+            **session, 'section_type': 'purpose', 'time_spent_seconds': 4,
+        }, format='json'),
+    ]
+
+    assert [(item.status_code, item.json().get('code')) for item in responses] == [(404, 'not_available')] * 4
+    diagnostic.refresh_from_db()
+    assert (diagnostic.status, diagnostic.view_count, diagnostic.last_viewed_at) == ('draft', 0, None)
+    assert not diagnostic.view_events.exists()
+    assert not DiagnosticSectionView.objects.filter(view_event__diagnostic=diagnostic).exists()
+    assert list(diagnostic.sections.values()) == original_sections
+    assert list(diagnostic.change_logs.values()) == original_history
+
+
+@pytest.mark.parametrize('status', [WebAppDiagnostic.Status.EXPIRED, WebAppDiagnostic.Status.FINISHED])
+def test_terminal_diagnostic_records_only_its_general_visit(api_client, diagnostic, status):
+    """A terminal notice is readable and has no public section activity."""
+    diagnostic.status = status
+    diagnostic.save(update_fields=['status'])
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+    session = {'session_id': 'qa-terminal-session'}
+
+    general = api_client.post(f'{public_url}track/', session, format='json')
+    section = api_client.post(f'{public_url}track-section/', {
+        **session, 'section_type': 'purpose', 'time_spent_seconds': 4,
+    }, format='json')
+
+    assert (general.status_code, section.status_code, section.json().get('code')) == (200, 404, 'not_available')
+    diagnostic.refresh_from_db()
+    event = diagnostic.view_events.get(session_id=session['session_id'])
+    assert diagnostic.view_count == 1
+    assert diagnostic.last_viewed_at is not None
+    assert not event.section_views.exists()
 
 
 def test_public_render_context_is_whitelisted(api_client, diagnostic):
