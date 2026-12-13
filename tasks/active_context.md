@@ -1,3 +1,11 @@
+## PA-379 A PA-381 · LECTURA PÚBLICA DE DIAGNÓSTICOS
+
+La visita se registra después de una lectura válida y usa el UUID resuelto
+para cada sesión. Django protege el borrador y mantiene sus datos de
+seguimiento. Los avisos de Vencido y Finalizado conservan su estado. La
+disponibilidad del botón de PDF usa la misma regla que la descarga. El PDF
+de un diagnóstico vigente conserva sus secciones habilitadas en orden.
+
 ## PA-378 · ALCANCE DEL PDF ENVIADO Y ARCHIVADO
 
 El envío inicial, el reenvío y el envío múltiple generan cada PDF con la

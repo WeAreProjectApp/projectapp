@@ -1,10 +1,21 @@
 """Targeted tests for the WebAppDiagnostic feature (JSON sections model)."""
 
+from datetime import UTC, datetime
+from io import BytesIO
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from pypdf import PdfReader
 
-from content.models import DiagnosticChangeLog, WebAppDiagnostic
+from content.models import (
+    DiagnosticAttachment,
+    DiagnosticChangeLog,
+    DiagnosticSectionView,
+    WebAppDiagnostic,
+)
 from content.services import diagnostic_service
+
+PAST_EXPIRY = datetime(2000, 1, 1, tzinfo=UTC)
 
 # ── Service tests ──────────────────────────────────────────────────────────
 
@@ -493,6 +504,7 @@ def test_create_activity_requires_description(admin_client, diagnostic):
 
 
 def test_track_section_requires_session_and_type(api_client, diagnostic):
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
     response = api_client.post(
         f'/api/diagnostics/public/{diagnostic.uuid}/track-section/',
         {'section_type': 'purpose'}, format='json',
@@ -505,6 +517,57 @@ def test_public_retrieve_on_draft_is_hidden(api_client, diagnostic):
     response = api_client.get(f'/api/diagnostics/public/{diagnostic.uuid}/')
     assert response.status_code == 404
     assert response.json()['code'] == 'not_available'
+
+
+
+@pytest.mark.parametrize('past_expiry', [False, True], ids=['no-expiry', 'past-expiry'])
+def test_hidden_diagnostic_public_requests_leave_no_visit(api_client, diagnostic, past_expiry):
+    """An anonymous opening of a hidden diagnostic has no persistent effects."""
+    if past_expiry:
+        diagnostic.expires_at = PAST_EXPIRY
+        diagnostic.save(update_fields=['expires_at'])
+    original_sections = list(diagnostic.sections.values())
+    original_history = list(diagnostic.change_logs.values())
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+    session = {'session_id': 'qa-draft-session'}
+
+    responses = [
+        api_client.get(public_url),
+        api_client.get(f'/api/diagnostics/public/by-slug/{diagnostic.slug}/'),
+        api_client.post(f'{public_url}track/', session, format='json'),
+        api_client.post(f'{public_url}track-section/', {
+            **session, 'section_type': 'purpose', 'time_spent_seconds': 4,
+        }, format='json'),
+    ]
+
+    assert [(item.status_code, item.json().get('code')) for item in responses] == [(404, 'not_available')] * 4
+    diagnostic.refresh_from_db()
+    assert (diagnostic.status, diagnostic.view_count, diagnostic.last_viewed_at) == ('draft', 0, None)
+    assert not diagnostic.view_events.exists()
+    assert not DiagnosticSectionView.objects.filter(view_event__diagnostic=diagnostic).exists()
+    assert list(diagnostic.sections.values()) == original_sections
+    assert list(diagnostic.change_logs.values()) == original_history
+
+
+@pytest.mark.parametrize('status', [WebAppDiagnostic.Status.EXPIRED, WebAppDiagnostic.Status.FINISHED])
+def test_terminal_diagnostic_records_only_its_general_visit(api_client, diagnostic, status):
+    """A terminal notice is readable and has no public section activity."""
+    diagnostic.status = status
+    diagnostic.save(update_fields=['status'])
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+    session = {'session_id': 'qa-terminal-session'}
+
+    general = api_client.post(f'{public_url}track/', session, format='json')
+    section = api_client.post(f'{public_url}track-section/', {
+        **session, 'section_type': 'purpose', 'time_spent_seconds': 4,
+    }, format='json')
+
+    assert (general.status_code, section.status_code, section.json().get('code')) == (200, 404, 'not_available')
+    diagnostic.refresh_from_db()
+    event = diagnostic.view_events.get(session_id=session['session_id'])
+    assert diagnostic.view_count == 1
+    assert diagnostic.last_viewed_at is not None
+    assert not event.section_views.exists()
 
 
 def test_public_render_context_is_whitelisted(api_client, diagnostic):
@@ -549,6 +612,89 @@ def test_public_pdf_returns_pdf_when_sent(api_client, diagnostic):
     body = response.content
     assert body.startswith(b'%PDF')
     assert len(body) > 500
+
+
+
+@pytest.mark.parametrize('status', [
+    'sent', 'viewed', 'negotiating', 'accepted', 'rejected',
+])
+def test_public_pdf_is_available_for_each_public_content_status(api_client, diagnostic, status):
+    """The public detail and PDF agree on which states can be downloaded."""
+    diagnostic.status = status
+    diagnostic.save(update_fields=['status'])
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+
+    detail = api_client.get(public_url)
+    pdf = api_client.get(f'{public_url}pdf/')
+
+    assert detail.json()['can_download_pdf'] is True
+    assert (pdf.status_code, pdf['Content-Type']) == (200, 'application/pdf')
+    assert pdf.content.startswith(b'%PDF')
+
+
+@pytest.mark.parametrize('status', [WebAppDiagnostic.Status.EXPIRED, WebAppDiagnostic.Status.FINISHED])
+def test_terminal_notice_keeps_its_status_without_a_download(api_client, diagnostic, status):
+    """A past date does not turn a finished diagnostic into an expired one."""
+    diagnostic.status = status
+    diagnostic.expires_at = PAST_EXPIRY
+    diagnostic.save(update_fields=['status', 'expires_at'])
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+
+    detail = api_client.get(f'/api/diagnostics/public/by-slug/{diagnostic.slug}/')
+    pdf = api_client.get(f'{public_url}pdf/')
+
+    assert detail.status_code == 200
+    assert (detail.json()['status'], detail.json()['sections'], detail.json()['can_download_pdf']) == (
+        status, [], False,
+    )
+    assert (pdf.status_code, pdf.json()['code']) == (404, 'not_available')
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == status
+
+
+def test_public_pdf_denies_elapsed_expiry_before_a_page_visit(api_client, diagnostic):
+    """A direct download obeys expiry even before public retrieval materializes it."""
+    diagnostic.status = WebAppDiagnostic.Status.SENT
+    diagnostic.expires_at = PAST_EXPIRY
+    diagnostic.save(update_fields=['status', 'expires_at'])
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+
+    pdf = api_client.get(f'{public_url}pdf/')
+
+    assert (pdf.status_code, pdf.json()['code']) == (404, 'not_available')
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.SENT
+    detail = api_client.get(public_url)
+    assert (detail.status_code, detail.json()['status'], detail.json()['can_download_pdf']) == (200, 'expired', False)
+
+
+def test_public_pdf_keeps_enabled_sections_from_both_phases_and_excludes_private_files(api_client, diagnostic):
+    """The downloaded PDF uses enabled sections in their configured order."""
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+    initial, final, disabled = 'MARCADOR INICIAL PA381', 'MARCADOR FINAL PA381', 'MARCADOR DESHABILITADO PA381'
+    diagnostic.sections.filter(section_type='delivery_structure').update(title=initial)
+    diagnostic.sections.filter(section_type='executive_summary').update(title=final)
+    diagnostic.sections.filter(section_type='scope').update(title=disabled, is_enabled=False)
+    private_title = 'ANEXO INTERNO PA381'
+    DiagnosticAttachment.objects.create(
+        diagnostic=diagnostic,
+        title=private_title,
+        document_type='confidentiality_agreement',
+        file=SimpleUploadedFile('anexo-pa381.pdf', b'%PDF private fixture', content_type='application/pdf'),
+    )
+    public_url = f'/api/diagnostics/public/{diagnostic.uuid}/'
+    detail = api_client.get(public_url)
+    pdf = api_client.get(f'{public_url}pdf/')
+
+    assert (detail.status_code, pdf.status_code) == (200, 200)
+    assert detail.json()['uuid'] == str(diagnostic.uuid)
+    assert final not in {section['title'] for section in detail.json()['sections']}
+    assert 'attachments' not in detail.json()
+    text = ' '.join(' '.join(page.extract_text().split()) for page in PdfReader(BytesIO(pdf.content)).pages)
+    assert 0 <= text.index(initial) < text.index(final)
+    assert disabled not in text and private_title not in text
+    for private_route in ('attachments/', 'confidentiality/pdf/'):
+        assert api_client.get(f'/api/diagnostics/{diagnostic.pk}/{private_route}').status_code == 401
 
 
 def test_send_initial_response_exposes_email_ok(admin_client, diagnostic):

@@ -254,6 +254,7 @@ class PublicDiagnosticSerializer(EditorialModelSerializer):
     client_name = serializers.SerializerMethodField()
     sections = serializers.SerializerMethodField()
     render_context = serializers.SerializerMethodField()
+    can_download_pdf = serializers.SerializerMethodField()
 
     class Meta:
         model = WebAppDiagnostic
@@ -263,7 +264,7 @@ class PublicDiagnosticSerializer(EditorialModelSerializer):
             'duration_label', 'size_category',
             'initial_sent_at', 'final_sent_at', 'responded_at',
             'expires_at', 'is_expired', 'days_remaining',
-            'sections', 'render_context',
+            'sections', 'render_context', 'can_download_pdf',
         ]
 
     def get_client_name(self, diagnostic):
@@ -274,6 +275,9 @@ class PublicDiagnosticSerializer(EditorialModelSerializer):
             diagnostic_service.visible_sections(diagnostic),
             many=True,
         ).data
+
+    def get_can_download_pdf(self, diagnostic):
+        return diagnostic_service.public_content_available(diagnostic)
 
     def get_render_context(self, diagnostic):
         full = _render_context_for(self, diagnostic)

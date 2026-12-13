@@ -564,27 +564,23 @@ def send_final(request, diagnostic_id):
 # Public — view / track / respond
 # ──────────────────────────────────────────────────────────────────────────
 
-def _serve_public_diagnostic(diagnostic):
-    """Shared handler for the public retrieve endpoints.
+def _public_diagnostic_unavailable():
+    return error_response(
+        'El diagnóstico no está disponible.',
+        code='not_available',
+        status=http_status.HTTP_404_NOT_FOUND,
+    )
 
-    DRAFT stays hidden (404) so client metadata never leaks before the initial
-    send. Past-expiry diagnostics are flipped to EXPIRED on read (like the
-    proposals public view) and served without sections so the client sees the
-    terminal empty-state rather than a 404.
-    """
-    if (
-        diagnostic.is_expired
-        and diagnostic.status != WebAppDiagnostic.Status.EXPIRED
-    ):
+
+def _serve_public_diagnostic(diagnostic):
+    """Serve published diagnostics and terminal notices by UUID or slug."""
+    if diagnostic.status not in diagnostic_service.PUBLIC_SERVABLE_STATUSES:
+        return _public_diagnostic_unavailable()
+
+    if diagnostic.status in diagnostic_service.PUBLIC_VISIBLE_STATUSES and diagnostic.is_expired:
         diagnostic.status = WebAppDiagnostic.Status.EXPIRED
         diagnostic.save(update_fields=['status', 'updated_at'])
 
-    if diagnostic.status not in diagnostic_service.PUBLIC_SERVABLE_STATUSES:
-        return error_response(
-            'El diagnóstico no está disponible.',
-            code='not_available',
-            status=http_status.HTTP_404_NOT_FOUND,
-        )
     return Response(PublicDiagnosticSerializer(diagnostic).data)
 
 
@@ -634,8 +630,10 @@ def _ensure_view_event(diagnostic, request, session_id):
 @permission_classes([AllowAny])
 @throttle_classes([TrackingAnonThrottle])
 def track_public_diagnostic(request, diagnostic_uuid):
-    """Create (or reuse) a DiagnosticViewEvent for this public visit."""
+    """Create (or reuse) a DiagnosticViewEvent for a readable public page."""
     diagnostic = get_object_or_404(WebAppDiagnostic, uuid=diagnostic_uuid)
+    if diagnostic.status not in diagnostic_service.PUBLIC_SERVABLE_STATUSES:
+        return _public_diagnostic_unavailable()
     if is_staff_session(request):
         return Response({
             'status': 'skipped',
@@ -652,8 +650,10 @@ def track_public_diagnostic(request, diagnostic_uuid):
 @permission_classes([AllowAny])
 @throttle_classes([TrackingAnonThrottle])
 def track_diagnostic_section_view(request, diagnostic_uuid):
-    """Record per-section time spent during a public visit."""
+    """Record per-section time spent on a public diagnostic with content."""
     diagnostic = get_object_or_404(WebAppDiagnostic, uuid=diagnostic_uuid)
+    if not diagnostic_service.public_content_available(diagnostic):
+        return _public_diagnostic_unavailable()
     if is_staff_session(request):
         return Response({'ok': True, 'status': 'skipped'})
     session_id = (request.data.get('session_id') or '')[:64]
@@ -701,12 +701,8 @@ def download_public_diagnostic_pdf(request, diagnostic_uuid):
         WebAppDiagnostic.objects.select_related('client__user'),
         uuid=diagnostic_uuid,
     )
-    if diagnostic.status not in diagnostic_service.PUBLIC_VISIBLE_STATUSES:
-        return error_response(
-            'El diagnóstico no está disponible.',
-            code='not_available',
-            status=http_status.HTTP_404_NOT_FOUND,
-        )
+    if not diagnostic_service.public_content_available(diagnostic):
+        return _public_diagnostic_unavailable()
 
     pdf_bytes = DiagnosticPdfService.generate(diagnostic)
     if not pdf_bytes:

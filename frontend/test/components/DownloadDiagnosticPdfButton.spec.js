@@ -1,11 +1,3 @@
-const mockStore = {
-  current: { uuid: 'test-uuid-123', title: 'Mi Diagnóstico', client_name: 'Acme Corp' },
-}
-
-jest.mock('../../stores/diagnostics', () => ({
-  useDiagnosticsStore: () => mockStore,
-}))
-
 import { mount } from '@vue/test-utils'
 import DownloadDiagnosticPdfButton from '../../components/WebAppDiagnostic/public/DownloadDiagnosticPdfButton.vue'
 
@@ -15,8 +7,8 @@ async function flushMicrotasks() {
   await Promise.resolve()
 }
 
-function mountButton() {
-  return mount(DownloadDiagnosticPdfButton)
+function mountButton(diagnostic = { uuid: 'test-uuid-123', title: 'Mi Diagnóstico', client_name: 'Acme Corp' }) {
+  return mount(DownloadDiagnosticPdfButton, { props: { diagnostic } })
 }
 
 function mockSuccessfulFetch() {
@@ -32,7 +24,6 @@ describe('DownloadDiagnosticPdfButton', () => {
   let capturedLink
 
   beforeEach(() => {
-    mockStore.current = { uuid: 'test-uuid-123', title: 'Mi Diagnóstico', client_name: 'Acme Corp' }
     capturedLink = null
 
     const origAppend = document.body.appendChild.bind(document.body)
@@ -77,10 +68,10 @@ describe('DownloadDiagnosticPdfButton', () => {
     global.fetch = jest.fn(() => new Promise(() => {}))
     const wrapper = mountButton()
     await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
-    expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').element.disabled).toBe(true)
   })
 
-  it('downloadPdf fetches from the correct URL using the store UUID', async () => {
+  it('downloadPdf fetches from the correct URL using the diagnostic UUID', async () => {
     mockSuccessfulFetch()
     const wrapper = mountButton()
     await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
@@ -128,11 +119,12 @@ describe('DownloadDiagnosticPdfButton', () => {
     expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('downloadPdf does nothing when store.current has no UUID', async () => {
-    mockStore.current = { uuid: null, title: null, client_name: null }
+  it('downloadPdf does nothing when the diagnostic has no UUID', async () => {
     global.fetch = jest.fn()
-    const wrapper = mountButton()
-    await wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').trigger('click')
+    const button = mountButton({ uuid: null }).get('[data-testid="download-diagnostic-pdf-btn"]')
+    await button.trigger('click')
+    expect(button.attributes('aria-label')).toBe('Descargar PDF')
+    expect(capturedLink).toBeNull()
     expect(global.fetch).not.toHaveBeenCalled()
   })
 })

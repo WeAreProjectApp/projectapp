@@ -366,6 +366,11 @@ PUBLIC_SERVABLE_STATUSES = PUBLIC_VISIBLE_STATUSES | frozenset({
 })
 
 
+def public_content_available(diagnostic: WebAppDiagnostic) -> bool:
+    """Whether the diagnostic still serves its published content."""
+    return diagnostic.status in PUBLIC_VISIBLE_STATUSES and not diagnostic.is_expired
+
+
 def visible_sections(diagnostic: WebAppDiagnostic):
     """Return sections to expose on the public client view."""
     if diagnostic.status not in PUBLIC_VISIBLE_STATUSES:

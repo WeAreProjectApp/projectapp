@@ -32,17 +32,18 @@
 
 <script setup>
 import { ref } from 'vue';
-import { useDiagnosticsStore } from '~/stores/diagnostics';
+const props = defineProps({
+  diagnostic: { type: Object, required: true },
+});
 
 const isGenerating = ref(false);
-const store = useDiagnosticsStore();
 
 async function downloadPdf() {
   if (isGenerating.value) return;
   isGenerating.value = true;
 
   try {
-    const uuid = store.current?.uuid;
+    const uuid = props.diagnostic.uuid;
     if (!uuid) return;
 
     const pdfUrl = `/api/diagnostics/public/${uuid}/pdf/`;
@@ -54,7 +55,7 @@ async function downloadPdf() {
     const blob = await response.blob();
     const url = URL.createObjectURL(blob);
 
-    const title = store.current?.title || store.current?.client_name || 'Diagnostico';
+    const title = props.diagnostic.title || props.diagnostic.client_name || 'Diagnostico';
     const safeName = title.replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, '').trim().replace(/\s+/g, '_').slice(0, 100);
     const d = new Date();
     const dd = String(d.getDate()).padStart(2, '0');
