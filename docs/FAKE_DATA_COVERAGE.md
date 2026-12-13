@@ -685,9 +685,33 @@ qa_ready report --id pa-382-t01-cold
 qa_ready return --id pa-382-t01-cold --attempt intento-1 --source "$QA_RETURN_REF" --verdict-ref "$QA_VERDICT_REF"
 ```
 
-En el recorrido frío, omite la preparación previa y añade `--cold` a `start`. La salida `services_available` muestra las dos identidades servidas y el URL de comprobación. La titular usa el origen asignado, abre `/__qa/admission` y entrega su instancia visible a Estabilidad. El JSON de `bind` se entrega a la misma titular. Ella abre la vista del caso con la sesión ordinaria o con la precondición anónima indicada. Completa las capacidades pedidas por el guion y transfiere el recibo de **Comprobar admisión** por el expediente privado. Mantén contextos de autenticación independientes para cada actor. Al admitir el último, la herramienta relee el vínculo y el runtime vigente de todos los contextos y registra `dev_ready`.
+En el recorrido frío, omite la preparación previa y añade `--cold` a `start`. El reparto identifica desde R el directorio privado de intercambio para cada contexto. B04 usa uno para el equipo y otro para el cliente. Staff usa el del actor de Panel. Cada directorio corresponde a una sola combinación de reparto, intento y contexto. Conserva los directorios en `0700` y los archivos en `0600`.
 
-Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. El recibo conserva una muestra UTC y monotónica del mismo arranque. Si su diferencia o la precisión de origen impiden resolver el umbral, el resultado queda N/D. La meta es estricta por debajo de 300 segundos.
+1. **Entregar el acceso y la ruta.** Al arrancar, Estabilidad toma de `$QA_READY_ROOT/assignments/<reparto>/<intento>/context-<id>.json` el origen, la ruta del caso ya resuelta, la referencia del navegador y el valor de `--mode` en `arguments`. Coteja el actor con el contexto del reparto. Para `prepare`, extrae sólo la entrada del actor asignado de `data/private/<perfil>-access.json` del mismo intento y deja `acceso-ordinario.json` en el intercambio de ese contexto. Ese archivo reúne el acceso del actor, el origen, la ruta, la copia y el intento. Copia en su campo `browser_ref` el valor de `browser_ref` de ese `context-<id>.json` y cotéjalo con el contexto del reparto. Completa la referencia al comprobador con `browser_probe` de `services_available`. Deja el acceso y los datos disponibles antes del aviso a la titular. Para `login`, `register` y `recover`, entrega los insumos de su guion y conserva la sesión anónima para el acto autorizado.
+2. **Vincular la instancia titular.** La titular abre `/__qa/admission` en el origen y navegador asignados y guarda el identificador visible en `instancia.json` del mismo intercambio. La instancia efectiva sale de esa pestaña una vez que el origen sirve el comprobador. Estabilidad ejecuta `bind` con ese valor y guarda la salida en `binding.json` en el mismo directorio. La titular mantiene abierta la pestaña que mostró el identificador y usa su propio vínculo. Si cambia la instancia, devuelve el intento y tramita otro vinculado al R original.
+3. **Acreditar la vista.** En `prepare`, la titular usa el ingreso ordinario del actor en ese navegador y luego abre la vista del caso desde el comprobador. B04 mantiene sesiones separadas. Cada actor coteja su permiso de evaluación y guarda `testigo-b04.json` en su carpeta. El cliente acredita la descarga y selección del mismo archivo del intento. Staff abre el documento de su copia desde Panel y guarda `testigo-historial.json`. La titular guarda el resultado de **Comprobar admisión** como `preflight.json` en su intercambio. Estabilidad ejecuta `admit`. Al admitir el último contexto requerido, la herramienta relee el vínculo y el runtime vigente de todos los contextos y registra `dev_ready`.
+
+Conserva la hora técnica de `services_available`, el depósito del acceso, el aviso, su recepción y el vínculo como marcas distintas. El aviso y el expediente compartido llevan referencias y huellas saneadas. Las credenciales y los vínculos quedan en el intercambio privado.
+
+Desde el checkout del lanzador, deposita cada objeto JSON desde la vía privada por entrada estándar. Usa el escritor de recibos del lanzador para que `instancia.json` y `preflight.json` nazcan en `0600` y lleguen íntegros a su nombre final. Este ejemplo recibe el destino en el directorio privado del contexto.
+
+```bash
+qa_private_json() {
+    PYTHONPATH=scripts/qa python3.12 -c '
+import json
+import sys
+from pathlib import Path
+
+from dev_ready_records import private_directory, write_json
+
+destination = Path(sys.argv[1])
+private_directory(destination.parent)
+write_json(destination, json.load(sys.stdin))
+' "$1"
+}
+```
+
+Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. El recibo conserva una muestra UTC y monotónica del mismo arranque. Si su diferencia o la precisión de origen impiden resolver el umbral, el resultado queda N/D. El informe registra si la entrega quedó por debajo de 300 segundos. Para el cierre de PA-382, este tiempo sirve de referencia. La aceptación requiere la admisión del navegador titular, el aislamiento, la identidad de la copia y la devolución comprobada.
 
 Los registros de fase conservan inicio, fin y duración de checkout, instalaciones, migraciones, empaquetado, restauraciones y generación del corpus. El recibo de versión añade CPU e I/O de las migraciones cuando GNU Time está disponible. `report` informa la espera desde S y el tiempo del preflight de cada contexto. Los tramos solapados se conservan con sus horas para calcular cuánto tardó el recorrido completo.
 
