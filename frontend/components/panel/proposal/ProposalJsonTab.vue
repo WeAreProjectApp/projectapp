@@ -81,7 +81,7 @@
     />
 
     <!-- Parse error -->
-    <div v-if="jsonImportError" class="mt-2 text-sm text-danger-strong bg-danger-soft px-4 py-2 rounded-lg">
+    <div v-if="jsonImportError" role="alert" class="mt-2 text-sm text-danger-strong bg-danger-soft px-4 py-2 rounded-lg">
       {{ jsonImportError }}
     </div>
 
@@ -128,6 +128,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useProposalStore } from '~/stores/proposals';
 import { detectLegacyTechnicalFormat, downloadMigratedProposalJson, LEGACY_FIELD_LABELS } from '~/utils/proposalJsonMigration';
 import { JSON_TEXTAREA_ROWS, makeJsonStats } from '~/utils/proposalJsonStats';
+import { normalizeProposalAmount, readProposalImportAmount } from '~/utils/proposalImportAmount';
 
 const props = defineProps({
   proposal: {
@@ -159,6 +160,7 @@ const jsonCopied = ref(false);
 
 const jsonImportRaw = ref('');
 const jsonImportParsed = ref(null);
+const { t } = useI18n();
 const jsonImportError = ref('');
 const jsonImportFileName = ref('');
 const jsonImportLegacyIssues = ref([]);
@@ -267,15 +269,19 @@ function handleJsonFileUpload(event) {
   reader.readAsText(file);
 }
 
-function parseInvestmentString(str) {
-  if (!str) return 0;
-  if (typeof str === 'number') return str;
-  const cleaned = String(str).replace(/[^0-9]/g, '');
-  return cleaned ? Number(cleaned) : 0;
-}
-
 function handleApplyImportJson() {
-  if (!jsonImportParsed.value || !props.proposal?.id) return;
+  const imported = jsonImportParsed.value;
+  if (!imported || !props.proposal?.id) return;
+
+  const rawMeta = imported._meta || {};
+  const meta = { ...(rawMeta.optional_metadata || {}), ...rawMeta };
+  const currency = meta.currency || imported.investment?.currency || props.proposal.currency || 'COP';
+  const importedAmount = readProposalImportAmount(rawMeta, imported.investment, currency);
+  const invalidInvestment = t('panelUsability.proposalJson.invalidInvestment');
+  if (importedAmount === null) {
+    jsonImportError.value = invalidInvestment;
+    return;
+  }
 
   requestConfirm({
     title: 'Aplicar JSON',
@@ -284,20 +290,19 @@ function handleApplyImportJson() {
     confirmText: 'Aplicar',
     cancelText: 'Cancelar',
     onConfirm: async () => {
-      const sections = { ...jsonImportParsed.value };
+      const totalInvestment = importedAmount ?? normalizeProposalAmount(props.proposal.total_investment ?? 0);
+      if (totalInvestment === null) {
+        jsonImportError.value = invalidInvestment;
+        return;
+      }
+
+      const sections = { ...imported };
       delete sections._meta;
       delete sections._seller_prompt;
 
-      const rawMeta = jsonImportParsed.value._meta || {};
-      // Downloaded templates nest editable metadata; exports keep it flat.
-      // Accept both shapes so a generated proposal round-trips without loss.
-      const meta = {
-        ...(rawMeta.optional_metadata || {}),
-        ...rawMeta,
-      };
       const payload = {
         title: meta.title || props.proposal.title,
-        client_name: jsonImportParsed.value.general?.clientName || props.proposal.client_name,
+        client_name: imported.general?.clientName || props.proposal.client_name,
         client_email: meta.client_email || props.proposal.client_email || '',
         email_intro: meta.email_intro ?? props.proposal.email_intro ?? '',
         client_phone: meta.client_phone || props.proposal.client_phone || '',
@@ -306,8 +311,8 @@ function handleApplyImportJson() {
         project_type_custom: meta.project_type_custom || props.proposal.project_type_custom || '',
         market_type_custom: meta.market_type_custom || props.proposal.market_type_custom || '',
         language: meta.language || props.proposal.language || 'es',
-        total_investment: parseInvestmentString(meta.total_investment || jsonImportParsed.value.investment?.totalInvestment) || Number(props.proposal.total_investment) || 0,
-        currency: meta.currency || jsonImportParsed.value.investment?.currency || props.proposal.currency || 'COP',
+        total_investment: totalInvestment,
+        currency,
         expires_at: meta.expires_at || (props.proposal.expires_at ? props.proposal.expires_at : null),
         reminder_days: meta.reminder_days || props.proposal.reminder_days || 10,
         urgency_reminder_days: meta.urgency_reminder_days || props.proposal.urgency_reminder_days || 15,

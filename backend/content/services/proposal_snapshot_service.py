@@ -100,7 +100,10 @@ def prepare_proposal_snapshots(proposals, *, acting_user=None):
             if len(locked) != len(proposal_ids):
                 raise ProposalSnapshotError('Una de las propuestas ya no existe.')
 
-            from content.services.proposal_pdf_service import ProposalPdfService
+            from content.services.proposal_pdf_service import (
+                ProposalPdfService,
+                default_selected_modules_from_content,
+            )
 
             generated = {}
             for proposal_id in proposal_ids:
@@ -108,7 +111,10 @@ def prepare_proposal_snapshots(proposals, *, acting_user=None):
                 try:
                     from content.services.requirement_package_service import freeze_proposal_packages
                     freeze_proposal_packages(proposal)
-                    pdf_bytes = ProposalPdfService.generate(proposal)
+                    selected_modules = default_selected_modules_from_content(proposal)
+                    pdf_bytes = ProposalPdfService.generate(
+                        proposal, selected_modules=selected_modules,
+                    )
                 except Exception as exc:
                     logger.exception(
                         'Commercial PDF generation failed for proposal %s',

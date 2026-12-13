@@ -183,6 +183,20 @@ describe('ProposalEmailsTab', () => {
     expect(wrapper.findAll('button').find((button) => button.text().includes('Enviar correo')).attributes('disabled')).toBeDefined();
   });
 
+  it('uses the saved proposal email as the recipient for a linked client', async () => {
+    const wrapper = mountTab({
+      proposal: {
+        ...baseProposal,
+        client: { id: 72, email: 'perfil@pa374.test' },
+        client_email: 'propuesta@pa374.test',
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.get('input[placeholder="correo@ejemplo.com"]').element.value).toBe('propuesta@pa374.test');
+    expect(proposalStore.sendComposedEmail).not.toHaveBeenCalled();
+  });
+
   it('renders the empty history state when there are no entries', async () => {
     const wrapper = mountTab();
     await flushPromises();

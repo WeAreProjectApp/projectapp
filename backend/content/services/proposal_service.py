@@ -52,6 +52,7 @@ def duplicate_proposal(source, *, via_mcp=False):
 
     duplicate = BusinessProposal.objects.create(
         title=f'{source.title.removesuffix(" (copia)")} (copia)',
+        client_id=source.client_id,
         client_name=source.client_name,
         client_email=source.client_email,
         client_phone=source.client_phone,

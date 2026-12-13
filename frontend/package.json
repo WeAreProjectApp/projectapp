@@ -16,6 +16,8 @@
     "test:coverage": "NODE_OPTIONS='--no-deprecation' jest --config jest.config.cjs --coverage && node scripts/coverage-summary.cjs",
     "e2e": "playwright test",
     "qa:role-session": "node qa/open-role-session.js",
+    "qa:admission-assignment": "node qa/create-admission-assignment.js",
+    "qa:admission-receipt": "node qa/admission-receipts.js",
     "e2e:pwa": "playwright test --config playwright.pwa.config.js",
     "e2e:delivery": "playwright test --config playwright.delivery.config.js",
     "e2e:issues": "playwright test --config playwright.issues.config.js",

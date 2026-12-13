@@ -15,6 +15,9 @@ export default {
     company: 'Company',
     linkedProject: 'The client belongs to the linked project. Change its owner in Projects.',
   },
+  proposalJson: {
+    invalidInvestment: 'Check the investment amount. Use a valid format with up to two decimal places.',
+  },
   incomeCollection: {
     noVat: 'No VAT',
     showVat: 'Show VAT',

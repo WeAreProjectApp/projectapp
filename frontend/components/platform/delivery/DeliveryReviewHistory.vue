@@ -22,7 +22,7 @@ const evidenceTitles = (review) => evidenceDocuments(review).filter((document) =
         <span class="text-xs text-text-muted">{{ t('platformDelivery.version', { version: review.version }) }}</span>
       </header>
       <dl class="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt class="text-xs text-text-muted">{{ t('platformDelivery.originalReviewer') }}</dt><dd class="break-words text-text-default">{{ review.original_reviewer || review.actor_name }}</dd></div>
+        <div><dt class="text-xs text-text-muted">{{ t('platformDelivery.decisionAuthor') }}</dt><dd class="break-words text-text-default">{{ review.original_reviewer || review.actor_name }}</dd></div>
         <div><dt class="text-xs text-text-muted">{{ t('platformDelivery.reviewedAt') }}</dt><dd class="text-text-default"><time :datetime="review.reviewed_at">{{ date(review.reviewed_at) }}</time></dd></div>
         <div v-if="review.environment"><dt class="text-xs text-text-muted">{{ t('platformDelivery.reviewEnvironment') }}</dt><dd class="break-words text-text-default">{{ review.environment }}</dd></div>
         <div v-if="review.evidence_channel"><dt class="text-xs text-text-muted">{{ t('platformDelivery.evidenceChannel') }}</dt><dd class="text-text-default">{{ t(`platformDelivery.${review.evidence_channel}Channel`) }}</dd></div>

@@ -54,6 +54,9 @@ test('a client with retained Django flags records its own review', {
   const requirement = page.getByTestId(`delivery-requirement-${data.requirement_ids[0]}`)
   await expect(requirement).toContainText('Aprobado')
   await expect(requirement).toContainText(message)
+  const authorLabel = requirement.getByTestId('delivery-review-history')
+    .getByText('Autor de la decisión', { exact: true })
+  await expect(authorLabel).toBeVisible()
   const response = await request.get(`${backendUrl}/api/accounts/projects/${data.project.id}/delivery/`, {
     headers: { Authorization: `Bearer ${session.tokens.access}` },
   })
@@ -94,6 +97,9 @@ test('client sees the recorded objection after returning', {
   const requirement = page.getByTestId(`delivery-requirement-${data.requirement_ids[1]}`)
   await expect(requirement).toContainText('Con observaciones')
   await expect(requirement).toContainText('No recibí el correo del día.')
+  const authorLabel = requirement.getByTestId('delivery-review-history')
+    .getByText('Autor de la decisión', { exact: true })
+  await expect(authorLabel).toBeVisible()
 })
 
 test('a reopened round preserves earlier conformity', {

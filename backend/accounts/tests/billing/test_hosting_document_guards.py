@@ -1,14 +1,15 @@
 """The reviewed hosting period remains authoritative until the customer document is issued."""
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from django.core import mail
 
 from accounts.models import HostingEvidence, HostingEvidenceGroup
 from accounts.tests.billing.hosting_payment_fixtures import billing, from_hosting, payment_inputs
-from content.models import Document, HostingCycle, HostingReceiptAllocation, IncomeRecord, IncomeSettlement
-from content.services import hosting_billing_service
+from content.models import Document, EmailLog, HostingCycle, HostingReceiptAllocation, IncomeRecord, IncomeSettlement
+from content.services import collection_account_email_service, hosting_billing_service
 from content.services.collection_account_service import (
     CollectionAccountError, get_default_issuer, issue_collection_account,
 )
@@ -35,6 +36,102 @@ def invoice_payload(record, income):
 
 def post_income_invoice(client, data):
     return client.post('/api/accounting/collection-accounts/create/', data, format='json')
+
+
+@pytest.fixture
+def hosting_invoice_email(billing):
+    client, record, income = billing
+    data = {**invoice_payload(record, income), 'customer': {'email': 'cobro@pa300.test'}}
+    return client, income, data
+
+
+def collection_email_attempts(document):
+    return EmailLog.objects.filter(
+        template_key=collection_account_email_service.TEMPLATE_KEY,
+        delivery_role=EmailLog.DeliveryRole.PRIMARY,
+        targets__entity_type='collection_account',
+        targets__object_id=document.pk,
+    ).order_by('pk')
+
+
+def test_income_invoice_delivers_its_archived_pdf(hosting_invoice_email, mailoutbox):
+    client, income, data = hosting_invoice_email
+    document_count = Document.objects.count()
+    income_count = IncomeRecord.objects.count()
+
+    response = post_income_invoice(client, data)
+
+    assert response.status_code == 201, response.data
+    assert response.data['email_sent'] is True
+    document = Document.objects.get(pk=response.data['document']['id'])
+    assert document.commercial_status == Document.CommercialStatus.ISSUED
+    assert document.income_record_id == income.pk
+    assert Document.objects.count() == document_count + 1
+    assert IncomeRecord.objects.count() == income_count
+    assert list(collection_email_attempts(document).values_list('status', flat=True)) == [EmailLog.Status.SENT]
+    message, = mailoutbox
+    assert message.to == ['cobro@pa300.test']
+    attachment, = message.attachments
+    assert attachment.filename == f'{document.public_number}.pdf'
+    assert attachment.mimetype == 'application/pdf'
+    with document.generated_file.open('rb') as saved_pdf:
+        assert attachment.content == saved_pdf.read()
+
+
+@pytest.mark.parametrize(
+    ('transport_outcome', 'diagnostic'),
+    [
+        pytest.param(
+            {'return_value': 0}, 'El backend de correo no aceptó el envío.', id='zero-accepted',
+        ),
+        pytest.param(
+            {'side_effect': OSError('Transporte ficticio no disponible.')},
+            'Transporte ficticio no disponible.',
+            id='transport-exception',
+        ),
+    ],
+)
+def test_resend_recovers_a_failed_income_invoice(hosting_invoice_email, mailoutbox, transport_outcome, diagnostic):
+    client, income, data = hosting_invoice_email
+    document_count = Document.objects.count()
+    income_count = IncomeRecord.objects.count()
+
+    with patch.object(collection_account_email_service.EmailMultiAlternatives, 'send', **transport_outcome) as failed_transport:
+        issued = post_income_invoice(client, data)
+
+    assert issued.status_code == 201, issued.data
+    assert issued.data['email_sent'] is False
+    failed_transport.assert_called_once()
+    document = Document.objects.get(pk=issued.data['document']['id'])
+    assert document.commercial_status == Document.CommercialStatus.ISSUED
+    attempts = collection_email_attempts(document)
+    failed = attempts.get()
+    assert failed.status == EmailLog.Status.FAILED
+    assert failed.error_message == diagnostic
+    assert not mailoutbox
+    public_number = document.public_number
+    with document.generated_file.open('rb') as saved_pdf:
+        archived_bytes = saved_pdf.read()
+
+    resent = client.post(f'/api/accounting/collection-accounts/{document.pk}/resend/', format='json')
+
+    assert resent.status_code == 200, resent.data
+    assert resent.data['email_sent'] is True
+    document.refresh_from_db()
+    assert document.public_number == public_number
+    assert document.income_record_id == income.pk
+    assert document.commercial_status == Document.CommercialStatus.ISSUED
+    assert Document.objects.count() == document_count + 1
+    assert IncomeRecord.objects.count() == income_count
+    assert list(attempts.values_list('status', flat=True)) == [EmailLog.Status.FAILED, EmailLog.Status.SENT]
+    message, = mailoutbox
+    assert message.to == ['cobro@pa300.test']
+    attachment, = message.attachments
+    assert attachment.filename == f'{public_number}.pdf'
+    assert attachment.mimetype == 'application/pdf'
+    assert attachment.content == archived_bytes
+    with document.generated_file.open('rb') as saved_pdf:
+        assert saved_pdf.read() == archived_bytes
 
 
 @pytest.mark.parametrize('details', [

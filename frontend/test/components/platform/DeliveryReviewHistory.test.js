@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import DeliveryReviewHistory from '../../../components/platform/delivery/DeliveryReviewHistory.vue'
 import spanish from '../../../locales/platformDelivery/es'
+import english from '../../../locales/platformDelivery/en'
 
 // Matches the review DTO from accounts.services.delivery_workflow.overview.
 const createReview = (overrides = {}) => ({
@@ -18,13 +19,23 @@ const createEvidenceDocument = (overrides = {}) => ({
   pdf_url: '/api/accounts/projects/7/delivery/reviews/1/evidence/12/pdf/',
   sha256: 'a'.repeat(64), created_at: '2026-09-30T14:00:00Z', ...overrides,
 })
-const translate = (key, values) => (key.split('.').slice(1).reduce((value, part) => value?.[part], spanish) || key).replace('{version}', values?.version || '')
+const translate = (messages, key, values) => (key.split('.').slice(1).reduce((value, part) => value?.[part], messages) || key).replace('{version}', values?.version || '')
+const languages = [
+  {
+    locale: 'es-CO', messages: spanish, authorLabel: 'Autor de la decisión',
+    approvalBadge: 'Aprobado', objectionBadge: 'Con observaciones',
+  },
+  {
+    locale: 'en-US', messages: english, authorLabel: 'Decision author',
+    approvalBadge: 'Approved', objectionBadge: 'With observations',
+  },
+]
 
 describe('Requirement review evidence', () => {
   const wrappers = []
-  beforeEach(() => { global.useI18n = () => ({ t: translate, locale: ref('es-CO') }) })
   afterEach(() => { wrappers.forEach((wrapper) => wrapper.unmount()); wrappers.length = 0; delete global.useI18n })
-  const renderHistory = (review) => {
+  const renderHistory = (review, { messages = spanish, locale = 'es-CO' } = {}) => {
+    global.useI18n = () => ({ t: (key, values) => translate(messages, key, values), locale: ref(locale) })
     const wrapper = mount(DeliveryReviewHistory, {
       props: { reviews: [review] },
       global: { stubs: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
@@ -32,6 +43,30 @@ describe('Requirement review evidence', () => {
     wrappers.push(wrapper)
     return wrapper
   }
+
+  it.each(languages)('labels an approval in $locale', (language) => {
+    const message = 'The totals are correct.'
+    const wrapper = renderHistory(createReview({
+      decision: 'approved', actor_name: 'Paula', original_reviewer: '', message,
+    }), language)
+    const evidence = wrapper.get('[data-testid="delivery-review-evidence-1"]')
+
+    expect(evidence.get('dt').text()).toBe(language.authorLabel)
+    expect(evidence.get('dd').text()).toBe('Paula')
+    expect(evidence.get('header').text()).toContain(language.approvalBadge)
+    expect(evidence.text()).toContain(message)
+  })
+
+  it.each(languages)('labels an objection in $locale', (language) => {
+    const review = createReview()
+    const wrapper = renderHistory(review, language)
+    const evidence = wrapper.get('[data-testid="delivery-review-evidence-1"]')
+
+    expect(evidence.get('dt').text()).toBe(language.authorLabel)
+    expect(evidence.get('dd').text()).toBe(review.original_reviewer)
+    expect(evidence.get('header').text()).toContain(language.objectionBadge)
+    expect(evidence.text()).toContain(review.message)
+  })
 
   it('shows the reason against the reviewed version', () => {
     const wrapper = renderHistory(createReview())

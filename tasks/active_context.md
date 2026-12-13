@@ -1,3 +1,26 @@
+## PA-378 · ALCANCE DEL PDF ENVIADO Y ARCHIVADO
+
+El envío inicial, el reenvío y el envío múltiple generan cada PDF con la
+selección efectiva que usan las descargas de Panel y público. El archivo
+conserva los bytes del adjunto y el historial permite recuperar las versiones
+anteriores. Las pruebas usan propuestas ficticias y un buzón local.
+
+## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
+
+Aplicar JSON conserva la cadena decimal exportada y acepta los formatos
+agrupados de la sección Inversión. La metadata explícita tiene prioridad y un
+importe inválido se muestra en el editor antes de escribir. Los controles de
+Levantamiento verifican el importe exacto con la revisión privada del documento
+y la atomicidad de las importaciones rechazadas.
+
+## PA-376 · TECLADO EN LAS SECCIONES DE PROPUESTAS
+
+El pie de la sección comercial activa sigue al editor en el DOM. Tab alcanza
+Guardar y Previsualizar antes de la siguiente sección. El pie reserva espacio
+para el último campo y el cierre por teclado devuelve el foco a Previsualizar.
+Las comprobaciones cubren secciones alternadas, borradores y recuperación de un
+guardado fallido.
+
 ## ProjectApp · Fixture de ingreso por rol para DEV QA
 
 La receta versionada usa los actores de `prepare_fake_qa`. Cada hijo fija la

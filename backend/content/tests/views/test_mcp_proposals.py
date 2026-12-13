@@ -167,15 +167,46 @@ class TestProposalsMcp:
         got = _call(api_client, token, 'get_proposal', {'proposal_id': proposal.id})
         assert got.data['result']['isError'] is False
 
-    def test_duplicate_resets_to_draft(self, api_client, proposals_connector):
+    def test_duplicate_resets_historical_proposal_to_draft(self, api_client, proposals_connector, make_client_profile):
+        profile = make_client_profile(email='historic@pa374.test')
         original = BusinessProposal.objects.create(
-            title='Base', client_name='C', status=BusinessProposal.Status.SENT,
+            title='Base', client_name='C', client_email=profile.user.email,
+            client_phone='+573001234567', status=BusinessProposal.Status.SENT,
         )
         _, token = proposals_connector
+
         response = _call(api_client, token, 'duplicate_proposal', {'proposal_id': original.id})
-        assert response.data['result']['isError'] is False
-        copy_obj = BusinessProposal.objects.get(title='Base (copia)')
-        assert copy_obj.status == BusinessProposal.Status.DRAFT
+
+        result = response.data['result']
+        assert result['isError'] is False
+        payload = result['structuredContent']
+        duplicate = BusinessProposal.objects.get(pk=payload['id'])
+        assert duplicate.status == BusinessProposal.Status.DRAFT
+        assert duplicate.client_id is None
+        assert payload['client'] is None
+        assert duplicate.client_name == original.client_name
+        assert duplicate.client_email == original.client_email
+        assert duplicate.client_phone == original.client_phone
+
+    def test_duplicate_keeps_linked_client_contact(self, api_client, proposals_connector, make_client_profile):
+        profile = make_client_profile(email='perfil@pa374.test')
+        original = BusinessProposal.objects.create(
+            title='Base', client=profile, client_name='C', client_email='propuesta@pa374.test',
+            status=BusinessProposal.Status.SENT,
+        )
+        _, token = proposals_connector
+
+        response = _call(api_client, token, 'duplicate_proposal', {'proposal_id': original.id})
+
+        result = response.data['result']
+        assert result['isError'] is False
+        payload = result['structuredContent']
+        duplicate = BusinessProposal.objects.get(pk=payload['id'])
+        assert duplicate.client_id == profile.pk
+        assert duplicate.client_email == 'propuesta@pa374.test'
+        assert payload['client']['id'] == profile.pk
+        assert payload['client']['email'] == 'perfil@pa374.test'
+        assert payload['client_email'] == 'propuesta@pa374.test'
 
     def test_forced_status_transition_succeeds_without_side_effects(
         self, api_client, proposals_connector,

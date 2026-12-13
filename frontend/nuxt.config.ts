@@ -44,6 +44,7 @@ export default defineNuxtConfig({
     '@nuxtjs/tailwindcss',
     '@pinia/nuxt',
     '@nuxtjs/i18n',
+    ...(process.env.QA_ADMISSION_RUNTIME_FILE ? ['./qa/admission-nuxt.mjs'] : []),
   ],
 
   // Hybrid rendering: key pages SSR, rest SPA

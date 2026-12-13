@@ -8,15 +8,21 @@ from accounts.access_models import GoogleIdentity
 from accounts.services.access import digest, resolve_user
 
 
-def verify_google(credential, nonce, surface):
+def _verification_request():
+    from functools import partial
+
     from google.auth.transport.requests import Request
+
+    return partial(Request(), timeout=5)
+
+
+def verify_google(credential, nonce, surface):
     from google.oauth2 import id_token
     client_id = getattr(settings, 'GOOGLE_OAUTH_CLIENT_ID', '')
     if not client_id:
         raise PermissionDenied('El acceso con Google no está disponible.')
     try:
-        from functools import partial
-        payload = id_token.verify_oauth2_token(credential, partial(Request(), timeout=5), client_id)
+        payload = id_token.verify_oauth2_token(credential, _verification_request(), client_id)
     except Exception:
         raise PermissionDenied('No pudimos verificar la cuenta de Google.') from None
     email = payload.get('email', '').strip().lower()
