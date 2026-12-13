@@ -611,3 +611,69 @@ Las pruebas automatizadas se ejecutan en CI sobre el SHA de la entrega.
 ## Contratación estatal
 
 `create_fake_procurement` integra oportunidades ficticias, cuatro estados de seguimiento, una búsqueda y una alerta inactiva en la actualización general. Sin red ni envíos. Comparte `FAKE_DATA_ALLOWED` y reloj reproducible; `delete_fake_data --confirm` limpia su grafo antes de retirar dueños, preservando configuración y conector.
+
+## Lanzador de DEV LISTO por reparto · PA-382
+
+Usa WSL, Git, Python 3.12, Node 22 y una raíz privada (`mktemp -d /var/tmp/projectapp-qa-ready.XXXXXX`). Sirve únicamente una copia del SHA completo, en puertos loopback reservados, con Django en `projectapp.settings_fake_data`. Se conserva el SQLite, correo, almacenamiento y material de autenticación de la copia de cada intento. La instalación QA conserva las huellas del lock de Python y del lock de Node. Para el backend SQLite excluye la línea bloqueada de `mysqlclient` de una copia privada del archivo, y comprueba el resto con `--require-hashes`. La plantilla incluye migraciones acreditadas y carece de usuarios, sesiones y claves.
+
+La preparación adelantada usa `prepare-version`. Su manifiesto da la huella SQLite, el grafo de migraciones, la revisión de los contratos, los locks, el inventario Python, el artefacto de paquetes Node y sus tiempos de construcción. El modo `start --cold` fabrica una versión para ese intento desde el reparto. El modo normal reutiliza la versión compatible o la fabrica cuando falta. Declara antes del reparto qué binarios, librerías, cachés de descarga y artefactos existían. Cada intento restaura SQLite y dependencias Node en una nueva copia, genera el corpus con la receta del perfil y registra la identidad del archivo nuevo.
+
+### Entrada del reparto
+
+Bitácora emite el paquete una vez por la vía autorizada. El siguiente ejemplo muestra los campos del expediente. Usa el UTC y la fuente del reparto efectivo, la revisión exacta, el guion, el titular, las reservas y las condiciones de devolución del acto real. Por defecto el lanzador reserva puertos libres para su instancia. Estabilidad puede indicar los dos puertos autorizados con `--frontend-port` y `--api-port`.
+
+```json
+{
+  "schema_version": 1,
+  "assignment_id": "pa-382-t01-cold",
+  "case_id": "pa-382-t01",
+  "sha": "<40 caracteres>",
+  "assigned_at_utc": "<UTC efectivo en formato ISO con Z>",
+  "source": "<referencia nativa del reparto>",
+  "script_ref": "<guion autorizado>",
+  "modality": "ensayo técnico",
+  "owner": "<titular de QA>",
+  "slot": "dupla-a",
+  "resources": ["origen-reservado-a"],
+  "return_condition": "Devolver servicios y copia con recibo",
+  "budget_seconds": 600,
+  "preexisting_inputs": ["objetos Git", "herramientas Python y Node", "caché de descarga indicada"],
+  "profile": "b04",
+  "recipe": {"count": 60, "seed": 231, "anchor_date": "2026-12-13"},
+  "contexts": [
+    {
+      "id": "client",
+      "browser_ref": "titular-a",
+      "actor": "qa-b04-client@example.test",
+      "mode": "prepare",
+      "route": "/es-co{baseline_route}",
+      "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": false},
+      "capabilities": ["file_select", "download"]
+    }
+  ]
+}
+```
+
+Si aplica un caso previo, incluir `predecessor` con `assignment_id`, `verdict_ref`, `return_ref` y `returned_at_utc` acreditados. Si el precedente está en el mismo expediente, el lanzador coteja su cierre guardado. Para un precedente externo, el reparto aporta los enlaces y las marcas verificadas por Bitácora. El guion independiente se puede preparar antes. La activación requiere que la dupla y las reservas estén libres. Cada contexto del reparto identifica su navegador, actor y permisos. Para un caso que evalúa el acceso, usar `login`, `register` o `recover` y entregar la precondición anónima.
+
+### Preparar, admitir y devolver
+
+```bash
+QA_READY_ROOT=$(mktemp -d /var/tmp/projectapp-qa-ready.XXXXXX)
+qa_ready() {
+    python3.12 scripts/qa/dev-ready.py --root "$QA_READY_ROOT" --node "$QA_NODE22" "$@"
+}
+
+qa_ready prepare-version --sha "$QA_SHA" --budget-seconds 600
+qa_ready start --assignment "$QA_DISPATCH_JSON" --attempt intento-1
+qa_ready bind --id pa-382-t01-cold --attempt intento-1 --context client --browser-instance "$QA_BROWSER_INSTANCE"
+qa_ready admit --id pa-382-t01-cold --attempt intento-1 --context client --receipt "$QA_BROWSER_RECEIPT"
+qa_ready report --id pa-382-t01-cold
+qa_ready return --id pa-382-t01-cold --attempt intento-1 --source "$QA_RETURN_REF" --verdict-ref "$QA_VERDICT_REF"
+```
+
+En el recorrido frío, omite la preparación previa y añade `--cold` a `start`. La salida `services_available` muestra las dos identidades servidas y el URL de comprobación. La titular usa el origen asignado, abre `/__qa/admission` y entrega su instancia visible a Estabilidad. El JSON de `bind` se entrega a la misma titular. Ella abre la vista del caso con la sesión ordinaria o con la precondición anónima indicada. Completa las capacidades pedidas por el guion y transfiere el recibo de **Comprobar admisión** por el expediente privado. Mantén contextos de autenticación independientes para cada actor. Al admitir el último, la herramienta relee el vínculo y el runtime vigente de todos los contextos y registra `dev_ready`.
+
+Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. La meta es estricta por debajo de 300 segundos.
+
+Las referencias privadas y los logs detallados permanecen en la raíz del ensayo. Entrega fuera de ella los recibos saneados, las marcas UTC, la revisión y la medición por modo. La devolución se hace con la herramienta y el responsable de la reserva antes de reutilizar los recursos.

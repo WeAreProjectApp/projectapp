@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { validateDeliveryPreflight } from './admission-receipts.js'
 import { bindAdmission, openRoleSession, roleFixture } from './role-login-session.js'
 
 const origin = process.env.QA_ROLE_ORIGIN
@@ -58,13 +59,21 @@ test('the titular browser verifies the synthetic download by selecting its bytes
     await expect(probe.locator('#qa-file-state')).toHaveText('Descarga y selección verificadas.')
     await check.click()
     await expect(output).toContainText('ADMITIDO')
-    expect(JSON.parse(await output.textContent())).toMatchObject({
+    const proof = JSON.parse(await output.textContent())
+    expect(proof).toMatchObject({
       status: 'ADMITIDO', attempt_id: 'files-first', observed: {
         frontend_sha: sha, api_sha: sha, actor: { id: baseline.actors[1].id, role: 'client' },
         scope: { project_id: baseline.project.id },
       },
       capabilities: { file_select: 'COMPROBADO', download: 'COMPROBADO' },
     })
+
+    const [nuxt, django] = await Promise.all([
+      probe.request.get(origin + '/__qa/admission/identity').then(response => response.json()),
+      probe.request.get(origin + '/api/qa-admission-runtime/').then(response => response.json()),
+    ])
+    const delivery = { receipt: proof, binding: assignment, runtime: { nuxt, django }, not_before: proof.observed_at_utc }
+    expect(validateDeliveryPreflight(delivery).valid).toBe(true)
 
     // Keep a file selection from the first attempt in flight while assigning the next.
     await probe.evaluate(() => {
@@ -81,6 +90,7 @@ test('the titular browser verifies the synthetic download by selecting its bytes
     await expect.poll(() => probe.evaluate(() => typeof window.qaCompleteOldSelection)).toBe('function')
 
     const next = bindAdmission(options, { ...browserBinding, attempt: 'files-second' })
+    expect(validateDeliveryPreflight({ ...delivery, binding: next }).valid).toBe(false)
     await probe.getByLabel('Asignación del intento').fill(JSON.stringify(next))
     const nextViewOpened = probe.waitForEvent('popup')
     await probe.getByRole('button', { name: 'Abrir vista del caso' }).click()
