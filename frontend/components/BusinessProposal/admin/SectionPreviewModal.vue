@@ -6,7 +6,7 @@
       @click.self="$emit('close')"
     >
       <!-- Close button -->
-      <div class="absolute right-4 top-4 z-[10000]">
+      <div ref="closeAction" class="absolute right-4 top-4 z-[10000]">
         <BaseActionButton action="close" label="Cerrar vista previa" @click="$emit('close')" />
       </div>
 
@@ -45,7 +45,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   Greeting,
   ExecutiveSummary,
@@ -81,12 +81,18 @@ const sectionComponentMap = {
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
+  focusCloseOnOpen: { type: Boolean, default: false },
   section: { type: Object, default: () => ({}) },
   proposalData: { type: Object, default: () => ({}) },
   subSection: { type: Object, default: null },
 });
 
 defineEmits(['close']);
+
+const closeAction = ref(null);
+watch(closeAction, (element) => {
+  if (props.focusCloseOnOpen) element?.querySelector('button')?.focus();
+}, { flush: 'post' });
 
 const isPaste = computed(() => {
   const cj = props.section?.content_json;

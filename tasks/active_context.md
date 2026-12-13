@@ -1,3 +1,11 @@
+## PA-376 · TECLADO EN LAS SECCIONES DE PROPUESTAS
+
+El pie de la sección comercial activa sigue al editor en el DOM. Tab alcanza
+Guardar y Previsualizar antes de la siguiente sección. El pie reserva espacio
+para el último campo y el cierre por teclado devuelve el foco a Previsualizar.
+Las comprobaciones cubren secciones alternadas, borradores y recuperación de un
+guardado fallido.
+
 ## ProjectApp · Fixture de ingreso por rol para DEV QA
 
 La receta versionada usa los actores de `prepare_fake_qa`. Cada hijo fija la

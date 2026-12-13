@@ -51,7 +51,7 @@ const mockProposal = {
       index: '2', title: 'Contexto', paragraphs: [], issuesTitle: 'Desafíos', issues: [],
       opportunityTitle: 'Oportunidad', opportunity: '',
     }),
-    _buildSection(104, 'conversion_strategy', '🚀 Estrategia', 3, {
+    _buildSection(104, 'conversion_strategy', 'Enfoque largo Acacia QA', 3, {
       index: '3', title: 'Estrategia', intro: '', steps: [], resultTitle: '', result: '',
     }),
     _buildSection(105, 'design_ux', '🎨 Diseño UX', 4, {
@@ -147,6 +147,73 @@ async function fillEditorialList(editor, label, values, listIndex) {
   await editor.getByRole('textbox', { name: `${label} 2`, exact: true }).fill(values[1]);
 }
 
+const sectionFooterViewports = [
+  { name: 'C04 mobile', size: { width: 390, height: 844 } },
+  { name: 'C04 tablet', size: { width: 784, height: 1024 } },
+  { name: 'compact', size: VIEWPORTS.compact },
+  { name: 'portrait', size: VIEWPORTS.portrait },
+  { name: 'desktop', size: VIEWPORTS.desktop },
+];
+
+const jsonTabSequences = [
+  {
+    name: 'closed',
+    async startsIn(editor) {
+      return [
+        editor.getByRole('textbox', { name: 'Resultado esperado', exact: true }),
+        editor.getByRole('button', { name: 'Mostrar JSON crudo' }),
+      ];
+    },
+  },
+  {
+    name: 'open',
+    async startsIn(editor) {
+      await editor.getByRole('button', { name: 'Mostrar JSON crudo' }).click();
+      return [editor.locator('textarea[readonly]')];
+    },
+  },
+];
+
+async function expectVisibleKeyboardFocus(page, destination) {
+  await expect(destination.and(page.locator(':focus-visible'))).toBeFocused();
+}
+
+async function expectSectionTabOrder(page, stops) {
+  await stops[0].focus();
+  await expect(stops[0]).toBeFocused();
+  for (const stop of stops.slice(1)) {
+    await page.keyboard.press('Tab');
+    await expectVisibleKeyboardFocus(page, stop);
+  }
+  for (const stop of stops.slice(0, -1).reverse()) {
+    await page.keyboard.press('Shift+Tab');
+    await expectVisibleKeyboardFocus(page, stop);
+  }
+}
+
+async function expectReadableSectionFooter(page, actions) {
+  const title = actions.getByText('Enfoque largo Acacia QA', { exact: true });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await expect(actions.getByRole('button', { name: 'Guardar Sección' })).toBeInViewport({ ratio: 1 });
+  await expect(actions.getByRole('button', { name: 'Previsualizar' })).toBeInViewport({ ratio: 1 });
+  const wordLineCounts = await title.evaluate((element) => {
+    const text = element.firstChild;
+    return Array.from(text.textContent.matchAll(/\S+/g), (word) => {
+      const range = document.createRange();
+      range.setStart(text, word.index);
+      range.setEnd(text, word.index + word[0].length);
+      return range.getClientRects().length;
+    });
+  });
+  expect(wordLineCounts).toEqual([1, 1, 1, 1]);
+  const proposalPreview = page.getByRole('link', { name: 'Previsualizar propuesta' });
+  await expect.poll(async () => {
+    const sectionBox = await actions.boundingBox();
+    const proposalBox = await proposalPreview.boundingBox();
+    return sectionBox.y + sectionBox.height <= proposalBox.y;
+  }).toBe(true);
+}
+
 test.describe('Proposal Section Edit — Form Mode', () => {
   test.setTimeout(60_000);
   test.beforeEach(async ({ page }) => {
@@ -183,6 +250,113 @@ test.describe('Proposal Section Edit — Form Mode', () => {
     await expect(closePreview).toBeVisible();
     await closePreview.click();
     await expect(preview).toBeFocused();
+  });
+
+  // PA-376 catches tab stops from other sections appearing before the active footer.
+  for (const viewport of sectionFooterViewports) {
+    for (const json of jsonTabSequences) {
+      test('keeps native section tab order with JSON ' + json.name + ' on ' + viewport.name, {
+        tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@outcome:success', '@role:admin'],
+      }, async ({ page }) => {
+        await page.setViewportSize(viewport.size);
+        await openSectionEditor(page, [], 'conversion_strategy');
+        const editor = page.getByTestId('section-editor');
+        const actions = page.getByTestId('proposal-section-actions');
+        await expect(actions).toHaveAttribute('data-section-id', '104');
+        await expectSectionTabOrder(page, [
+          ...await json.startsIn(editor),
+          actions.getByRole('button', { name: 'Guardar Sección' }),
+          actions.getByRole('button', { name: 'Previsualizar' }),
+          page.getByTestId('section-header-design_ux').getByRole('button', { name: '🎨 Diseño UX' }),
+        ]);
+      });
+    }
+
+    // The old flex row squeezed the label between the buttons inside a narrow Panel.
+    test('keeps the active section footer readable on ' + viewport.name, {
+      tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@outcome:success', '@role:admin'],
+    }, async ({ page }) => {
+      await page.setViewportSize(viewport.size);
+      await openSectionEditor(page, [], 'conversion_strategy');
+      const editor = page.getByTestId('section-editor');
+      const actions = page.getByTestId('proposal-section-actions');
+
+      await expectReadableSectionFooter(page, actions);
+
+      await editor.getByRole('button', { name: 'Mostrar JSON crudo' }).click();
+      const lastField = editor.locator('textarea[readonly]');
+      await lastField.focus();
+      await expect(lastField).toBeFocused();
+      await expect(lastField).toBeInViewport({ ratio: 1 });
+      await expectReadableSectionFooter(page, actions);
+      await expect.poll(async () => {
+        const field = await lastField.boundingBox();
+        const footer = await actions.boundingBox();
+        return field.y + field.height < footer.y;
+      }).toBe(true);
+    });
+  }
+
+  test('returns focus to the active section preview after switching sections', {
+    tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@outcome:success', '@role:admin'],
+  }, async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.compact);
+    await openSectionEditor(page, [], 'conversion_strategy');
+    const editors = page.getByTestId('section-editor');
+    const draft = editors.first().getByRole('textbox', { name: 'Resultado esperado' });
+    await draft.fill('Borrador de Enfoque');
+    await page.getByTestId('section-header-design_ux').click();
+    await expect(editors).toHaveCount(2);
+    const activeEditor = editors.last();
+    const actions = page.getByTestId('proposal-section-actions');
+    await expect(actions).toHaveAttribute('data-section-id', '105');
+
+    const toggle = activeEditor.getByRole('button', { name: 'Mostrar JSON crudo' });
+    const save = actions.getByRole('button', { name: 'Guardar Sección' });
+    const preview = actions.getByRole('button', { name: 'Previsualizar' });
+    await toggle.focus();
+    await page.keyboard.press('Tab');
+    await expectVisibleKeyboardFocus(page, save);
+    await page.keyboard.press('Tab');
+    await expectVisibleKeyboardFocus(page, preview);
+    await page.keyboard.press('Enter');
+    const close = page.getByRole('button', { name: 'Cerrar vista previa' });
+    await expectVisibleKeyboardFocus(page, close);
+    await page.keyboard.press('Enter');
+    await expectVisibleKeyboardFocus(page, preview);
+    await page.keyboard.press('Shift+Tab');
+    await expectVisibleKeyboardFocus(page, save);
+    await expect(draft).toHaveText('Borrador de Enfoque');
+  });
+
+  test('retries the active section after an unavailable save', {
+    tag: [...ADMIN_PROPOSAL_SECTION_EDIT_FORM, '@outcome:failure', '@role:admin'],
+  }, async ({ page }) => {
+    const updates = [];
+    const updateResponse = () => updates.length === 1
+      ? { status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'Servicio no disponible' }) }
+      : null;
+    await openSectionEditor(page, updates, 'conversion_strategy', updateResponse);
+    const editor = page.getByTestId('section-editor');
+    const field = editor.getByRole('textbox', { name: 'Resultado esperado' });
+    const actions = page.getByTestId('proposal-section-actions');
+    const save = actions.getByRole('button', { name: 'Guardar Sección' });
+    const matchesUpdate = (response) => (
+      response.request().method() === 'PATCH' && response.url().endsWith('/proposals/sections/104/update/')
+    );
+
+    await field.fill('Borrador recuperable');
+    const [failure] = await Promise.all([page.waitForResponse(matchesUpdate), save.click()]);
+    expect(failure.status()).toBe(503);
+    await expect(field).toHaveText('Borrador recuperable');
+    await expect(actions).toHaveAttribute('data-section-id', '104');
+
+    const [retry] = await Promise.all([page.waitForResponse(matchesUpdate), save.click()]);
+    expect(retry.status()).toBe(200);
+    await expect(editor).toHaveCount(0);
+    expect(updates.map(({ sectionId }) => sectionId)).toEqual([104, 104]);
+    expect(updates[1].body).toEqual(updates[0].body);
+    expect(updates[1].body.content_json.result).toBe('Borrador recuperable');
   });
 
   test('preserves the active draft when another section finishes saving', {

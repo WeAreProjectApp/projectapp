@@ -120,6 +120,7 @@
     <!-- Section preview modal -->
     <SectionPreviewModal
       :visible="showPreview"
+      focus-close-on-open
       :section="previewSection"
       :proposalData="proposalData"
       @close="closePreview"

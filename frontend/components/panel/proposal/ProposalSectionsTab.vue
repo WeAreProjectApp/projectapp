@@ -1,5 +1,8 @@
 <template>
-  <div :style="{ '--section-footer-height': footerHeight + 'px' }">
+  <div :style="{
+    '--section-footer-height': footerHeight + 'px',
+    '--proposal-footer-height': proposalFooterHeight + 'px',
+  }">
     <ConfirmModal
       v-model="confirmState.open"
       :title="confirmState.title"
@@ -81,7 +84,7 @@
   >
     <template #item="{ element: section }">
     <div
-      class="bg-surface rounded-xl shadow-sm border border-border-muted overflow-hidden"
+      class="bg-surface rounded-xl shadow-sm border border-border-muted overflow-clip"
     >
       <!-- Section header -->
       <div
@@ -151,15 +154,18 @@
           @dirty-change="sectionDirty.setDirty(section.id, $event)"
         >
           <template #actions="{ save, preview, error }">
-            <Teleport v-if="activeSectionId === section.id && actionsTarget" :to="actionsTarget">
+            <Teleport
+              v-if="activeSectionId === section.id && sectionActionTargets.has(section.id)"
+              :to="sectionActionTargets.get(section.id)"
+            >
               <div
-                class="flex flex-wrap items-center justify-between gap-2"
+                class="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center"
                 role="group"
                 :aria-label="`Acciones de ${section.title}`"
                 :data-section-id="section.id"
                 data-testid="proposal-section-actions"
               >
-                <p class="min-w-0 flex-1 text-sm font-medium text-text-default break-words">{{ section.title }}</p>
+                <p class="min-w-0 text-sm font-medium text-text-default break-words">{{ section.title }}</p>
                 <div class="flex flex-wrap gap-2">
                   <BaseButton variant="primary" size="md" :loading="savingSectionIds.has(section.id)" @click="save">
                     {{ savingSectionIds.has(section.id) ? 'Guardando...' : 'Guardar Sección' }}
@@ -181,21 +187,22 @@
           </template>
         </SectionEditor>
       </div>
+      <div
+        v-if="expandedSections.has(section.id) && activeSectionId === section.id"
+        :ref="element => setSectionActionTarget(section.id, element)"
+        class="proposal-section-action-footer sticky z-10 border-t border-border-muted bg-surface px-3 py-3 shadow-raised sm:px-6"
+        :class="{ 'proposal-footer-safe-area': !proposal.client_email }"
+      />
     </div>
     </template>
   </draggable>
 
   <div
-    v-show="activeSectionId !== null || proposal.client_email"
-    ref="sectionFooter"
-    class="proposal-section-footer sticky bottom-0 z-10 mt-4 rounded-xl border border-border-muted bg-surface px-3 pt-3 shadow-raised sm:px-5"
+    v-if="proposal.client_email"
+    ref="proposalFooter"
+    class="proposal-footer-safe-area sticky bottom-0 z-10 mt-4 rounded-xl border border-border-muted bg-surface px-3 pt-3 shadow-raised sm:px-5"
   >
-    <div ref="actionsTarget" />
-    <div
-      v-if="proposal.client_email"
-      class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted"
-      :class="{ 'mt-2 border-t border-border-muted pt-2': activeSectionId !== null }"
-    >
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
       <a :href="'/proposal/' + proposal.uuid + '?preview=1'" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-text-brand hover:underline"><BaseActionIcon action="open-external" /> Previsualizar propuesta</a>
       <BaseButton
         v-if="proposal.status === 'draft'"
@@ -222,7 +229,7 @@
 
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { useResizeObserver } from '@vueuse/core';
+import { useElementBounding } from '@vueuse/core';
 import { QuestionMarkCircleIcon } from '@heroicons/vue/24/outline';
 import draggable from 'vuedraggable';
 import SectionEditor from '~/components/BusinessProposal/admin/SectionEditor.vue';
@@ -289,9 +296,13 @@ const sectionCompleteness = computed(() => {
 const expandedSections = ref(new Set());
 const activeSectionId = ref(null);
 const savingSectionIds = reactive(new Set());
-const sectionFooter = ref(null);
-const actionsTarget = ref(null);
-const footerHeight = ref(0);
+const sectionActionTargets = reactive(new Map());
+const proposalFooter = ref(null);
+const sectionFooter = computed(() => sectionActionTargets.get(activeSectionId.value) || null);
+const footerBoundsOptions = { windowResize: false, windowScroll: false };
+const { height: sectionFooterHeight } = useElementBounding(sectionFooter, footerBoundsOptions);
+const { height: proposalFooterHeight } = useElementBounding(proposalFooter, footerBoundsOptions);
+const footerHeight = computed(() => sectionFooterHeight.value + proposalFooterHeight.value);
 const sectionDirty = useDirtyTracker();
 const draftRefreshCount = ref(0);
 
@@ -302,9 +313,13 @@ proposalStore.$onAction(({ name, args, after }) => {
   });
 });
 
-useResizeObserver(sectionFooter, ([entry]) => {
-  footerHeight.value = entry.target.getBoundingClientRect().height;
-});
+function setSectionActionTarget(sectionId, element) {
+  if (element) {
+    sectionActionTargets.set(sectionId, element);
+  } else {
+    sectionActionTargets.delete(sectionId);
+  }
+}
 
 function activateSection(id, event) {
   activeSectionId.value = id;
@@ -372,7 +387,7 @@ async function saveCommercialSection({ sectionId, payload }) {
     if (result.success) {
       const focus = document.activeElement;
       const restoreFocus = activeSectionId.value === sectionId
-        && (focus === document.body || actionsTarget.value?.contains(focus));
+        && (focus === document.body || sectionActionTargets.get(sectionId)?.contains(focus));
       collapseSection(sectionId);
       if (restoreFocus) {
         await nextTick();
@@ -453,7 +468,11 @@ function handleDeleteSection(section) {
 </script>
 
 <style scoped>
-.proposal-section-footer {
+.proposal-section-action-footer {
+  inset-block-end: var(--proposal-footer-height);
+}
+
+.proposal-footer-safe-area {
   padding-block-end: max(0.75rem, env(safe-area-inset-bottom));
 }
 
