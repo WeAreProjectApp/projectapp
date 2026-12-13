@@ -9,13 +9,15 @@ import subprocess
 import sqlite3
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
 from dev_ready_environment import (
-    BudgetExceeded, boot_id, inspect_sqlite, ports_for_launch, prepare_version, proc_stat, release_services, restore_sqlite,
+    BudgetExceeded, boot_id, digest_file, inspect_sqlite, install_frontend, ports_for_launch, prepare_copy, prepare_version,
+    proc_stat, qualify_dependencies, release_services, restore_sqlite,
 )
 from dev_ready_records import (
     QaError, clock_difference, event, interval, private_json, register_attempt, report, state_root,
@@ -225,7 +227,7 @@ sys.stdin.read(1)
     def test_does_not_consume_an_incompatible_prepared_version(self):
         module = sys.modules["dev_ready_environment"]
 
-        def create(path, repo, inputs, node, deadline):
+        def create(path, repo, inputs, node, deadline, *, cold_checkout=None):
             write_json(path / "manifest.json", inputs)
             return inputs
 
@@ -247,6 +249,73 @@ sys.stdin.read(1)
         selected = next((self.root / "versions").glob("*.current.json"))
         self.assertEqual(private_json(selected)["artifact"], second.name)
         self.assertEqual(private_json(second / "manifest.json"), inputs)
+
+    def test_node_install_and_backend_preparation_can_overlap(self):
+        module = sys.modules["dev_ready_environment"]
+        meeting = Barrier(2, timeout=3)
+
+        def backend(*args):
+            meeting.wait()
+            return {"sqlite_migration_usage": "sample"}
+
+        def frontend(*args, **kwargs):
+            meeting.wait()
+            return {"installed_node_lock_sha256": "sample"}
+
+        with patch.object(module, "prepare_backend", side_effect=backend), patch.object(
+            module, "install_frontend", side_effect=frontend,
+        ):
+            result = qualify_dependencies(self.root, self.root, self.root, Path("/usr/bin/node"), 0, archive=False)
+        self.assertEqual(result, {"sqlite_migration_usage": "sample", "installed_node_lock_sha256": "sample"})
+
+    def test_cold_frontend_keeps_modules_in_its_checkout(self):
+        module = sys.modules["dev_ready_environment"]
+        frontend = self.root / "frontend"
+        frontend.mkdir()
+        commands = []
+
+        def fake_command(args, **kwargs):
+            commands.append(args[1])
+            modules = frontend / "node_modules"
+            modules.mkdir()
+            (modules / ".package-lock.json").write_text("{}")
+
+        with patch.object(module, "command", side_effect=fake_command):
+            evidence = install_frontend(self.root, self.root, Path("/usr/bin/node"), 0, archive=False)
+        self.assertEqual(commands, ["ci"])
+        self.assertIsNone(evidence["node_modules_sha256"])
+        self.assertFalse((self.root / "node-modules.tar").exists())
+
+    def test_cold_copy_fills_its_private_data_without_a_second_checkout(self):
+        module = sys.modules["dev_ready_environment"]
+        source = self.root / "source"
+        modules = source / "frontend/node_modules"
+        modules.mkdir(parents=True)
+        lock = modules / ".package-lock.json"
+        lock.write_text("{}")
+        manifest = {"cold_checkout": str(source), "installed_node_lock_sha256": digest_file(lock), "schema": "test"}
+
+        def restore(template, database):
+            database.touch()
+            return "test"
+
+        def seed(python, checkout, args, env, deadline, **kwargs):
+            data = self.root / "data"
+            identity = (data / "db.sqlite3").stat()
+            write_json(data / "qa-manifest.json", {"recipe": {"sha": BASE_SHA},
+                       "copy": {"database_inode": identity.st_ino, "database_device": identity.st_dev}})
+
+        with (
+            patch.object(module, "git", return_value=BASE_SHA),
+            patch.object(module, "git_checkout", side_effect=AssertionError("second checkout")),
+            patch.object(module, "command", side_effect=AssertionError("archive restoration")),
+            patch.object(module, "restore_sqlite", side_effect=restore),
+            patch.object(module, "manage", side_effect=seed),
+        ):
+            result = prepare_copy(launcher.REPO, self.root, self.packet, self.root, manifest, 0)
+        self.assertEqual(result["recipe"]["sha"], BASE_SHA)
+        self.assertTrue(lock.exists())
+        self.assertTrue((self.root / "data/db.sqlite3").is_file())
 
     def test_verification_timeout_preserves_the_selected_generation(self):
         module = sys.modules["dev_ready_environment"]

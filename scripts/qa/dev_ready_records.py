@@ -407,10 +407,22 @@ def report(assignment):
             marks.setdefault(row["phase"], row["at_utc"])
         initial, data_ready = marks.get("start"), marks.get("data_ready")
         ready, action = marks.get("dev_ready"), marks.get("first_action")
+        available = marks.get("services_available")
+        browser = {}
+        for row in rows:
+            if row["phase"] in {"browser_bound", "preflight"}:
+                browser.setdefault(row["context"], {}).setdefault(row["phase"], row["at_utc"])
         timing[attempt_id] = {
             "R_to_I": interval(initial, dispatch["assigned_at_utc"]),
             "I_to_F": interval(data_ready, initial), "F_to_L": interval(ready, data_ready),
             "L_to_A": interval(action, ready), "R_to_A": interval(action, dispatch["assigned_at_utc"]),
+            "S_to_L": interval(ready, available),
+            "browser_by_context": {
+                context: {
+                    "S_to_preflight": interval(values.get("preflight"), available),
+                    "binding_to_preflight": interval(values.get("preflight"), values.get("browser_bound")),
+                } for context, values in browser.items()
+            },
         }
     return {
         **dispatch, "state": state, "first_valid_dev_ready": first,

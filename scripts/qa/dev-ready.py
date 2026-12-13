@@ -94,19 +94,24 @@ def start(root, args):
                   pip_download_cache=(Path.home() / ".cache/pip").is_dir())
             version, manifest, node, mode = prepare_version(
                 root, REPO, packet["sha"], args.node, deadline, reuse=not args.cold,
+                cold_checkout=attempt / "source" if args.cold else None,
             )
             event(attempt, "version_qualified", "launcher", mode=mode, cold_requested=args.cold, artifact=version.name,
                   prepared_from_utc=manifest["started_at_utc"], prepared_to_utc=manifest["complete_at_utc"],
                   toolchain=manifest["inputs"]["toolchain"], schema=manifest["schema"],
-                  sqlite_sha256=manifest["sqlite_sha256"], node_modules_sha256=manifest["node_modules_sha256"])
+                  sqlite_sha256=manifest["sqlite_sha256"], node_modules_sha256=manifest["node_modules_sha256"],
+                  installed_node_lock_sha256=manifest["installed_node_lock_sha256"],
+                  sqlite_migration_usage=manifest["sqlite_migration_usage"],
+                  version_phases=[row for row in events_at(version) if row["phase"] in {"phase_start", "phase_end"}])
             corpus = prepare_copy(REPO, attempt, packet, version, manifest, deadline)
-            runtime, identity = launch_services(attempt, packet, version, node, deadline, args.frontend_port, args.api_port)
-            event(attempt, "services_available", "wsl", identity=identity)
+            runtime = launch_services(attempt, packet, version, node, deadline, args.frontend_port, args.api_port)
             record_contexts(attempt, packet, corpus, runtime, deadline)
             event(attempt, "data_ready", "wsl", evidence="data/qa-manifest.json", database={
                 "device": corpus["copy"]["database_device"], "inode": corpus["copy"]["database_inode"],
                 "recipe": corpus["recipe"],
             })
+            identity = verify_runtime(attempt, runtime, deadline, wait=True)
+            event(attempt, "services_available", "wsl", identity=identity)
             if args.retry_of:
                 event(attempt, "recovery", "wsl", previous_attempt=args.retry_of, identity=identity)
             update_state(root, assignment, attempt.name, "available")

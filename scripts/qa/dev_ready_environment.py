@@ -15,7 +15,8 @@ import subprocess
 import sys
 import time
 from collections import namedtuple
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
@@ -158,7 +159,7 @@ def version_inputs(repo, sha, tools, deadline):
     if not paths:
         raise QaError("No se pudo acreditar el grafo de migraciones.")
     return {"sha": sha, "objects": objects, "migrations": digest_json(paths), "toolchain": tools,
-            "settings": SETTINGS, "excluded_python_packages": ["mysqlclient"], "schema_version": 1}
+            "settings": SETTINGS, "excluded_python_packages": ["mysqlclient"], "schema_version": 2}
 
 
 def new_data_root(data):
@@ -173,9 +174,13 @@ def new_data_root(data):
             stream.write(contents)
 
 
-def manage(python, source, args, env, deadline, *, log=None):
+def manage(python, source, args, env, deadline, *, log=None, timing=None):
+    invocation = [python, "manage.py", *args, "--settings=" + SETTINGS]
+    timer = shutil.which("time", path=os.defpath) if timing else None
+    if timer:
+        invocation = [timer, "-o", timing, "-f", "%e %U %S %F %I %O", *invocation]
     return command(
-        [python, "manage.py", *args, "--settings=" + SETTINGS],
+        invocation,
         cwd=source / "backend", env=env, deadline=deadline, label=f"Django {args[0]}", log=log,
     )
 
@@ -226,42 +231,101 @@ def check_version(path, inputs, deadline):
     return manifest
 
 
-def build_version(path, repo, inputs, node, deadline):
+@contextmanager
+def timed_phase(directory, stage, evidence=None):
+    start = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    event(directory, "phase_start", "launcher", stage=stage, evidence=evidence)
+    status = "incomplete"
+    try:
+        yield
+        status = "complete"
+    finally:
+        event(directory, "phase_end", "launcher", stage=stage, status=status, evidence=evidence,
+              elapsed_ns=time.clock_gettime_ns(time.CLOCK_BOOTTIME) - start)
+
+
+def install_frontend(path, checkout, node, deadline, *, archive):
+    frontend = checkout / "frontend"
+    packages = path / "node-modules.tar"
+    node_env = minimal_env(node)
+    log = path / "frontend-prepare.log"
+    with timed_phase(path, "node_dependencies", log.name):
+        command([node.parent / "npm", "ci", "--ignore-scripts", "--prefer-offline"], cwd=frontend, env=node_env,
+                deadline=deadline, label="las dependencias Node", log=log)
+    installed_lock = digest_file(frontend / "node_modules/.package-lock.json")
+    archive_digest = None
+    if archive:
+        with timed_phase(path, "node_archive", packages.name):
+            command(["tar", "-cf", packages, "node_modules"], cwd=frontend, env=node_env,
+                    deadline=deadline, label="el empaquetado de dependencias", log=log)
+            packages.chmod(0o400)
+            archive_digest = digest_file(packages)
+    return {"node_modules_sha256": archive_digest, "installed_node_lock_sha256": installed_lock}
+
+
+def schema_timing(path):
+    if not path.exists():
+        return "N/D"
+    fields = ("elapsed_s", "user_cpu_s", "system_cpu_s", "major_faults", "file_inputs", "file_outputs")
+    return dict(zip(fields, path.read_text().split(), strict=True))
+
+
+def prepare_backend(path, checkout, data, deadline):
+    python = path / "python/bin/python"
+    log = path / "prepare.log"
+    env = minimal_env()
+    with timed_phase(path, "python_dependencies", log.name):
+        command([sys.executable, "-m", "venv", path / "python"], cwd=path, env=env, deadline=deadline,
+                label="el venv", log=log)
+        locked_requirements = (checkout / "backend/requirements.txt").read_text().splitlines(keepends=True)
+        requirements = path / "requirements-sqlite.txt"
+        # QA DEV uses SQLite exclusively. It does not need the native MySQL client.
+        requirements.write_text("".join(line for line in locked_requirements if not line.startswith("mysqlclient==")))
+        command([python, "-m", "pip", "install", "--require-hashes", "-r", requirements], cwd=path, env=env,
+                deadline=deadline, label="las dependencias Python", log=log)
+        command([python, "-m", "pip", "check"], cwd=path, env=env, deadline=deadline,
+                label="la compatibilidad Python", log=log)
+    timing = path / "sqlite-migrate.time"
+    schema_log = path / "sqlite-migrate.log"
+    with timed_phase(path, "sqlite_migrations", schema_log.name):
+        manage(python, checkout, ["migrate", "--noinput", "--verbosity", "0"], runtime_env(data),
+               deadline, log=schema_log, timing=timing)
+    return {"sqlite_migration_usage": schema_timing(timing), "python_inventory": python_inventory(python, path, deadline)}
+
+
+def qualify_dependencies(path, checkout, data, node, deadline, *, archive):
+    # SQLite migrations require the Python environment. Node installation and
+    # any warm-cache archive use independent files in the same isolated checkout.
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        backend = workers.submit(prepare_backend, path, checkout, data, deadline)
+        frontend = workers.submit(install_frontend, path, checkout, node, deadline, archive=archive)
+        return {**backend.result(), **frontend.result()}
+
+
+def build_version(path, repo, inputs, node, deadline, *, cold_checkout=None):
     start = utc_text()
     event(path, "prepare_start", "launcher")
-    checkout, data = path / "source", path / "schema-data"
-    log = path / "prepare.log"
-    node_env = minimal_env(node)
-    python = path / "python/bin/python"
-    git_checkout(repo, checkout, inputs["sha"], deadline)
+    checkout = cold_checkout if cold_checkout is not None else path / "source"
+    data = path / "schema-data"
+    with timed_phase(path, "code_checkout"):
+        git_checkout(repo, checkout, inputs["sha"], deadline)
     new_data_root(data)
-    command([sys.executable, "-m", "venv", path / "python"], cwd=path, env=node_env, deadline=deadline, label="el venv", log=log)
-    locked_requirements = (checkout / "backend/requirements.txt").read_text().splitlines(keepends=True)
-    requirements = path / "requirements-sqlite.txt"
-    # QA DEV uses SQLite exclusively. It does not need the native MySQL client.
-    requirements.write_text("".join(line for line in locked_requirements
-                                    if not line.startswith("mysqlclient==")))
-    command([python, "-m", "pip", "install", "--require-hashes", "-r", requirements], cwd=path, env=node_env,
-            deadline=deadline, label="las dependencias Python", log=log)
-    command([python, "-m", "pip", "check"], cwd=path, env=node_env, deadline=deadline, label="la compatibilidad Python", log=log)
-    command([node.parent / "npm", "ci", "--ignore-scripts", "--prefer-offline"], cwd=checkout / "frontend", env=node_env,
-            deadline=deadline, label="las dependencias Node", log=log)
-    packages = path / "node-modules.tar"
-    command(["tar", "-cf", packages, "node_modules"], cwd=checkout / "frontend", env=node_env,
-            deadline=deadline, label="el empaquetado de dependencias", log=log)
-    packages.chmod(0o400)
-    manage(python, checkout, ["migrate", "--noinput", "--verbosity", "0"], runtime_env(data), deadline, log=log)
+    dependencies = qualify_dependencies(path, checkout, data, node, deadline, archive=cold_checkout is None)
     template = path / "schema.sqlite3"
     (data / "db.sqlite3").replace(template)
     template.chmod(0o400)
+    schema = inspect_sqlite(template, clean=True)
+    sqlite_sha = digest_file(template)
+    # A cold checkout already belongs to its attempt and has its own modules.
+    # Only the reusable version needs a package archive for future attempts.
+    if cold_checkout is None:
+        shutil.rmtree(checkout)
+    shutil.rmtree(data)
     manifest = {
-        "inputs": inputs, "schema": inspect_sqlite(template, clean=True), "sqlite_sha256": digest_file(template),
-        "node_modules_sha256": digest_file(packages), "python_inventory": python_inventory(python, path, deadline),
+        "inputs": inputs, "schema": schema, "sqlite_sha256": sqlite_sha,
+        **dependencies, "cold_checkout": str(cold_checkout) if cold_checkout is not None else None,
         "started_at_utc": start, "complete_at_utc": utc_text(),
     }
-    # Neither temporary checkout nor its keys are part of the qualified artifact.
-    shutil.rmtree(checkout)
-    shutil.rmtree(data)
     write_json(path / "manifest.json", manifest)
     event(path, "prepare_complete", "launcher", evidence="manifest.json")
     return manifest
@@ -289,7 +353,7 @@ def reusable_generation(versions, key, current, inputs, deadline):
         write_json(current, {"state": "invalidated"})
 
 
-def prepare_version(root, repo, sha, node_arg, deadline, *, reuse):
+def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout=None):
     node, tools = toolchain(node_arg, repo, deadline)
     inputs = version_inputs(repo, sha, tools, deadline)
     key = digest_json(inputs)
@@ -304,7 +368,7 @@ def prepare_version(root, repo, sha, node_arg, deadline, *, reuse):
                 return (*reusable, node, "reused")
         path = private_directory(versions / generation, create=True)
         try:
-            manifest = build_version(path, repo, inputs, node, deadline)
+            manifest = build_version(path, repo, inputs, node, deadline, cold_checkout=cold_checkout)
         except (QaError, OSError, ValueError, sqlite3.Error) as error:
             message = str(error) if isinstance(error, QaError) else type(error).__name__
             event(path, "prepare_failed", "launcher", reason=message)
@@ -318,18 +382,28 @@ def prepare_copy(repo, attempt, packet, version, manifest, deadline):
     source, data = attempt / "source", attempt / "data"
     python = version / "python/bin/python"
     log = attempt / "prepare.log"
-    git_checkout(repo, source, packet["sha"], deadline)
-    command(["tar", "-xf", version / "node-modules.tar"], cwd=source / "frontend", env=minimal_env(),
-            deadline=deadline, label="la restauración de dependencias Node", log=log)
-    new_data_root(data)
-    database = data / "db.sqlite3"
-    if restore_sqlite(version / "schema.sqlite3", database) != manifest["schema"]:
-        raise QaError("El esquema restaurado no coincide con la versión.")
+    if manifest.get("cold_checkout") is not None:
+        if (Path(manifest["cold_checkout"]) != source or git(source, deadline, "rev-parse", "HEAD") != packet["sha"]
+                or digest_file(source / "frontend/node_modules/.package-lock.json") != manifest["installed_node_lock_sha256"]):
+            raise QaError("El checkout frío o sus dependencias difieren de la copia del intento.")
+        refuse_env_files(source)
+    else:
+        with timed_phase(attempt, "code_checkout"):
+            git_checkout(repo, source, packet["sha"], deadline)
+        with timed_phase(attempt, "frontend_restore"):
+            command(["tar", "-xf", version / "node-modules.tar"], cwd=source / "frontend", env=minimal_env(),
+                    deadline=deadline, label="la restauración de dependencias Node", log=log)
+    with timed_phase(attempt, "sqlite_restore"):
+        new_data_root(data)
+        database = data / "db.sqlite3"
+        if restore_sqlite(version / "schema.sqlite3", database) != manifest["schema"]:
+            raise QaError("El esquema restaurado no coincide con la versión.")
     recipe = packet["recipe"]
-    manage(python, source, [
-        "prepare_fake_qa", "--profile", packet["profile"], "--expected-sha", packet["sha"],
-        "--count", str(recipe["count"]), "--seed", str(recipe["seed"]), "--anchor-date", recipe["anchor_date"],
-    ], runtime_env(data), deadline, log=log)
+    with timed_phase(attempt, "fixture_generation", log.name):
+        manage(python, source, [
+            "prepare_fake_qa", "--profile", packet["profile"], "--expected-sha", packet["sha"],
+            "--count", str(recipe["count"]), "--seed", str(recipe["seed"]), "--anchor-date", recipe["anchor_date"],
+        ], runtime_env(data), deadline, log=log)
     corpus = private_json(data / "qa-manifest.json")
     actual = database.stat()
     if (corpus["copy"]["database_inode"] != actual.st_ino or corpus["copy"]["database_device"] != actual.st_dev
@@ -602,7 +676,7 @@ def launch_services(attempt, packet, version, node, deadline, frontend_port=None
                               "--settings=" + SETTINGS], source / "backend", env, deadline)
     spawn(attempt, "nuxt", [node.parent / "npm", "run", "dev", "--", "--host", "127.0.0.1",
                             "--strictPort", "--port", str(frontend_port)], source / "frontend", env, deadline)
-    return state, verify_runtime(attempt, state, deadline, wait=True)
+    return state
 
 
 def check_binding(origin, binding, deadline):
