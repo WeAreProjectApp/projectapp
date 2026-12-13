@@ -40,6 +40,91 @@ const importJson = JSON.stringify({
   _meta: { title: 'Updated Proposal Title' },
 });
 
+const amountImports = [
+  {
+    name: 'flat decimal with trailing zeros',
+    fields: {
+      _meta: { total_investment: '2480000.00', optional_metadata: { total_investment: 9000 } },
+      investment: { totalInvestment: '5.000', currency: 'COP' },
+    },
+    amount: '2480000.00',
+  },
+  { name: 'flat decimal with cents', fields: { _meta: { total_investment: '2480000.37' } }, amount: '2480000.37' },
+  { name: 'JSON number', fields: { _meta: { total_investment: 2480000.37 } }, amount: '2480000.37' },
+  {
+    name: 'nested template metadata',
+    fields: { _meta: { optional_metadata: { total_investment: '2480000.37' } } },
+    amount: '2480000.37',
+  },
+  {
+    name: 'grouped legacy COP after the template marker',
+    fields: { _meta: { optional_metadata: { total_investment: 0 } }, investment: { totalInvestment: 'COP 2.480.000' } },
+    amount: '2480000.00',
+  },
+  {
+    name: 'grouped legacy COP with cents',
+    fields: { investment: { totalInvestment: '2.480.000,37 COP' } },
+    amount: '2480000.37',
+  },
+  {
+    name: 'grouped legacy USD with cents',
+    fields: { investment: { totalInvestment: 'USD 2,480,000.37', currency: 'USD' } },
+    amount: '2480000.37',
+  },
+  {
+    name: 'template marker without a section amount',
+    fields: { _meta: { optional_metadata: { total_investment: 0 } } },
+    amount: '3000000.00',
+  },
+  {
+    name: 'blank amount fields',
+    fields: { _meta: { total_investment: '  ' }, investment: { totalInvestment: '' } },
+    amount: '3000000.00',
+  },
+  { name: 'missing amount fields', fields: {}, amount: '3000000.00' },
+  {
+    name: 'explicit zero',
+    fields: { _meta: { total_investment: '0.00' }, investment: { totalInvestment: 'COP 2.480.000' } },
+    amount: '0.00',
+  },
+  { name: 'maximum amount precision', fields: { _meta: { total_investment: '9999999999.99' } }, amount: '9999999999.99' },
+];
+
+const invalidAmountImports = [
+  {
+    name: 'invalid primary amount with a valid secondary source',
+    fields: { _meta: { total_investment: 'texto 99' }, investment: { totalInvestment: 'COP 2.480.000' } },
+  },
+  { name: 'excess decimal places', fields: { _meta: { total_investment: '2480000.371' } } },
+  { name: 'excess integer digits', fields: { _meta: { total_investment: '10000000000.00' } } },
+  { name: 'invalid thousands grouping', fields: { investment: { totalInvestment: 'COP 2.48.000' } } },
+];
+
+async function openAmountImport(page, fields, writes) {
+  await mockApi(page, async ({ route, apiPath, method }) => {
+    if (apiPath === 'auth/check/') {
+      return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
+    }
+    if (apiPath === 'proposals/3/detail/') {
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockDraftProposal) };
+    }
+    if (apiPath === 'proposals/3/update-from-json/' && method === 'PUT') {
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...mockDraftProposal, total_investment: body.total_investment }),
+      };
+    }
+    return null;
+  });
+  await page.goto('/es-co/panel/proposals/3/edit', { waitUntil: 'domcontentloaded' });
+  await selectProposalDestination(page, 'proposal', 'json');
+  await page.getByTestId('proposal-import-json-textarea').fill(JSON.stringify({ general: { clientName: 'Cliente ficticio' }, ...fields }));
+  await page.getByRole('button', { name: 'Aplicar JSON' }).click();
+}
+
 test.describe('Admin Proposal Update From JSON', () => {
   test.beforeEach(async ({ page }) => {
     await setAuthLocalStorage(page, {
@@ -47,6 +132,36 @@ test.describe('Admin Proposal Update From JSON', () => {
       userAuth: { id: 8300, role: 'admin', is_staff: true },
     });
   });
+
+  // PA-377 catches imported monetary strings dropping their decimal separator before the PUT.
+  for (const scenario of amountImports) {
+    test('sends exact investment for ' + scenario.name, {
+      tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:success', '@role:admin'],
+    }, async ({ page }) => {
+      const writes = [];
+      await openAmountImport(page, scenario.fields, writes);
+      await Promise.all([
+        page.waitForResponse((response) => (
+          response.request().method() === 'PUT' && response.url().endsWith('/proposals/3/update-from-json/')
+        )),
+        page.getByTestId('confirm-modal-confirm').click(),
+      ]);
+      expect(writes.map(({ total_investment: amount }) => amount)).toEqual([scenario.amount]);
+      await expect(page.getByText('Propuesta actualizada desde JSON.')).toBeVisible();
+    });
+  }
+
+  for (const scenario of invalidAmountImports) {
+    test('blocks investment import for ' + scenario.name, {
+      tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:error', '@role:admin'],
+    }, async ({ page }) => {
+      const writes = [];
+      await openAmountImport(page, scenario.fields, writes);
+
+      await expect(page.getByRole('alert').filter({ hasText: 'importe de inversión' })).toBeVisible();
+      expect(writes).toHaveLength(0);
+    });
+  }
 
   test('pasting JSON and confirming calls PUT update-from-json and shows success toast', {
     tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@role:admin'],

@@ -193,6 +193,57 @@ def test_json_round_trip_is_atomic_on_a_stale_discovery_revision(api_client, sta
     assert after['markdown'] == WORKFLOW_MARKDOWN
 
 
+def test_decimal_import_persists_with_the_private_discovery_revision(api_client, staff, proposal):
+    api_client.force_authenticate(staff)
+    proposal.total_investment = '2480000.00'
+    proposal.save(update_fields=['total_investment'])
+    witness = ProposalSection.objects.create(
+        proposal=proposal, section_type='executive_summary', title='Alcance ficticio',
+        content_json={'paragraphs': ['Alcance que debe conservarse.']},
+    )
+    update_url = reverse('update-proposal-from-json', args=[proposal.pk])
+    export_url = reverse('export-proposal-json', args=[proposal.pk])
+    money_history = proposal.change_logs.filter(field_name='total_investment')
+
+    retained = _json_payload(proposal, requirementsDiscovery=_document())
+    retained['total_investment'] = '2480000.00'
+    first = api_client.put(update_url, retained, format='json')
+    assert first.status_code == 200
+    assert first.data['total_investment'] == '2480000.00'
+    assert not money_history.exists()
+
+    initial_document = api_client.get(export_url).data['requirementsDiscovery']
+    adjusted = _json_payload(
+        proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision=initial_document['revision']),
+    )
+    adjusted['total_investment'] = '2480000.37'
+    second = api_client.put(update_url, adjusted, format='json')
+    assert second.status_code == 200
+    assert (second.data['id'], second.data['total_investment']) == (proposal.pk, '2480000.37')
+    export_before_refusals = api_client.get(export_url).data
+    saved_document = export_before_refusals['requirementsDiscovery']
+    assert export_before_refusals['_meta']['total_investment'] == '2480000.37'
+    assert saved_document['markdown'] == WORKFLOW_MARKDOWN
+    assert saved_document['revision'] != initial_document['revision']
+    assert list(money_history.values_list('old_value', 'new_value')) == [('2480000.00', '2480000.37')]
+
+    history_ids = list(proposal.change_logs.values_list('id', flat=True))
+    for document, status in (
+        (_document(schema_version=2), 400),
+        (_document(revision='0' * 64), 409),
+    ):
+        refused = _json_payload(proposal, requirementsDiscovery=document)
+        refused['total_investment'] = '2480009.99'
+        assert api_client.put(update_url, refused, format='json').status_code == status
+        assert api_client.get(export_url).data == export_before_refusals
+        assert list(proposal.change_logs.values_list('id', flat=True)) == history_ids
+
+    proposal.refresh_from_db()
+    witness.refresh_from_db()
+    assert str(proposal.total_investment) == '2480000.37'
+    assert witness.content_json == {'paragraphs': ['Alcance que debe conservarse.']}
+
+
 def _seed_mcp_documents(api_client, token, proposal):
     commercial = ProposalSection.objects.create(
         proposal=proposal, section_type='executive_summary', title='Alcance comercial', content_json={'paragraphs': ['Consulta de trámites.']},

@@ -1,3 +1,11 @@
+## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
+
+Aplicar JSON conserva la cadena decimal exportada y acepta los formatos
+agrupados de la sección Inversión. La metadata explícita tiene prioridad y un
+importe inválido se muestra en el editor antes de escribir. Los controles de
+Levantamiento verifican el importe exacto con la revisión privada del documento
+y la atomicidad de las importaciones rechazadas.
+
 ## PA-376 · TECLADO EN LAS SECCIONES DE PROPUESTAS
 
 El pie de la sección comercial activa sigue al editor en el DOM. Tab alcanza

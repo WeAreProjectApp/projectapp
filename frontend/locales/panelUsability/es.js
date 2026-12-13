@@ -15,6 +15,9 @@ export default {
     company: 'Empresa',
     linkedProject: 'El cliente pertenece al proyecto vinculado. Cambia su propietario desde Proyectos.',
   },
+  proposalJson: {
+    invalidInvestment: 'Revisa el importe de inversión. Usa un formato válido con hasta dos decimales.',
+  },
   incomeCollection: {
     noVat: 'Sin IVA',
     showVat: 'Mostrar IVA',
