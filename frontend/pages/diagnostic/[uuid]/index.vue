@@ -13,19 +13,19 @@
     />
 
     <div class="max-w-4xl mx-auto">
-      <div v-if="store.isLoading" class="diagnostic-card bg-surface rounded-3xl border border-input-border p-8 space-y-4" aria-busy="true">
+      <div v-if="loading" class="diagnostic-card bg-surface rounded-3xl border border-input-border p-8 space-y-4" aria-busy="true">
         <div class="h-6 w-2/3 rounded bg-surface-raised motion-safe:animate-pulse" />
         <div class="h-3 w-full rounded bg-surface-raised motion-safe:animate-pulse" />
         <div class="h-3 w-5/6 rounded bg-surface-raised motion-safe:animate-pulse" />
         <div class="h-3 w-4/6 rounded bg-surface-raised motion-safe:animate-pulse" />
       </div>
 
-      <div v-else-if="store.error === 'not_found'" class="text-center py-16">
+      <div v-else-if="loadError === 'not_found'" class="text-center py-16">
         <p class="text-danger-strong">{{ chrome.notFound }}</p>
       </div>
 
       <div
-        v-else-if="store.error"
+        v-else-if="loadError"
         class="diagnostic-card bg-surface rounded-3xl border border-input-border p-8 text-center"
         data-testid="diagnostic-public-error"
       >
@@ -38,7 +38,7 @@
         >{{ chrome.retry }}</button>
       </div>
 
-      <template v-else-if="store.current">
+      <template v-else-if="diagnostic">
         <!-- Cover: the "made for you" moment -->
         <article
           v-if="showCover"
@@ -47,10 +47,10 @@
         >
           <p class="text-xs uppercase tracking-[0.25em] text-text-brand/70">{{ chrome.coverKicker }}</p>
           <h1 class="text-3xl md:text-4xl font-semibold text-text-default mt-4">
-            {{ store.current.title || chrome.coverFallbackTitle }}
+            {{ diagnostic.title || chrome.coverFallbackTitle }}
           </h1>
-          <p v-if="store.current.client_name" class="mt-4 text-text-muted">
-            {{ chrome.preparedFor }} <strong class="text-text-default">{{ store.current.client_name }}</strong>
+          <p v-if="diagnostic.client_name" class="mt-4 text-text-muted">
+            {{ chrome.preparedFor }} <strong class="text-text-default">{{ diagnostic.client_name }}</strong>
           </p>
           <p v-if="coverDate" class="text-sm text-text-brand/60 mt-1">{{ coverDate }}</p>
           <button
@@ -71,8 +71,8 @@
               :is="componentFor(activeSection.section_type)"
               :key="activeIndex"
               :content="activeContent"
-              :diagnostic="store.current"
-              :render-context="store.current.render_context || {}"
+              :diagnostic="diagnostic"
+              :render-context="diagnostic.render_context || {}"
             />
           </Transition>
         </article>
@@ -108,14 +108,14 @@
           <div class="flex justify-center gap-3 flex-wrap">
             <button
               class="px-6 py-3 bg-primary dark:bg-accent text-accent dark:text-primary rounded-xl hover:bg-primary-strong dark:hover:bg-accent/90 disabled:opacity-50 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              :disabled="store.isUpdating"
+              :disabled="isResponding"
               @click="askConfirm('accept')"
-            >{{ store.isUpdating && pendingDecision === 'accept' ? chrome.sending : chrome.accept }}</button>
+            >{{ isResponding && pendingDecision === 'accept' ? chrome.sending : chrome.accept }}</button>
             <button
               class="px-6 py-3 border border-danger-strong/30 text-danger-strong rounded-xl hover:bg-danger-soft disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-              :disabled="store.isUpdating"
+              :disabled="isResponding"
               @click="askConfirm('reject')"
-            >{{ store.isUpdating && pendingDecision === 'reject' ? chrome.sending : chrome.reject }}</button>
+            >{{ isResponding && pendingDecision === 'reject' ? chrome.sending : chrome.reject }}</button>
           </div>
           <p v-if="responseMsg" class="mt-4 text-sm text-danger-strong">{{ responseMsg }}</p>
         </footer>
@@ -123,7 +123,7 @@
         <!-- Respond confirmation -->
         <Teleport to="body">
           <div
-            v-if="pendingDecision && !store.isUpdating"
+            v-if="pendingDecision && !isResponding"
             class="fixed inset-0 z-[9995] flex items-center justify-center p-4"
             :class="{ dark: isDark }"
             role="dialog"
@@ -153,26 +153,26 @@
         </Teleport>
 
         <footer
-          v-if="store.current.status === DIAGNOSTIC_STATUS.ACCEPTED"
+          v-if="diagnostic.status === DIAGNOSTIC_STATUS.ACCEPTED"
           class="diagnostic-card mt-8 bg-primary/5 dark:bg-primary-soft border border-input-border dark:border-input-border rounded-3xl p-6 text-center text-text-brand dark:text-text-brand"
         >
           ¡Gracias! Confirmamos tu aceptación. Te contactaremos para coordinar el inicio.
         </footer>
 
         <footer
-          v-else-if="store.current.status === DIAGNOSTIC_STATUS.REJECTED"
+          v-else-if="diagnostic.status === DIAGNOSTIC_STATUS.REJECTED"
           class="diagnostic-card mt-8 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-400/20 rounded-3xl p-6 text-center text-rose-800 dark:text-rose-200"
         >
           Recibimos tu respuesta. Si cambias de opinión, contáctanos cuando quieras.
         </footer>
 
         <ShareDiagnosticButton
-          v-if="store.current?.uuid"
-          :diagnostic-uuid="store.current.uuid"
-          :language="store.current.language || 'es'"
+          v-if="diagnostic?.uuid"
+          :diagnostic-uuid="diagnostic.uuid"
+          :language="diagnostic.language || 'es'"
         />
 
-        <DownloadDiagnosticPdfButton v-if="store.current?.uuid" />
+        <DownloadDiagnosticPdfButton v-if="diagnostic?.uuid" :diagnostic="diagnostic" />
 
         <BaseButton
           unstyled
@@ -198,7 +198,7 @@
 
         <DiagnosticOnboarding
           ref="onboardingRef"
-          :language="store.current?.language || 'es'"
+          :language="diagnostic?.language || 'es'"
         />
 
         <BaseButton
@@ -271,7 +271,10 @@ import ShareDiagnosticButton from '~/components/WebAppDiagnostic/public/ShareDia
 import DownloadDiagnosticPdfButton from '~/components/WebAppDiagnostic/public/DownloadDiagnosticPdfButton.vue';
 import DiagnosticOnboarding from '~/components/WebAppDiagnostic/public/DiagnosticOnboarding.vue';
 
-definePageMeta({ layout: false });
+definePageMeta({
+  layout: false,
+  key: route => route.path + (route.query.preview === '1' ? '?preview=1' : ''),
+});
 
 // Inline early script: applies the `dark` class to the diagnostic wrapper
 // before Vue hydration to prevent a flash of light theme for users who
@@ -335,23 +338,31 @@ const CHROME_TEXTS = {
 };
 
 const route = useRoute();
+const reference = route.params.uuid;
+// Each public link owns its result and session until that page closes.
+const opening = new AbortController();
+const requestOptions = { signal: opening.signal };
 const store = useDiagnosticsStore();
+const diagnostic = ref(null);
+const loading = ref(true);
+const loadError = ref(null);
+const isResponding = ref(false);
 const activeIndex = ref(0);
 const responseMsg = ref('');
 const coverDismissed = ref(false);
 const pendingDecision = ref(null);
 const navDirection = ref('forward');
 
-const chrome = computed(() => CHROME_TEXTS[store.current?.language === 'en' ? 'en' : 'es']);
+const chrome = computed(() => CHROME_TEXTS[diagnostic.value?.language === 'en' ? 'en' : 'es']);
 
 const showCover = computed(() =>
   !coverDismissed.value && sections.value.length > 0,
 );
 
 const coverDate = computed(() => {
-  const iso = store.current?.final_sent_at || store.current?.initial_sent_at || store.current?.created_at;
+  const iso = diagnostic.value?.final_sent_at || diagnostic.value?.initial_sent_at || diagnostic.value?.created_at;
   if (!iso) return '';
-  const locale = store.current?.language === 'en' ? 'en-US' : 'es-CO';
+  const locale = diagnostic.value?.language === 'en' ? 'en-US' : 'es-CO';
   return new Date(iso).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
 });
 
@@ -359,18 +370,28 @@ function startJourney() {
   coverDismissed.value = true;
   sectionEnteredAt.value = Date.now();
   markSectionVisited(sections.value[activeIndex.value]?.id);
-  if (!isPreview.value) nextTick(() => onboardingRef.value?.start());
+  if (!isPreview) nextTick(() => onboardingRef.value?.start());
 }
 
 async function reloadPublic() {
-  const result = await store.fetchPublic(route.params.uuid);
-  if (!result.success) return;
+  loading.value = true;
+  loadError.value = null;
+  const result = await store.fetchPublic(reference, requestOptions);
+  if (opening.signal.aborted) return;
 
+  loading.value = false;
+  if (!result.success) {
+    diagnostic.value = null;
+    loadError.value = result.error;
+    return;
+  }
+
+  diagnostic.value = result.data;
   sectionEnteredAt.value = Date.now();
   markSectionVisited(sections.value[activeIndex.value]?.id);
-  if (!isPreview.value && !hasTrackedView) {
+  if (!isPreview && !hasTrackedView && result.data.uuid) {
     hasTrackedView = true;
-    void store.trackView(route.params.uuid, sessionId.value);
+    void store.trackView(result.data.uuid, sessionId.value);
   }
 }
 
@@ -381,15 +402,15 @@ const visitedIds = ref(new Set());
 const onboardingRef = ref(null);
 
 const restartTutorialLabel = computed(() => (
-  (store.current?.language || 'es') === 'en' ? 'Restart guide' : 'Reiniciar guía'
+  (diagnostic.value?.language || 'es') === 'en' ? 'Restart guide' : 'Reiniciar guía'
 ));
 
 // Skip all tracking pings when an admin previews with ?preview=1.
-const isPreview = computed(() => route.query?.preview === '1');
+const isPreview = route.query?.preview === '1';
 
 const { isDark, toggle: toggleDarkMode, hydrate: hydrateTheme } = useDiagnosticDarkMode();
 
-const sections = computed(() => store.current?.sections || []);
+const sections = computed(() => diagnostic.value?.sections || []);
 const activeSection = computed(() => sections.value[activeIndex.value] || null);
 const activeContent = computed(() => ({
   ...resolveEditorialContent(activeSection.value?.content_json, activeSection.value?.text_formats, '/content_json'),
@@ -397,8 +418,8 @@ const activeContent = computed(() => ({
 }));
 
 const canRespond = computed(() => (
-  store.current?.status === DIAGNOSTIC_STATUS.SENT
-  && !!store.current?.final_sent_at
+  diagnostic.value?.status === DIAGNOSTIC_STATUS.SENT
+  && !!diagnostic.value?.final_sent_at
 ));
 
 // The accept/reject moment belongs to the end of the story: show it once the
@@ -430,7 +451,7 @@ const DEFAULT_EMPTY_STATE = {
 };
 
 const emptyStateCopy = computed(
-  () => EMPTY_STATE_COPY[store.current?.status] || DEFAULT_EMPTY_STATE,
+  () => EMPTY_STATE_COPY[diagnostic.value?.status] || DEFAULT_EMPTY_STATE,
 );
 
 function componentFor(type) {
@@ -453,28 +474,38 @@ function selectSection(idx) {
 }
 
 function flushSectionTracking({ beacon = false } = {}) {
-  if (isPreview.value || showCover.value) return;
-  if (!sessionId.value || !activeSection.value) return;
-  const elapsed = (Date.now() - sectionEnteredAt.value) / 1000;
+  const uuid = diagnostic.value?.uuid;
+  const enteredAt = sectionEnteredAt.value;
+  if (isPreview || showCover.value || !uuid || !activeSection.value || !enteredAt) return;
+  const elapsed = (Date.now() - enteredAt) / 1000;
   if (elapsed < 1) return;
   const payload = {
     session_id: sessionId.value,
     section_type: activeSection.value.section_type,
     section_title: activeSection.value.title || '',
     time_spent_seconds: Math.round(elapsed * 10) / 10,
-    entered_at: new Date(sectionEnteredAt.value).toISOString(),
+    entered_at: new Date(enteredAt).toISOString(),
   };
   if (beacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     try {
       const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-      navigator.sendBeacon(
-        `/api/diagnostics/public/${route.params.uuid}/track-section/`,
+      const queued = navigator.sendBeacon(
+        `/api/diagnostics/public/${uuid}/track-section/`,
         blob,
       );
-      return;
+      if (queued) return;
     } catch (_) { /* fall through to fetch */ }
   }
-  store.trackSectionView(route.params.uuid, payload);
+  void store.trackSectionView(uuid, payload);
+}
+
+function stopSectionTracking() {
+  flushSectionTracking({ beacon: true });
+  sectionEnteredAt.value = 0;
+}
+
+function resumeSectionTracking(event) {
+  if (event.persisted && diagnostic.value) sectionEnteredAt.value = Date.now();
 }
 
 function askConfirm(decision) {
@@ -484,11 +515,20 @@ function askConfirm(decision) {
 
 async function confirmRespond() {
   const decision = pendingDecision.value;
-  if (!decision) return;
+  const uuid = diagnostic.value?.uuid;
+  if (!decision || !uuid || isResponding.value) return;
+
   responseMsg.value = '';
-  const r = await store.respondPublic(route.params.uuid, decision);
+  isResponding.value = true;
+  const result = await store.respondPublic(uuid, decision, requestOptions);
+  if (opening.signal.aborted) return;
+
+  isResponding.value = false;
   pendingDecision.value = null;
-  if (!r.success) {
+  if (result.success) {
+    diagnostic.value = result.data;
+  } else {
+    loadError.value = result.message;
     responseMsg.value = chrome.value.respondError;
   }
 }
@@ -503,10 +543,17 @@ function generateSessionId() {
 onMounted(async () => {
   hydrateTheme();
   sessionId.value = generateSessionId();
+  window.addEventListener('pagehide', stopSectionTracking);
+  window.addEventListener('pageshow', resumeSectionTracking);
   await reloadPublic();
 });
 
-onBeforeUnmount(() => flushSectionTracking({ beacon: true }));
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', stopSectionTracking);
+  window.removeEventListener('pageshow', resumeSectionTracking);
+  stopSectionTracking();
+  opening.abort();
+});
 </script>
 
 <style scoped>

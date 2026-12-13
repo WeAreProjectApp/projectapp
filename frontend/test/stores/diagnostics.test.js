@@ -282,20 +282,22 @@ describe('useDiagnosticsStore', () => {
 
   // ── fetchPublic / trackView / trackSectionView ──────────────────────────
 
-  it('fetchPublic sets current from the public endpoint', async () => {
+  it('fetchPublic returns the public result without changing the admin selection', async () => {
     const d = mockDiagnostic({ status: 'sent' })
+    store.current = mockDiagnostic({ id: 2 })
     get_request.mockResolvedValueOnce({ data: d })
-    const result = await store.fetchPublic('aaaa-bbbb')
-    expect(get_request).toHaveBeenCalledWith('diagnostics/public/by-slug/aaaa-bbbb/')
-    expect(store.current).toEqual(d)
-    expect(result.success).toBe(true)
+    const options = { signal: new AbortController().signal }
+    const result = await store.fetchPublic('aaaa-bbbb', options)
+    expect(get_request).toHaveBeenCalledWith('diagnostics/public/by-slug/aaaa-bbbb/', options)
+    expect(store.current.id).toBe(2)
+    expect(result).toEqual({ success: true, data: d })
   })
 
-  it('fetchPublic sets error to not_found on 404', async () => {
+  it('fetchPublic returns not_found on 404', async () => {
     get_request.mockRejectedValueOnce({ response: { status: 404, data: {} } })
     const result = await store.fetchPublic('missing-uuid')
-    expect(result.success).toBe(false)
-    expect(store.error).toBe('not_found')
+    expect(result).toEqual({ success: false, error: 'not_found' })
+    expect(store.error).toBeNull()
   })
 
   it('trackView POSTs to the track endpoint with session id', async () => {
@@ -332,16 +334,17 @@ describe('useDiagnosticsStore', () => {
     )
   })
 
-  it('respondPublic POSTs decision and updates current on success', async () => {
+  it('respondPublic POSTs the decision and returns the updated public record', async () => {
     const updated = mockDiagnostic({ status: 'accepted' })
     create_request.mockResolvedValueOnce({ data: updated })
     const result = await store.respondPublic('aaaa-bbbb', 'accept')
     expect(create_request).toHaveBeenCalledWith(
       'diagnostics/public/aaaa-bbbb/respond/',
       { decision: 'accept' },
+      {},
     )
-    expect(store.current).toEqual(updated)
-    expect(result.success).toBe(true)
+    expect(store.current).toBeNull()
+    expect(result).toEqual({ success: true, data: updated })
   })
 
   // ── Attachments ──────────────────────────────────────────────────────────
@@ -472,11 +475,12 @@ describe('useDiagnosticsStore', () => {
     expect(store.error).toBeNull()
   })
 
-  it('respondPublic sets error on failure', async () => {
+  it('respondPublic returns its error without changing admin state', async () => {
     create_request.mockRejectedValueOnce({ response: { data: { error: 'invalid_transition' } } })
     const result = await store.respondPublic('uuid', 'accept')
     expect(result.success).toBe(false)
-    expect(store.error).toBe('invalid_transition')
+    expect(result.error).toBe('invalid_transition')
+    expect(store.error).toBeNull()
   })
 
   // ── Diagnostic defaults ────────────────────────────────────────────────

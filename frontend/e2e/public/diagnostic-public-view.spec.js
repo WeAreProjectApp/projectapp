@@ -10,6 +10,7 @@
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
+import { waitForNuxtApp } from '../helpers/navigation.js';
 import { DIAGNOSTIC_PUBLIC_VIEW, DIAGNOSTIC_PUBLIC_RESPOND } from '../helpers/flow-tags.js';
 
 /** Dismiss the cover screen introduced by the public redesign. */
@@ -85,9 +86,10 @@ function buildPublicDiagnostic({ phase = 'initial', ...overrides } = {}) {
   };
 }
 
-async function mockPublicApi(page, diagnostic, { onRespond } = {}) {
+async function mockPublicApi(page, diagnostic, { onRespond, slug } = {}) {
+  const readPath = slug ? `by-slug/${slug}` : diagnostic.uuid;
   await mockApi(page, async ({ apiPath, method }) => {
-    if (apiPath === `diagnostics/public/${TEST_UUID}/`) {
+    if (apiPath === `diagnostics/public/${readPath}/`) {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(diagnostic) };
     }
     if (apiPath === `diagnostics/public/${TEST_UUID}/track/`) {
@@ -106,6 +108,25 @@ async function mockPublicApi(page, diagnostic, { onRespond } = {}) {
     }
     return null;
   });
+}
+
+function captureTracking(page) {
+  const events = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    const target = path.match(/^\/api\/diagnostics\/public\/([^/]+)\/(track|track-section)\/$/);
+    if (request.method() === 'POST' && target) {
+      events.push({ uuid: target[1], action: target[2], payload: request.postDataJSON() });
+    }
+  });
+  return events;
+}
+
+async function openWithinApp(page, path) {
+  await page.evaluate(target => {
+    const router = document.getElementById('__nuxt').__vue_app__.config.globalProperties.$router;
+    return router.push(target);
+  }, path);
 }
 
 test.describe('Diagnostic Public View — JSON sections', () => {
@@ -196,13 +217,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     // A hidden diagnostic must never start either tracking request.
     tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:failure'],
   }, async ({ page }) => {
-    const tracking = [];
-    page.on('request', (request) => {
-      const path = new URL(request.url()).pathname;
-      if (request.method() === 'POST' && path.includes('/api/diagnostics/public/') && /\/track(?:-section)?\/$/.test(path)) {
-        tracking.push(path);
-      }
-    });
+    const tracking = captureTracking(page);
     await mockApi(page, async ({ apiPath }) => {
       if (apiPath === `diagnostics/public/${TEST_UUID}/`) {
         return { status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found.' }) };
@@ -221,18 +236,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
   });
 
   test('a failed accept/reject response never falsely shows the accepted state', {
-    // Bug this catches: a respond failure that still flips the page to the
-    // acceptance-confirmed footer, when the backend never recorded the
-    // decision. VERIFIED against the live app (not the brief's assumed
-    // shape): respondPublic's catch branch writes the failure message into
-    // the SAME shared `error` state (frontend/stores/diagnostics.js:499-500)
-    // that fetchPublic uses for "failed to load" — so the page's top-level
-    // `v-else-if="store.error"` branch (frontend/pages/diagnostic/[uuid]/
-    // index.vue:27-39) swaps the WHOLE page to the generic retry screen
-    // instead of the scoped in-footer message the respond flow renders at
-    // index.vue:120. Real product bug, reported in brief_corrections — this
-    // test pins the guarantee that matters most regardless: the client is
-    // never shown a false "accepted" confirmation.
+    // A rejected write must never display the accepted state.
     tag: [...DIAGNOSTIC_PUBLIC_RESPOND, '@role:guest', '@outcome:failure'],
   }, async ({ page }) => {
     const diagnostic = buildPublicDiagnostic({ phase: 'final' });
@@ -269,17 +273,7 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     await page.getByTestId('diagnostic-respond-confirm').click();
 
     await expect(() => expect(respondCalled).toBe(true)).toPass({ timeout: 5000 });
-    // The failed decision must surface as SOME visible error state — never as
-    // a silent success — regardless of which branch renders it. Today the
-    // shared store.error (diagnostics.js:499-500) swaps the whole page to the
-    // generic `diagnostic-public-error` retry card (chrome.loadErrorTitle,
-    // "No pudimos cargar tu diagnóstico."); once that bug is fixed, the
-    // failure should instead surface as the footer's scoped message
-    // (chrome.respondError, "No pudimos registrar tu respuesta...",
-    // index.vue:120). Assert branch-agnostically so this test keeps passing
-    // after the fix, and only fails if BOTH surfaces go silent. .first()
-    // collapses the buggy branch's double match (the testid container AND
-    // its own text node both satisfy the `.or()`) to a single element.
+    // The failure can appear at page level or beside the response controls.
     await expect(
       page.getByTestId('diagnostic-public-error')
         .or(page.getByText(/No pudimos (cargar tu diagnóstico|registrar tu respuesta)/i))
@@ -289,14 +283,15 @@ test.describe('Diagnostic Public View — JSON sections', () => {
     await expect(page.getByText(/Confirmamos tu aceptación/i)).toHaveCount(0);
   });
 
-  test('clicking "Aceptar propuesta" POSTs accept decision and shows acceptance footer', {
+  test('accepting from a slug posts the decision to the resolved UUID', {
     tag: [...DIAGNOSTIC_PUBLIC_RESPOND, '@role:guest'],
   }, async ({ page }) => {
     const diagnostic = buildPublicDiagnostic({ phase: 'final' });
+    const slug = 'cipres-ficticio';
     let respondCalled = false;
-    await mockPublicApi(page, diagnostic, { onRespond: () => { respondCalled = true; } });
+    await mockPublicApi(page, diagnostic, { slug, onRespond: () => { respondCalled = true; } });
 
-    await page.goto(`/diagnostic/${TEST_UUID}/`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/diagnostic/${slug}/`, { waitUntil: 'domcontentloaded' });
     await enterDiagnostic(page);
 
     // The CTA appears at the end of the story: walk to the last section.
@@ -311,6 +306,150 @@ test.describe('Diagnostic Public View — JSON sections', () => {
 
     await expect(() => expect(respondCalled).toBe(true)).toPass({ timeout: 5000 });
     await expect(page.getByText(/Confirmamos tu aceptación/i)).toContainText(/Confirmamos tu aceptación/i, { timeout: 5000 });
+  });
+
+
+  test('retrying the slug counts one visit after the successful GET', {
+    tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:success'],
+  }, async ({ page }) => {
+    const slug = 'pino-ficticio';
+    const slugPath = `diagnostics/public/by-slug/${slug}/`;
+    const tracking = captureTracking(page);
+    let reads = 0;
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath !== slugPath) return null;
+      reads += 1;
+      if (reads === 1) return { status: 503, json: { detail: 'Reintento de QA' } };
+      await ready;
+      return { status: 200, json: buildPublicDiagnostic() };
+    });
+
+    try {
+      await page.goto(`/diagnostic/${slug}/`, { waitUntil: 'domcontentloaded' });
+      const retry = page.getByRole('button', { name: 'Reintentar' });
+      await expect(retry).toBeVisible();
+      expect(tracking).toEqual([]);
+
+      const requested = page.waitForRequest(request => request.url().endsWith('/api/' + slugPath));
+      await retry.click();
+      await requested;
+      expect(tracking).toEqual([]);
+      release();
+
+      await expect(page.getByTestId('diagnostic-cover')).toBeVisible();
+      await expect.poll(() => tracking.map(({ uuid, action }) => [uuid, action])).toEqual([[TEST_UUID, 'track']]);
+      const now = new Date();
+      await page.clock.setFixedTime(now);
+      await enterDiagnostic(page);
+      await page.clock.setFixedTime(new Date(now.getTime() + 1500));
+      await page.getByRole('button', { name: /siguiente/i }).click();
+      await expect.poll(() => tracking.map(({ uuid, action }) => [uuid, action])).toEqual([
+        [TEST_UUID, 'track'], [TEST_UUID, 'track-section'],
+      ]);
+      expect(tracking[1].payload.session_id).toBe(tracking[0].payload.session_id);
+    } finally {
+      release();
+    }
+  });
+
+  test('a superseded public link cannot change the next visit or the prior beacon', {
+    tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:success'],
+  }, async ({ page }) => {
+    const previous = 'pino-ficticio';
+    const delayed = 'temporal-ficticio';
+    const nextUuid = 'dd222222-2222-2222-2222-222222222222';
+    const delayedUuid = 'dd333333-3333-3333-3333-333333333333';
+    const tracking = captureTracking(page);
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === `diagnostics/public/by-slug/${previous}/`) {
+        return { status: 200, json: buildPublicDiagnostic() };
+      }
+      if (apiPath === `diagnostics/public/by-slug/${delayed}/`) {
+        await ready;
+        return { status: 200, json: buildPublicDiagnostic({ uuid: delayedUuid, title: 'Diagnóstico temporal' }) };
+      }
+      if (apiPath === `diagnostics/public/${nextUuid}/`) {
+        return { status: 200, json: buildPublicDiagnostic({ uuid: nextUuid, title: 'Diagnóstico siguiente' }) };
+      }
+      return null;
+    });
+
+    try {
+      await page.goto(`/diagnostic/${previous}/`, { waitUntil: 'domcontentloaded' });
+      await waitForNuxtApp(page);
+      await expect.poll(() => tracking.filter(event => event.action === 'track').length).toBe(1);
+      const now = new Date();
+      await page.clock.setFixedTime(now);
+      await enterDiagnostic(page);
+      await page.clock.setFixedTime(new Date(now.getTime() + 1500));
+
+      const delayedRequest = page.waitForRequest(request => request.url().endsWith(`/by-slug/${delayed}/`));
+      await openWithinApp(page, `/diagnostic/${delayed}/`);
+      await delayedRequest;
+      await openWithinApp(page, `/diagnostic/${nextUuid}/`);
+      await expect(page.getByRole('heading', { name: 'Diagnóstico siguiente' })).toBeVisible();
+      release();
+
+      await expect.poll(() => tracking.map(({ uuid, action }) => [uuid, action])).toEqual([
+        [TEST_UUID, 'track'], [TEST_UUID, 'track-section'], [nextUuid, 'track'],
+      ]);
+      expect(tracking[1].payload.session_id).toBe(tracking[0].payload.session_id);
+      expect(tracking[2].payload.session_id).not.toBe(tracking[0].payload.session_id);
+    } finally {
+      release();
+    }
+  });
+
+  test('leaving the document sends one final section visit for the resolved UUID', {
+    tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:success'],
+  }, async ({ page }) => {
+    const slug = 'pino-ficticio';
+    const tracking = captureTracking(page);
+    await mockPublicApi(page, buildPublicDiagnostic(), { slug });
+    await page.route('**/pa380-leave-document', route => route.fulfill({
+      contentType: 'text/html', body: '<h1>Destino de prueba</h1>',
+    }));
+
+    await page.goto(`/diagnostic/${slug}/`, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => tracking.filter(event => event.action === 'track').length).toBe(1);
+    const now = new Date();
+    await page.clock.setFixedTime(now);
+    await enterDiagnostic(page);
+    await page.clock.setFixedTime(new Date(now.getTime() + 1500));
+    await page.goto('/pa380-leave-document');
+
+    await expect(page.getByRole('heading', { name: 'Destino de prueba' })).toBeVisible();
+    await expect.poll(() => tracking.map(({ uuid, action }) => [uuid, action])).toEqual([
+      [TEST_UUID, 'track'], [TEST_UUID, 'track-section'],
+    ]);
+    expect(tracking[1].payload.session_id).toBe(tracking[0].payload.session_id);
+    expect(tracking[1].payload.section_type).toBe('purpose');
+  });
+
+  test('panel preview omits visit and section tracking', {
+    tag: [...DIAGNOSTIC_PUBLIC_VIEW, '@role:guest', '@outcome:display'],
+  }, async ({ page }) => {
+    const tracking = captureTracking(page);
+    await mockPublicApi(page, buildPublicDiagnostic());
+    await page.route('**/pa380-leave-document', route => route.fulfill({
+      contentType: 'text/html', body: '<h1>Destino de prueba</h1>',
+    }));
+    await page.goto(`/diagnostic/${TEST_UUID}/?preview=1`, { waitUntil: 'domcontentloaded' });
+    const now = new Date();
+    await page.clock.setFixedTime(now);
+    await page.getByTestId('diagnostic-start-journey').click();
+    await page.clock.setFixedTime(new Date(now.getTime() + 1500));
+    await page.getByRole('button', { name: /siguiente/i }).click();
+
+    await expect(page.getByText('Sección 2 de', { exact: false })).toBeVisible();
+    await page.clock.setFixedTime(new Date(now.getTime() + 3000));
+    await page.goto('/pa380-leave-document');
+    await expect(page.getByRole('heading', { name: 'Destino de prueba' })).toBeVisible();
+    expect(tracking).toEqual([]);
   });
 
   test('clicking next advances the active section', {

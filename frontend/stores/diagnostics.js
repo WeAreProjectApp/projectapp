@@ -441,24 +441,20 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
     /**
      * fetchPublic: Retrieve a diagnostic by UUID or slug for client viewing.
      * Detects the identifier format and routes to the correct endpoint.
-     * Keeps the 'not_found' sentinel consumed by the public page.
+     * The caller owns the loaded result for its public navigation.
      */
-    async fetchPublic(identifier) {
-      this.isLoading = true;
-      this.error = null;
+    async fetchPublic(identifier, config = {}) {
       const path = isUuid(identifier)
         ? `diagnostics/public/${identifier}/`
         : `diagnostics/public/by-slug/${identifier}/`;
       try {
-        const response = await get_request(path);
-        this.current = response.data;
+        const response = await get_request(path, config);
         return { success: true, data: response.data };
       } catch (error) {
-        this.error =
-          error?.response?.status === 404 ? 'not_found' : 'fetch_failed';
-        return { success: false, error: this.error };
-      } finally {
-        this.isLoading = false;
+        return {
+          success: false,
+          error: error?.response?.status === 404 ? 'not_found' : 'fetch_failed',
+        };
       }
     },
 
@@ -486,21 +482,16 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
       }
     },
 
-    async respondPublic(uuid, decision) {
-      this.isUpdating = true;
+    async respondPublic(uuid, decision, config = {}) {
       try {
         const response = await create_request(
           `diagnostics/public/${uuid}/respond/`,
-          { decision }
+          { decision },
+          config,
         );
-        this.current = response.data;
         return { success: true, data: response.data };
       } catch (error) {
-        const failure = this._fail(error, 'No se pudo registrar tu respuesta.');
-        this.error = failure.message;
-        return failure;
-      } finally {
-        this.isUpdating = false;
+        return this._fail(error, 'No se pudo registrar tu respuesta.');
       }
     },
 
