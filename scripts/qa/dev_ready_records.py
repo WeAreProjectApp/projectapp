@@ -147,8 +147,7 @@ def dispatch_identity(packet):
     reference(packet.get("case_id"), "caso")
     if not SHA.fullmatch(str(packet.get("sha", ""))) or not is_text(packet.get("source")):
         raise QaError("El reparto necesita SHA completo y fuente efectiva.")
-    if utc_ns(packet.get("assigned_at_utc")) > time.time_ns():
-        raise QaError("El reparto efectivo está fechado en el futuro.")
+    utc_ns(packet.get("assigned_at_utc"))
     return {key: packet[key] for key in DISPATCH_KEYS}
 
 
@@ -177,6 +176,8 @@ def validate_context(context, case):
 
 
 def validate_packet(packet):
+    if utc_ns(packet.get("assigned_at_utc")) > time.time_ns():
+        raise QaError("El reloj local sitúa el reparto efectivo en el futuro.")
     if packet.get("schema_version") != 1 or any(not is_text(packet.get(key)) for key in REQUIRED_TEXT):
         raise QaError("Faltan guion, modalidad, titular o condición de devolución del reparto.")
     reference(packet.get("slot"), "dupla o titular")
@@ -217,20 +218,33 @@ def validate_packet(packet):
         if predecessor["assignment_id"] == packet["assignment_id"]:
             raise QaError("El caso no puede depender de su propio reparto.")
         returned_at = predecessor.get("returned_at_utc")
-        if returned_at is not None and utc_ns(returned_at) > utc_ns(packet["assigned_at_utc"]):
+        if returned_at is None:
+            raise QaError("Falta la hora UTC acreditada de devolución del precedente.")
+        if utc_ns(returned_at) > utc_ns(packet["assigned_at_utc"]):
             raise QaError("La devolución acreditada debe preceder al reparto del sucesor.")
+
+
+def clock_sample():
+    first = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    wall = time.time_ns()
+    last = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    return {
+        "recorded_at_utc": utc_text(wall), "boottime_ns": (first + last) // 2,
+        "clock_uncertainty_ns": (last - first + 1) // 2,
+        "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+    }
 
 
 def event(directory, phase, source, *, observed_at=None, **details):
     events_file = directory / "events.json"
     with locked(directory / ".events.lock"):
         events = private_json(events_file)["events"] if events_file.exists() else []
-        timestamp = observed_at or utc_text()
+        clock = clock_sample()
+        timestamp = observed_at or clock["recorded_at_utc"]
         utc_ns(timestamp)
         row = {
             "phase": phase, "at_utc": timestamp, "source": source,
-            "recorded_at_utc": utc_text(), "boottime_ns": time.clock_gettime_ns(time.CLOCK_BOOTTIME),
-            "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(), **details,
+            **clock, **details,
         }
         write_json(events_file, {"events": [*events, row]})
         return row
@@ -249,7 +263,7 @@ def enforce_predecessor(root, packet):
             state = private_json(prior)
             if state["status"] != "returned" or state.get("return_ref") != predecessor["return_ref"]:
                 raise QaError("La devolución del precedente aún no está acreditada.")
-            if predecessor.get("returned_at_utc") != state.get("returned_at_utc"):
+            if utc_ns(predecessor["returned_at_utc"]) != utc_ns(state.get("returned_at_utc")):
                 raise QaError("La hora de devolución no coincide con el cierre del precedente.")
             if state.get("verdict_ref") != predecessor["verdict_ref"]:
                 raise QaError("El dictamen del precedente no coincide con su devolución.")
@@ -334,11 +348,36 @@ def interval(end, start):
     return f"{seconds}.{nanos:09d}"
 
 
-def target_status(elapsed):
+def source_resolution(value):
+    match = UTC.fullmatch(value)
+    return 10 ** (9 - len(match[2] or "")) - 1
+
+
+def clock_difference(first, last):
+    if (not first or not last or first.get("boot_id") != last.get("boot_id")
+            or "clock_uncertainty_ns" not in first or "clock_uncertainty_ns" not in last):
+        return None
+    utc_delta = utc_ns(last["recorded_at_utc"]) - utc_ns(first["recorded_at_utc"])
+    boot_delta = last["boottime_ns"] - first["boottime_ns"]
+    drift = utc_delta - boot_delta
+    tolerance = first["clock_uncertainty_ns"] + last["clock_uncertainty_ns"]
+    return {
+        "boot_id": last["boot_id"], "utc_delta_ns": utc_delta, "boottime_delta_ns": boot_delta,
+        "difference_ns": drift, "tolerance_ns": tolerance,
+        "uncertainty_for_threshold_ns": abs(drift) + tolerance if abs(drift) > tolerance else 0,
+    }
+
+
+def target_status(elapsed, uncertainty_ns=0):
     if elapsed == "N/D":
         return "N/D"
     whole, fraction = elapsed.split(".")
-    return "cumple" if int(whole) * SECOND + int(fraction) < SLA else "fuera_de_meta"
+    measured = int(whole) * SECOND + int(fraction)
+    if measured + uncertainty_ns < SLA:
+        return "cumple"
+    if measured - uncertainty_ns >= SLA:
+        return "fuera_de_meta"
+    return "N/D"
 
 
 def report(assignment):
@@ -356,6 +395,11 @@ def report(assignment):
     deliveries = [entry for entries in attempts.values() for entry in entries if entry["phase"] == "dev_ready"]
     first = min(deliveries, key=lambda item: utc_ns(item["at_utc"])) if deliveries else None
     elapsed = interval(first["at_utc"] if first else None, dispatch["assigned_at_utc"])
+    original = next((row for row in sequence if row["phase"] == "assignment"), None)
+    clocks = clock_difference(original, first)
+    uncertainty = (clocks or {}).get("uncertainty_for_threshold_ns", 0)
+    if first:
+        uncertainty += source_resolution(dispatch["assigned_at_utc"]) + source_resolution(first["at_utc"])
     timing = {}
     for attempt_id, rows in attempts.items():
         marks = {}
@@ -373,6 +417,7 @@ def report(assignment):
         "seconds_D_to_R": interval(dispatch["assigned_at_utc"], returned_at) if packet.get("predecessor") else "N/A",
         "seconds_D_to_L": interval(first["at_utc"] if first else None, returned_at) if packet.get("predecessor") else "N/A",
         "timing_by_attempt": timing, "preexisting_inputs": packet.get("preexisting_inputs", "N/D"),
-        "seconds_from_assignment": elapsed, "target": target_status(elapsed) if first else "inconclusa",
+        "seconds_from_assignment": elapsed, "target": target_status(elapsed, uncertainty) if first else "inconclusa",
+        "clock_comparison": clocks or "N/D", "threshold_uncertainty_ns": uncertainty,
         "dispatch_events": sequence, "attempts": attempts,
     }

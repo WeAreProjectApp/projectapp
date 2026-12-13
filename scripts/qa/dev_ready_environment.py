@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -26,11 +27,16 @@ SETTINGS = "projectapp.settings_fake_data"
 BOOT_PATH = Path("/proc/sys/kernel/random/boot_id")
 RUNTIME_FIELDS = ("origin", "api_origin", "copy_id", "sha", "boot_id", "runtime", "launch_id")
 DEV_TOOLS = ("git", "ss", "tar")
+ProcessIdentity = namedtuple("ProcessIdentity", "group session started")
 PYTHON_PACKAGES = """
 import importlib.metadata as m, json, sqlite3, sys
 packages = sorted((d.metadata['Name'].lower(), d.version) for d in m.distributions())
 print(json.dumps([sys.implementation.cache_tag, sqlite3.sqlite_version, packages]))
 """
+
+
+class BudgetExceeded(QaError):
+    """A check ran out of time before it could decide compatibility."""
 
 
 def digest_file(path):
@@ -49,7 +55,7 @@ def boot_id():
 def remaining(deadline):
     seconds = deadline - time.monotonic()
     if seconds <= 0:
-        raise QaError("Se agotó el presupuesto operativo del intento.")
+        raise BudgetExceeded("Se agotó el presupuesto operativo del intento.")
     return seconds
 
 
@@ -93,7 +99,7 @@ def command(args, *, cwd, env, deadline, label, log=None, payload=None):
         result = subprocess.run(args, cwd=cwd, env=env, timeout=remaining(deadline), check=True,
                                 input=payload, **kwargs)
     except subprocess.TimeoutExpired:
-        raise QaError(f"Se agotó el presupuesto durante {label}.") from None
+        raise BudgetExceeded(f"Se agotó el presupuesto durante {label}.") from None
     except (OSError, subprocess.CalledProcessError):
         raise QaError(f"Falló {label}. Consulta la evidencia privada de la etapa.") from None
     finally:
@@ -216,6 +222,7 @@ def check_version(path, inputs, deadline):
         raise QaError("La versión preparada cambió de dependencias.")
     if inspect_sqlite(template, clean=True) != manifest["schema"]:
         raise QaError("La versión preparada cambió de esquema.")
+    remaining(deadline)
     return manifest
 
 
@@ -260,28 +267,50 @@ def build_version(path, repo, inputs, node, deadline):
     return manifest
 
 
+def reusable_generation(versions, key, current, inputs, deadline):
+    generation = None
+    try:
+        pointer = private_json(current)
+        if pointer.get("state") == "invalidated":
+            return None
+        if pointer.get("state") != "qualified":
+            raise QaError("La selección de versión no tiene un estado cualificado.")
+        generation = pointer["artifact"]
+        if not isinstance(generation, str) or not re.fullmatch(re.escape(key) + r"-gen-[0-9a-f]{12}", generation):
+            raise QaError("La referencia preparada no pertenece a esta versión.")
+        path = private_directory(versions / generation)
+        return path, check_version(path, inputs, deadline)
+    except BudgetExceeded:
+        raise
+    except (QaError, OSError, ValueError, KeyError, sqlite3.Error) as error:
+        # Existing attempts keep using the absolute path of their generation.
+        # Invalidation affects only future lookups through the selection file.
+        event(versions, "version_invalidated", "launcher", version=key, reason=type(error).__name__)
+        write_json(current, {"state": "invalidated"})
+
+
 def prepare_version(root, repo, sha, node_arg, deadline, *, reuse):
     node, tools = toolchain(node_arg, repo, deadline)
     inputs = version_inputs(repo, sha, tools, deadline)
     key = digest_json(inputs)
     versions = root / "versions"
-    with locked(versions / (key + ".lock"), wait=False):
-        qualified = versions / key
-        if reuse and qualified.exists():
-            try:
-                manifest = check_version(private_directory(qualified), inputs, deadline)
-                return qualified, manifest, node, "reused"
-            except (QaError, OSError, ValueError, KeyError, sqlite3.Error) as error:
-                event(versions, "version_invalidated", "launcher", artifact=key, reason=type(error).__name__)
-                qualified.rename(versions / (key + "-invalid-" + secrets.token_hex(6)))
-        path = qualified if reuse else versions / (key + "-cold-" + secrets.token_hex(6))
-        private_directory(path, create=True)
+    generation = key + ("-gen-" if reuse else "-cold-") + secrets.token_hex(6)
+    lock = versions / ((key if reuse else generation) + ".lock")
+    with locked(lock, wait=False):
+        current = versions / (key + ".current.json")
+        if reuse and current.exists():
+            reusable = reusable_generation(versions, key, current, inputs, deadline)
+            if reusable:
+                return (*reusable, node, "reused")
+        path = private_directory(versions / generation, create=True)
         try:
             manifest = build_version(path, repo, inputs, node, deadline)
         except (QaError, OSError, ValueError, sqlite3.Error) as error:
             message = str(error) if isinstance(error, QaError) else type(error).__name__
             event(path, "prepare_failed", "launcher", reason=message)
             raise
+        if reuse:
+            write_json(current, {"state": "qualified", "artifact": generation})
         return path, manifest, node, "built"
 
 
@@ -324,7 +353,7 @@ def proc_stat(pid):
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", maxsplit=1)[1].split()
         if fields[0] == "Z":
             return None
-        return int(fields[2]), fields[19]
+        return ProcessIdentity(int(fields[2]), int(fields[3]), int(fields[19]))
     except (FileNotFoundError, ProcessLookupError):
         return None
 
@@ -333,10 +362,10 @@ def launch_child(args):
     # Record ownership in the same PID that will exec the server.
     record_file, working_directory, *command_args = args
     current = os.getpid()
-    group, start_time = proc_stat(current)
+    identity = proc_stat(current)
     os.chdir(working_directory)
     write_json(Path(record_file), {
-        "pid": current, "group": group, "start_time": start_time, "cwd": working_directory,
+        "pid": current, "group": identity.group, "start_time": identity.started, "cwd": working_directory,
         "boot_id": boot_id(), "started_at_utc": utc_text(),
     })
     os.execve(command_args[0], command_args, os.environ)
@@ -371,8 +400,16 @@ def spawn(attempt, component, args, cwd, env, deadline):
 def owned_process(record):
     return (
         record["group"] == record["pid"] and record["boot_id"] == boot_id()
-        and proc_stat(record["pid"]) == (record["group"], record["start_time"])
+        and proc_stat(record["pid"]) == ProcessIdentity(record["group"], record["group"], int(record["start_time"]))
     )
+
+
+def listener_rows(attempt, port, deadline):
+    rows = command(
+        ["ss", "-H", "-ltnp", f"sport = :{port}"], cwd=attempt, env=minimal_env(),
+        deadline=deadline, label="el puerto reservado de QA DEV",
+    )
+    return rows.splitlines()
 
 
 def owned_listener(attempt, component, port, deadline):
@@ -382,40 +419,99 @@ def owned_listener(attempt, component, port, deadline):
     record = private_json(path)
     if not owned_process(record):
         return False
-    rows = command(
-        ["ss", "-H", "-ltnp", f"sport = :{port}"], cwd=attempt, env=minimal_env(),
-        deadline=deadline, label=f"el puerto de {component}",
-    )
+    rows = listener_rows(attempt, port, deadline)
     if not rows:
         return False
-    for row in rows.splitlines():
+    for row in rows:
         bind = row.split()[3]
         pids = [int(value) for value in re.findall(r"pid=(\d+)", row)]
         if bind != f"127.0.0.1:{port}" or not pids or any(
-            (state := proc_stat(pid)) is None or state[0] != record["group"] for pid in pids
+            (state := proc_stat(pid)) is None or state.group != record["group"] or state.session != record["group"] for pid in pids
         ):
             raise QaError(f"El puerto de {component} no pertenece exclusivamente al intento.")
     return True
 
 
-def release_services(attempt):
-    finished = {}
-    for component in ("nuxt", "django"):
-        record_file = attempt / (component + ".process.json")
-        if not record_file.exists():
+class ReleaseBlocked(QaError):
+    def __init__(self, message, released):
+        super().__init__(message)
+        self.released = released
+
+
+def launch_group(record):
+    if record["boot_id"] != boot_id():
+        return {}
+    group = record["group"]
+    members = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdecimal():
             continue
-        record = private_json(record_file)
-        if owned_process(record):
-            try:
-                os.killpg(record["group"], signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            deadline = time.monotonic() + 4
-            while owned_process(record) and time.monotonic() < deadline:
-                time.sleep(0.05)
-            if owned_process(record):
-                raise QaError(f"{component} sigue activo después del cierre controlado. Revisa su proceso propio.")
-        finished[component] = "stopped"
+        pid = int(entry.name)
+        identity = proc_stat(pid)
+        if identity is None or identity.group != group:
+            continue
+        try:
+            owner = entry.stat().st_uid
+            workdir = Path(os.readlink(entry / "cwd"))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except PermissionError:
+            raise QaError("No se pudo verificar un integrante del grupo del servicio.") from None
+        if (identity.session != group or identity.started < int(record["start_time"]) or owner != os.getuid()
+                or not workdir.is_relative_to(Path(record["cwd"]))):
+            raise QaError("El grupo contiene un proceso que no se puede atribuir al intento.")
+        members[pid] = identity
+    return members
+
+
+def stop_owned_members(members):
+    for pid, identity in members.items():
+        try:
+            fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            continue
+        try:
+            if proc_stat(pid) == identity:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        finally:
+            os.close(fd)
+
+
+def release_services(attempt):
+    runtime_file = attempt / "runtime.json"
+    runtime = private_json(runtime_file) if runtime_file.exists() else {}
+    finished, blocked = {}, []
+    for component, origin_key in (("nuxt", "origin"), ("django", "api_origin")):
+        record_file = attempt / (component + ".process.json")
+        record = private_json(record_file) if record_file.exists() else None
+        origin = urlsplit(runtime.get(origin_key, ""))
+        if not origin.port and not record:
+            continue
+        try:
+            if origin.hostname != "127.0.0.1" or not origin.port:
+                raise QaError("No se puede acreditar el puerto reservado en el entorno local.")
+            deadline = time.monotonic() + 5
+            notified = set()
+            while True:
+                members = launch_group(record) if record else {}
+                listeners = listener_rows(attempt, origin.port, deadline + 2)
+                if not members and not listeners:
+                    finished[component] = {"group_empty": True, "port": origin.port, "port_free": True}
+                    break
+                if not members:
+                    raise QaError("El puerto tiene un listener ajeno o de procedencia pendiente.")
+                if time.monotonic() >= deadline:
+                    raise QaError("El grupo sigue activo después del cierre controlado.")
+                newly_seen = {pid: identity for pid, identity in members.items() if (pid, identity) not in notified}
+                stop_owned_members(newly_seen)
+                notified.update(newly_seen.items())
+                time.sleep(0.1)
+        except (QaError, OSError) as error:
+            blocked.append(f"{component} · {error if isinstance(error, QaError) else type(error).__name__}")
+    if blocked:
+        raise ReleaseBlocked(" / ".join(blocked), finished)
     return finished
 
 

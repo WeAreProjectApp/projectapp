@@ -72,7 +72,7 @@ def close_after_failure(root, assignment, attempt, error):
     try:
         released = release_services(attempt)
     except QaError as rejected:
-        event(attempt, "release_pending", "launcher", reason=str(rejected))
+        event(attempt, "release_pending", "launcher", reason=str(rejected), released=getattr(rejected, "released", {}))
         update_state(root, assignment, attempt.name, "interrupted")
         return
     event(attempt, "interruption", "launcher", released=released)
@@ -247,7 +247,8 @@ def return_assignment(root, args):
         try:
             services = release_services(attempt)
         except QaError as error:
-            event(attempt, "release_pending", "launcher", reason=str(error))
+            event(attempt, "release_pending", "launcher", reason=str(error), released=getattr(error, "released", {}))
+            update_state(root, assignment, attempt.name, "interrupted")
             raise
         at = utc_text()
         action = "recovery_checkpoint" if args.for_retry else "return"

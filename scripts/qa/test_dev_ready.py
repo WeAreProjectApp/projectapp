@@ -2,17 +2,23 @@
 
 import copy
 import importlib.util
+import os
+import signal
+import socket
+import subprocess
 import sqlite3
 import sys
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from dev_ready_environment import inspect_sqlite, ports_for_launch, prepare_version, restore_sqlite
+from dev_ready_environment import (
+    BudgetExceeded, boot_id, inspect_sqlite, ports_for_launch, prepare_version, proc_stat, release_services, restore_sqlite,
+)
 from dev_ready_records import (
-    QaError, event, interval, private_json, register_attempt, report, state_root,
+    QaError, clock_difference, event, interval, private_json, register_attempt, report, state_root,
     target_status, update_state, write_json,
 )
 
@@ -22,6 +28,15 @@ launcher = importlib.util.module_from_spec(LAUNCHER_SPEC)
 LAUNCHER_SPEC.loader.exec_module(launcher)
 BASE_SHA = "a" * 40
 R = "2026-01-01T00:00:00.000000001Z"
+
+
+@contextmanager
+def closing_pidfd(pid):
+    fd = os.pidfd_open(pid)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 def dispatch(assignment_id="assignment-one", case_id="qa-382-t01"):
@@ -76,9 +91,9 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(QaError, "indicar la causa"):
             register_attempt(self.root, self.packet, "try-two")
         _, second, _ = register_attempt(self.root, self.packet, "try-two", "try-one", "django-recovered")
-        event(second, "dev_ready", "wsl", observed_at="2026-01-01T00:05:00.000000001Z")
+        event(second, "dev_ready", "wsl", observed_at="2026-01-01T00:05:04.000000001Z")
         result = report(assignment)
-        self.assertEqual(result["seconds_from_assignment"], "300.000000000")
+        self.assertEqual(result["seconds_from_assignment"], "304.000000000")
         self.assertEqual(result["target"], "fuera_de_meta")
         self.assertEqual(set(result["attempts"]), {"try-one", "try-two"})
 
@@ -98,6 +113,36 @@ class DispatchTests(unittest.TestCase):
                      return_ref="return-one", verdict_ref="verdict-one", returned_at_utc=earlier)
         successor, _, _ = register_attempt(self.root, next_packet, "next-try")
         self.assertEqual(report(successor)["assigned_at_utc"], R)
+
+    def test_keeps_dispatch_when_local_clock_precedes_its_timestamp(self):
+        self.packet["assigned_at_utc"] = "2099-01-01T00:00:00.000000000Z"
+        with self.assertRaisesRegex(QaError, "reparto efectivo en el futuro"):
+            register_attempt(self.root, self.packet, "try-one")
+        directory = self.root / "assignments" / self.packet["assignment_id"]
+        self.assertEqual(report(directory)["assigned_at_utc"], self.packet["assigned_at_utc"])
+
+    def test_requires_a_sourced_external_return_time(self):
+        self.packet["predecessor"] = {
+            "assignment_id": "external", "return_ref": "external-return", "verdict_ref": "external-verdict",
+        }
+        with self.assertRaisesRegex(QaError, "hora UTC acreditada"):
+            register_attempt(self.root, self.packet, "try-one")
+        self.packet["predecessor"]["returned_at_utc"] = "2025-12-31T23:55:00Z"
+        assignment, _, _ = register_attempt(self.root, self.packet, "try-one")
+        self.assertEqual(report(assignment)["assigned_at_utc"], R)
+
+    def test_reports_an_uncertain_threshold_when_same_boot_clocks_disagree(self):
+        initial = {
+            "boot_id": "wsl-boot", "recorded_at_utc": "2026-01-01T00:00:00.000000000Z",
+            "boottime_ns": 1_000_000_000, "clock_uncertainty_ns": 15,
+        }
+        final = {
+            **initial, "recorded_at_utc": "2026-01-01T00:04:59.950000000Z",
+            "boottime_ns": 301_120_000_000,
+        }
+        clocks = clock_difference(initial, final)
+        self.assertEqual(clocks["difference_ns"], -170_000_000)
+        self.assertEqual(target_status("299.950000000", clocks["uncertainty_for_threshold_ns"]), "N/D")
 
     def test_does_not_claim_ready_until_all_contexts_are_present(self):
         packet = copy.deepcopy(self.packet)
@@ -140,6 +185,43 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(QaError, "ocupado"):
             ports_for_launch(41317, 41317)
 
+    def test_preserves_a_port_owned_by_another_process_group(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            write_json(self.root / "runtime.json", {"origin": f"http://127.0.0.1:{port}"})
+            with self.assertRaisesRegex(QaError, "listener ajeno"):
+                release_services(self.root)
+            self.assertEqual(listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN), 1)
+
+    def test_closes_own_listener_after_the_parent_exited(self):
+        script = """import subprocess, sys
+child_code = "import socket, time; server = socket.socket(); server.bind(('127.0.0.1', 0)); server.listen(); print(server.getsockname()[1], flush=True); time.sleep(60)"
+child = subprocess.Popen([sys.executable, '-c', child_code], stdout=subprocess.PIPE, text=True)
+print(child.pid, child.stdout.readline().strip(), flush=True)
+sys.stdin.read(1)
+"""
+        with subprocess.Popen([sys.executable, "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              cwd=self.root, text=True, start_new_session=True) as leader:
+            identity = proc_stat(leader.pid)
+            output, _ = leader.communicate(input="x", timeout=10)
+            pid, port = (int(value) for value in output.split())
+            with closing_pidfd(pid) as child:
+                try:
+                    write_json(self.root / "runtime.json", {"origin": f"http://127.0.0.1:{port}"})
+                    write_json(self.root / "nuxt.process.json", {
+                        "pid": leader.pid, "group": leader.pid, "start_time": identity.started,
+                        "cwd": str(self.root), "boot_id": boot_id(),
+                    })
+                    result = release_services(self.root)
+                    self.assertEqual(result["nuxt"], {"group_empty": True, "port": port, "port_free": True})
+                finally:
+                    try:
+                        signal.pidfd_send_signal(child, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+
     def test_does_not_consume_an_incompatible_prepared_version(self):
         module = sys.modules["dev_ready_environment"]
 
@@ -158,12 +240,33 @@ class DispatchTests(unittest.TestCase):
             first, _, _, _ = prepare_version(self.root, launcher.REPO, BASE_SHA, None, 0, reuse=True)
             (first / "version-marker").touch()
             second, _, _, mode = prepare_version(self.root, launcher.REPO, BASE_SHA, None, 0, reuse=True)
-        self.assertEqual(first, second)
+        self.assertNotEqual(first, second)
         self.assertEqual(mode, "built")
         self.assertFalse((second / "version-marker").exists())
-        abandoned = next((self.root / "versions").glob("*-invalid-*"))
-        self.assertTrue((abandoned / "version-marker").exists())
+        self.assertTrue((first / "version-marker").exists())
+        selected = next((self.root / "versions").glob("*.current.json"))
+        self.assertEqual(private_json(selected)["artifact"], second.name)
         self.assertEqual(private_json(second / "manifest.json"), inputs)
+
+    def test_verification_timeout_preserves_the_selected_generation(self):
+        module = sys.modules["dev_ready_environment"]
+        inputs = {"sha": BASE_SHA}
+        node = Path("/usr/bin/node")
+        with (
+            patch.object(module, "toolchain", return_value=(node, {})),
+            patch.object(module, "version_inputs", return_value=inputs),
+            patch.object(module, "build_version", return_value=inputs) as build,
+            patch.object(module, "check_version", side_effect=BudgetExceeded("timeout")) as check,
+        ):
+            first, _, _, _ = prepare_version(self.root, launcher.REPO, BASE_SHA, None, 0, reuse=True)
+            with self.assertRaises(BudgetExceeded):
+                prepare_version(self.root, launcher.REPO, BASE_SHA, None, 0, reuse=True)
+            check.side_effect = None
+            check.return_value = inputs
+            second, _, _, mode = prepare_version(self.root, launcher.REPO, BASE_SHA, None, 0, reuse=True)
+        self.assertEqual(first, second)
+        self.assertEqual(mode, "reused")
+        self.assertEqual(build.call_count, 1)
 
 
 if __name__ == "__main__":

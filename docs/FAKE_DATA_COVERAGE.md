@@ -642,8 +642,17 @@ Bitácora emite el paquete una vez por la vía autorizada. El siguiente ejemplo 
   "recipe": {"count": 60, "seed": 231, "anchor_date": "2026-12-13"},
   "contexts": [
     {
+      "id": "team",
+      "browser_ref": "titular-a-equipo",
+      "actor": "qa-b04-admin@example.test",
+      "mode": "prepare",
+      "route": "/es-co{baseline_route}",
+      "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": true},
+      "capabilities": []
+    },
+    {
       "id": "client",
-      "browser_ref": "titular-a",
+      "browser_ref": "titular-a-cliente",
       "actor": "qa-b04-client@example.test",
       "mode": "prepare",
       "route": "/es-co{baseline_route}",
@@ -654,7 +663,7 @@ Bitácora emite el paquete una vez por la vía autorizada. El siguiente ejemplo 
 }
 ```
 
-Si aplica un caso previo, incluir `predecessor` con `assignment_id`, `verdict_ref`, `return_ref` y `returned_at_utc` acreditados. Si el precedente está en el mismo expediente, el lanzador coteja su cierre guardado. Para un precedente externo, el reparto aporta los enlaces y las marcas verificadas por Bitácora. El guion independiente se puede preparar antes. La activación requiere que la dupla y las reservas estén libres. Cada contexto del reparto identifica su navegador, actor y permisos. Para un caso que evalúa el acceso, usar `login`, `register` o `recover` y entregar la precondición anónima.
+Si aplica un caso previo, incluir `predecessor` con `assignment_id`, `verdict_ref`, `return_ref` y `returned_at_utc` acreditados. Si el precedente está en el mismo expediente, el lanzador coteja su cierre guardado. Para un precedente externo, el reparto aporta los enlaces y las marcas verificadas por Bitácora. El guion independiente se puede preparar antes. La activación requiere que la dupla y las reservas estén libres. B04 reúne a equipo y cliente en el mismo intento. El guion staff usa su reparto y copia propios. Cada contexto del reparto identifica su navegador, actor y permisos. Para un caso que evalúa el acceso, usar `login`, `register` o `recover` y entregar la precondición anónima.
 
 ### Preparar, admitir y devolver
 
@@ -666,6 +675,8 @@ qa_ready() {
 
 qa_ready prepare-version --sha "$QA_SHA" --budget-seconds 600
 qa_ready start --assignment "$QA_DISPATCH_JSON" --attempt intento-1
+qa_ready bind --id pa-382-t01-cold --attempt intento-1 --context team --browser-instance "$QA_TEAM_INSTANCE"
+qa_ready admit --id pa-382-t01-cold --attempt intento-1 --context team --receipt "$QA_TEAM_RECEIPT"
 qa_ready bind --id pa-382-t01-cold --attempt intento-1 --context client --browser-instance "$QA_BROWSER_INSTANCE"
 qa_ready admit --id pa-382-t01-cold --attempt intento-1 --context client --receipt "$QA_BROWSER_RECEIPT"
 qa_ready report --id pa-382-t01-cold
@@ -674,6 +685,6 @@ qa_ready return --id pa-382-t01-cold --attempt intento-1 --source "$QA_RETURN_RE
 
 En el recorrido frío, omite la preparación previa y añade `--cold` a `start`. La salida `services_available` muestra las dos identidades servidas y el URL de comprobación. La titular usa el origen asignado, abre `/__qa/admission` y entrega su instancia visible a Estabilidad. El JSON de `bind` se entrega a la misma titular. Ella abre la vista del caso con la sesión ordinaria o con la precondición anónima indicada. Completa las capacidades pedidas por el guion y transfiere el recibo de **Comprobar admisión** por el expediente privado. Mantén contextos de autenticación independientes para cada actor. Al admitir el último, la herramienta relee el vínculo y el runtime vigente de todos los contextos y registra `dev_ready`.
 
-Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. La meta es estricta por debajo de 300 segundos.
+Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. El recibo conserva una muestra UTC y monotónica del mismo arranque. Si su diferencia o la precisión de origen impiden resolver el umbral, el resultado queda N/D. La meta es estricta por debajo de 300 segundos.
 
-Las referencias privadas y los logs detallados permanecen en la raíz del ensayo. Entrega fuera de ella los recibos saneados, las marcas UTC, la revisión y la medición por modo. La devolución se hace con la herramienta y el responsable de la reserva antes de reutilizar los recursos.
+Las referencias privadas y los logs detallados permanecen en la raíz del ensayo. Entrega fuera de ella los recibos saneados, las marcas UTC, la revisión y la medición por modo. La devolución requiere que el grupo propio esté vacío y los dos puertos del intento estén libres. Una invalidación selecciona otra generación de dependencias y conserva la ruta que utilicen los intentos activos.
