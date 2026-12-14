@@ -17,6 +17,7 @@ class Command(BaseCommand):
         parser.add_argument('--attempt', required=True)
         parser.add_argument('--browser', required=True)
         parser.add_argument('--browser-instance', required=True)
+        parser.add_argument('--prepare-proof-sha256')
         parser.add_argument('--require', dest='capabilities', action='append', default=[])
 
     def handle(self, *args, **options):
@@ -24,4 +25,5 @@ class Command(BaseCommand):
         return json.dumps(bind_browser(
             fixture, attempt=options['attempt'], browser=options['browser'],
             instance=options['browser_instance'], capabilities=options['capabilities'],
+            prepare_proof_sha256=options['prepare_proof_sha256'],
         ), ensure_ascii=False)

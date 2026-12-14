@@ -40,12 +40,13 @@ export function roleFixture(action, options) {
   return qaResult('qa_login_fixture', [action, ...fixtureArguments(options)])
 }
 
-export function bindAdmission(reference, { attempt, browser, instance, capabilities = [] }) {
+export function bindAdmission(reference, { attempt, browser, instance, capabilities = [], prepareProofSha256 }) {
   if (![attempt, browser, instance].every((value) => typeof value === 'string' && value)) {
     throw new RoleSessionError('Indica el intento, la referencia y la instancia del navegador titular.')
   }
   const flags = ['--attempt', attempt, '--browser', browser, '--browser-instance', instance,
     ...capabilities.flatMap((capability) => ['--require', capability])]
+  if (prepareProofSha256) flags.push('--prepare-proof-sha256', prepareProofSha256)
   return qaResult('bind_qa_admission', [...fixtureArguments(reference), ...flags])
 }
 

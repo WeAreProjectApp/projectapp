@@ -50,12 +50,14 @@ function page(nonce) {
     + '<meta name="viewport" content="width=device-width, initial-scale=1">'
     + '<title>Preflight de QA DEV</title><main><h1>Preflight de QA DEV</h1>'
     + '<p>Instancia titular <output id="qa-browser-instance"></output></p>'
+    + '<p>Huella de preparación <output id="qa-prepare-proof"></output></p>'
     + '<label for="qa-assignment">Asignación del intento</label><br>'
     + '<textarea id="qa-assignment" rows="5" cols="55"></textarea><br>'
     + '<a id="qa-download" download="projectapp-qa-preflight.txt">Descargar comprobante de prueba</a><br>'
     + '<label for="qa-file">Seleccionar archivo de prueba</label> <input type="file" id="qa-file" accept=".txt,text/plain"><br>'
     + '<output id="qa-file-state" role="status"></output><br>'
     + '<button id="qa-open-case" type="button">Abrir vista del caso</button> '
+    + '<button id="qa-prepare-session" type="button" hidden>Preparar sesión</button> '
     + '<button id="qa-check" type="button">Comprobar admisión</button>'
     + '<pre id="qa-result" role="status"></pre></main>'
     + '<script nonce="' + nonce + '" type="module" src="' + prefix + '/client.js"></script></html>'
@@ -79,7 +81,9 @@ export default defineNuxtModule({
       mode: 'client',
       getContents: () => [
         "import { defineNuxtPlugin } from '#app'",
-        'export default defineNuxtPlugin(() => {',
+        "import { installPreparedPlatformSession } from '~/qa/prepared-platform-session.js'",
+        'export default defineNuxtPlugin((nuxtApp) => {',
+        '  installPreparedPlatformSession(nuxtApp)',
         '  if (!window.__projectappQaAdmission) window.__projectappQaAdmission = Object.freeze(' + JSON.stringify(pageIdentity) + ')',
         '})',
       ].join('\n'),
