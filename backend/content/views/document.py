@@ -952,6 +952,9 @@ def download_document_pdf(request, document_id):
     response['Content-Disposition'] = content_disposition_header(
         as_attachment, filename,
     )
+    if as_attachment:
+        # Stream this generated PDF through Nginx without a proxy temp file.
+        response['X-Accel-Buffering'] = 'no'
     return response
 
 

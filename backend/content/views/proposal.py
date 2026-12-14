@@ -288,7 +288,10 @@ def download_proposal_pdf(request, proposal_uuid):
             status=status.HTTP_410_GONE,
         )
 
-    return _proposal_pdf_response(request, proposal)
+    response = _proposal_pdf_response(request, proposal)
+    if response.status_code == status.HTTP_200_OK:
+        response['X-Accel-Buffering'] = 'no'
+    return response
 
 
 @api_view(['GET'])

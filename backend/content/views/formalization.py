@@ -68,6 +68,8 @@ def formalization_pdf(request, proposal_id, kind):
     response = HttpResponse(data, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{name}"'
     response['Cache-Control'] = 'private, no-store'
+    if kind in ('commercial', 'technical'):
+        response['X-Accel-Buffering'] = 'no'
     return response
 
 
