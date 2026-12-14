@@ -8,7 +8,11 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
-import { ADMIN_PROPOSAL_CONTRACT_DOWNLOAD } from '../helpers/flow-tags.js';
+import { pdfFixture } from '../helpers/pdf.js';
+import { ADMIN_PROPOSAL_CONTRACT_DOWNLOAD, ADMIN_PROPOSAL_DOCUMENT_PREVIEW } from '../helpers/flow-tags.js';
+
+// Full Chromium keeps inline PDFs in its viewer instead of downloading the iframe.
+test.use({ channel: 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-extensions'] } });
 
 const PROPOSAL_ID = 1;
 const authCheck = { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
@@ -185,6 +189,54 @@ test.describe('Panel downloads stay on the current screen', () => {
       await expect(page.getByRole('tab', { name: 'Documentos' })).toBeVisible();
     });
   }
+
+  test('previews the formal commercial PDF in the modal', {
+    tag: ['@outcome:success', ...ADMIN_PROPOSAL_DOCUMENT_PREVIEW, '@role:admin'],
+  }, async ({ page }) => {
+    const pdf = pdfFixture('Synthetic commercial proposal', 'End of the synthetic proposal');
+    const commercialPath = `proposals/${PROPOSAL_ID}/formalization/pdf/commercial/`;
+    const methods = [];
+    await prepareDownloads(page, ({ apiPath, route }) => {
+      if (apiPath !== commercialPath) return null;
+      methods.push(route.request().method());
+      return {
+        status: 200,
+        contentType: 'application/pdf',
+        body: pdf,
+        headers: { 'content-disposition': 'attachment; filename="propuesta-comercial.pdf"' },
+      };
+    }, { ...proposalWithoutContract, status: 'sent', contract_modality: 'single' });
+    const documentsUrl = page.url();
+    const files = [];
+    page.on('download', file => files.push(file));
+
+    const row = page.getByRole('listitem').filter({ hasText: 'Propuesta comercial formal' });
+    const eye = row.getByRole('button', { name: 'Vista previa de la propuesta comercial', exact: true });
+    const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === `/api/${commercialPath}`);
+    await eye.click();
+    expect((await responsePromise).status()).toBe(200);
+
+    const modal = page.getByTestId('markdown-preview-modal-panel');
+    await expect(modal.getByRole('heading', { name: 'Propuesta comercial', exact: true })).toBeVisible();
+    const iframe = modal.locator('iframe[title="Vista previa"]');
+    await expect(iframe).toBeVisible();
+    await expect(iframe).toHaveAttribute('src', /^blob:/);
+    const blob = await iframe.evaluate(async element => {
+      const response = await fetch(element.src);
+      return {
+        type: response.headers.get('content-type'),
+        bytes: Array.from(new Uint8Array(await response.arrayBuffer())),
+      };
+    });
+    expect(blob.type).toBe('application/pdf');
+    expect(Buffer.from(blob.bytes)).toEqual(pdf);
+
+    await modal.getByRole('button', { name: 'Cerrar vista previa', exact: true }).click();
+    await expect(modal).toBeHidden();
+    await expect(page).toHaveURL(documentsUrl);
+    expect(methods).toEqual(['GET']);
+    expect(files).toHaveLength(0);
+  });
 
   for (const [label, query] of [['Propuesta comercial', ''], ['Detalle técnico', '?doc=technical']]) {
     test(`downloads the draft proposal ${label} from General`, {
