@@ -1218,8 +1218,9 @@ class TestDownloadDocumentPdf:
         assert 'attachment' in response['Content-Disposition']
         assert '.pdf' in response['Content-Disposition']
 
+    @pytest.mark.parametrize('template', ['professional', 'friendly'])
     def test_returns_pdf_when_only_markdown_is_stored(
-        self, admin_client, markdown_doc_type,
+        self, admin_client, markdown_doc_type, template,
     ):
         """Un writer que no parseó el markdown no debe dejar el PDF inaccesible."""
         doc = Document.objects.create(
@@ -1232,10 +1233,11 @@ class TestDownloadDocumentPdf:
             'content.services.document_pdf_service.DocumentPdfService.generate',
             return_value=b'%PDF-1.4 mock content',
         ):
-            response = admin_client.get(url)
+            response = admin_client.get(url, {'template': template})
 
         assert response.status_code == 200
         assert response['Content-Type'] == 'application/pdf'
+        assert response['X-Accel-Buffering'] == 'no'
 
     def test_inline_query_param_renders_in_the_viewer(self, admin_client, document):
         """`?inline=1` es lo que hace posible previsualizar sin descargar."""
@@ -1248,6 +1250,7 @@ class TestDownloadDocumentPdf:
 
         assert response.status_code == 200
         assert response['Content-Disposition'].startswith('inline')
+        assert 'X-Accel-Buffering' not in response
 
     def test_pdf_is_built_from_the_saved_cover_flags(
         self, admin_client, document,

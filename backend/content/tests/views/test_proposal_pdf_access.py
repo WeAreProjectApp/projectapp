@@ -80,6 +80,7 @@ def test_sent_single_proposal_downloads_all_three_pdfs(admin_client, pdf_proposa
         record_property(f'{name}_bytes', len(response.content))
         assert response.status_code == 200, name
         assert response['Content-Type'] == 'application/pdf', name
+        assert response['X-Accel-Buffering'] == 'no', name
         declared_length = int(response['Content-Length'])
         assert declared_length == len(response.content), name
         record_property(f'{name}_content_length', declared_length)
@@ -112,6 +113,7 @@ def test_staff_downloads_readable_pdf(admin_client, pdf_proposal, doc, expected_
     assert response.status_code == 200
     assert response['Content-Type'] == 'application/pdf'
     assert response['Cache-Control'] == 'private, no-store'
+    assert 'X-Accel-Buffering' not in response
     assert '.pdf"' in response['Content-Disposition']
     pdf_text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
     assert expected_text in pdf_text
@@ -127,6 +129,7 @@ def test_public_active_pdf_is_readable(api_client, pdf_proposal, doc, expected_t
 
     assert response.status_code == 200
     assert response['Content-Type'] == 'application/pdf'
+    assert response['X-Accel-Buffering'] == 'no'
     pdf_text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
     assert expected_text in pdf_text
 
@@ -144,6 +147,7 @@ def test_public_expired_pdf_returns_expiry_code(api_client, pdf_proposal, doc, p
 
     assert response.status_code == 410
     assert response.json()['code'] == 'proposal_expired'
+    assert 'X-Accel-Buffering' not in response
 
 
 @pytest.mark.parametrize('doc', ['', 'technical'])
