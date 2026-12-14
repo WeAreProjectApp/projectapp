@@ -18,6 +18,15 @@ from content.fake_qa_login import DEFAULT_TTL, role_fixture
 REFERENCE = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,95}')
 INSTANCE = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 CAPABILITIES = ('file_select', 'download')
+PROOF = re.compile(r'[a-f0-9]{64}')
+
+
+def _is_b04_prepare(fixture):
+    return (
+        fixture['mode'] == 'prepare'
+        and fixture['surface'] == 'platform'
+        and fixture['profile'] == 'b04'
+    )
 
 
 def _path(case, attempt):
@@ -31,7 +40,7 @@ def _digest(assignment):
     return sha256(json.dumps(assignment, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
-def bind_browser(fixture, *, attempt, browser, instance, capabilities):
+def bind_browser(fixture, *, attempt, browser, instance, capabilities, prepare_proof_sha256=None):
     runtime = backend_runtime()
     if (
         fixture['origin'] != runtime['origin']
@@ -41,6 +50,10 @@ def bind_browser(fixture, *, attempt, browser, instance, capabilities):
         or any(capability not in CAPABILITIES for capability in capabilities)
     ):
         raise CommandError('La asignación no corresponde a la copia y al navegador titular.')
+    if prepare_proof_sha256 is not None and (
+        not PROOF.fullmatch(prepare_proof_sha256) or not _is_b04_prepare(fixture)
+    ):
+        raise CommandError('La preparación de sesión requiere una prueba válida y un contexto B04 de Plataforma.')
     assignment = {
         'schema_version': 1, 'case_id': fixture['case'], 'attempt_id': attempt,
         'origin': fixture['origin'], 'route': fixture['route'],
@@ -53,6 +66,8 @@ def bind_browser(fixture, *, attempt, browser, instance, capabilities):
         'scope': fixture['scope'], 'permissions': fixture['permissions'], 'expires_at': fixture['expires_at'],
         'browser_ref': browser, 'browser_instance': instance, 'capabilities': list(dict.fromkeys(capabilities)),
     }
+    if prepare_proof_sha256 is not None:
+        assignment['prepare_session'] = True
     path = _path(fixture['case'], attempt)
     marker = {
         'launch_id': runtime['launch_id'], 'expires_at': fixture['expires_at'],
@@ -66,6 +81,8 @@ def bind_browser(fixture, *, attempt, browser, instance, capabilities):
             'ttl': DEFAULT_TTL,
         },
     }
+    if prepare_proof_sha256 is not None:
+        marker['prepare_proof_sha256'] = prepare_proof_sha256
     with copy_lock(Path(settings.FAKE_DATA_ROOT)):
         if path.exists() or path.is_symlink():
             if read_private_json(path) != marker:
@@ -75,9 +92,9 @@ def bind_browser(fixture, *, attempt, browser, instance, capabilities):
     return assignment
 
 
-def binding_matches(case, attempt, instance, digest):
-    if not INSTANCE.fullmatch(instance or '') or not re.fullmatch(r'[a-f0-9]{64}', digest or ''):
-        return False
+def _matching_binding(case, attempt, instance, digest):
+    if not INSTANCE.fullmatch(instance or '') or not PROOF.fullmatch(digest or ''):
+        return None
     runtime = backend_runtime()
     marker = read_private_json(_path(case, attempt))
     if (
@@ -91,10 +108,44 @@ def binding_matches(case, attempt, instance, digest):
         or not isinstance(marker.get('reference'), dict)
         or not isinstance(marker.get('fixture_sha256'), str)
     ):
-        return False
+        return None
 
     try:
         current = role_fixture('resolve', **marker['reference'])
     except CommandError:
-        return False
-    return compare_digest(marker['fixture_sha256'], _digest(current))
+        return None
+    if not compare_digest(marker['fixture_sha256'], _digest(current)):
+        return None
+    return marker, current
+
+
+def binding_matches(case, attempt, instance, digest):
+    return _matching_binding(case, attempt, instance, digest) is not None
+
+
+def claim_prepared_platform_access(*, case, attempt, instance, digest, proof):
+    """Claim the private fixture for one password login in its bound browser."""
+    if not PROOF.fullmatch(proof):
+        return None
+
+    root = Path(settings.FAKE_DATA_ROOT)
+    used = _path(case, attempt).with_suffix('.prepared.json')
+    with copy_lock(root):
+        if used.exists() or used.is_symlink():
+            return None
+        matched = _matching_binding(case, attempt, instance, digest)
+        if matched is None:
+            return None
+        marker, fixture = matched
+        expected = marker.get('prepare_proof_sha256')
+        if not isinstance(expected, str) or not _is_b04_prepare(fixture):
+            return None
+        if not compare_digest(expected, sha256(bytes.fromhex(proof)).hexdigest()):
+            return None
+
+        actor = fixture['actor']
+        password = read_private_json(root / 'private' / 'b04-access.json').get(actor['key'])
+        if not isinstance(password, str) or not password:
+            return None
+        write_private_json(used, {'consumed_at': timezone.now().isoformat()})
+        return actor['id'], {'email': actor['key'], 'password': password}

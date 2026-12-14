@@ -1,3 +1,11 @@
+## PA-383 · SESIONES TITULARES DE B04
+
+B04 prepara las sesiones de Plataforma desde el comprobador de QA con un
+vínculo de un solo uso por actor y pestaña. Django conserva la credencial
+ficticia y usa el ingreso ordinario para emitir la sesión de la copia. Los
+guiones interactivos conservan su estado previo.
+[Receta de QA](../docs/FAKE_DATA_COVERAGE.md#lanzador-de-dev-listo-por-reparto--pa-382)
+
 ## PA-379 A PA-381 · LECTURA PÚBLICA DE DIAGNÓSTICOS
 
 La visita se registra después de una lectura válida y usa el UUID resuelto

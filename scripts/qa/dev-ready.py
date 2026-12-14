@@ -149,6 +149,9 @@ def bind(root, args):
     context = reference(args.context, "contexto")
     if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", args.browser_instance):
         raise QaError("Indica la instancia visible en el navegador titular.")
+    proof_sha256 = args.prepare_proof_sha256
+    if proof_sha256 is not None and not re.fullmatch(r"[a-f0-9]{64}", proof_sha256):
+        raise QaError("Indica la huella de preparación del mismo navegador titular.")
     with locked(attempt / ".operation.lock", wait=False):
         require_available(assignment, attempt)
         deadline = budget(packet)
@@ -158,7 +161,10 @@ def bind(root, args):
         path = attempt / f"binding-{context}.json"
         if path.exists():
             saved = private_json(path)
-            if saved["binding"]["browser_instance"] != args.browser_instance:
+            if (
+                saved["binding"]["browser_instance"] != args.browser_instance
+                or saved.get("prepare_proof_sha256") != proof_sha256
+            ):
                 raise QaError("El contexto ya tiene una instancia vinculada. Usa un intento nuevo.")
             check_binding(runtime["origin"], saved["binding"], deadline)
             return saved["binding"]
@@ -169,12 +175,17 @@ def bind(root, args):
             "bind_qa_admission", *ctx["arguments"], "--attempt", attempt.name,
             "--browser", ctx["browser_ref"], "--browser-instance", args.browser_instance,
         ]
+        if proof_sha256 is not None:
+            parameters.extend(["--prepare-proof-sha256", proof_sha256])
         for capability in ctx["capabilities"]:
             parameters.extend(["--require", capability])
         binding = json.loads(manage(python_for(runtime), attempt / "source", parameters, environment(attempt, runtime), deadline))
         check_binding(runtime["origin"], binding, deadline)
         at = utc_text()
-        write_json(path, {"binding": binding, "bound_at_utc": at})
+        saved = {"binding": binding, "bound_at_utc": at}
+        if proof_sha256 is not None:
+            saved["prepare_proof_sha256"] = proof_sha256
+        write_json(path, saved)
         event(attempt, "browser_bound", "wsl", observed_at=at, context=context, browser_ref=ctx["browser_ref"])
         return binding
 
@@ -327,6 +338,7 @@ def parse_args():
             task.add_argument("--context", required=True)
         if name == "bind":
             task.add_argument("--browser-instance", required=True)
+            task.add_argument("--prepare-proof-sha256")
         if name == "admit":
             task.add_argument("--receipt", required=True, type=Path)
         if name in {"return", "note"}:

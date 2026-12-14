@@ -21,6 +21,91 @@ async function inspect(session, assignment) {
   }, assignment)
 }
 
+test('prepared B04 browsers keep their role when the other actor signs in', async ({ browser }) => {
+  test.skip(recipe.profile !== 'b04', 'Requires both B04 Platform actors.')
+  const roles = [
+    { name: 'equipo', actor: baseline.actors[0], role: 'admin', mayEvaluate: true, capabilities: [] },
+    { name: 'cliente', actor: baseline.actors[1], role: 'client', mayEvaluate: false, capabilities: ['file_select', 'download'] },
+  ]
+  const contexts = await Promise.all(roles.map(() => browser.newContext({ serviceWorkers: 'block' })))
+  const prepared = []
+  try {
+    for (const [index, role] of roles.entries()) {
+      const context = contexts[index]
+      const probe = await context.newPage()
+      await probe.goto(origin + '/__qa/admission')
+      const browserInstance = probe.locator('#qa-browser-instance')
+      const prepareProof = probe.locator('#qa-prepare-proof')
+      await expect(browserInstance).toHaveText(/^[a-f0-9-]{36}$/)
+      await expect(prepareProof).toHaveText(/^[a-f0-9]{64}$/)
+      const anonymous = await probe.request.get(origin + '/api/qa-admission-actor/?surface=platform')
+      expect(await anonymous.json()).toEqual({ authenticated: false })
+
+      const options = reference('prepared-b04-' + role.name, role.actor.key, '/es-co' + baseline.route)
+      const assignment = bindAdmission(options, {
+        attempt: 'prepared-b04', browser: 'titular-' + role.name,
+        instance: await browserInstance.textContent(), prepareProofSha256: await prepareProof.textContent(),
+        capabilities: role.capabilities,
+      })
+      expect(assignment.prepare_session).toBe(true)
+      await probe.getByLabel('Asignación del intento').fill(JSON.stringify(assignment))
+      const popup = probe.waitForEvent('popup')
+      const exchange = context.waitForEvent('response', {
+        predicate: (response) => new URL(response.url()).pathname === '/api/qa-role-session/prepare/',
+      })
+      await probe.getByRole('button', { name: 'Preparar sesión' }).click()
+      const page = await popup
+      const session = await exchange
+      expect(session.status()).toBe(200)
+      await expect(page).toHaveURL(origin + assignment.route)
+      await expect(page.getByRole('heading', { name: 'Solicitudes de cambio' })).toBeVisible()
+
+      const request = session.request()
+      const retry = await context.request.post(session.url(), {
+        data: request.postDataJSON(),
+        headers: { Origin: origin, 'X-CSRFToken': await request.headerValue('x-csrftoken') },
+      })
+      expect(retry.status()).toBe(403)
+      prepared.push({ assignment, page, probe, role })
+    }
+
+    expect(new Set(prepared.map(({ assignment }) => assignment.browser_instance)).size).toBe(2)
+    expect(new Set(prepared.map(({ assignment }) => assignment.copy_id)).size).toBe(1)
+    for (const { assignment, page, probe, role } of prepared) {
+      await page.reload()
+      await expect(page).toHaveURL(origin + assignment.route)
+      await expect(page.getByRole('heading', { name: 'Solicitudes de cambio' })).toBeVisible()
+      const check = probe.getByRole('button', { name: 'Comprobar admisión' })
+      const output = probe.locator('#qa-result')
+      if (role.capabilities.length) {
+        await check.click()
+        await expect(output).toContainText('capacidad_del_navegador_pendiente')
+        const download = probe.waitForEvent('download')
+        await probe.getByRole('link', { name: 'Descargar comprobante de prueba' }).click()
+        await probe.getByLabel('Seleccionar archivo de prueba').setInputFiles(await (await download).path())
+        await expect(probe.locator('#qa-file-state')).toHaveText('Descarga y selección verificadas.')
+      }
+      await check.click()
+      await expect(output).toContainText('ADMITIDO')
+      const receipt = JSON.parse(await output.textContent())
+      expect(receipt.observed.scope.workspace_id).toBeGreaterThan(0)
+      expect(receipt).toMatchObject({
+        status: 'ADMITIDO', observed: {
+          browser_instance: assignment.browser_instance,
+          authenticated: true, frontend_sha: sha, api_sha: sha,
+          actor: { id: role.actor.id, role: role.role },
+          route: new URL(assignment.route, origin).pathname,
+          scope: { project_id: baseline.project.id, workspace_id: assignment.scope.workspace_id },
+          permissions: { evaluate_requests: role.mayEvaluate },
+        },
+        capabilities: Object.fromEntries(role.capabilities.map((capability) => [capability, 'COMPROBADO'])),
+      })
+    }
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()))
+  }
+})
+
 test('the titular browser verifies the synthetic download by selecting its bytes', async ({ browser }) => {
   test.skip(recipe.profile !== 'b04', 'Requires the B04 Platform project.')
   const options = reference('admission-files', baseline.actors[1].key, '/es-co' + baseline.route)

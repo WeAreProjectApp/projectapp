@@ -86,16 +86,9 @@ User = get_user_model()
 # Auth endpoints
 # ==========================================================================
 
-@api_view(['POST'])
-@authentication_classes([])
-@permission_classes([AllowAny])
-def login_view(request):
-    """
-    Unified login for admin and client.
-    - If user is onboarded → return JWT tokens.
-    - If user is NOT onboarded → send OTP, return verification_token.
-    """
-    serializer = LoginSerializer(data=request.data)
+def platform_password_login(request, credentials, *, prepared_actor_id=None):
+    """Authenticate through the ordinary Platform password flow."""
+    serializer = LoginSerializer(data=credentials)
     serializer.is_valid(raise_exception=True)
 
     try:
@@ -126,6 +119,12 @@ def login_view(request):
             status=status.HTTP_403_FORBIDDEN,
         )
 
+    if prepared_actor_id is not None and (user.pk != prepared_actor_id or not profile.is_onboarded):
+        return Response(
+            {'detail': 'El actor no está habilitado para una sesión preparada.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     if not profile.is_onboarded:
         create_and_send_otp(user)
         verification_token = get_verification_token_for_user(user)
@@ -145,6 +144,13 @@ def login_view(request):
         'tokens': tokens,
         'user': UserProfileSerializer(profile, context={'request': request}).data,
     })
+
+
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def login_view(request):
+    return platform_password_login(request, request.data)
 
 
 @api_view(['POST'])

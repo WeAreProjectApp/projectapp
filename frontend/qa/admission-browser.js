@@ -20,10 +20,16 @@ function sortKeys(value) {
   return value
 }
 
-async function assignmentDigest(assignment) {
-  const bytes = new TextEncoder().encode(JSON.stringify(sortKeys(assignment)))
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('')
+function hex(bytes) {
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('')
+}
+
+async function hashBytes(bytes) {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+}
+
+function assignmentDigest(assignment) {
+  return hashBytes(new TextEncoder().encode(JSON.stringify(sortKeys(assignment))))
 }
 
 function expectedRoute(assignment) {
@@ -42,6 +48,8 @@ export function verifyAssignment(assignment) {
       || !instancePattern.test(assignment.browser_instance ?? '')
       || !roleSurfaces.includes(assignment.surface)
       || (assignment.access_mode !== 'prepare' && !authModes.has(assignment.access_mode))
+      || (assignment.prepare_session !== undefined
+        && (assignment.prepare_session !== true || assignment.access_mode !== 'prepare' || assignment.surface !== 'platform'))
       || !/^[a-f0-9]{40}$/.test(assignment.expected_sha) || !/^[a-f0-9]{64}$/.test(assignment.copy_id)
       || !Number.isInteger(assignment.expires_at) || !Number.isInteger(assignment.actor?.id)
       || !referencePattern.test(assignment.actor?.role ?? '') || !assignment.scope
@@ -226,11 +234,28 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
   return finish(undefined, statuses)
 }
 
+async function waitForPlatformPreparation(page, entry, expiresAt) {
+  const deadline = Math.min(expiresAt * 1000, Date.now() + 10000)
+  while (!page.closed && Date.now() < deadline) {
+    if (sameRoute(new URL(page.location.href), entry) && typeof page.__projectappQaPreparePlatformSession === 'function') {
+      return page.__projectappQaPreparePlatformSession
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  throw new Error('La vista ordinaria de ingreso no quedó disponible en la pestaña titular.')
+}
+
 function wirePage() {
   const assignmentInput = document.querySelector('#qa-assignment')
   if (!assignmentInput) return
   const output = document.querySelector('#qa-result')
   document.querySelector('#qa-browser-instance').textContent = browserProof()
+  const proofOutput = document.querySelector('#qa-prepare-proof')
+  const prepareButton = document.querySelector('#qa-prepare-session')
+  const openButton = document.querySelector('#qa-open-case')
+  const proofBytes = crypto.getRandomValues(new Uint8Array(32))
+  let prepareProof = hex(proofBytes)
+  hashBytes(proofBytes).then((digest) => { proofOutput.textContent = digest })
   const fileState = document.querySelector('#qa-file-state')
   const download = document.querySelector('#qa-download')
   const selector = document.querySelector('#qa-file')
@@ -290,7 +315,15 @@ function wirePage() {
   }
 
   resetArtifacts()
-  assignmentInput.addEventListener('input', clearAssignment)
+  assignmentInput.addEventListener('input', () => {
+    clearAssignment()
+    try {
+      const input = assignment()
+      prepareButton.hidden = !prepareProof || input.prepare_session !== true
+    } catch {
+      prepareButton.hidden = true
+    }
+  })
   download.addEventListener('click', (event) => {
     if (!currentArtifact()) event.preventDefault()
   })
@@ -309,7 +342,58 @@ function wirePage() {
       : fileEvidence.file_select ? 'Selección verificada.' : 'Usa el archivo de prueba de este intento.'
   })
 
-  document.querySelector('#qa-open-case').addEventListener('click', () => {
+  prepareButton.addEventListener('click', async () => {
+    let caseWindow
+    prepareButton.disabled = true
+    openButton.disabled = true
+    assignmentInput.disabled = true
+    try {
+      const input = assignment()
+      const target = verifyAssignment(input)
+      if (!prepareProof || !input.prepare_session || input.browser_instance !== browserProof()
+          || target.origin !== location.origin || Date.now() >= input.expires_at * 1000) {
+        throw new Error('La preparación no corresponde a esta pestaña o ya venció.')
+      }
+      const key = assignmentKey(input)
+      const locale = /^\/(es-co|en-us)\//.exec(target.pathname)?.[1] ?? 'es-co'
+      const login = new URL('/' + locale + '/platform/login', target.origin)
+      login.searchParams.set('redirect', input.route)
+      caseWindow = window.open(login.href, 'qa-prepare-' + input.case_id + '-' + input.attempt_id)
+      if (!caseWindow) throw new Error('El navegador bloqueó la apertura del ingreso.')
+      const prepare = await waitForPlatformPreparation(caseWindow, login, input.expires_at)
+      const nuxt = await probe(prefix + '/identity')
+      const page = caseWindow.__projectappQaAdmission
+      if (!runtimeMatches(nuxt, 'nuxt', input) || nuxt.sha !== input.expected_sha
+          || page?.sha !== nuxt.sha || page.instance_id !== nuxt.instance_id || page.launch_id !== nuxt.launch_id) {
+        throw new Error('La vista de ingreso no pertenece al arranque asignado.')
+      }
+      const authorization = {
+        case: input.case_id, attempt: input.attempt_id, instance: input.browser_instance,
+        digest: await assignmentDigest(input), proof: prepareProof, launch_id: nuxt.launch_id,
+      }
+      if (!await prepare(authorization, input.actor)) {
+        throw new Error('La sesión preparada fue rechazada. Conserva el vínculo y solicita una nueva preparación si aplica.')
+      }
+      prepareProof = ''
+      proofBytes.fill(0)
+      prepareButton.hidden = true
+      clearAssignment()
+      active = { key, caseWindow }
+      selector.disabled = false
+      download.href = '#'
+      caseWindow.location.replace(target.href)
+      output.textContent = 'Sesión preparada. Comprueba la admisión en la vista del caso.'
+    } catch (error) {
+      caseWindow?.close()
+      output.textContent = error instanceof SyntaxError ? 'Pega una asignación válida.' : error.message
+    } finally {
+      prepareButton.disabled = false
+      openButton.disabled = false
+      assignmentInput.disabled = false
+    }
+  })
+
+  openButton.addEventListener('click', () => {
     try {
       const input = assignment()
       const target = verifyAssignment(input)

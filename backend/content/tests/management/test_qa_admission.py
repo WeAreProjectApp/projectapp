@@ -1,19 +1,21 @@
 """Contract checks for the isolated admission configuration."""
 
+from datetime import timedelta
+from hashlib import sha256
 from stat import S_IMODE
 from uuid import uuid4
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import RequestFactory, override_settings
+from django.test import Client, RequestFactory, override_settings
 from django.urls import NoReverseMatch, reverse
 
 from accounts.access_models import GoogleIdentity
 from accounts.models import UserProfile
 from accounts.services.access import complete_access
 from content import fake_qa_admission, fake_qa_binding, fake_qa_google, fake_qa_login
-from content.fake_qa_copy import SETTINGS_MODULE
+from content.fake_qa_copy import SETTINGS_MODULE, write_private_json
 from content.fake_qa_profiles import LIMITED_CLIENT, PENDING_CLIENT, PROFILE_ACTORS, STAFF_ACTOR
 
 
@@ -82,6 +84,136 @@ def test_browser_binding_refuses_a_different_instance_for_the_same_attempt(bound
     new_instance = {**proof, 'instance': str(uuid4())}
     with pytest.raises(CommandError, match='navegador titular'):
         fake_qa_binding.bind_browser(fixture, **new_instance)
+
+
+@pytest.fixture
+def prepared_platform(runtime_marker, django_user_model, settings, monkeypatch):
+    settings.ROOT_URLCONF = 'projectapp.urls_fake_data'
+    settings.RECAPTCHA_ENABLED = False
+    copy, _ = runtime_marker
+    runtime = fake_qa_admission.backend_runtime()
+    origin = runtime['origin']
+    settings.CSRF_TRUSTED_ORIGINS = [origin]
+    actor = django_user_model.objects.create_user(
+        username='qa-b04-admin@example.test', email='qa-b04-admin@example.test', password='fixture-test-password',
+    )
+    UserProfile.objects.create(user=actor, role=UserProfile.ROLE_ADMIN, is_onboarded=True, email_verified=True)
+    fixture = {
+        'case': 'pa-383', 'origin': origin, 'route': '/es-co/platform/projects/35',
+        'copy': copy, 'mode': 'prepare', 'surface': 'platform', 'profile': 'b04',
+        'actor': {'id': actor.pk, 'role': actor.profile.role, 'key': actor.username},
+        'permissions': {'panel_login': False, 'company_accounting': False, 'evaluate_requests': True},
+        'scope': {'project_id': 35, 'workspace_id': 9},
+        'expires_at': int(fake_qa_binding.timezone.now().timestamp()) + 120,
+    }
+    monkeypatch.setattr(fake_qa_binding, 'role_fixture', lambda *_a, **_kw: fixture)
+    write_private_json(
+        settings.FAKE_DATA_ROOT / 'private' / 'b04-access.json', {actor.username: 'fixture-test-password'},
+    )
+    proof = 'c' * 64
+    instance = str(uuid4())
+    assignment = fake_qa_binding.bind_browser(
+        fixture, attempt='first', browser='titular', instance=instance, capabilities=[],
+        prepare_proof_sha256=sha256(bytes.fromhex(proof)).hexdigest(),
+    )
+    payload = {
+        'case': fixture['case'], 'attempt': 'first', 'instance': instance,
+        'digest': fake_qa_binding._digest(assignment), 'proof': proof, 'launch_id': runtime['launch_id'],
+    }
+    browser = Client(enforce_csrf_checks=True)
+    csrf = browser.get('/api/auth/config/').json()['csrf_token']
+
+    def redeem(data=payload, *, source=origin, csrf_token=csrf):
+        return browser.post(
+            reverse('qa-prepare-platform-session'), data, content_type='application/json',
+            HTTP_ORIGIN=source, HTTP_X_CSRFTOKEN=csrf_token,
+        )
+
+    return actor, browser, fixture, redeem, payload
+
+
+@pytest.mark.django_db
+def test_prepared_platform_returns_the_native_session_once(prepared_platform):
+    actor, browser, _, redeem, payload = prepared_platform
+    issued = redeem()
+    assert issued.status_code == 200
+    session = issued.json()
+    assert set(session) == {'requires_verification', 'tokens', 'user'}
+    assert session['user']['user_id'] == actor.pk
+    assert not session['requires_verification']
+    assert 'no-store' in issued.headers['Cache-Control']
+    actor.refresh_from_db()
+    assert actor.last_login is not None
+    profile = browser.get('/api/accounts/me/', HTTP_AUTHORIZATION='Bearer ' + session['tokens']['access'])
+    assert profile.json()['user_id'] == actor.pk
+    assert redeem().status_code == 403
+    assert fake_qa_binding.binding_matches(payload['case'], payload['attempt'], payload['instance'], payload['digest'])
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('field', 'value'), [
+    ('case', 'another-case'), ('attempt', 'another-attempt'),
+    ('instance', '550e8400-e29b-41d4-a716-446655440000'), ('digest', 'd' * 64),
+    ('proof', 'd' * 64), ('launch_id', 'd' * 32),
+])
+def test_prepared_platform_retains_the_valid_binding_after_a_mismatch(prepared_platform, field, value):
+    _, _, _, redeem, payload = prepared_platform
+    assert redeem({**payload, field: value}).status_code == 403
+    assert redeem().status_code == 200
+
+
+@pytest.mark.django_db
+def test_prepared_platform_requires_csrf(prepared_platform):
+    _, _, _, redeem, _ = prepared_platform
+    assert redeem(csrf_token='').status_code == 403
+    assert redeem().status_code == 200
+
+
+@pytest.mark.django_db
+def test_prepared_platform_rejects_a_foreign_origin(prepared_platform):
+    _, _, _, redeem, _ = prepared_platform
+    with override_settings(CSRF_TRUSTED_ORIGINS=['http://127.0.0.1:4171', 'http://127.0.0.1:4173']):
+        assert redeem(source='http://127.0.0.1:4173').status_code == 403
+    assert redeem().status_code == 200
+
+
+@pytest.mark.django_db
+def test_prepared_platform_rejects_an_expired_binding(prepared_platform, monkeypatch):
+    _, _, _, redeem, _ = prepared_platform
+    later = fake_qa_binding.timezone.now() + timedelta(minutes=3)
+    monkeypatch.setattr(fake_qa_binding.timezone, 'now', lambda: later)
+    assert redeem().status_code == 403
+
+
+@pytest.mark.django_db
+def test_prepared_platform_keeps_onboarding_anonymous(prepared_platform, monkeypatch):
+    actor, _, _, redeem, _ = prepared_platform
+    actor.profile.is_onboarded = False
+    actor.profile.save(update_fields=['is_onboarded'])
+
+    def unexpected_otp(*_):
+        pytest.fail('A prepared session must not start onboarding.')
+
+    monkeypatch.setattr('accounts.views.create_and_send_otp', unexpected_otp)
+    assert redeem().status_code == 403
+    actor.refresh_from_db()
+    assert actor.last_login is None
+
+
+@pytest.mark.django_db
+def test_prepared_platform_rejects_an_inactive_actor(prepared_platform):
+    actor, _, _, redeem, _ = prepared_platform
+    actor.is_active = False
+    actor.save(update_fields=['is_active'])
+    assert redeem().status_code in (401, 403)
+    actor.refresh_from_db()
+    assert actor.last_login is None
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF='projectapp.urls')
+def test_prepared_platform_route_is_absent_from_the_ordinary_runtime(client):
+    assert client.post('/api/qa-role-session/prepare/').status_code == 404
 
 
 @pytest.mark.django_db
