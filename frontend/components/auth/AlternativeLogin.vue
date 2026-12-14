@@ -28,7 +28,7 @@
   </section>
 </template>
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 import LoginCaptcha from '~/components/auth/LoginCaptcha.vue';
 import { useAccessLogin } from '~/composables/useAccessLogin';
 const props = defineProps({ surface: { type: String, required: true }, next: { type: String, default: '' } });
@@ -41,6 +41,7 @@ const runtime = useRuntimeConfig();
 const captchaEnabled = runtime.public.recaptchaEnabled !== false;
 const siteKey = runtime.public.recaptchaSiteKey;
 const api = useAccessLogin(props.surface);
+const reportPlatformConfig = props.surface === 'platform' ? inject('projectappQaPlatformAccessConfig', null) : null;
 const methods = [{ value: 'code', label: 'Código por correo' }, { value: 'google', label: 'Google' }];
 const method = ref('code');
 const email = ref('');
@@ -62,8 +63,15 @@ let active = true;
 let generation = 0;
 const ready = computed(() => configured.value && (challenge.value ? /^[0-9]{6}$/.test(code.value) : email.value.includes('@') && (!captchaEnabled || Boolean(captcha.value))));
 onMounted(async () => {
-  try { googleClient.value = (await api.config()).google_client_id; configured.value = true; }
-  catch { error.value = 'No pudimos preparar el acceso. Recarga la página para reintentar.'; }
+  try {
+    const config = await api.config();
+    googleClient.value = config.google_client_id;
+    configured.value = true;
+    reportPlatformConfig?.(config.csrf_token);
+  } catch {
+    reportPlatformConfig?.(null);
+    error.value = 'No pudimos preparar el acceso. Recarga la página para reintentar.';
+  }
 });
 onUnmounted(() => { active = false; clearInterval(timer); });
 watch(method, () => { restart(); });

@@ -29,9 +29,17 @@ test('prepared B04 browsers keep their role when the other actor signs in', asyn
   ]
   const contexts = await Promise.all(roles.map(() => browser.newContext({ serviceWorkers: 'block' })))
   const prepared = []
+  const releaseConfigurations = []
   try {
     for (const [index, role] of roles.entries()) {
       const context = contexts[index]
+      const configuration = new Promise((resolve) => releaseConfigurations.push(resolve))
+      let configRequests = 0
+      await context.route('**/api/auth/config/', async (request) => {
+        configRequests += 1
+        await configuration
+        await request.continue()
+      })
       const probe = await context.newPage()
       await probe.goto(origin + '/__qa/admission')
       const browserInstance = probe.locator('#qa-browser-instance')
@@ -55,7 +63,11 @@ test('prepared B04 browsers keep their role when the other actor signs in', asyn
       })
       await probe.getByRole('button', { name: 'Preparar sesión' }).click()
       const page = await popup
+      await expect.poll(() => configRequests, { timeout: 90_000 }).toBe(1)
+      await expect(page.locator('#platform-email')).toBeVisible()
+      releaseConfigurations[index]()
       await expect(probe.locator('#qa-result')).toContainText('Sesión preparada.', { timeout: 100_000 })
+      expect(configRequests).toBe(1)
       const session = await exchange
       expect(session.status()).toBe(200)
       await expect(page).toHaveURL(origin + assignment.route)
@@ -103,6 +115,7 @@ test('prepared B04 browsers keep their role when the other actor signs in', asyn
       })
     }
   } finally {
+    for (const release of releaseConfigurations) release()
     await Promise.all(contexts.map((context) => context.close()))
   }
 })
