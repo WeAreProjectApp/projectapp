@@ -611,3 +611,108 @@ Las pruebas automatizadas se ejecutan en CI sobre el SHA de la entrega.
 ## Contratación estatal
 
 `create_fake_procurement` integra oportunidades ficticias, cuatro estados de seguimiento, una búsqueda y una alerta inactiva en la actualización general. Sin red ni envíos. Comparte `FAKE_DATA_ALLOWED` y reloj reproducible; `delete_fake_data --confirm` limpia su grafo antes de retirar dueños, preservando configuración y conector.
+
+## Lanzador de DEV LISTO por reparto · PA-382
+
+Usa WSL, Git, Python 3.12, Node 22 y una raíz privada (`mktemp -d /var/tmp/projectapp-qa-ready.XXXXXX`). Sirve únicamente una copia del SHA completo, en puertos loopback reservados, con Django en `projectapp.settings_fake_data`. Se conserva el SQLite, correo, almacenamiento y material de autenticación de la copia de cada intento. La instalación QA conserva las huellas del lock de Python y del lock de Node. Para el backend SQLite excluye la línea bloqueada de `mysqlclient` de una copia privada del archivo, y comprueba el resto con `--require-hashes`. La plantilla incluye migraciones acreditadas y carece de usuarios, sesiones y claves.
+
+La preparación adelantada usa `prepare-version`. Su manifiesto da la huella SQLite, el grafo de migraciones, la revisión de los contratos, los locks, el inventario Python, el artefacto de paquetes Node y sus tiempos de construcción. El modo `start --cold` fabrica una versión para ese intento desde el reparto. Instala Node en el propio checkout privado mientras prepara Python y, después de comprobar las dependencias Python, aplica las migraciones. El intento frío conserva ese checkout y verifica sus módulos instalados. El modo normal restaura el archivo de módulos y la plantilla de una versión compatible o la fabrica cuando falta. Declara antes del reparto qué binarios, librerías, cachés de descarga y artefactos existían. Cada intento restaura SQLite en una base propia, genera el corpus con la receta del perfil y registra la identidad del archivo nuevo.
+
+Después de una preparación fría del mismo SHA, `prepare-version --sha "$QA_SHA" --budget-seconds 600 --from-cold-artifact "$QA_COLD_ARTIFACT"` puede recuperar su SQLite de esquema desde la misma raíz privada. Verifica clave de versión, huella, integridad y ausencia de actores o sesiones. El lanzador crea una plantilla independiente y registra la generación fría de origen y sus marcas de preparación. Las dependencias del artefacto reutilizable se cualifican en esa preparación. B04 y staff pueden consumir la misma generación cualificada, con restores, credenciales, corpus y recibos propios.
+
+### Entrada del reparto
+
+Bitácora emite el paquete una vez por la vía autorizada. El siguiente ejemplo muestra los campos del expediente. Usa el UTC y la fuente del reparto efectivo, la revisión exacta, el guion, el titular, las reservas y las condiciones de devolución del acto real. Por defecto el lanzador reserva puertos libres para su instancia. Estabilidad puede indicar los dos puertos autorizados con `--frontend-port` y `--api-port`.
+
+```json
+{
+  "schema_version": 1,
+  "assignment_id": "pa-382-t01-cold",
+  "case_id": "pa-382-t01",
+  "sha": "<40 caracteres>",
+  "assigned_at_utc": "<UTC efectivo en formato ISO con Z>",
+  "source": "<referencia nativa del reparto>",
+  "script_ref": "<guion autorizado>",
+  "modality": "ensayo técnico",
+  "owner": "<titular de QA>",
+  "slot": "dupla-a",
+  "resources": ["origen-reservado-a"],
+  "return_condition": "Devolver servicios y copia con recibo",
+  "budget_seconds": 600,
+  "preexisting_inputs": ["objetos Git", "herramientas Python y Node", "caché de descarga indicada"],
+  "profile": "b04",
+  "recipe": {"count": 60, "seed": 231, "anchor_date": "2026-12-13"},
+  "contexts": [
+    {
+      "id": "team",
+      "browser_ref": "titular-a-equipo",
+      "actor": "qa-b04-admin@example.test",
+      "mode": "prepare",
+      "route": "/es-co{baseline_route}",
+      "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": true},
+      "capabilities": []
+    },
+    {
+      "id": "client",
+      "browser_ref": "titular-a-cliente",
+      "actor": "qa-b04-client@example.test",
+      "mode": "prepare",
+      "route": "/es-co{baseline_route}",
+      "permissions": {"panel_login": false, "company_accounting": false, "evaluate_requests": false},
+      "capabilities": ["file_select", "download"]
+    }
+  ]
+}
+```
+
+Si aplica un caso previo, incluir `predecessor` con `assignment_id`, `verdict_ref`, `return_ref` y `returned_at_utc` acreditados. Si el precedente está en el mismo expediente, el lanzador coteja su cierre guardado. Para un precedente externo, el reparto aporta los enlaces y las marcas verificadas por Bitácora. El guion independiente se puede preparar antes. La activación requiere que la dupla y las reservas estén libres. B04 reúne a equipo y cliente en el mismo intento. El guion staff usa su reparto y copia propios. Cada contexto del reparto identifica su navegador, actor y permisos. Para un caso que evalúa el acceso, usar `login`, `register` o `recover` y entregar la precondición anónima.
+
+### Preparar, admitir y devolver
+
+```bash
+QA_READY_ROOT=$(mktemp -d /var/tmp/projectapp-qa-ready.XXXXXX)
+qa_ready() {
+    python3.12 scripts/qa/dev-ready.py --root "$QA_READY_ROOT" --node "$QA_NODE22" "$@"
+}
+
+qa_ready prepare-version --sha "$QA_SHA" --budget-seconds 600
+qa_ready start --assignment "$QA_DISPATCH_JSON" --attempt intento-1
+qa_ready bind --id pa-382-t01-cold --attempt intento-1 --context team --browser-instance "$QA_TEAM_INSTANCE"
+qa_ready admit --id pa-382-t01-cold --attempt intento-1 --context team --receipt "$QA_TEAM_RECEIPT"
+qa_ready bind --id pa-382-t01-cold --attempt intento-1 --context client --browser-instance "$QA_BROWSER_INSTANCE"
+qa_ready admit --id pa-382-t01-cold --attempt intento-1 --context client --receipt "$QA_BROWSER_RECEIPT"
+qa_ready report --id pa-382-t01-cold
+qa_ready return --id pa-382-t01-cold --attempt intento-1 --source "$QA_RETURN_REF" --verdict-ref "$QA_VERDICT_REF"
+```
+
+En el recorrido frío, omite la preparación previa y añade `--cold` a `start`. El reparto identifica desde R el directorio privado de intercambio para cada contexto. B04 usa uno para el equipo y otro para el cliente. Staff usa el del actor de Panel. Cada directorio corresponde a una sola combinación de reparto, intento y contexto. Conserva los directorios en `0700` y los archivos en `0600`.
+
+1. **Entregar el acceso y la ruta.** Al arrancar, Estabilidad toma de `$QA_READY_ROOT/assignments/<reparto>/<intento>/context-<id>.json` el origen, la ruta del caso ya resuelta, la referencia del navegador y el valor de `--mode` en `arguments`. Coteja el actor con el contexto del reparto. Para `prepare`, extrae sólo la entrada del actor asignado de `data/private/<perfil>-access.json` del mismo intento y deja `acceso-ordinario.json` en el intercambio de ese contexto. Ese archivo reúne el acceso del actor, el origen, la ruta, la copia y el intento. Copia en su campo `browser_ref` el valor de `browser_ref` de ese `context-<id>.json` y cotéjalo con el contexto del reparto. Completa la referencia al comprobador con `browser_probe` de `services_available`. Deja el acceso y los datos disponibles antes del aviso a la titular. Para `login`, `register` y `recover`, entrega los insumos de su guion y conserva la sesión anónima para el acto autorizado.
+2. **Vincular la instancia titular.** La titular abre `/__qa/admission` en el origen y navegador asignados y guarda el identificador visible en `instancia.json` del mismo intercambio. La instancia efectiva sale de esa pestaña una vez que el origen sirve el comprobador. Estabilidad ejecuta `bind` con ese valor y guarda la salida en `binding.json` en el mismo directorio. La titular mantiene abierta la pestaña que mostró el identificador y usa su propio vínculo. Si cambia la instancia, devuelve el intento y tramita otro vinculado al R original.
+3. **Acreditar la vista.** En `prepare`, la titular usa el ingreso ordinario del actor en ese navegador y luego abre la vista del caso desde el comprobador. B04 mantiene sesiones separadas. Cada actor coteja su permiso de evaluación y guarda `testigo-b04.json` en su carpeta. El cliente acredita la descarga y selección del mismo archivo del intento. Staff abre el documento de su copia desde Panel y guarda `testigo-historial.json`. La titular guarda el resultado de **Comprobar admisión** como `preflight.json` en su intercambio. Estabilidad ejecuta `admit`. Al admitir el último contexto requerido, la herramienta relee el vínculo y el runtime vigente de todos los contextos y registra `dev_ready`.
+
+Conserva la hora técnica de `services_available`, el depósito del acceso, el aviso, su recepción y el vínculo como marcas distintas. El aviso y el expediente compartido llevan referencias y huellas saneadas. Las credenciales y los vínculos quedan en el intercambio privado.
+
+Desde el checkout del lanzador, deposita cada objeto JSON desde la vía privada por entrada estándar. Usa el escritor de recibos del lanzador para que `instancia.json` y `preflight.json` nazcan en `0600` y lleguen íntegros a su nombre final. Este ejemplo recibe el destino en el directorio privado del contexto.
+
+```bash
+qa_private_json() {
+    PYTHONPATH=scripts/qa python3.12 -c '
+import json
+import sys
+from pathlib import Path
+
+from dev_ready_records import private_directory, write_json
+
+destination = Path(sys.argv[1])
+private_directory(destination.parent)
+write_json(destination, json.load(sys.stdin))
+' "$1"
+}
+```
+
+Ante una interrupción, guarda la espera o fallo con su fuente e intenta devolver los procesos propios con `return --for-retry`. Si falló el arranque y ya liberó sus procesos, se puede volver a ejecutar `start --retry-of intento-1 --attempt intento-2 --reason <causa>` con el mismo reparto. Conserva la primera marca de asignación y verifica de nuevo el navegador. `note --phase wait` guarda un tramo con `--at`, `--until`, `--source` y `--reason`. El registro de primer acto se recibe con `note --phase first_action` tras su ejecución autorizada. `report` devuelve todos los intentos y el tiempo real desde el reparto hasta la primera entrega válida. El recibo conserva una muestra UTC y monotónica del mismo arranque. Si su diferencia o la precisión de origen impiden resolver el umbral, el resultado queda N/D. El informe registra si la entrega quedó por debajo de 300 segundos. Para el cierre de PA-382, este tiempo sirve de referencia. La aceptación requiere la admisión del navegador titular, el aislamiento, la identidad de la copia y la devolución comprobada.
+
+Los registros de fase conservan inicio, fin y duración de checkout, instalaciones, migraciones, empaquetado, restauraciones y generación del corpus. El recibo de versión añade CPU e I/O de las migraciones cuando GNU Time está disponible. `report` informa la espera desde S y el tiempo del preflight de cada contexto. Los tramos solapados se conservan con sus horas para calcular cuánto tardó el recorrido completo.
+
+Las referencias privadas y los logs detallados permanecen en la raíz del ensayo. Entrega fuera de ella los recibos saneados, las marcas UTC, la revisión y la medición por modo. La devolución requiere que los grupos propios de preparación y servicios estén cerrados y ambos puertos del intento estén libres. Un timeout de una etapa detiene sus procesos propios antes del reintento. Si persiste algún proceso, el lanzador conserva su identidad y el bloqueo de la reserva. Una invalidación selecciona otra generación de dependencias y conserva la ruta que utilicen los intentos activos.

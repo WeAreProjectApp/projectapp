@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { normalizeReceipt, summarizeAttempt } from './admission-receipts.js'
+import { normalizeReceipt, summarizeAttempt, validateDeliveryPreflight } from './admission-receipts.js'
 
 const sha = 'a'.repeat(40)
 const copy = 'b'.repeat(64)
@@ -126,4 +126,46 @@ test('sanitizes receipts before correlating one attempt', () => {
   }))
   assert.equal(JSON.stringify(dirty).includes('secret-content'), false)
   assert.throws(() => summarizeAttempt([receipt('start'), receipt('dev_ready', { attempt_id: 'attempt-2' })]), /único caso e intento/)
+})
+
+const binding = {
+  case_id: 'pa-317-c08', attempt_id: 'attempt-1', origin: 'http://127.0.0.1:4171',
+  copy_id: copy, expected_sha: sha, browser_ref: 'qa-tab-1', browser_instance: browser,
+  route: '/es-co/panel/documents', access_mode: 'prepare', actor: { id: 10, role: 'admin' },
+  scope: { project_id: 2 }, permissions: { panel_login: true }, capabilities: ['download'],
+  expires_at: 1767226500,
+}
+const live = {
+  nuxt: { instance_id: identity.frontend_instance },
+  django: { instance_id: identity.api_instance, boot_id: firstBoot, launch_id: identity.launch_id, runtime: 'linux' },
+}
+const titular = receipt('preflight', {
+  status: 'ADMITIDO', source: 'navegador', observed_at_utc: '2026-01-01T00:00:01Z',
+  expected_permissions: binding.permissions, required_capabilities: ['download'],
+  capabilities: { download: 'COMPROBADO' },
+  observed: { ...identity, runtime: 'linux', route: binding.route, permissions: binding.permissions },
+})
+const intake = { receipt: titular, binding, runtime: live, not_before: '2026-01-01T00:00:00Z' }
+
+test('accepts the bound titular proof for delivery', () => {
+  assert.equal(validateDeliveryPreflight(intake).valid, true)
+})
+
+test('rejects a receipt issued before the bound context', () => {
+  assert.equal(validateDeliveryPreflight({ ...intake, not_before: '2026-01-01T00:00:02Z' }).valid, false)
+})
+
+test('rejects a proof from another browser instance', () => {
+  const changed = { ...titular, observed: { ...titular.observed, browser_instance: '7'.repeat(32) } }
+  assert.equal(validateDeliveryPreflight({ ...intake, receipt: changed }).valid, false)
+})
+
+test('rejects a proof from the previous runtime', () => {
+  const restarted = { ...live, django: { ...live.django, boot_id: secondBoot } }
+  assert.equal(validateDeliveryPreflight({ ...intake, runtime: restarted }).valid, false)
+})
+
+test('rejects a proof that drops a required capability', () => {
+  const changed = { ...titular, required_capabilities: [], capabilities: {} }
+  assert.equal(validateDeliveryPreflight({ ...intake, receipt: changed }).valid, false)
 })

@@ -113,6 +113,35 @@ function validPreflight(event) {
     && (event.required_capabilities ?? []).every((key) => event.capabilities[key] === 'COMPROBADO')
 }
 
+function equalFields(actual, expected) {
+  const entries = Object.entries(expected ?? {})
+  return Object.keys(actual ?? {}).length === entries.length
+    && entries.every(([key, value]) => actual?.[key] === value)
+}
+
+export function validateDeliveryPreflight({ receipt, binding, runtime, not_before: notBefore }) {
+  const event = normalizeReceipt(receipt)
+  const { observed } = event
+  const { nuxt, django } = runtime
+  const at = Date.parse(event.observed_at_utc)
+  const boundary = Date.parse(notBefore)
+  const exactContext = event.case_id === binding.case_id && event.attempt_id === binding.attempt_id
+    && event.copy_id === binding.copy_id && event.origin === binding.origin
+    && event.expected_sha === binding.expected_sha && event.browser_ref === binding.browser_ref
+    && event.access_mode === binding.access_mode && event.source === 'navegador'
+    && event.expected_actor?.id === binding.actor.id && event.expected_actor.role === binding.actor.role
+    && equalFields(event.expected_scope, binding.scope) && equalFields(event.expected_permissions, binding.permissions)
+    && observed.route === new URL(binding.route, binding.origin).pathname
+  const exactRuntime = observed.frontend_instance === nuxt.instance_id && observed.api_instance === django.instance_id
+    && observed.launch_id === django.launch_id && observed.boot_id === django.boot_id
+    && observed.runtime === django.runtime && observed.browser_instance === binding.browser_instance
+  const capabilities = event.required_capabilities ?? []
+  const sameCapabilities = binding.capabilities.length === capabilities.length
+    && binding.capabilities.every((key) => capabilities.includes(key))
+  const fresh = Number.isFinite(boundary) && at >= boundary && at < binding.expires_at * 1000 && at <= Date.now()
+  return { valid: Boolean(validPreflight(event) && exactContext && exactRuntime && sameCapabilities && fresh), receipt: event }
+}
+
 const runtimeFields = ['copy', 'origin', 'revision', 'nuxt', 'django', 'wsl_boot', 'launch', 'frontend_instance', 'api_instance']
 
 function differentContext(expected, current, keys = Object.keys(current)) {
@@ -242,6 +271,7 @@ function readReceipt(path) {
 }
 
 function main(action, caseId, attemptId) {
+  if (action === 'validate-delivery') return validateDeliveryPreflight(JSON.parse(readFileSync(0, 'utf8')))
   const path = directory(action === 'append')
   if (action === 'append') {
     const entry = normalizeReceipt(JSON.parse(readFileSync(0, 'utf8')))
