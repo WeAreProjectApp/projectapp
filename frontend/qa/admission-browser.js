@@ -235,7 +235,7 @@ export async function inspectAdmission(assignment, caseWindow, fileEvidence = {}
 }
 
 async function waitForPlatformPreparation(page, entry, expiresAt) {
-  const deadline = Math.min(expiresAt * 1000, Date.now() + 10000)
+  const deadline = Math.min(expiresAt * 1000, Date.now() + 90000)
   while (!page.closed && Date.now() < deadline) {
     if (sameRoute(new URL(page.location.href), entry) && typeof page.__projectappQaPreparePlatformSession === 'function') {
       return page.__projectappQaPreparePlatformSession
@@ -347,6 +347,7 @@ function wirePage() {
     prepareButton.disabled = true
     openButton.disabled = true
     assignmentInput.disabled = true
+    output.textContent = 'Preparando sesión en la vista del caso…'
     try {
       const input = assignment()
       const target = verifyAssignment(input)

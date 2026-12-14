@@ -55,6 +55,7 @@ test('prepared B04 browsers keep their role when the other actor signs in', asyn
       })
       await probe.getByRole('button', { name: 'Preparar sesión' }).click()
       const page = await popup
+      await expect(probe.locator('#qa-result')).toContainText('Sesión preparada.', { timeout: 100_000 })
       const session = await exchange
       expect(session.status()).toBe(200)
       await expect(page).toHaveURL(origin + assignment.route)
