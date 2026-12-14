@@ -1,6 +1,6 @@
 <template>
   <section ref="sectionRef" class="final-note py-16 md:py-24 bg-surface">
-    <div class="container mx-auto max-w-7xl px-6 md:px-12">
+    <div class="container mx-auto max-w-7xl px-6 md:px-[var(--final-note-inline-padding,3rem)]">
       <div class="section-header mb-12">
         <div data-animate="fade-up" class="flex items-baseline gap-4 mb-10">
           <span class="text-text-muted font-light tracking-[0.25em] text-xs md:text-sm">

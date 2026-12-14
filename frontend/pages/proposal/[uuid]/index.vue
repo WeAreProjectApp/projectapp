@@ -1423,6 +1423,8 @@ onBeforeUnmount(() => {
   }
 
   .proposal-reader-layout:has(.proposal-section-navigation) .proposal-reading-viewport {
+    /* The side buttons already take up part of the note's horizontal spacing. */
+    --final-note-inline-padding: 2rem;
     margin-inline: var(--proposal-navigation-side);
   }
 
