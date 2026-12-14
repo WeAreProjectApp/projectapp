@@ -94,44 +94,6 @@
         <SectionCounter :current="currentIndex + 1" :total="totalSections" />
         <ExpirationBadge v-if="proposal.expires_at && !isProposalResolved" :expiresAt="proposal.expires_at" />
 
-        <!-- PDF download + Share -->
-        <PdfDownloadButton
-          :view-mode="viewMode"
-        />
-        <ShareProposalButton
-          v-if="proposal?.uuid"
-          :proposalUuid="proposal.uuid"
-          :language="proposal?.language || 'es'"
-        />
-
-        <!-- Restart tutorial button -->
-        <BaseButton
-          unstyled
-          icon-only
-          v-if="viewMode && !isDocumentView"
-          :aria-label="pLang === 'es' ? 'Reiniciar tutorial' : 'Restart tutorial'"
-          class="restart-tutorial-btn fixed bottom-[72px] left-4 z-[9990] flex h-11 w-11 items-center justify-center rounded-full border border-border-default bg-surface text-text-brand shadow-raised transition-all hover:scale-110 hover:bg-surface-muted sm:left-6"
-          :title="pLang === 'es' ? 'Reiniciar tutorial' : 'Restart tutorial'"
-          @click="onboardingRef?.forceStart()"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-        </BaseButton>
-
-        <!-- Dark mode toggle -->
-        <BaseButton
-          unstyled
-          icon-only
-          v-if="viewMode"
-          :aria-label="pLang === 'es' ? 'Cambiar tema' : 'Toggle theme'"
-          class="dark-mode-toggle fixed bottom-4 left-4 z-[9990] flex h-11 w-11 items-center justify-center rounded-full border border-border-default bg-surface text-lg text-text-muted shadow-raised transition-all hover:scale-110 hover:bg-surface-muted sm:bottom-6 sm:left-6"
-          :title="pLang === 'es' ? 'Cambiar tema' : 'Toggle theme'"
-          @click="toggleProposalDarkMode"
-        >
-          {{ proposalDarkMode ? '&#9728;&#65039;' : '&#127769;' }}
-        </BaseButton>
-
         <!-- Onboarding tutorial tooltips -->
         <ProposalOnboarding
           v-if="!isDocumentView"
@@ -328,6 +290,41 @@
             @prev="goPrev"
             @next="goNext"
           />
+
+          <div class="proposal-reader-actions">
+            <BaseButton
+              unstyled
+              icon-only
+              v-if="viewMode"
+              :aria-label="pLang === 'es' ? 'Cambiar tema' : 'Toggle theme'"
+              class="dark-mode-toggle fixed bottom-4 left-4 z-[9990] flex h-11 w-11 items-center justify-center rounded-full border border-border-default bg-surface text-lg text-text-muted shadow-raised transition-all hover:scale-110 hover:bg-surface-muted sm:bottom-6 sm:left-6"
+              :title="pLang === 'es' ? 'Cambiar tema' : 'Toggle theme'"
+              @click="toggleProposalDarkMode"
+            >
+              {{ proposalDarkMode ? '&#9728;&#65039;' : '&#127769;' }}
+            </BaseButton>
+            <BaseButton
+              unstyled
+              icon-only
+              v-if="viewMode && !isDocumentView"
+              :aria-label="pLang === 'es' ? 'Reiniciar tutorial' : 'Restart tutorial'"
+              class="restart-tutorial-btn fixed bottom-[72px] left-4 z-[9990] flex h-11 w-11 items-center justify-center rounded-full border border-border-default bg-surface text-text-brand shadow-raised transition-all hover:scale-110 hover:bg-surface-muted sm:left-6"
+              :title="pLang === 'es' ? 'Reiniciar tutorial' : 'Restart tutorial'"
+              @click="onboardingRef?.forceStart()"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </BaseButton>
+            <ShareProposalButton
+              v-if="proposal?.uuid"
+              :proposalUuid="proposal.uuid"
+              :language="proposal?.language || 'es'"
+            />
+            <PdfDownloadButton
+              :view-mode="viewMode"
+            />
+          </div>
         </div>
       </div>
     </template>
@@ -1362,9 +1359,8 @@ onBeforeUnmount(() => {
 }
 
 .proposal-reader-layout {
-  --proposal-navigation-side: 5.5rem;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   block-size: 100vh;
   block-size: 100dvh;
 }
@@ -1383,13 +1379,47 @@ onBeforeUnmount(() => {
 
 .proposal-reader-layout :deep(.proposal-section-navigation) {
   grid-area: 2 / 1;
+  padding-block: 0.5rem;
   background: rgb(var(--color-surface-rgb));
   border-block-start: 1px solid var(--color-border);
 }
 
+.proposal-reader-actions {
+  display: flex;
+  grid-area: 3 / 1;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: end;
+  justify-content: center;
+  gap: 0.75rem;
+  min-block-size: 4.75rem;
+  min-inline-size: 0;
+  padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+  padding-inline-start: max(0.75rem, env(safe-area-inset-left));
+  /* Leave room for the floating WhatsApp control outside the reader. */
+  padding-inline-end: calc(4.75rem + env(safe-area-inset-right));
+  background: rgb(var(--color-surface-rgb));
+  border-block-start: 1px solid var(--color-border);
+}
+
+.proposal-reader-actions :is(.restart-tutorial-btn, .dark-mode-toggle),
+.proposal-reader-actions :deep(:is(.pdf-download, .share-btn, .pdf-download-feedback)) {
+  position: var(--proposal-action-position, static);
+}
+
+.proposal-reader-actions :deep(.pdf-download-feedback) {
+  flex-basis: 100%;
+}
+
 @container proposal-reader (min-width: 80rem) {
   .proposal-reader-layout {
+    --proposal-navigation-side: 6.5rem;
     grid-template-rows: minmax(0, 1fr);
+  }
+
+  .proposal-reader-actions {
+    --proposal-action-position: fixed;
+    display: contents;
   }
 
   .proposal-reader-layout:has(.proposal-section-navigation) .proposal-reading-viewport {
@@ -1409,7 +1439,7 @@ onBeforeUnmount(() => {
   }
 
   .proposal-reader-layout :deep(.nav-side) {
-    padding-inline: 0.25rem;
+    padding-inline: 0.625rem;
   }
 
   .proposal-reader-layout :deep(.nav-side svg) {
@@ -1423,6 +1453,7 @@ onBeforeUnmount(() => {
 
   .proposal-reader-layout :deep(.nav-label) {
     display: inline;
+    white-space: nowrap;
   }
 }
 

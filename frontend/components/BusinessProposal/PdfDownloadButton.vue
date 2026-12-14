@@ -26,7 +26,7 @@
     </svg>
   </BaseButton>
   <p v-if="message" :id="messageId" role="status"
-    class="fixed bottom-32 right-4 z-40 max-w-[calc(100vw-2rem)] w-72 rounded-xl border border-border-default bg-surface p-3 text-sm text-text-default shadow-lg">
+    class="pdf-download-feedback fixed bottom-32 right-4 z-40 max-w-[calc(100vw-2rem)] w-72 rounded-xl border border-border-default bg-surface p-3 text-sm text-text-default shadow-lg">
     {{ message }}
   </p>
 </template>
