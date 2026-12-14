@@ -162,6 +162,117 @@ test.describe('Proposal View Navigation', () => {
     await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBe(0);
   });
 
+  test('insets the wide navigation labels from the button edges', {
+    tag: [...PROPOSAL_VIEW_NAVIGATION, '@role:guest'],
+  }, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 899 });
+    await mockApi(page, buildMockHandler());
+    await openProposal(page);
+
+    const previous = page.getByTestId('nav-prev');
+    const next = page.getByTestId('nav-next');
+    await next.click();
+    await expect(page.getByRole('heading', { name: 'Resumen ejecutivo', exact: true })).toBeVisible();
+    const viewport = page.getByTestId('proposal-reading-viewport');
+    const sizes = [{ width: 1280, height: 899 }, VIEWPORTS.desktop, VIEWPORTS.wide];
+    const gaps = [];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const region = await viewport.boundingBox();
+      const left = await previous.boundingBox();
+      const right = await next.boundingBox();
+      expect(left.x + left.width).toBeLessThanOrEqual(region.x);
+      expect(right.x).toBeGreaterThanOrEqual(region.x + region.width);
+
+      for (const [button, labelText] of [[previous, 'Anterior'], [next, 'Siguiente']]) {
+        const label = button.getByText(labelText, { exact: true });
+        await expect(label).toBeVisible();
+        const [border, text] = await Promise.all([button.boundingBox(), label.boundingBox()]);
+        const startGap = text.x - border.x;
+        const endGap = border.x + border.width - text.x - text.width;
+        expect(Math.min(startGap, endGap), labelText + ' at ' + size.width + 'px').toBeGreaterThanOrEqual(10);
+        gaps.push({ width: size.width, label: labelText, startGap, endGap });
+      }
+    }
+
+    await page.setViewportSize(sizes[0]);
+    await testInfo.attach('wide navigation', { body: await page.screenshot(), contentType: 'image/png' });
+    await testInfo.attach('wide label spacing', { body: JSON.stringify(gaps), contentType: 'application/json' });
+  });
+
+  test('places compact navigation above the lower actions', {
+    tag: [...PROPOSAL_VIEW_NAVIGATION, '@role:guest'],
+  }, async ({ page }, testInfo) => {
+    const sizes = [{ width: 360, height: 800 }, { width: 768, height: 900 }, { width: 1279, height: 900 }];
+    const proposalApi = buildMockHandler();
+    await page.setViewportSize(sizes[0]);
+    await mockApi(page, request => request.apiPath === `proposals/${MOCK_UUID}/pdf/`
+      ? { status: 500, contentType: 'application/json', body: '{}' }
+      : proposalApi(request));
+    await openProposal(page);
+
+    const previous = page.getByTestId('nav-prev');
+    const next = page.getByTestId('nav-next');
+    const region = page.getByTestId('proposal-reading-viewport');
+    const navigation = page.getByRole('navigation', { name: 'Navegación de secciones' });
+    const pdf = page.getByRole('button', { name: 'Descargar PDF', exact: true });
+    const whatsapp = page.getByRole('link', { name: 'Contact our web design team via WhatsApp' });
+    const utilities = [
+      page.getByRole('button', { name: 'Cambiar tema', exact: true }),
+      page.getByRole('button', { name: 'Reiniciar tutorial', exact: true }),
+      page.getByTestId('share-proposal-btn'),
+      pdf,
+      whatsapp,
+    ];
+    const summary = page.getByRole('heading', { name: 'Resumen ejecutivo', exact: true });
+    await next.click();
+    await expect(summary).toBeVisible();
+    await expect(previous).toBeVisible();
+    await expect(next).toBeVisible();
+    await expect(whatsapp).toHaveCount(1);
+    await expect(whatsapp).toHaveAttribute('href', /^https:\/\/wa\.me\/\d+$/);
+    await expect(whatsapp).toHaveAttribute('target', '_blank');
+
+    const separation = [];
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const reading = await region.boundingBox();
+      const arrows = await navigation.boundingBox();
+      const actions = await Promise.all(utilities.map(action => action.boundingBox()));
+      const verticalGap = Math.min(...actions.map(box => box.y)) - (arrows.y + arrows.height);
+      expect(arrows.y).toBeGreaterThanOrEqual(reading.y + reading.height);
+      expect(verticalGap, 'space below the arrow row at ' + size.width + 'px').toBeGreaterThanOrEqual(4);
+
+      const ordered = actions.toSorted((first, second) => first.x - second.x);
+      for (const [index, box] of ordered.slice(1).entries()) {
+        expect(box.x - (ordered[index].x + ordered[index].width)).toBeGreaterThanOrEqual(4);
+      }
+      separation.push({ width: size.width, arrowRowBottom: arrows.y + arrows.height, actionsTop: arrows.y + arrows.height + verticalGap, verticalGap });
+    }
+
+    await page.setViewportSize(sizes[0]);
+    await previous.click();
+    await expect(previous).toHaveCount(0);
+    await next.click();
+    await expect(summary).toBeVisible();
+    await pdf.click();
+    const notice = page.getByRole('status').filter({ hasText: 'No se pudo descargar el PDF.' });
+    await expect(notice).toBeVisible();
+    const [noticeBox, pdfBox, whatsappBox] = await Promise.all([
+      notice.boundingBox(), pdf.boundingBox(), whatsapp.boundingBox(),
+    ]);
+    expect(noticeBox.y).toBeGreaterThanOrEqual(pdfBox.y + pdfBox.height);
+    expect(noticeBox.x + noticeBox.width).toBeLessThan(whatsappBox.x);
+    await previous.click();
+    await expect(previous).toHaveCount(0);
+    await next.click();
+    await expect(summary).toBeVisible();
+
+    await testInfo.attach('compact navigation', { body: await page.screenshot(), contentType: 'image/png' });
+    await testInfo.attach('compact row spacing', { body: JSON.stringify(separation), contentType: 'application/json' });
+  });
+
   test('clicking ProposalIndex toggle opens the index panel', {
     tag: [...PROPOSAL_VIEW_NAVIGATION, '@role:guest'],
   }, async ({ page }) => {
