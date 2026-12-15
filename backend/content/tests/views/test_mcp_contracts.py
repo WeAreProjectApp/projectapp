@@ -12,7 +12,7 @@ from django.urls import NoReverseMatch, resolve, reverse
 from content.mcp.contracts import MCP_MODEL_CONTRACTS
 from content.models import McpConnector, McpCredential
 from content.tests.mcp_parity import call_tool_inprocess
-from content.mcp.connectors import CONNECTORS
+from content.mcp.connectors import CONNECTORS, LEGACY_TOOLS_BY_SLUG
 from content.views.mcp_blog import TOOLS_BY_SLUG
 
 CONNECTOR_SLUGS = tuple(MCP_MODEL_CONTRACTS)
@@ -166,6 +166,7 @@ def test_documents_connector_keeps_native_tools_and_adds_panel_parity():
         'move_documents',
         'preview_move',
         'render_document_pdf',
+        'read_document_pdf_chunk',
         'describe_capabilities',
         'confirm_action',
         'begin_upload',
@@ -180,7 +181,8 @@ def test_documents_connector_keeps_native_tools_and_adds_panel_parity():
         'reconcile_proposal_documents',
     } <= tool_names
     assert {'get_document_proposal_source', 'replace_document_proposal_binary'} <= tool_names
-    assert len(TOOLS_BY_SLUG['documents']) == 84
+    assert len(TOOLS_BY_SLUG['documents']) == 85
+    assert 'read_document_pdf_chunk' in {tool['name'] for tool in LEGACY_TOOLS_BY_SLUG['documents']}
     mirror_listing = next(
         tool for tool in TOOLS_BY_SLUG['documents']
         if tool['name'] == 'list_contract_mirrors'

@@ -11,10 +11,7 @@ from content.mcp.delivery_notification_tools import DELIVERY_NOTIFICATION_TOOLS
 from content.mcp.delivery_source_tools import DELIVERY_SOURCE_TOOLS
 from content.mcp.delivery_tools import DELIVERY_TOOLS
 from content.mcp.document_ownership_tools import POLICY_DESCRIPTION
-from content.mcp.document_pdf_tools import (
-    DOCUMENT_PDF_ARTIFACT_SCHEMA,
-    READ_DOCUMENT_PDF_CHUNK_TOOL,
-)
+from content.mcp.document_pdf_tools import DOCUMENT_PDF_ARTIFACT_SCHEMA
 from content.mcp.entity_history_tools import history_tools
 from content.mcp.hosting_subscription_tools import HOSTING_SUBSCRIPTION_TOOLS
 from content.mcp.issue_tools import ISSUE_TOOLS
@@ -237,7 +234,6 @@ DOCUMENT_PARITY_TOOLS = [
         ),
         'output_schema': DOCUMENT_PDF_ARTIFACT_SCHEMA,
     },
-    READ_DOCUMENT_PDF_CHUNK_TOOL,
     _op('duplicate_document', 'Duplica un documento Markdown como borrador independiente.', 'duplicate-document', 'POST', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['duplicate_document']),
     _op('archive_document', 'Archiva un documento individual de forma reversible.', 'archive-document', 'PATCH', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['archive_document']),
     _op('unarchive_document', 'Restaura un documento archivado individualmente.', 'unarchive-document', 'PATCH', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['unarchive_document']),

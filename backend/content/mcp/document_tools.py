@@ -29,6 +29,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
 from content.mcp.actor import mcp_actor
+from content.mcp.document_pdf_tools import READ_DOCUMENT_PDF_CHUNK_TOOL
 from content.mcp.document_ownership_tools import (
     CLIENT_POLICY_SCHEMA,
     PORTAL_POLICY_SCHEMA,
@@ -1190,6 +1191,7 @@ DOCUMENT_TOOLS = [
         },
         'handler': read_document,
     },
+    READ_DOCUMENT_PDF_CHUNK_TOOL,
     {
         'name': 'create_document',
         'description': (
