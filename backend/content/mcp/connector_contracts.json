@@ -36,8 +36,8 @@
     "version": "2.0.0"
   },
   "commercial": {
-    "sha256": "828e0f94c497f77ba6a8886b753e68b7b74193c951545daa2664b741c5e9f623",
-    "version": "6.10.1"
+    "sha256": "b7cef65a76c7a4a89852c4cd71afd7611b1fdbf84b02d93ddb82d8b2e601c565",
+    "version": "6.11.1"
   },
   "communications": {
     "sha256": "b99b5c4041d56804c00bce3a649b9b4df087ce60a9fbd64fed91e98df4c2c7b7",
@@ -88,8 +88,8 @@
     "version": "7.0.0"
   },
   "proposals": {
-    "sha256": "e00718f1a65b8475a856ae767febcc1e1ffe102608773505b4180080aba0a808",
-    "version": "6.5.1"
+    "sha256": "e6ecbb26210bb524d55e1c25379f770329efd33ac10845b96a6e14964538531f",
+    "version": "6.6.1"
   },
   "tasks": {
     "sha256": "fed0f09607abc3c68adae1e6a9c3c963a57315a03e08a28941e0ef7e61419db1",

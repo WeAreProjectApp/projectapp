@@ -39,6 +39,7 @@ content.DocumentStateEpisode.opened_by content.DocumentStateEpisode.closed_by
 content.DocumentStateEpisodeEvent.actor
 content.DocumentNote.created_by content.DocumentNote.resolved_by content.DocumentNote.deleted_by
 content.DocumentNoteEvent.actor content.ContractTemplateVersion.author
+content.RequirementsDiscoveryGuideVersion.author
 content.BuildingWithUsProgramRevision.author content.BuildingWithUsContractRevision.author
 content.BuildingOnDemandProgramRevision.author content.BuildingOnDemandContractRevision.author
 content.ConsultingProgramRevision.author

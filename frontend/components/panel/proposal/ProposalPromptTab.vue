@@ -113,7 +113,7 @@
     </p>
     </template>
     <template #requirements>
-      <ProposalRequirementsDiscoveryPrompt />
+      <ProposalRequirementsDiscoveryPrompt v-if="promptSubTab === 'requirements'" />
     </template>
   </PromptSubTabsPanel>
 </template>

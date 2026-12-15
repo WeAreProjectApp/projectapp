@@ -216,6 +216,7 @@ CATALOG_MODELS = {
     # Published calculator rules are administrative configuration; demo seeds
     # preserve the exact revision and never manufacture calibration authority.
     'content.RequirementCalculator', 'content.CalculatorRevision',
+    'content.RequirementsDiscoveryGuide', 'content.RequirementsDiscoveryGuideVersion',
     'accounts.PlatformAISettings', 'accounts.PlatformAITemplate', 'accounts.PlatformAITemplateRevision',
     # Help defaults and published revisions belong to the global catalog;
     # migrations and administrators maintain them, not demo-data generation.
