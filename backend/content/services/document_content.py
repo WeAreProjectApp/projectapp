@@ -53,7 +53,8 @@ def resolve_blocks(document):
     Returns:
         list: Block dicts, empty when the document has no content at all.
     """
-    text = document.content_markdown or ''
+    source = getattr(document, 'content_markdown', '')
+    text = source if isinstance(source, str) else ''
     if _is_editorial(document) or has_editorial_html(text):
         return markdown_to_blocks(text, editorial=True, document_style=True)
     blocks = (document.content_json or {}).get('blocks')
