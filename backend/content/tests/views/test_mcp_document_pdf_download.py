@@ -5,10 +5,13 @@ import hashlib
 import json
 from datetime import timedelta
 from io import BytesIO
+from pathlib import Path
+from stat import S_IMODE
 from urllib.parse import urlsplit
 
 import pytest
 from django.core.files.base import ContentFile
+from django.core.files.storage import storages
 from django.utils import timezone
 from pypdf import PdfReader, PdfWriter
 
@@ -18,9 +21,18 @@ from content.mcp.document_pdf_tools import (
     pdf_download_reference,
     read_document_pdf_chunk,
 )
-from content.mcp.upload_tools import DEFAULT_MAX_UPLOAD_BYTES, store_artifact
+from content.mcp.upload_tools import (
+    DEFAULT_MAX_UPLOAD_BYTES,
+    purge_expired_document_pdf_deliveries,
+    store_artifact,
+)
 from content.models import Document, DocumentType, McpConnector, McpCredential, McpUpload
 from content.tests.views.test_uploaded_pdf_documents import pdf_bytes
+from content.video_upload_storage import (
+    DOCUMENT_PDF_DELIVERY_PREFIX,
+    DOCUMENT_PDF_DELIVERY_STORAGE,
+    document_pdf_accel_enabled,
+)
 from content.views.mcp_blog import McpEndpointThrottle
 
 pytestmark = pytest.mark.django_db
@@ -150,7 +162,7 @@ def test_pdf_recovers_through_mcp_after_the_normal_quota(api_client, pdf_access,
     response = api_client.get(urlsplit(rendered['download_url']).path)
     assert response.status_code == 200
     assert response['Content-Length'] == str(len(original))
-    assert response['X-Accel-Buffering'] == 'no'
+    assert 'X-Accel-Buffering' not in response.headers
     assert b''.join(response.streaming_content) == assembled
     assert McpUpload.objects.filter(credential=pdf_access[0]).count() == 1
 
@@ -262,6 +274,118 @@ def test_pdf_reference_cannot_outlive_asset_or_credential(api_client, pdf_access
     credential.save(update_fields=['revoked_at'])
     assert _call(api_client, pdf_access, READ_CHUNK, arguments).status_code == 404
     assert api_client.get(urlsplit(rendered['download_url']).path).status_code == 410
+
+
+def _enable_pdf_delivery(settings):
+    root = Path(storages[DOCUMENT_PDF_DELIVERY_STORAGE].location)
+    root.mkdir(exist_ok=True)
+    root.chmod(0o750)
+    settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
+    return root
+
+
+def _temporary_asset(access, content, content_type='application/pdf'):
+    credential, _ = access
+    return store_artifact(
+        connector=credential.connector, credential=credential,
+        filename='Informe ficticio.pdf', content_type=content_type, content=content, request=None,
+    )
+
+
+def test_document_pdf_delegation_preserves_the_authorized_asset(api_client, pdf_access, superuser, settings):
+    root = _enable_pdf_delivery(settings)
+    original = pdf_bytes()
+    document = _document(superuser, original)
+    rendered = _render(api_client, pdf_access, document)
+    artifact = McpUpload.objects.get(pk=rendered['asset_id'])
+    path = Path(artifact.file.path)
+    assert path.is_relative_to(root)
+    assert (S_IMODE(path.stat().st_mode), S_IMODE(path.parent.stat().st_mode)) == (0o640, 0o750)
+
+    response = api_client.get(urlsplit(rendered['download_url']).path)
+    assert response.status_code == 200 and response.content == b''
+    assert response['X-Accel-Redirect'].startswith('/_mcp_document_pdfs/')
+    assert (response['Content-Type'], response['Cache-Control']) == ('application/pdf', 'private, no-store')
+    assert response['Content-Disposition'].startswith('attachment;')
+
+    chunk = _call(api_client, pdf_access, READ_CHUNK, _chunk_arguments(document, rendered)).data['result']
+    assert base64.b64decode(chunk['structuredContent']['base64'], validate=True) == original
+
+
+def test_documental_pdf_fallback_preserves_prior_assets_and_other_types(api_client, pdf_access, settings, tmp_path):
+    delivery = DOCUMENT_PDF_DELIVERY_STORAGE
+    settings.STORAGES = {
+        **settings.STORAGES,
+        delivery: {
+            **settings.STORAGES[delivery],
+            'OPTIONS': {**settings.STORAGES[delivery]['OPTIONS'], 'location': tmp_path / 'not-installed'},
+        },
+    }
+    settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
+    pdf = pdf_bytes()
+    before_setup = _temporary_asset(pdf_access, pdf)
+    _enable_pdf_delivery(settings)
+    text = _temporary_asset(pdf_access, b'ficticio', 'text/plain')
+    other_connector, _ = McpConnector.objects.get_or_create(slug='commercial')
+    outside_scope = _temporary_asset(_access(other_connector, 'Other module PDF'), pdf)
+
+    for artifact, original in ((before_setup, pdf), (text, b'ficticio'), (outside_scope, pdf)):
+        stored = McpUpload.objects.get(pk=artifact['asset_id'])
+        assert not stored.file.name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX)
+        response = api_client.get(urlsplit(artifact['download_url']).path)
+        assert response.status_code == 200 and response.streaming
+        assert 'X-Accel-Redirect' not in response.headers and 'X-Accel-Buffering' not in response.headers
+        assert b''.join(response.streaming_content) == original
+
+
+def test_documental_pdf_delivery_rejects_a_public_or_owner_only_root(settings, tmp_path):
+    alias = DOCUMENT_PDF_DELIVERY_STORAGE
+    configured = settings.STORAGES[alias]
+    settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
+
+    owner_only = tmp_path / 'owner-only'
+    owner_only.mkdir(mode=0o700)
+    settings.STORAGES = {
+        **settings.STORAGES,
+        alias: {**configured, 'OPTIONS': {**configured['OPTIONS'], 'location': owner_only}},
+    }
+    assert document_pdf_accel_enabled() is False
+
+    public = tmp_path / 'public'
+    public.mkdir()
+    public.chmod(0o750)
+    settings.MEDIA_ROOT = str(public)
+    settings.STORAGES = {
+        **settings.STORAGES,
+        alias: {**configured, 'OPTIONS': {**configured['OPTIONS'], 'location': public}},
+    }
+    assert document_pdf_accel_enabled() is False
+
+
+def test_documental_pdf_delivery_can_be_disabled_and_expired_files_are_removed(api_client, pdf_access, settings):
+    _enable_pdf_delivery(settings)
+    pdf = pdf_bytes()
+    rendered = _temporary_asset(pdf_access, pdf)
+    active = _temporary_asset(pdf_access, pdf)
+    stored = McpUpload.objects.get(pk=rendered['asset_id'])
+    path = Path(stored.file.path)
+
+    settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = False
+    fallback = api_client.get(urlsplit(rendered['download_url']).path)
+    assert fallback.status_code == 200 and fallback.streaming
+    assert b''.join(fallback.streaming_content) == pdf
+    settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
+
+    stored.expires_at = timezone.now() - timedelta(seconds=1)
+    stored.status = McpUpload.STATUS_CONSUMED
+    stored.save(update_fields=['expires_at', 'status'])
+    expired = api_client.get(urlsplit(rendered['download_url']).path)
+    assert expired.status_code == 410
+    assert 'X-Accel-Redirect' not in expired.headers
+    assert purge_expired_document_pdf_deliveries() == 1
+    assert not path.exists()
+    active_asset = McpUpload.objects.get(pk=active['asset_id'])
+    assert active_asset.file.storage.exists(active_asset.file.name)
 
 
 def test_markdown_transport_keeps_both_representations_and_exact_utf8(api_client, pdf_access, superuser):

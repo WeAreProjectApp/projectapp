@@ -3190,6 +3190,16 @@ Pruebas focalizadas (por archivo, máximo 20 tests por lote): `test_uploaded_pdf
 
 **Requisito de despliegue:** aplicar y validar la excepción versionada de `scripts/nginx/projectapp.conf` para las dos rutas de creación/reemplazo PDF (26M de transporte, 25 MiB de archivo). El resto conserva 10M. Esta entrega no aplica Nginx vivo ni acredita despliegue; sin aplicar esa configuración, el panel desplegado mantiene el límite anterior de transporte.
 
+### ENTREGA INTERNA DE PDF DOCUMENTAL · PA-386
+
+La descarga firmada autentica en Django y puede delegar el archivo a `/_mcp_document_pdfs/`. El directorio exclusivo de entrega admite sólo artefactos PDF generados por Documental. Los uploads de entrada usan el almacenamiento privado habitual. El GET ordinario sigue disponible para archivos previos, otros tipos y entornos con la opción desactivada.
+
+Para activar la entrega interna, provisionar `backend/mcp_pdf_delivery/` con dueño del servicio Django, grupo del worker de Nginx y modo `0750`. Django crea archivos `0640` y subdirectorios `0750`. La unidad versionada ya usa `www-data` como grupo. El worker Nginx debe poder atravesar la ruta y leer sólo esa raíz de entrega.
+
+Aplicar la ubicación interna versionada en `scripts/nginx/projectapp.conf`, cotejar el alias con la ruta y validar con `nginx -t`. El alias apunta a `mcp-document-delivery/` dentro de la raíz. Si se configura `MCP_DOCUMENT_PDF_DELIVERY_ROOT`, alinear el alias con esa raíz. Con el directorio y la ubicación verificados, activar `MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT=True` y reiniciar el servicio de aplicación según el procedimiento de despliegue.
+
+Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `Content-Disposition`, y exigir `404` al acceder directamente a la ubicación interna. Cotejar expiración y revocación desde el GET firmado. Con la opción desactivada, los activos existentes siguen por la ruta con buffering ordinario. La tarea periódica retira los archivos vencidos de la raíz de entrega cada cinco minutos, aunque la opción haya vuelto a quedar desactivada.
+
 ## Contabilidad — documento vinculado pendiente (2026-10-29)
 
 - `create_collection_account` y `preview_collection_account` aceptan `document_pending: true`. Es una decisión explícita: `billing_nature` puede omitirse o conservar `contract`/`hosting`, pero no se aceptan IDs de vínculos parciales. Se reutilizan el serializer y el servicio del panel; no se modifica el período de hosting de PA-72.
