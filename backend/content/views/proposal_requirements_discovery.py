@@ -4,11 +4,14 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 
+from content.mcp.upload_tools import max_upload_bytes
 from content.models import BusinessProposal
 from content.services import proposal_requirements_discovery as discovery
+from content.services import proposal_requirements_guide as guide
 
 
 @api_view(['GET', 'POST', 'PATCH'])
@@ -22,7 +25,17 @@ def proposal_requirements_discovery(request, proposal_id):
     if request.method == 'GET':
         return Response(discovery.payload(proposal))
 
-    data = discovery.validate_block(request.data)
+    raw = request.data
+    if request.FILES:
+        raw = _markdown_upload(request)
+    try:
+        data = discovery.validate_block(raw)
+    except discovery.RequirementsMarkupError as exc:
+        return Response({
+            **exc.detail, 'code': 'INVALID_REQUIREMENTS_DISCOVERY',
+            'detail': 'Revisa las reglas del levantamiento indicadas por línea.',
+            **exc.report,
+        }, status=status.HTTP_400_BAD_REQUEST)
     present = bool(proposal.requirements_discovery)
     if request.method == 'POST' and present:
         return Response(
@@ -39,3 +52,50 @@ def proposal_requirements_discovery(request, proposal_id):
         discovery.payload(proposal),
         status=status.HTTP_201_CREATED if request.method == 'POST' else status.HTTP_200_OK,
     )
+
+
+def _markdown_upload(request):
+    """The MCP bridge sends its owned Markdown asset as a multipart field."""
+    if set(request.FILES) != {'markdown_file'} or len(request.FILES.getlist('markdown_file')) != 1:
+        raise ValidationError({'markdown': 'Adjunta un solo archivo Markdown.'})
+    data = request.data.dict()
+    if 'markdown' in data:
+        raise ValidationError({'markdown': 'Usa Markdown en línea o un archivo.'})
+    asset = data.pop('markdown_file')
+    if asset.content_type not in {'text/markdown', 'text/plain'}:
+        raise ValidationError({'markdown': 'Usa un archivo Markdown UTF-8.'})
+    if asset.size > max_upload_bytes(asset.content_type):
+        raise ValidationError({'markdown': 'El archivo excede el tamaño permitido.'})
+    try:
+        data['markdown'] = asset.read().decode('utf-8')
+    except UnicodeDecodeError as exc:
+        raise ValidationError({'markdown': 'Usa un archivo Markdown UTF-8.'}) from exc
+    if data.get('schema_version') == str(discovery.SCHEMA_VERSION):
+        data['schema_version'] = discovery.SCHEMA_VERSION
+    return data
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def proposal_requirements_discovery_guide(request):
+    try:
+        payload = guide.read_guide(request.query_params.get('lang', 'es'))
+    except guide.GuideError as exc:
+        return Response({'detail': str(exc), 'code': exc.code, **exc.details}, status=status.HTTP_400_BAD_REQUEST)
+    response = Response(payload)
+    response['ETag'] = f'"{payload["etag"]}"'
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def validate_proposal_requirements_discovery(request, proposal_id):
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    if not isinstance(request.data, dict) or set(request.data) - {'markdown'}:
+        raise ValidationError({'markdown': 'Envía únicamente el Markdown que quieres validar.'})
+    report = discovery.validate_markdown(request.data.get('markdown'))
+    available, reason = discovery.panel_availability(proposal)
+    return Response({
+        'proposal_id': proposal.pk, 'available_in_panel': available, 'panel_availability_reason': reason, **report,
+    })

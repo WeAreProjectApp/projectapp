@@ -1,5 +1,6 @@
 from content.mcp.confirmation import cancel_action, confirm_action
 from content.mcp.context import current_mcp_context
+from content.mcp.guide_resources import guide_resources
 from content.mcp.protocol import ToolError
 from content.mcp.registry import capability_entry, visible_tools
 
@@ -23,8 +24,13 @@ def build_common_tools(connector, tools_provider):
         tools = visible_tools(
             tools_provider(), context.credential if context is not None else None,
         )
+        resources = [
+            entry['resource'] for entry in guide_resources(tools).values()
+            if requested is None or entry['tool'] in requested
+        ]
         return {
             'connector': connector.slug,
+            **({'resources': resources} if resources else {}),
             'version': connector.version,
             **({'section_note': ' '.join(connector.notes)} if connector.notes else {}),
             'tools': [

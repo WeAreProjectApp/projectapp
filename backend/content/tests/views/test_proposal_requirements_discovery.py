@@ -1,9 +1,15 @@
 """Functional requirements through the staff API and the MCP connector."""
 
+import base64
+import json
+from hashlib import sha256
+
 import pytest
 from django.urls import reverse
 
-from content.models import BusinessProposal, McpConnector, ProposalChangeLog, ProposalSection
+from content.models import (
+    BusinessProposal, McpConnector, McpUpload, ProposalChangeLog, ProposalSection, RequirementsDiscoveryGuideVersion,
+)
 from content.services.proposal_approval_service import load_proposal, source_hash
 
 pytestmark = pytest.mark.django_db
@@ -73,6 +79,7 @@ def _rpc(api_client, token, method, params=None):
         payload['params'] = params
     response = api_client.post(f'/api/mcp/commercial/{token}/', payload, format='json')
     assert response.status_code == 200, response.data
+    assert 'result' in response.data, response.data
     return response.data['result']
 
 
@@ -360,3 +367,251 @@ def test_mcp_read_only_credential_does_not_gain_write_access(api_client, commerc
     })
     assert result['isError'] is True
     assert 'FORBIDDEN' in str(result)
+
+
+
+@pytest.fixture
+def guide_token(commercial_token):
+    connector = McpConnector.objects.get(slug='commercial')
+    return connector.credentials.create(label='Guía MCP vigente').generate_token()
+
+
+def test_guide_prompt_schema_templates_and_resources_match_the_panel(api_client, staff, guide_token, proposal):
+    token = guide_token
+    url = reverse('proposal-requirements-discovery-guide')
+    api_client.force_authenticate(staff)
+    panel = api_client.get(url)
+    assert panel.status_code == 200
+    spanish = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': 'es'})
+    assert panel.data == spanish
+    assert panel['ETag'] == f'"{spanish["etag"]}"'
+    assert 'private' in panel['Cache-Control']
+    assert _rpc(api_client, token, 'initialize')['capabilities']['resources'] == {}
+    capabilities = _call(api_client, token, 'describe_capabilities', {
+        'tools': ['get_requirements_discovery_guide', 'update_requirements_discovery_guide'],
+    })
+    actions = {tool['name']: tool for tool in capabilities['tools']}
+    update = actions['update_requirements_discovery_guide']
+    assert update['risk'] == 'sensitive' and update['requires_confirmation'] is True
+    assert set(update['input_schema']['required']) == {'if_match', 'change_note'}
+    resources = _rpc(api_client, token, 'resources/list')['resources']
+    uris = {resource['uri'] for resource in resources}
+    for lang, suffix in [('es', ''), ('en', '?lang=en')]:
+        guide = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': lang})
+        for part in ('prompt', 'schema', 'template'):
+            uri = f'docs://requirements-discovery/{part}{suffix}'
+            assert uri in uris and uri in {row['uri'] for row in capabilities['resources']}
+            content, = _rpc(api_client, token, 'resources/read', {'uri': uri})['contents']
+            actual = json.loads(content['text']) if part == 'schema' else content['text']
+            assert actual == guide[part]
+            assert content['_meta']['etag'] == guide['etag'] == spanish['etag']
+        report = _call(api_client, token, 'validate_requirements_discovery', {
+            'proposal_id': proposal.pk, 'markdown': guide['template'],
+        })
+        assert report['valid_count'] == 2 and report['invalid_count'] == 0
+    assert not RequirementsDiscoveryGuideVersion.objects.exists()
+    assert not ProposalChangeLog.objects.filter(proposal=proposal).exists()
+
+
+@pytest.mark.parametrize(('document', 'uri'), [
+    ('commercial', 'docs://commercial-proposal'), ('technical', 'docs://technical-detail'),
+])
+def test_reads_existing_editor_defaults(api_client, guide_token, document, uri):
+    token = guide_token
+    payload = _call(api_client, token, 'get_proposal_editor_guide', {'document': document, 'lang': 'en'})
+    original = _call(api_client, token, 'get_proposal_template', {'lang': 'en'})['template']
+    assert ('technicalDocument' in payload['template']) is (document == 'technical')
+    assert all(original[key] == value for key, value in payload['template'].items())
+    for part in ('prompt', 'template'):
+        content, = _rpc(api_client, token, 'resources/read', {'uri': f'{uri}/{part}?lang=en'})['contents']
+        assert content['text'] == (
+            payload['prompt'] if part == 'prompt' else json.dumps(payload['template'], ensure_ascii=False, indent=2)
+        )
+
+
+def _rejected(client, token, tool, arguments):
+    response = _rpc(client, token, 'tools/call', {'name': tool, 'arguments': arguments})
+    assert response['isError'] is True, response
+    return response['structuredContent']['error']
+
+
+def test_guide_edit_checks_etag_at_preview_confirmation_and_restoration(api_client, staff, guide_token, proposal):
+    token = guide_token
+    get_guide = 'get_requirements_discovery_guide'
+    update = 'update_requirements_discovery_guide'
+    restore = 'restore_requirements_discovery_guide_version'
+    confirm = 'confirm_action'
+    original = _call(api_client, token, get_guide, {})
+    modified = ROLE_MARKDOWN.replace('**Resultado esperado**', '**Resultado observable**')
+    validate = {'proposal_id': proposal.pk, 'markdown': modified}
+    assert not _call(api_client, token, 'validate_requirements_discovery', validate)['valid']
+    schema = original['schema']
+    schema['x-markdown-grammar']['labels']['expected_result'].append('Resultado observable')
+    change = {
+        'schema': schema, 'prompt': 'Guía sintética actualizada.', 'if_match': original['etag'],
+        'change_note': 'Se admite una etiqueta equivalente de resultado.',
+    }
+    assert _rejected(api_client, token, update, {**change, 'if_match': 'obsoleto'})['code'] == 'STALE_VERSION'
+    preview = _call(api_client, token, update, change)
+    second = _call(api_client, token, update, {**change, 'prompt': 'Otra edición.'})
+    assert preview['confirmation_required'] and set(preview['impact']['changed']) == {'schema', 'prompt'}
+    assert not RequirementsDiscoveryGuideVersion.objects.exists()
+    args = {'confirmation_id': preview['confirmation_id']}
+    applied = _call(api_client, token, confirm, args)['result']
+    assert applied['version'] == 2 and applied['etag'] != original['etag']
+    assert _call(api_client, token, confirm, args)['replayed']
+    assert _rejected(api_client, token, confirm, {'confirmation_id': second['confirmation_id']})['code'] == 'STALE_VERSION'
+    assert _call(api_client, token, 'validate_requirements_discovery', validate)['valid']
+    current = _call(api_client, token, get_guide, {})
+    assert current['prompt'] == change['prompt']
+    saved = _call(api_client, token, 'create_proposal_requirements_discovery', {
+        'proposal_id': proposal.pk, **_document(modified),
+    })['document']
+    restore_args = {'version_id': 1, 'if_match': original['etag'], 'change_note': 'Se restaura la primera guía.'}
+    assert _rejected(api_client, token, restore, restore_args)['code'] == 'STALE_VERSION'
+    preview = _call(api_client, token, restore, {**restore_args, 'if_match': applied['etag']})
+    rolled_back = _call(api_client, token, confirm, {'confirmation_id': preview['confirmation_id']})['result']
+    assert rolled_back['version'] == 3 and rolled_back['restored_from_version_id'] == 1
+    assert _call(api_client, token, get_guide, {})['prompt'] == original['prompt']
+    assert _call(api_client, token, 'get_proposal_requirements_discovery', {'proposal_id': proposal.pk})['document'] == saved
+    assert not _call(api_client, token, 'validate_requirements_discovery', validate)['valid']
+    rows = _call(api_client, token, 'list_requirements_discovery_guide_versions', {'include_content': True})['versions']
+    assert [row['version'] for row in rows] == [3, 2, 1]
+    assert rows[1]['content']['prompt']['es'] == change['prompt']
+    assert rows[0]['content'] == rows[2]['content']
+
+
+def test_guide_permissions_follow_the_credential_and_admin_actor(api_client, guide_token, django_user_model, monkeypatch):
+    connector = McpConnector.objects.get(slug='commercial')
+    scope = connector.credentials.create(label='Sólo lectura de la guía', allowed_tools=[
+        'get_requirements_discovery_guide', 'describe_capabilities',
+    ])
+    token = scope.generate_token()
+    guide = _call(api_client, token, 'get_requirements_discovery_guide', {})
+    resources = _rpc(api_client, token, 'resources/list')['resources']
+    assert len(resources) == 6 and all('requirements-discovery' in row['uri'] for row in resources)
+    response = api_client.post(f'/api/mcp/commercial/{token}/', {
+        'jsonrpc': '2.0', 'id': 1, 'method': 'resources/read',
+        'params': {'uri': 'docs://commercial-proposal/prompt'},
+    }, format='json')
+    assert response.data['error']['code'] == -32002
+    args = {'if_match': guide['etag'], 'change_note': 'Edición.', 'prompt': 'Texto.'}
+    assert _rejected(api_client, token, 'update_requirements_discovery_guide', args)['code'] == 'FORBIDDEN'
+    member = django_user_model.objects.create_user(username='guide-member', is_staff=False)
+    monkeypatch.setattr('content.mcp.proposal_requirements_guide_tools.mcp_actor', lambda: member)
+    assert _rejected(api_client, guide_token, 'update_requirements_discovery_guide', args)['code'] == 'FORBIDDEN'
+    assert not RequirementsDiscoveryGuideVersion.objects.exists()
+
+
+def test_dry_run_accepts_the_documented_field_value_tables(api_client, guide_token, proposal):
+    table = (
+        '### REQ-011: Registrar una fase\n\n'
+        '| Campo | Valor |\n| --- | --- |\n'
+        '| Descripción | Registra la fase del trámite. |\n'
+        '| Evento desencadenante | El trámite cambia de fase. |\n'
+        '| Workflow | 1. Actualizar el historial.<br>2. Mostrar la fase. |\n'
+        '| Resultado esperado | El historial muestra la fase actual. |\n'
+    )
+    report = _call(api_client, guide_token, 'validate_requirements_discovery', {
+        'proposal_id': proposal.pk, 'markdown': table,
+    })
+    assert report['valid'] and report['valid_count'] == 1
+
+
+def test_dry_run_create_and_update_share_diagnostics_for_actual_headings(api_client, guide_token, proposal):
+    token = guide_token
+    target = {'proposal_id': proposal.pk}
+    tool = 'validate_requirements_discovery'
+    guide = _call(api_client, token, 'get_requirements_discovery_guide', {})
+    markdown = guide['template'].replace(
+        'El equipo consulta solicitudes abiertas.', 'Consulta REQ-002 del levantamiento de la Fase 1.',
+    )
+    malformed = markdown + '\n### REQ-002 — Duplicado\n'
+    report = _call(api_client, token, tool, {**target, 'markdown': malformed})
+    issue, = report['diagnostics']
+    assert report['valid_count'] == 2 and report['invalid_count'] == 1
+    assert issue == {
+        'requirement_id': 'REQ-002', 'line': len(malformed.splitlines()),
+        'found': '### REQ-002 — Duplicado', 'rule': 'duplicate_id', 'message': 'El identificador está repetido.',
+        'example': '### REQ-003 — Consultar solicitudes',
+    }
+    error = _rejected(api_client, token, 'create_proposal_requirements_discovery', {**target, **_document(malformed)})
+    assert error['details']['diagnostics'] == report['diagnostics']
+    proposal.refresh_from_db()
+    assert not proposal.requirements_discovery
+    created = _call(api_client, token, 'create_proposal_requirements_discovery', {**target, **_document(markdown)})
+    assert created['document']['markdown'] == markdown
+    assert [change['document'] for change in created['document_review']['changes']] == ['requirements_discovery']
+    error = _rejected(api_client, token, 'update_proposal_requirements_discovery', {
+        **target, **_document(malformed, revision=created['document']['revision']),
+    })
+    assert error['details']['diagnostics'] == report['diagnostics']
+    assert _call(api_client, token, 'get_proposal_requirements_discovery', target)['document'] == created['document']
+
+
+@pytest.mark.parametrize(('proposal_id', 'status', 'reason'), [
+    (121, 'sent', 'negotiation_required_for_panel'),
+    (120, 'viewed', 'negotiation_required_for_panel'),
+    (117, 'expired', 'previous_negotiation'),
+])
+def test_first_attempt_with_published_template_for_real_status_rules(api_client, guide_token, proposal_id, status, reason):
+    token = guide_token
+    proposal = BusinessProposal.objects.create(pk=proposal_id, title='Prueba de guía', client_name='Cuenta ficticia', status=status)
+    if status == 'expired':
+        ProposalChangeLog.objects.create(
+            proposal=proposal, change_type='status_change', field_name='status',
+            old_value='negotiating', new_value=status,
+        )
+    guide = _call(api_client, token, 'get_requirements_discovery_guide', {})
+    created = _call(api_client, token, 'create_proposal_requirements_discovery', {
+        'proposal_id': proposal_id, 'schema_version': guide['schema_version'], 'markdown': guide['template'],
+    })
+    assert created['available_in_panel'] is (status == 'expired')
+    assert created['panel_availability_reason'] == reason
+    assert created['document_review']['semantic_review_required'] is True
+
+
+def _upload_markdown(client, token, markdown):
+    payload = markdown.encode('utf-8')
+    asset = _call(client, token, 'begin_upload', {
+        'filename': 'fase.md', 'content_type': 'text/markdown', 'size': len(payload),
+        'sha256': sha256(payload).hexdigest(),
+    })['asset_id']
+    step = 32768
+    for index, start in enumerate(range(0, len(payload), step)):
+        chunk = payload[start:start + step]
+        _call(client, token, 'upload_asset_chunk', {
+            'asset_id': asset, 'index': index, 'base64': base64.b64encode(chunk).decode(),
+            'chunk_sha256': sha256(chunk).hexdigest(),
+        })
+    _call(client, token, 'complete_upload', {'asset_id': asset})
+    return asset
+
+
+def test_create_and_update_consume_owned_markdown_assets(api_client, guide_token, proposal, settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    token = guide_token
+    target = {'proposal_id': proposal.pk, 'schema_version': 1}
+    initial = _call(api_client, token, 'get_requirements_discovery_guide', {})['template']
+    docs = [initial + '\n' + 'a' * (n * 1024 - len(initial.encode('utf-8')) - 1) for n in (40, 80)]
+    first, second = [_upload_markdown(api_client, token, markdown) for markdown in docs]
+    assert _rejected(api_client, token, 'create_proposal_requirements_discovery', {
+        **target, 'markdown': initial, 'markdown_asset_id': first,
+    })['code'] == 'VALIDATION_ERROR'
+    connector = McpConnector.objects.get(slug='commercial')
+    foreign = connector.credentials.create(label='Otra credencial', allowed_tools=['create_proposal_requirements_discovery'])
+    assert _rejected(api_client, foreign.generate_token(), 'create_proposal_requirements_discovery', {
+        **target, 'markdown_asset_id': first,
+    })['code'] == 'NOT_FOUND'
+    created = _call(api_client, token, 'create_proposal_requirements_discovery', {**target, 'markdown_asset_id': first})
+    assert created['document']['markdown'] == docs[0]
+    _rejected(api_client, token, 'update_proposal_requirements_discovery', {
+        **target, 'markdown_asset_id': second, 'revision': '0' * 64,
+    })
+    assert McpUpload.objects.get(pk=second).status == McpUpload.STATUS_COMPLETE
+    updated = _call(api_client, token, 'update_proposal_requirements_discovery', {
+        **target, 'markdown_asset_id': second, 'revision': created['document']['revision'],
+    })
+    assert updated['document']['markdown'] == docs[1]
+    assert updated['document_review']['changes'][0]['document'] == 'requirements_discovery'
+    assert set(McpUpload.objects.filter(pk__in=[first, second]).values_list('status', flat=True)) == {McpUpload.STATUS_CONSUMED}

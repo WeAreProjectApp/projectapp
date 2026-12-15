@@ -3,7 +3,7 @@ Minimal MCP (Model Context Protocol) JSON-RPC 2.0 dispatcher.
 
 Implements the stateless subset of the Streamable HTTP transport that
 claude.ai custom connectors need: initialize, notifications/*, tools/list,
-tools/call, ping. Every response is plain JSON (the SSE mode of the
+tools/call, resources/list, resources/read, ping. Every response is plain JSON (the SSE mode of the
 transport is optional per spec and deliberately unsupported — this must
 run under gunicorn WSGI).
 """
@@ -48,6 +48,7 @@ INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
+RESOURCE_NOT_FOUND = -32002
 # Other connectors opt in here or with strict_arguments=True on a tool.
 STRICT_ARGUMENT_CONNECTORS = frozenset({'documents', 'projects', 'data-integrity'})
 
@@ -138,13 +139,34 @@ def handle_message(message, tools, server_name=None, context=None, *, connector=
     if isinstance(method, str) and method.startswith('notifications/'):
         return 202, None
 
-    if message.get('jsonrpc') != '2.0' or not method:
+    if message.get('jsonrpc') != '2.0' or not isinstance(method, str) or not method:
         return _error(msg_id, INVALID_REQUEST, 'Malformed JSON-RPC 2.0 request.')
 
     # JSON-RPC allows positional (array) params, but every MCP method here
     # takes named params — reject anything that is not an object.
     if not isinstance(params, dict):
         return _error(msg_id, INVALID_PARAMS, 'params must be a JSON object.')
+
+    if method in {'server/discover', 'initialize', 'resources/list', 'resources/read'}:
+        from content.mcp.guide_resources import guide_resources, read_guide_resource
+
+        visible = visible_tools(tools, context.credential if context else None)
+        resources = guide_resources(visible)
+        capabilities = {'tools': {}, **({'resources': {}} if resources else {})}
+        if method == 'resources/list' and resources:
+            return _result(msg_id, {'resources': [item['resource'] for item in resources.values()]})
+        if method == 'resources/read' and resources:
+            uri = params.get('uri')
+            if not isinstance(uri, str) or not uri:
+                return _error(msg_id, INVALID_PARAMS, 'uri must be a non-empty string.')
+            if uri not in resources:
+                return _error(msg_id, RESOURCE_NOT_FOUND, 'Resource not found.')
+            try:
+                content = read_guide_resource(resources[uri])
+            except Exception as exc:
+                logger.error('[MCP] resource read failed trace=%s', _safe_trace(exc))
+                return _error(msg_id, INTERNAL_ERROR, 'Resource read failed.')
+            return _result(msg_id, {'contents': [content]})
 
     if method == 'server/discover':
         server_info = connector.server_info if connector is not None else {
@@ -153,7 +175,7 @@ def handle_message(message, tools, server_name=None, context=None, *, connector=
         return _result(msg_id, {
             'resultType': 'complete',
             'supportedVersions': [MODERN_PROTOCOL_VERSION],
-            'capabilities': {'tools': {}},
+            'capabilities': capabilities,
             '_meta': {
                 'io.modelcontextprotocol/serverInfo': server_info,
             },
@@ -173,7 +195,7 @@ def handle_message(message, tools, server_name=None, context=None, *, connector=
         }
         return _result(msg_id, {
             'protocolVersion': version,
-            'capabilities': {'tools': {}},
+            'capabilities': capabilities,
             'serverInfo': server_info,
             **({'instructions': connector.instructions} if connector is not None else {}),
         })
