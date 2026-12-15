@@ -134,6 +134,58 @@ def test_public_active_pdf_is_readable(api_client, pdf_proposal, doc, expected_t
     assert expected_text in pdf_text
 
 
+def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal, record_property):
+    """Both download routes render the same chapters and index from one proposal."""
+    ProposalSection.objects.bulk_create([
+        ProposalSection(
+            proposal=pdf_proposal, section_type='process_methodology',
+            title='Proceso y Metodología', order=3, is_enabled=True,
+            content_json={'intro': 'Validar el mapa ficticio Lince.'},
+        ),
+        ProposalSection(
+            proposal=pdf_proposal, section_type='timeline',
+            title='Cronograma del Proyecto', order=4, is_enabled=True,
+            content_json={
+                'totalDuration': '17 semanas',
+                'introText': 'Preparar la fase ficticia Nube.',
+            },
+        ),
+        ProposalSection(
+            proposal=pdf_proposal, section_type='investment',
+            title='Inversión del proyecto', order=5, is_enabled=True,
+            content_json={'introText': 'Presupuesto ficticio Tiza.'},
+        ),
+    ])
+    staff_url = reverse('download-admin-proposal-pdf', kwargs={'proposal_id': pdf_proposal.pk})
+    public_url = reverse('download-proposal-pdf', kwargs={'proposal_uuid': pdf_proposal.uuid})
+    downloads = {
+        'staff': admin_client.get(staff_url),
+        'visitor': APIClient().get(public_url),
+    }
+    kept_titles = ['Summary', 'Inversión del proyecto']
+    omitted_titles = ['Proceso y Metodología', 'Cronograma del Proyecto']
+    omitted_content = omitted_titles + [
+        'Validar el mapa ficticio Lince.', 'Preparar la fase ficticia Nube.',
+    ]
+    unexpected_content = {}
+    index_titles = {}
+    for role, response in downloads.items():
+        assert (response.status_code, response['Content-Type']) == (200, 'application/pdf'), role
+        pdf = PdfReader(io.BytesIO(response.content))
+        record_property(f'{role}_pages', len(pdf.pages))
+        text = ' '.join(page.extract_text() for page in pdf.pages)
+        assert 'Observable commercial content' in text and 'Presupuesto ficticio Tiza.' in text
+        assert '17 semanas' in text
+        unexpected_content[role] = [value for value in omitted_content if value in text]
+        index = '\n'.join(page.extract_text() for page in pdf.pages if page.get('/Annots'))
+        index_titles[role] = [
+            line.strip() for line in index.splitlines() if line.strip() in kept_titles + omitted_titles
+        ]
+
+    assert unexpected_content == {'staff': [], 'visitor': []}
+    assert index_titles == {'staff': kept_titles, 'visitor': kept_titles}
+
+
 @freeze_time('2026-09-29T12:00:00Z')
 @pytest.mark.parametrize('doc', ['', 'technical'])
 @pytest.mark.parametrize(('proposal_status', 'expiry_days'), [('sent', -1), ('expired', 1)])
