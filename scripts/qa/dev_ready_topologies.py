@@ -43,7 +43,7 @@ def https_observed(runtime, route, deadline):
     origin = urlsplit(runtime["origin"])
     if origin.scheme != "https" or origin.hostname != "127.0.0.1" or origin.port != runtime["port"]:
         raise QaError("La sonda HTTPS difiere del puerto reservado.")
-    ssl_context = ssl.create_default_context(cafile=runtime["certificate"])
+    ssl_context = ssl.create_default_context(cafile=runtime.get("ca_certificate", runtime["certificate"]))
     conn = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=min(4, remaining(deadline)),
                                        context=ssl_context)
     try:
@@ -56,6 +56,28 @@ def https_observed(runtime, route, deadline):
         conn.close()
 
 
+def hosting_certificates(attempt, env, deadline):
+    ca, ca_key = attempt / "hosting-ca.pem", attempt / "hosting-ca-key.pem"
+    certificate, key = attempt / "hosting-certificate.pem", attempt / "hosting-key.pem"
+    csr, extensions = attempt / "hosting.csr", attempt / "hosting-extensions.cnf"
+    extensions.write_text(
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1\n", encoding="ascii",
+    )
+    commands = (
+        ["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
+         "-subj", "/CN=ProjectApp QA Hosting CA", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+         "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", ca_key, "-out", ca],
+        ["openssl", "req", "-new", "-nodes", "-newkey", "rsa:2048",
+         "-subj", "/CN=127.0.0.1", "-keyout", key, "-out", csr],
+        ["openssl", "x509", "-req", "-in", csr, "-days", "1", "-CA", ca, "-CAkey", ca_key,
+         "-CAcreateserial", "-extfile", extensions, "-out", certificate],
+    )
+    for invocation in commands:
+        command(invocation, cwd=attempt, env=env, deadline=deadline, label="el certificado local del adaptador")
+    return ca, certificate, key
+
+
 def _hosting_runtime(attempt, runtime, config, deadline):
     env = runtime_env(attempt / "data", config["origin"])
     identity = backend_probe(attempt, runtime, ":identity", deadline)
@@ -66,11 +88,7 @@ def _hosting_runtime(attempt, runtime, config, deadline):
     }
     marker_path = attempt / "hosting-identity.json"
     write_json(marker_path, marker)
-    certificate, key = attempt / "hosting-certificate.pem", attempt / "hosting-key.pem"
-    command(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-days", "1",
-             "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
-             "-keyout", key, "-out", certificate], cwd=attempt, env=env, deadline=deadline,
-            label="el certificado local del adaptador")
+    ca, certificate, key = hosting_certificates(attempt, env, deadline)
     state = {
         "schema": 1, "environment": "production", "target_key": config["case_id"],
         "origins": [config["origin"]], "version": 1, "mode": "normal",
@@ -80,6 +98,7 @@ def _hosting_runtime(attempt, runtime, config, deadline):
     state_path = attempt / "hosting-state.json"
     write_json(state_path, state)
     runtime.update(certificate=str(certificate), certificate_sha256=digest_file(certificate),
+                   ca_certificate=str(ca), ca_sha256=digest_file(ca),
                    port=config["ports"]["https"], marker=str(marker_path), state_path=str(state_path))
     write_json(attempt / "runtime.json", runtime)
     spawn(attempt, "hosting", [
@@ -120,7 +139,8 @@ def observe_services(attempt, runtime, deadline, *, wait=False):
             raise QaError("El cliente Django abrió otra copia.")
         return {"django": {"copy_id": identity["id"], "sha": identity["sha"]}}
     marker = private_json(Path(runtime["marker"]))
-    if marker["boot_id"] != boot_id() or digest_file(Path(runtime["certificate"])) != runtime["certificate_sha256"]:
+    if (marker["boot_id"] != boot_id() or digest_file(Path(runtime["certificate"])) != runtime["certificate_sha256"]
+            or ("ca_certificate" in runtime and digest_file(Path(runtime["ca_certificate"])) != runtime["ca_sha256"])):
         raise QaError("El arranque o el certificado no corresponde al adaptador del intento.")
     while True:
         if owned_listener(attempt, "hosting", runtime["port"], deadline):

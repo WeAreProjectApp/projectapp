@@ -155,7 +155,14 @@ class HandoffTests(SandboxTest):
             self.assertEqual(pending["contexts_pending"], ["public-b"])
             self.assertIsNone(report(assignment)["first_valid_dev_ready"])
             args.context = "public-b"
+            with patch.object(launcher, "update_state", side_effect=RuntimeError("after-ready-event")):
+                with self.assertRaisesRegex(RuntimeError, "after-ready-event"):
+                    launcher.admit(self.root, args)
+            self.assertEqual(report(assignment)["state"]["status"], "available")
+            first_l = report(assignment)["first_valid_dev_ready"]
             ready = launcher.admit(self.root, args)
+            self.assertEqual(ready, first_l)
+            self.assertEqual(report(assignment)["state"]["status"], "dev_ready")
             previous = private_json(attempt / "admitted-public-b.json")
             self.assertEqual(launcher.admit(self.root, args), ready)
             self.assertEqual(client_probe.call_count, 2)
@@ -230,9 +237,17 @@ class HandoffTests(SandboxTest):
             with self.assertRaisesRegex(QaError, "Windows conserva"):
                 launcher.return_assignment(self.root, args)
             self.assertEqual(report(assignment)["state"]["status"], "interrupted")
+            with patch.object(launcher, "update_state", side_effect=RuntimeError("after-return-event")):
+                with self.assertRaisesRegex(RuntimeError, "after-return-event"):
+                    launcher.return_assignment(self.root, args)
+            pending = report(assignment)
+            self.assertEqual(pending["state"]["status"], "interrupted")
+            first_d = [entry for entry in events_at(attempt) if entry["phase"] == "return"][0]
             result = launcher.return_assignment(self.root, args)
+            self.assertEqual(result["state"]["returned_at_utc"], first_d["at_utc"])
             self.assertEqual(launcher.return_assignment(self.root, args), result)
             self.assertEqual(observe_win.call_count, 2)
+            self.assertEqual(release_wsgi.call_count, 2)
         returns = [row for row in events_at(attempt) if row["phase"] == "return"]
         self.assertEqual(len(returns), 1)
         self.assertEqual(returns[0]["return_id"], delivery["delivery_id"])

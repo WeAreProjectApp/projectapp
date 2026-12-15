@@ -626,7 +626,7 @@ nuxt_django` prepara además las dependencias de Node.
 |---|---|
 | `django` | `"ports": {}`. Cada contexto usa una ruta interna `/api/`, su actor ficticio o `anonymous` y el estado HTTP esperado. `admit` sin archivo de recibo ejecuta el cliente Django de la copia, comprueba autenticación y respuesta y registra su evidencia. |
 | `nuxt_django` | `ports.frontend` y `ports.api` distintos. Usa el vínculo y el recibo del navegador titular. Incluye `delivery_id` y `delivery_sha256` en el recibo de `admit`. |
-| `hosting_https` | `ports.https` reserva el único listener loopback. Usa un contexto público con ruta `/hosting-fixture/deep`, `/hosting-fixture/other` o `/panel/hosting-fixture`. `bind` identifica la pestaña y devuelve el reto. Carga el documento HTTPS con `qa_context` y `qa_challenge`, lee `X-QA-Browser-Receipt` y coteja la identidad neutra y `/__hosting/state` en el mismo origen. Remite estos datos en el recibo de `admit`. |
+| `hosting_https` | `ports.https` reserva un listener loopback. La entrega identifica la CA privada del ensayo y la huella de su certificado de servidor. Prepara la confianza en el perfil de QA de ese ensayo. Usa un contexto público con ruta `/hosting-fixture/deep`, `/hosting-fixture/other` o `/panel/hosting-fixture`. `bind` identifica la pestaña y devuelve el reto. Carga el documento HTTPS con `qa_context` y `qa_challenge`, lee `X-QA-Browser-Receipt` y coteja la identidad neutra y `/__hosting/state` en el mismo origen. Remite estos datos en el recibo de `admit`. |
 
 `start` publica `delivery.json` una vez después de comprobar datos, contextos y
 servicio. Reentregar el mismo intento conserva el identificador y su huella.
@@ -653,8 +653,10 @@ con el escritor privado.
 
 El lanzador verifica esas pruebas antes de parar. Registra los grupos propios
 y puertos libres en WSL y consulta los puertos en Windows. Un recurso retenido u
-ocupado conserva el intento y permite reintentar la devolución. Los recibos se
-conservan en la raíz privada tras la devolución.
+ocupado conserva el intento y permite reintentar la devolución. Si se corta la
+operación después de registrar L o D, el reenvío reaplica el estado conservando
+el primer evento y su hora. Los recibos se conservan en la raíz privada tras
+la devolución.
 
 ## Lanzador de DEV LISTO por reparto · PA-382
 

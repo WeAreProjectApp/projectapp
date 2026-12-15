@@ -359,6 +359,7 @@ def admit(root, args):
             recorded = events_at(attempt)
             prior = next((entry for entry in recorded if entry["phase"] == "dev_ready"), None)
             if prior:
+                update_state(root, assignment, attempt.name, "dev_ready")
                 return prior
             if not any(entry["phase"] == "preflight" and entry.get("context") == context for entry in recorded):
                 event(attempt, "preflight", "receipt-recovery", observed_at=proof["observed_at_utc"],
@@ -419,29 +420,29 @@ def return_assignment(root, args):
             receipt = return_intent(attempt, packet, json_input(args.receipt))
         if state["status"] == "returned":
             return report(assignment)
-        services = {}
-        try:
-            services = release_services(attempt)
-            ports = verified_configuration(attempt)["ports"].values() if (attempt / "configuration.json").exists() else ()
-            windows = windows_listener_inventory(ports, attempt)
-            if windows["listeners"]:
-                raise QaError("Windows conserva un listener reservado para este intento.")
-        except (QaError, OSError, ValueError) as error:
-            event(attempt, "release_pending", "launcher", reason=reason_for(error),
-                  released=getattr(error, "released", services))
-            update_state(root, assignment, attempt.name, "interrupted")
-            raise
-        at = utc_text()
         action = "recovery_checkpoint" if args.for_retry else "return"
-        event(attempt, action, args.source, observed_at=at, released=services, windows=windows,
-              verdict_ref=args.verdict_ref, return_id=receipt["delivery_id"] if receipt else None,
-              custody_ref=receipt.get("custody_ref") if receipt else None,
-              evidence_ref=receipt.get("evidence_ref") if receipt else None,
-              evidence_sha256=receipt.get("evidence_sha256") if receipt else None,
-              custody_sha256=receipt.get("custody_sha256") if receipt else None)
+        return_id = receipt["delivery_id"] if receipt else None
+        result = next((entry for entry in events_at(attempt)
+                       if entry["phase"] == action and entry.get("return_id") == return_id), None)
+        if result is None:
+            services = {}
+            try:
+                services = release_services(attempt)
+                ports = verified_configuration(attempt)["ports"].values() if (attempt / "configuration.json").exists() else ()
+                windows = windows_listener_inventory(ports, attempt)
+                if windows["listeners"]:
+                    raise QaError("Windows conserva un listener reservado para este intento.")
+            except (QaError, OSError, ValueError) as error:
+                event(attempt, "release_pending", "launcher", reason=reason_for(error), return_id=return_id,
+                      released=getattr(error, "released", services))
+                update_state(root, assignment, attempt.name, "interrupted")
+                raise
+            evidence = {key: receipt[key] for key in ("custody_ref", "evidence_ref", "evidence_sha256", "custody_sha256")} if receipt else {}
+            result = event(attempt, action, args.source, released=services, windows=windows,
+                           verdict_ref=args.verdict_ref, return_id=return_id, **evidence)
         status = "retryable" if args.for_retry else "returned"
-        update_state(root, assignment, attempt.name, status, return_ref=args.source,
-                     returned_at_utc=at, verdict_ref=args.verdict_ref)
+        update_state(root, assignment, attempt.name, status, return_ref=result["source"],
+                     returned_at_utc=result["at_utc"], verdict_ref=result.get("verdict_ref"))
     return report(assignment)
 
 

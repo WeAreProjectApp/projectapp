@@ -131,7 +131,8 @@ def publication(attempt, packet, copy_id=None):
         if config["topology"] == "hosting_https":
             runtime = private_json(attempt / "runtime.json")
             delivery["tls"] = {
-                "certificate": "hosting-certificate.pem", "sha256": runtime["certificate_sha256"],
+                "certificate": "hosting-ca.pem", "sha256": runtime["ca_sha256"],
+                "server_sha256": runtime["certificate_sha256"],
             }
         delivery["delivery_sha256"] = digest_json(delivery)
         write_json(path, delivery)
