@@ -11,12 +11,15 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
 
 REFERENCE = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 SHA = re.compile(r"[0-9a-f]{40}")
 UTC = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z")
 SECOND = 1_000_000_000
 SLA = 300 * SECOND
+OBJECTIVE = 360 * SECOND
+TOPOLOGIES = {'django': (), 'hosting_https': ('https',), 'nuxt_django': ('frontend', 'api')}
 ROOT_MARKER = {"project": "projectapp", "schema_version": 1}
 DISPATCH_KEYS = ("assignment_id", "case_id", "sha", "assigned_at_utc", "source")
 REQUIRED_TEXT = ("script_ref", "modality", "owner", "return_condition")
@@ -151,19 +154,32 @@ def dispatch_identity(packet):
     return {key: packet[key] for key in DISPATCH_KEYS}
 
 
-def validate_context(context, case):
+def validate_context(context, case, topology='nuxt_django'):
     if not isinstance(context, dict):
         raise QaError("Cada contexto necesita un objeto de asignación.")
     context_id = reference(context.get("id"), "contexto")
-    reference(context.get("browser_ref"), "navegador")
+    if topology != "django":
+        reference(context.get("browser_ref"), "navegador")
     if len(case + "-" + context_id) > 64:
         raise QaError("La referencia del fixture supera el límite de ProjectApp.")
-    if context.get("mode") not in {"prepare", "login", "register", "recover"}:
+    modes = {"prepare", "public"} if topology != "nuxt_django" else {"prepare", "login", "register", "recover"}
+    if context.get("mode") not in modes or (topology == "hosting_https" and context["mode"] != "public"):
         raise QaError("Falta modalidad de acceso del contexto.")
-    if not re.fullmatch(r"[a-z0-9._+-]+@example\.test", str(context.get("actor", ""))):
+    actor = context.get("actor")
+    if not (actor == "anonymous" if context["mode"] == "public" else
+            re.fullmatch(r"[a-z0-9._+-]+@example\.test", str(actor or ""))):
         raise QaError("Usa un actor sintético del catálogo de ProjectApp.")
-    if not is_text(context.get("route")) or not context["route"].startswith("/") or context["route"].startswith("//"):
+    route = context.get("route")
+    if not is_text(route) or not route.startswith("/") or route.startswith("//") or "\\" in route:
         raise QaError("Falta la ruta interna del contexto.")
+    if topology == "django" and not route.startswith("/api/"):
+        raise QaError("El cliente Django requiere una ruta interna de API.")
+    if topology == "hosting_https" and urlsplit(route).path not in (
+        "/hosting-fixture/deep", "/hosting-fixture/other", "/panel/hosting-fixture",
+    ):
+        raise QaError("Hosting requiere un documento del adaptador ficticio.")
+    if type(context.get("expected_status", 200)) is not int or not 100 <= context.get("expected_status", 200) < 600:
+        raise QaError("Indica un estado HTTP esperado para el contexto.")
     permissions = context.get("permissions")
     if not isinstance(permissions, dict) or not permissions or any(
         key not in PERMISSIONS or type(value) is not bool for key, value in permissions.items()
@@ -205,10 +221,20 @@ def validate_packet(packet):
     contexts = packet.get("contexts")
     if not isinstance(contexts, list) or not contexts:
         raise QaError("El guion debe identificar todos los contextos requeridos.")
-    ids = [validate_context(context, packet["case_id"]) for context in contexts]
+    topology = packet.get("topology", "nuxt_django")
+    if not isinstance(topology, str) or topology not in TOPOLOGIES:
+        raise QaError("Indica una topología QA admitida.")
+    ports = packet.get("ports", {})
+    if (not isinstance(ports, dict) or ("topology" in packet and set(ports) != set(TOPOLOGIES[topology]))
+            or any(type(port) is not int or not 1024 <= port <= 65535 for port in ports.values())
+            or len(set(ports.values())) != len(ports)):
+        raise QaError("La reserva de puertos no corresponde a la topología.")
+    if type(packet.get("migration_criterion", False)) is not bool:
+        raise QaError("El criterio de migraciones debe declararse como booleano.")
+    ids = [validate_context(context, packet["case_id"], topology) for context in contexts]
     if len(set(ids)) != len(ids):
         raise QaError("Los contextos del reparto deben ser distintos.")
-    if len({context["browser_ref"] for context in contexts}) != len(contexts):
+    if topology != 'django' and len({context['browser_ref'] for context in contexts}) != len(contexts):
         raise QaError("Cada contexto requiere una reserva de navegador diferenciada.")
     predecessor = packet.get("predecessor")
     if predecessor is not None:
@@ -278,7 +304,8 @@ def enforce_exclusivity(root, packet):
             continue
         other = private_json(state_file.parent / "packet.json")
         if (other["case_id"] == packet["case_id"] or other["slot"] == packet["slot"]
-                or set(other["resources"]) & set(packet["resources"])):
+                or set(other["resources"]) & set(packet["resources"])
+                or set(other.get("ports", {}).values()) & set(packet.get("ports", {}).values())):
             raise QaError("Hay un caso activo o una reserva que coincide con el reparto.")
 
 
@@ -368,14 +395,14 @@ def clock_difference(first, last):
     }
 
 
-def target_status(elapsed, uncertainty_ns=0):
+def target_status(elapsed, uncertainty_ns=0, *, threshold=SLA):
     if elapsed == "N/D":
         return "N/D"
     whole, fraction = elapsed.split(".")
     measured = int(whole) * SECOND + int(fraction)
-    if measured + uncertainty_ns < SLA:
+    if measured + uncertainty_ns < threshold:
         return "cumple"
-    if measured - uncertainty_ns >= SLA:
+    if measured - uncertainty_ns >= threshold:
         return "fuera_de_meta"
     return "N/D"
 
@@ -430,6 +457,7 @@ def report(assignment):
         "seconds_D_to_L": interval(first["at_utc"] if first else None, returned_at) if packet.get("predecessor") else "N/A",
         "timing_by_attempt": timing, "preexisting_inputs": packet.get("preexisting_inputs", "N/D"),
         "seconds_from_assignment": elapsed, "target": target_status(elapsed, uncertainty) if first else "inconclusa",
+        "objective_360_seconds": target_status(elapsed, uncertainty, threshold=OBJECTIVE) if first else "inconclusa",
         "clock_comparison": clocks or "N/D", "threshold_uncertainty_ns": uncertainty,
         "dispatch_events": sequence, "attempts": attempts,
     }
