@@ -30,9 +30,11 @@ def _op(*args, **kwargs):
         }}
     tool = panel_op(*args, payload_schema=schema, **kwargs)
     if name in _DISCOVERY_WRITES:
-        tool['input_schema']['oneOf'] = [
-            {'required': ['markdown']}, {'required': ['markdown_asset_id']},
-        ]
+        tool['input_schema'].update({
+            'if': {'required': ['markdown_asset_id']},
+            'then': {'not': {'required': ['markdown']}},
+            'else': {'required': ['markdown']},
+        })
         tool['input_schema']['properties']['markdown_asset_id']['description'] = (
             'UUID de un asset Markdown UTF-8 completado por esta credencial.'
         )

@@ -115,7 +115,8 @@ vincularlo, sin propagar cambios al perfil.
 
 ## PA-390 — guía versionada de levantamiento de requerimientos
 
-En `commercial` 6.11, usa `get_requirements_discovery_guide` con
+En los catálogos canónico y `legacy` de `commercial` 6.11, usa
+`get_requirements_discovery_guide` con
 `lang=es` o `lang=en`. Incluye el prompt del Panel, la plantilla para un
 REQ de rol y otro de flujo, la gramática activa, su JSON Schema y el ETag.
 `resources/list` y `describe_capabilities` enumeran las lecturas autorizadas.

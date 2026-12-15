@@ -7,6 +7,8 @@ from hashlib import sha256
 import pytest
 from django.urls import reverse
 
+from content.mcp.connectors import TOOLS_BY_SLUG
+from content.mcp.schema_policy import schema_problems
 from content.models import (
     BusinessProposal, McpConnector, McpUpload, ProposalChangeLog, ProposalSection, RequirementsDiscoveryGuideVersion,
 )
@@ -374,6 +376,52 @@ def test_mcp_read_only_credential_does_not_gain_write_access(api_client, commerc
 def guide_token(commercial_token):
     connector = McpConnector.objects.get(slug='commercial')
     return connector.credentials.create(label='Guía MCP vigente').generate_token()
+
+
+def test_existing_commercial_credential_can_use_and_confirm_the_guide(api_client, commercial_token, proposal):
+    token = commercial_token
+    operations = _rpc(api_client, token, 'tools/list')['tools']
+    names = {tool['name'] for tool in operations}
+    assert {'launch_proposal_to_platform', 'get_requirements_discovery_guide',
+            'validate_requirements_discovery', 'create_proposal_requirements_discovery'} <= names
+    original = _call(api_client, token, 'get_requirements_discovery_guide', {})
+    assert original['template']
+    result = _call(api_client, token, 'validate_requirements_discovery', {
+        'proposal_id': proposal.pk, 'markdown': original['template'],
+    })
+    assert result['valid']
+    preview = _call(api_client, token, 'update_requirements_discovery_guide', {
+        'if_match': original['etag'], 'change_note': 'Prueba de la credencial existente.',
+        'prompt': 'Prompt actualizado en el catálogo comercial.',
+    })
+    confirmation = _call(api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
+    assert confirmation['result']['version'] == 2
+    content, = _rpc(api_client, token, 'resources/read', {'uri': 'docs://requirements-discovery/prompt'})['contents']
+    assert content['text'] == 'Prompt actualizado en el catálogo comercial.'
+
+
+def test_pre_split_commercial_catalog_keeps_its_existing_scope(api_client, commercial_token):
+    connector = McpConnector.objects.get(slug='commercial')
+    token = connector.credentials.create(label='Catálogo congelado', catalog='pre_split').generate_token()
+    actions = _rpc(api_client, token, 'tools/list')['tools']
+    assert actions and 'get_requirements_discovery_guide' not in {tool['name'] for tool in actions}
+    assert _rpc(api_client, token, 'initialize')['capabilities'] == {'tools': {}}
+
+
+def test_discovery_writes_publish_compatible_mcp_schemas():
+    names = {
+        'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery',
+        'update_requirements_discovery_guide',
+    }
+    tools = {tool['name']: tool for tool in TOOLS_BY_SLUG['commercial'] if tool['name'] in names}
+    assert tools.keys() == names
+    for tool in tools.values():
+        assert schema_problems(tool) == []
+    create = tools['create_proposal_requirements_discovery']['input_schema']
+    assert create['then'] == {'not': {'required': ['markdown']}}
+    assert create['else'] == {'required': ['markdown']}
+    edit = tools['update_requirements_discovery_guide']['input_schema']
+    assert edit['then']['then'] == {'required': ['template']}
 
 
 def test_guide_prompt_schema_templates_and_resources_match_the_panel(api_client, staff, guide_token, proposal):

@@ -203,7 +203,7 @@ SOURCE_CONNECTORS: dict[str, ConnectorSpec] = {
     'commercial': ConnectorSpec(
         'commercial', '5.1.0',
         (CLIENT_TOOLS, PROPOSAL_TOOLS, DIAGNOSTIC_TOOLS, COMMERCIAL_PARITY_TOOLS, CONSULTING_TOOLS, CALCULATOR_TOOLS, PACKAGE_GENERAL_TOOLS,
-         PROPOSAL_VIDEO_TOOLS, PROPOSAL_FORMALIZATION_TOOLS,
+         PROPOSAL_VIDEO_TOOLS, PROPOSAL_FORMALIZATION_TOOLS, PROPOSAL_GUIDE_TOOLS,
          [tool for tool in ADDITIONAL_MODULE_TOOLS + PARTNERSHIP_PROGRAM_TOOLS
           if tool['name'] not in {existing['name'] for existing in COMMERCIAL_PARITY_TOOLS}]),
         uploads=True, confirm_sensitive=True, notes=(SECTION_NOTES['commercial'],),

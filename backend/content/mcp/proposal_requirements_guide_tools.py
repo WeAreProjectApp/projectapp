@@ -42,7 +42,13 @@ _CHANGE_SCHEMA = closed_object({
         'x-mcp-open-reason': 'La gramática y el esquema derivado se verifican en el servidor.',
     },
 }, required=['if_match', 'change_note'])
-_CHANGE_SCHEMA['anyOf'] = [{'required': [field]} for field in ('prompt', 'schema', 'template')]
+_CHANGE_SCHEMA.update({
+    'if': {'not': {'required': ['prompt']}},
+    'then': {
+        'if': {'not': {'required': ['schema']}},
+        'then': {'required': ['template']},
+    },
+})
 
 
 def _run(fn, *args, **kwargs):
