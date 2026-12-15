@@ -115,7 +115,8 @@ def mcp_signed_asset(request, asset_id, signature):
     ):
         return JsonResponse({'detail': 'Asset no disponible.'}, status=410)
     if (
-        asset.connector.slug == 'documents'
+        request.headers.get('X-ProjectApp-MCP-PDF-Delivery') == 'internal'
+        and asset.connector.slug == 'documents'
         and asset.content_type == 'application/pdf'
         and asset.file.name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX)
         and document_pdf_accel_enabled()

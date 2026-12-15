@@ -302,7 +302,12 @@ def test_document_pdf_delegation_preserves_the_authorized_asset(api_client, pdf_
     assert path.is_relative_to(root)
     assert (S_IMODE(path.stat().st_mode), S_IMODE(path.parent.stat().st_mode)) == (0o640, 0o750)
 
-    response = api_client.get(urlsplit(rendered['download_url']).path)
+    url = urlsplit(rendered['download_url']).path
+    ordinary = api_client.get(url)
+    assert ordinary.status_code == 200 and ordinary.streaming
+    assert b''.join(ordinary.streaming_content) == original
+
+    response = api_client.get(url, HTTP_X_PROJECTAPP_MCP_PDF_DELIVERY='internal')
     assert response.status_code == 200 and response.content == b''
     assert response['X-Accel-Redirect'].startswith('/_mcp_document_pdfs/')
     assert (response['Content-Type'], response['Cache-Control']) == ('application/pdf', 'private, no-store')
@@ -332,7 +337,9 @@ def test_documental_pdf_fallback_preserves_prior_assets_and_other_types(api_clie
     for artifact, original in ((before_setup, pdf), (text, b'ficticio'), (outside_scope, pdf)):
         stored = McpUpload.objects.get(pk=artifact['asset_id'])
         assert not stored.file.name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX)
-        response = api_client.get(urlsplit(artifact['download_url']).path)
+        response = api_client.get(
+            urlsplit(artifact['download_url']).path, HTTP_X_PROJECTAPP_MCP_PDF_DELIVERY='internal',
+        )
         assert response.status_code == 200 and response.streaming
         assert 'X-Accel-Redirect' not in response.headers and 'X-Accel-Buffering' not in response.headers
         assert b''.join(response.streaming_content) == original
@@ -371,7 +378,8 @@ def test_documental_pdf_delivery_can_be_disabled_and_expired_files_are_removed(a
     path = Path(stored.file.path)
 
     settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = False
-    fallback = api_client.get(urlsplit(rendered['download_url']).path)
+    url = urlsplit(rendered['download_url']).path
+    fallback = api_client.get(url, HTTP_X_PROJECTAPP_MCP_PDF_DELIVERY='internal')
     assert fallback.status_code == 200 and fallback.streaming
     assert b''.join(fallback.streaming_content) == pdf
     settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
@@ -379,7 +387,7 @@ def test_documental_pdf_delivery_can_be_disabled_and_expired_files_are_removed(a
     stored.expires_at = timezone.now() - timedelta(seconds=1)
     stored.status = McpUpload.STATUS_CONSUMED
     stored.save(update_fields=['expires_at', 'status'])
-    expired = api_client.get(urlsplit(rendered['download_url']).path)
+    expired = api_client.get(url, HTTP_X_PROJECTAPP_MCP_PDF_DELIVERY='internal')
     assert expired.status_code == 410
     assert 'X-Accel-Redirect' not in expired.headers
     assert purge_expired_document_pdf_deliveries() == 1
