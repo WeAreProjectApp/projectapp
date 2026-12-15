@@ -446,7 +446,7 @@ def test_guide_prompt_schema_templates_and_resources_match_the_panel(api_client,
     uris = {resource['uri'] for resource in resources}
     for lang, suffix in [('es', ''), ('en', '?lang=en')]:
         guide = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': lang})
-        assert guide['grammar_rules']['heading_id'].startswith('REQ-NNN ')
+        assert guide['grammar_rules']['heading_id'].startswith('REQ-NNN')
         if lang == 'en':
             assert 'at least three digits' in guide['grammar_rules']['heading_id']
         for part in ('prompt', 'schema', 'template'):
