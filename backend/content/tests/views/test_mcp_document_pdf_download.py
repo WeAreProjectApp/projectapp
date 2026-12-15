@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.storage import storages
+from django.http import FileResponse
 from django.utils import timezone
 from pypdf import PdfReader, PdfWriter
 
@@ -21,6 +22,8 @@ from content.mcp.document_pdf_tools import (
     pdf_download_reference,
     read_document_pdf_chunk,
 )
+from content.mcp.panel_bridge import _artifact_payload
+from content.mcp.protocol import ToolError
 from content.mcp.upload_tools import (
     DEFAULT_MAX_UPLOAD_BYTES,
     purge_expired_document_pdf_deliveries,
@@ -165,6 +168,20 @@ def test_pdf_recovers_through_mcp_after_the_normal_quota(api_client, pdf_access,
     assert 'X-Accel-Buffering' not in response.headers
     assert b''.join(response.streaming_content) == assembled
     assert McpUpload.objects.filter(credential=pdf_access[0]).count() == 1
+
+
+def test_document_pdf_artifact_requires_its_source_document(pdf_access, superuser):
+    credential, _ = pdf_access
+    context = McpExecutionContext(
+        connector=credential.connector, credential=credential,
+        request_id='pa386-unbound-pdf', actor=superuser,
+    )
+    stream = BytesIO(pdf_bytes())
+    response = FileResponse(stream, content_type='application/pdf')
+    with use_mcp_context(context), pytest.raises(ToolError, match='ID del documento'):
+        _artifact_payload(response, {'name': 'render_document_pdf'})
+    assert stream.closed
+    assert not McpUpload.objects.filter(credential=credential).exists()
 
 
 def test_maximum_asset_reconstructs_in_400_bounded_reads(pdf_access, superuser):

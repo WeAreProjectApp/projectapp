@@ -37,7 +37,7 @@ def _response_filename(response, fallback):
     return match.group(1) if match else fallback
 
 
-def _artifact_payload(response, operation, route_kwargs):
+def _artifact_payload(response, operation, route_kwargs=None):
     context = current_mcp_context()
     if context is None or context.credential is None:
         raise ToolError('No existe contexto para conservar el artefacto.', code='FORBIDDEN')
@@ -53,6 +53,11 @@ def _artifact_payload(response, operation, route_kwargs):
     }.get(content_type.split(';', 1)[0], 'bin')
     filename = _response_filename(response, f'{operation["name"]}.{extension}')
     try:
+        document_id = None
+        if operation['name'] == 'render_document_pdf':
+            if route_kwargs is None or 'document_id' not in route_kwargs:
+                raise ToolError('La referencia al PDF requiere el ID del documento.')
+            document_id = int(route_kwargs['document_id'])
         artifact = store_artifact(
             connector=context.connector,
             credential=context.credential,
@@ -61,11 +66,11 @@ def _artifact_payload(response, operation, route_kwargs):
             content=content,
             request=context.request,
         )
-        if operation['name'] == 'render_document_pdf':
+        if document_id is not None:
             from content.mcp.document_pdf_tools import pdf_download_reference
 
             artifact['download_ref'] = pdf_download_reference(
-                context, int(route_kwargs['document_id']), artifact['asset_id'],
+                context, document_id, artifact['asset_id'],
             )
         return artifact
     finally:
