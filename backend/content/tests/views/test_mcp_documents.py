@@ -1,10 +1,13 @@
 """Tests for the Documents MCP connector HTTP endpoint."""
 import json
+from io import BytesIO
 
 import pytest
 from accounts.models import Project, UserProfile
 from django.contrib.auth import get_user_model
+from django.urls import reverse
 from django.utils import timezone
+from pypdf import PdfReader
 
 from content.models import (
     Document,
@@ -973,3 +976,87 @@ class TestDocumentsMcpArchiveAwareness:
         })
 
         assert response.data['result']['isError'] is True
+
+
+def _pdf_witness_style(response, witness):
+    """Read the actual font and fill selected by the PDF for a text witness."""
+    assert response.status_code == 200
+    assert response['Content-Type'] == 'application/pdf'
+    matches = []
+    for page in PdfReader(BytesIO(response.content)).pages:
+        fill = [(0.0, 0.0, 0.0)]
+
+        def read_operator(operator, operands, _matrix, _text_matrix):
+            if operator == b'q':
+                fill.append(fill[-1])
+            elif operator == b'Q':
+                fill.pop()
+            elif operator == b'rg':
+                fill[-1] = tuple(float(value) for value in operands)
+            elif operator == b'g':
+                fill[-1] = (float(operands[0]),) * 3
+
+        def read_text(text, _matrix, _text_matrix, font, _size):
+            if witness in text:
+                matches.append((font['/BaseFont'], fill[-1]))
+
+        page.extract_text(visitor_operand_before=read_operator, visitor_text=read_text)
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+@pytest.mark.django_db
+def test_visual_save_preserves_professional_header_after_mcp_creation(
+    api_client, admin_client, documents_connector, markdown_doc_type,
+):
+    """A Visual edit declares the editorial format without restyling the existing table."""
+    _, token = documents_connector
+    source = (
+        '### 1. Resumen\n\nMarca editable A\n\n'
+        '| TESTIGO-CABECERA | Alcance |\n| --- | --- |\n| Cobertura | Control |\n\n'
+        'Texto *TESTIGO-CURSIVA*.\n'
+    )
+    create = _call(api_client, token, 'create_document', {
+        'title': 'Revisión ficticia de PDF',
+        'markdown': source,
+        'include_portada': False,
+        'include_subportada': False,
+        'include_contraportada': False,
+    })
+    payload = json.loads(create.data['result']['content'][0]['text'])
+    document_id = payload['id']
+    pdf_url = reverse('download-document-pdf', args=[document_id])
+    before = admin_client.get(pdf_url, {'template': 'professional'})
+    header_before = _pdf_witness_style(before, 'TESTIGO-CABECERA')
+    italic_before = _pdf_witness_style(before, 'TESTIGO-CURSIVA')
+    assert header_before[1] == (1.0, 1.0, 1.0)
+
+    source = source.replace('Marca editable A', 'Marca editable B')
+    formats = {'/content_markdown': 'markdown_html_v1'}
+    patched = admin_client.patch(reverse('update-document', args=[document_id]), {
+        'content_markdown': source,
+        'text_formats': formats,
+    }, format='json')
+    assert patched.status_code == 200
+    reopened = admin_client.get(reverse('retrieve-document', args=[document_id])).json()
+    assert (reopened['content_markdown'], reopened['text_formats']) == (source, formats)
+
+    after = admin_client.get(pdf_url, {'template': 'professional'})
+    assert _pdf_witness_style(after, 'TESTIGO-CABECERA') == header_before
+    assert _pdf_witness_style(after, 'TESTIGO-CURSIVA') == italic_before
+    assert _pdf_witness_style(after, 'Marca editable B')[0]
+
+    rich_source = source.replace(
+        'Marca editable B', '<p><span style="color: #18352a">Marca editable B</span></p>',
+    )
+    richer = admin_client.patch(reverse('update-document', args=[document_id]), {
+        'content_markdown': rich_source,
+        'text_formats': formats,
+    }, format='json')
+    assert richer.status_code == 200
+    rich_pdf = admin_client.get(pdf_url, {'template': 'professional'})
+    assert _pdf_witness_style(rich_pdf, 'TESTIGO-CABECERA') == header_before
+    assert _pdf_witness_style(rich_pdf, 'TESTIGO-CURSIVA') == italic_before
+    assert _pdf_witness_style(rich_pdf, 'Marca editable B')[1] == pytest.approx(
+        (24 / 255, 53 / 255, 42 / 255), abs=0.000001,
+    )

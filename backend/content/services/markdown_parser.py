@@ -12,13 +12,113 @@ from content.services.emoji_shortcodes import replace_shortcodes
 _CALLOUT_RE = re.compile(r'^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$', re.IGNORECASE)
 _LIST_ITEM_RE = re.compile(r'^([ \t]*)([-*]|\d+\.)\s+(.+)$')
 
+_HTML_BLOCK_RE = re.compile(r'<(?:p|h[1-6]|span|mark|u|table|ul|ol|blockquote)\b', re.I)
+_LITERAL_INLINE_MARKUP_RE = re.compile(r'[*_`\[\]\\~]')
+_SECTION_TITLE_RE = re.compile(r'^(\d+)\.\s+(.+)$')
+_SUBSECTION_TITLE_RE = re.compile(r'^\*\*(\d+\.\d+\.?)\s+(.+?)\*\*$')
+
+
+def has_editorial_html(text):
+    return bool(_HTML_BLOCK_RE.search(text or ''))
+
+
+def _native_inline(element):
+    """Return text in the document canvas's inline vocabulary when lossless."""
+    parts = [element.text or '']
+    for child in element:
+        text, tail = child.text or '', child.tail or ''
+        if len(child) or _LITERAL_INLINE_MARKUP_RE.search(text + tail):
+            return None
+        if child.tag == 'a' and set(child.attrib) == {'href'}:
+            href = child.attrib['href']
+            if not href or re.search(r'[()\s]', href):
+                return None
+            parts.extend((f'[{text}]({href})', tail))
+        elif not child.attrib and child.tag in ('b', 'strong', 'em', 'i', 'code'):
+            delimiter = {'b': '**', 'strong': '**', 'em': '*', 'i': '*', 'code': "`"}[child.tag]
+            if not text or text != text.strip():
+                return None
+            parts.extend((f'{delimiter}{text}{delimiter}', tail))
+        else:
+            return None
+    if _LITERAL_INLINE_MARKUP_RE.search(parts[0]):
+        return None
+    return ''.join(parts)
+
+
+def _native_block_text(element):
+    if len(element) == 1 and element[0].tag == 'p':
+        paragraph = element[0]
+        if not paragraph.attrib and not (element.text or '').strip() and not (paragraph.tail or '').strip():
+            return _native_inline(paragraph)
+    return _native_inline(element)
+
+
+def _native_editorial_table(element):
+    groups = list(element)
+    if any(group.tag not in ('thead', 'tbody', 'tr') or group.attrib for group in groups):
+        return None
+    rows = [row for group in groups for row in ([group] if group.tag == 'tr' else list(group))]
+    if not rows or not len(rows[0]):
+        return None
+    data = []
+    for index, row in enumerate(rows):
+        cell_tag = 'th' if index == 0 else 'td'
+        if row.tag != 'tr' or row.attrib or len(row) != len(rows[0]):
+            return None
+        values = []
+        for cell in row:
+            if cell.tag != cell_tag or any(
+                attr not in ('colspan', 'rowspan') or value != '1' for attr, value in cell.attrib.items()
+            ):
+                return None
+            value = _native_block_text(cell)
+            if value is None:
+                return None
+            values.append(value)
+        data.append(values)
+    return {'type': 'table', 'headers': data[0], 'rows': data[1:]}
+
+
+def _native_editorial_block(element):
+    """Keep ordinary editorial blocks on the same renderer as Markdown."""
+    if element.attrib:
+        return None
+    tag = element.tag
+    if tag == 'table':
+        return _native_editorial_table(element)
+    if tag in ('ul', 'ol'):
+        items = []
+        for item in element:
+            if item.tag != 'li' or item.attrib:
+                return None
+            text = _native_block_text(item)
+            if text is None:
+                return None
+            items.append({'text': text, 'children': []})
+        return {'type': 'list', 'ordered': tag == 'ol', 'items': items}
+    if tag == 'hr':
+        return {'type': 'separator'}
+    if tag != 'p' and not re.fullmatch(r'h[1-6]', tag):
+        return None
+    text = _native_inline(element)
+    if not text:
+        return None
+    if tag == 'p':
+        if subsection := _SUBSECTION_TITLE_RE.fullmatch(text):
+            return {'type': 'sub_section', 'index': subsection[1].rstrip('.'), 'title': subsection[2]}
+        return {'type': 'paragraph', 'text': text}
+    if tag == 'h3' and (section := _SECTION_TITLE_RE.fullmatch(text)):
+        return {'type': 'section_header', 'index': section[1].zfill(2), 'title': section[2]}
+    return {'type': 'heading', 'level': int(tag[1]), 'text': text}
+
 
 def _indent_depth(ws):
     """2 spaces or 1 tab = one nesting level."""
     return ws.count('\t') + len(ws.replace('\t', '')) // 2
 
 
-def markdown_to_blocks(text, *, editorial=False):
+def markdown_to_blocks(text, *, editorial=False, document_style=False):
     """Convert Markdown text into a list of block dicts.
 
     Supported block types:
@@ -39,13 +139,17 @@ def markdown_to_blocks(text, *, editorial=False):
     """
     # Extended editorial HTML needs the same parsed grammar as email and the
     # browser, rather than falling through the historical line parser.
-    if editorial or re.search(r'<(?:p|h[1-6]|span|mark|u|table|ul|ol|blockquote)\b', text or '', re.I):
+    if editorial or has_editorial_html(text):
         import copy
         import xml.etree.ElementTree as ET
         from content.services.editorial_format import parse_html, render_source, serialize_html
         root = parse_html(render_source(replace_shortcodes(text or ''), strict=False), strict=False)
         blocks = []
         for element in root:
+            native = _native_editorial_block(element) if document_style else None
+            if native is not None:
+                blocks.append(native)
+                continue
             wrapper = ET.Element('div')
             wrapper.append(copy.deepcopy(element))
             html = serialize_html(wrapper)
@@ -110,7 +214,7 @@ def markdown_to_blocks(text, *, editorial=False):
             level = len(heading_match.group(1))
             title_text = heading_match.group(2).strip()
             # Check for numbered section: ### 1. Title or ### 14. Title
-            section_match = re.match(r'^(\d+)\.\s+(.+)$', title_text)
+            section_match = _SECTION_TITLE_RE.fullmatch(title_text)
             if level == 3 and section_match:
                 index = section_match.group(1).zfill(2)
                 blocks.append({
@@ -231,9 +335,7 @@ def markdown_to_blocks(text, *, editorial=False):
             continue
 
         # 9. Sub-section: **N.N. Title** or **N.N Title**
-        subsection_match = re.match(
-            r'^\*\*(\d+\.\d+\.?)\s+(.+?)\*\*$', stripped,
-        )
+        subsection_match = _SUBSECTION_TITLE_RE.fullmatch(stripped)
         if subsection_match:
             blocks.append({
                 'type': 'sub_section',
