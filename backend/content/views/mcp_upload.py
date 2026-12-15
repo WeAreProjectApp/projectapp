@@ -1,10 +1,13 @@
+from tempfile import TemporaryFile
+from urllib.parse import quote
+
 from django.conf import settings
 from django.core import signing
 from django.core.files import File
-from tempfile import TemporaryFile
 from django.db import transaction
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -17,6 +20,7 @@ from content.mcp.upload_tools import (
     max_upload_bytes,
 )
 from content.models import McpUpload
+from content.video_upload_storage import DOCUMENT_PDF_DELIVERY_PREFIX, document_pdf_accel_enabled
 
 
 @csrf_exempt  # The timestamped signature is the request credential.
@@ -97,7 +101,7 @@ def mcp_signed_asset(request, asset_id, signature):
     if signed.get('asset_id') != str(asset_id):
         return JsonResponse({'detail': 'Firma de asset inválida.'}, status=404)
     try:
-        asset = McpUpload.objects.select_related('credential').get(
+        asset = McpUpload.objects.select_related('connector', 'credential').get(
             pk=asset_id,
             credential_id=signed.get('credential_id'),
             status__in=[McpUpload.STATUS_COMPLETE, McpUpload.STATUS_CONSUMED],
@@ -110,6 +114,22 @@ def mcp_signed_asset(request, asset_id, signature):
         or not asset.file
     ):
         return JsonResponse({'detail': 'Asset no disponible.'}, status=410)
+    if (
+        request.headers.get('X-ProjectApp-MCP-PDF-Delivery') == 'internal'
+        and asset.connector.slug == 'documents'
+        and asset.content_type == 'application/pdf'
+        and asset.file.name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX)
+        and document_pdf_accel_enabled()
+    ):
+        if not asset.file.storage.exists(asset.file.name):
+            return JsonResponse({'detail': 'Asset no disponible.'}, status=410)
+        name = asset.file.name.removeprefix(DOCUMENT_PDF_DELIVERY_PREFIX)
+        return HttpResponse(content_type=asset.content_type, headers={
+            'X-Accel-Redirect': '/_mcp_document_pdfs/' + quote(name, safe='/'),
+            'Content-Disposition': content_disposition_header(True, asset.filename),
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+        })
     return FileResponse(
         asset.file.open('rb'),
         as_attachment=True,

@@ -11,6 +11,7 @@ from content.mcp.delivery_notification_tools import DELIVERY_NOTIFICATION_TOOLS
 from content.mcp.delivery_source_tools import DELIVERY_SOURCE_TOOLS
 from content.mcp.delivery_tools import DELIVERY_TOOLS
 from content.mcp.document_ownership_tools import POLICY_DESCRIPTION
+from content.mcp.document_pdf_tools import DOCUMENT_PDF_ARTIFACT_SCHEMA
 from content.mcp.entity_history_tools import history_tools
 from content.mcp.hosting_subscription_tools import HOSTING_SUBSCRIPTION_TOOLS
 from content.mcp.issue_tools import ISSUE_TOOLS
@@ -222,7 +223,17 @@ DOCUMENT_PARITY_TOOLS = [
     _op('get_document_navigation', 'Obtiene raíces, clientes y proyectos navegables.', 'document-navigation', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['get_document_navigation']),
     _op('get_document_communication_usage', 'Lista comunicaciones que referencian el documento.', 'document-communication-usage', path=('document_id',), envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['get_document_communication_usage']),
     _op('get_document_email_usage', 'Lista correos que utilizaron el documento.', 'document-email-usage', path=('document_id',), envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['get_document_email_usage']),
-    _op('render_document_pdf', 'Genera el PDF vigente como asset temporal descargable.', 'download-document-pdf', path=('document_id',), envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['render_document_pdf']),
+    {
+        **_op(
+            'render_document_pdf',
+            'Genera el PDF vigente como asset temporal con enlace firmado y referencia de lectura MCP.',
+            'download-document-pdf',
+            path=('document_id',),
+            envelope_aliases=False,
+            **DOCUMENTS_BRIDGE_SCHEMAS['render_document_pdf'],
+        ),
+        'output_schema': DOCUMENT_PDF_ARTIFACT_SCHEMA,
+    },
     _op('duplicate_document', 'Duplica un documento Markdown como borrador independiente.', 'duplicate-document', 'POST', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['duplicate_document']),
     _op('archive_document', 'Archiva un documento individual de forma reversible.', 'archive-document', 'PATCH', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['archive_document']),
     _op('unarchive_document', 'Restaura un documento archivado individualmente.', 'unarchive-document', 'PATCH', ('document_id',), 'write', envelope_aliases=False, **DOCUMENTS_BRIDGE_SCHEMAS['unarchive_document']),

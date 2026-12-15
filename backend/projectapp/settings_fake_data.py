@@ -43,6 +43,13 @@ STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage', 'OPTIONS': {'location': MEDIA_ROOT}},
     'private': {'BACKEND': 'django.core.files.storage.FileSystemStorage',
                 'OPTIONS': {'location': PRIVATE_MEDIA_ROOT, 'base_url': None}},
+    'mcp_document_delivery': {
+        **STORAGES['mcp_document_delivery'],  # noqa: F405
+        'OPTIONS': {
+            **STORAGES['mcp_document_delivery']['OPTIONS'],  # noqa: F405
+            'location': str(FAKE_DATA_ROOT / 'mcp-pdf-delivery'),
+        },
+    },
     'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
     'dbbackup': {'BACKEND': 'django.core.files.storage.FileSystemStorage',
                  'OPTIONS': {'location': str(FAKE_DATA_ROOT / 'backups')}},

@@ -29,6 +29,7 @@ from content.models import (
     EmailLog,
     EmailLogTarget,
 )
+from content.permissions import CanDownloadDocumentPDF
 from content.serializers.document import (
     DocumentBrowseSerializer,
     DocumentCreateUpdateSerializer,
@@ -834,7 +835,7 @@ def duplicate_document(request, document_id):
 # visor: el DENY por defecto del middleware dejaría el visor en blanco.
 @xframe_options_sameorigin
 @api_view(['GET'])
-@permission_classes([IsAdminUser])
+@permission_classes([CanDownloadDocumentPDF])
 def download_document_pdf(request, document_id):
     """Generate the document PDF, as a download or inline for the previewer.
 

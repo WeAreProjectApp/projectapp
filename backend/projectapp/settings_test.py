@@ -50,6 +50,13 @@ STORAGES = {
         **STORAGES['private'],  # noqa: F405
         'OPTIONS': {**STORAGES['private']['OPTIONS'], 'location': PRIVATE_MEDIA_ROOT},  # noqa: F405
     },
+    'mcp_document_delivery': {
+        **STORAGES['mcp_document_delivery'],  # noqa: F405
+        'OPTIONS': {
+            **STORAGES['mcp_document_delivery']['OPTIONS'],  # noqa: F405
+            'location': str(TEST_FILE_ROOT / 'mcp_pdf_delivery'),
+        },
+    },
     'dbbackup': {
         **STORAGES['dbbackup'],  # noqa: F405
         'OPTIONS': {

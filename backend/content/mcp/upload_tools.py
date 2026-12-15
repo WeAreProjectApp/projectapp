@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from content.mcp.context import current_mcp_context
 from content.models import McpUpload
+from content.video_upload_storage import DOCUMENT_PDF_DELIVERY_PREFIX, document_pdf_accel_enabled
 
 UPLOAD_TTL_MINUTES = 15
 VIDEO_UPLOAD_TTL_MINUTES = 60
@@ -100,15 +101,30 @@ def _delete_file(upload):
         upload.file.delete(save=False)
 
 
-def _purge_expired_uploads():
-    expired = list(McpUpload.objects.filter(
-        expires_at__lte=timezone.now(),
-        status__in=[McpUpload.STATUS_PENDING, McpUpload.STATUS_COMPLETE],
-    )[:100])
+def _discard_uploads(queryset):
+    expired = list(queryset[:100])
     for upload in expired:
         _delete_file(upload)
         upload.status = McpUpload.STATUS_ABORTED
         upload.save(update_fields=['status', 'updated_at'])
+    return len(expired)
+
+
+def _purge_expired_uploads():
+    _discard_uploads(McpUpload.objects.filter(
+        expires_at__lte=timezone.now(),
+        status__in=[McpUpload.STATUS_PENDING, McpUpload.STATUS_COMPLETE],
+    ))
+
+
+def purge_expired_document_pdf_deliveries():
+    return _discard_uploads(McpUpload.objects.filter(
+        connector__slug='documents',
+        content_type='application/pdf',
+        file__startswith=DOCUMENT_PDF_DELIVERY_PREFIX,
+        expires_at__lte=timezone.now(),
+        status__in=(McpUpload.STATUS_COMPLETE, McpUpload.STATUS_CONSUMED),
+    ).order_by('expires_at', 'pk'))
 
 
 def begin_upload(arguments):
@@ -207,7 +223,18 @@ def store_artifact(*, connector, credential, filename, content_type, content, re
             expires_at=timezone.now() + timedelta(minutes=UPLOAD_TTL_MINUTES),
             completed_at=timezone.now(),
         )
-        artifact.file.save(artifact.filename, ContentFile(content), save=True)
+        if connector.slug == 'documents' and content_type == 'application/pdf' and document_pdf_accel_enabled():
+            storage = artifact.file.storage
+            path = f'{DOCUMENT_PDF_DELIVERY_PREFIX}{artifact.pk}/{artifact.filename}'
+            name = storage.save(path, ContentFile(content), max_length=artifact.file.field.max_length)
+            artifact.file.name = name
+            try:
+                artifact.save(update_fields=['file', 'updated_at'])
+            except Exception:
+                storage.delete(name)
+                raise
+        else:
+            artifact.file.save(artifact.filename, ContentFile(content), save=True)
     return {
         'asset_id': str(artifact.id),
         'filename': artifact.filename,

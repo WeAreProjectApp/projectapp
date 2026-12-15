@@ -195,6 +195,17 @@ STORAGES = {
             'directory_permissions_mode': 0o700,
         },
     },
+    'mcp_document_delivery': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {
+            'location': (
+                config('MCP_DOCUMENT_PDF_DELIVERY_ROOT', default='') or str(BASE_DIR / 'mcp_pdf_delivery')
+            ),
+            'base_url': None,
+            'file_permissions_mode': 0o640,
+            'directory_permissions_mode': 0o750,
+        },
+    },
     'staticfiles': {
         'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
     },
@@ -567,6 +578,9 @@ REQUIREMENT_ESTIMATES_FOLDER_ID = config('REQUIREMENT_ESTIMATES_FOLDER_ID', defa
 # Enable after installing the internal Nginx commercial-video location.
 # First revisit the private storage modes so nginx can traverse directories and read files.
 VIDEO_USE_X_ACCEL_REDIRECT = config('VIDEO_USE_X_ACCEL_REDIRECT', default=False, cast=bool)
+MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = config(
+    'MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT', default=False, cast=bool,
+)
 
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 

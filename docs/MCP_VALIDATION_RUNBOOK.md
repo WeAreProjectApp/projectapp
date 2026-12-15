@@ -3179,13 +3179,26 @@ carpetas.
 - `read_document`, `list_documents(search=...)` y `browse_documents` incluyen `content_format=pdf` y `pdf` con nombre, tamaño, SHA-256, versión y estado del texto. No exponen rutas privadas ni permiten cambiar el archivo escribiendo Markdown. La búsqueda general usa sólo el texto vigente; el selector contractual conserva búsqueda por título.
 - `update_pdf_document` administra identificación, etiquetas, notas y publicación con el serializer del panel. Para mover usar `update_document` con sus políticas o `move_documents`; estados/observaciones/archivo conservan sus operaciones comunes. El contenido PDF no acepta `append_document` ni cambios de composición Markdown.
 - `replace_document_pdf(document_id, source_asset_id, expected_version)` conserva ID/UUID y archivos anteriores. Una versión obsoleta o evidencia protegida produce conflicto; el asset sigue disponible para reintento. Firma/entrega mantienen 10 MiB y captura de fuentes 15 MiB, independientemente del límite del gestor.
-- `render_document_pdf` devuelve un asset descargable del original. `list_document_history`, `get_document_history_version`, `compare_document_history` y `download_document_history_file` permiten consultar versiones internas sin rutas de storage. Un cliente del portal no accede a ese historial.
+- `render_document_pdf` devuelve un asset temporal con tamaño, SHA-256, enlace firmado y `download_ref`. El enlace descarga el PDF original. El cliente que sólo dispone de la conexión MCP puede usar `read_document_pdf_chunk` con el `document_id`, `download_ref` y `offset: 0`. Se requieren los dos alcances y la misma credencial activa que generó el PDF.
+- Cada fragmento devuelve hasta 64 KiB como `base64`. Decodifica y concatena los fragmentos en orden siguiendo `next_offset`. Cuando `eof` sea verdadero, verifica `size` y `sha256` del archivo antes de entregarlo. Los bloques pertenecen al mismo `asset_id`.
+- Un PDF de 25 MiB requiere 400 lecturas. El conector mantiene 60 solicitudes por minuto por IP y 15 minutos de vigencia del asset. Ante `429`, espera el `Retry-After` y reintenta el mismo `offset` mientras siga vigente. Si expiró, una generación autorizada nueva se lee desde el byte cero con su propia referencia.
+- `list_document_history`, `get_document_history_version`, `compare_document_history` y `download_document_history_file` permiten consultar versiones internas. El acceso al historial requiere el rol del Panel.
 - Verificar falla de persistencia/flush exterior/consumo: sin documento ni revisión nueva, sin archivo nuevo huérfano por ese error y sin consumir el asset; los bytes previos se conservan.
 - `accounting` y `accounting-billing` excluyen explícitamente los ocho campos del PDF subido: los administra `documents`. El flujo de cobro conserva su PDF generado mediante `generated_file` y no expone rutas ni bytes del archivo privado.
 
 Pruebas focalizadas (por archivo, máximo 20 tests por lote): `test_uploaded_pdf_documents.py`, `test_uploaded_pdf_integrity.py`, `test_mcp_uploaded_pdf.py`. El conjunto usa settings_test y SQLite temporal, sin leer .env.
 
 **Requisito de despliegue:** aplicar y validar la excepción versionada de `scripts/nginx/projectapp.conf` para las dos rutas de creación/reemplazo PDF (26M de transporte, 25 MiB de archivo). El resto conserva 10M. Esta entrega no aplica Nginx vivo ni acredita despliegue; sin aplicar esa configuración, el panel desplegado mantiene el límite anterior de transporte.
+
+### ENTREGA INTERNA DE PDF DOCUMENTAL · PA-386
+
+La descarga firmada autentica en Django y puede delegar el archivo a `/_mcp_document_pdfs/`. El directorio exclusivo de entrega admite sólo artefactos PDF generados por Documental. Los uploads de entrada usan el almacenamiento privado habitual. El GET ordinario sigue disponible para archivos previos, otros tipos y entornos sin la opción y la ubicación activas. El vhost señala la ubicación instalada en el endpoint firmado. Si la aplicación recibe el GET por el proxy anterior, conserva la entrega bufferizada.
+
+Para activar la entrega interna, provisionar `backend/mcp_pdf_delivery/` con dueño del servicio Django, grupo del worker de Nginx y modo `0750`. Django crea archivos `0640` y subdirectorios `0750`. La unidad versionada ya usa `www-data` como grupo. El worker Nginx debe poder atravesar la ruta y leer sólo esa raíz de entrega.
+
+Aplicar las ubicaciones interna y de descarga firmada versionadas en `scripts/nginx/projectapp.conf`, cotejar el alias con la ruta y validar con `nginx -t`. El alias apunta a `mcp-document-delivery/` dentro de la raíz. Si se configura `MCP_DOCUMENT_PDF_DELIVERY_ROOT`, alinear el alias con esa raíz. Con el directorio y la ubicación verificados, activar `MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT=True` y reiniciar el servicio de aplicación según el procedimiento de despliegue.
+
+Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `Content-Disposition`, y exigir `404` al acceder directamente a la ubicación interna. Cotejar expiración y revocación desde el GET firmado. Con la opción desactivada, los activos existentes siguen por la ruta con buffering ordinario. La tarea periódica retira los archivos vencidos de la raíz de entrega cada cinco minutos, aunque la opción haya vuelto a quedar desactivada.
 
 ## Contabilidad — documento vinculado pendiente (2026-10-29)
 

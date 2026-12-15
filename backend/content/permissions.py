@@ -15,3 +15,14 @@ class IsSuperUser(BasePermission):
             and request.user.is_authenticated
             and request.user.is_superuser
         )
+
+
+class CanDownloadDocumentPDF(BasePermission):
+    """Use the same staff permission for a document PDF in Panel and MCP."""
+
+    @staticmethod
+    def allows_actor(actor):
+        return bool(actor and actor.is_active and actor.is_staff)
+
+    def has_permission(self, request, view):
+        return self.allows_actor(request.user)

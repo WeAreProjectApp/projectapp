@@ -37,7 +37,7 @@ def _response_filename(response, fallback):
     return match.group(1) if match else fallback
 
 
-def _artifact_payload(response, operation):
+def _artifact_payload(response, operation, route_kwargs=None):
     context = current_mcp_context()
     if context is None or context.credential is None:
         raise ToolError('No existe contexto para conservar el artefacto.', code='FORBIDDEN')
@@ -53,7 +53,12 @@ def _artifact_payload(response, operation):
     }.get(content_type.split(';', 1)[0], 'bin')
     filename = _response_filename(response, f'{operation["name"]}.{extension}')
     try:
-        return store_artifact(
+        document_id = None
+        if operation['name'] == 'render_document_pdf':
+            if route_kwargs is None or 'document_id' not in route_kwargs:
+                raise ToolError('La referencia al PDF requiere el ID del documento.')
+            document_id = int(route_kwargs['document_id'])
+        artifact = store_artifact(
             connector=context.connector,
             credential=context.credential,
             filename=filename,
@@ -61,6 +66,13 @@ def _artifact_payload(response, operation):
             content=content,
             request=context.request,
         )
+        if document_id is not None:
+            from content.mcp.document_pdf_tools import pdf_download_reference
+
+            artifact['download_ref'] = pdf_download_reference(
+                context, document_id, artifact['asset_id'],
+            )
+        return artifact
     finally:
         # This internal response doesn't finish the outer MCP request. Calling
         # close() would emit request_finished and close its DB transaction too.
@@ -332,7 +344,7 @@ def _execute(operation, arguments):
     response = match.func(request, *match.args, **match.kwargs)
     if not isinstance(response, Response):
         if isinstance(response, HttpResponseBase) and response.status_code < 400:
-            return _artifact_payload(response, operation)
+            return _artifact_payload(response, operation, route_kwargs)
         raise ToolError('La operación devolvió una respuesta no compatible.')
     if response.status_code >= 400:
         message, code, details = _error_message(response.data, response.status_code)
