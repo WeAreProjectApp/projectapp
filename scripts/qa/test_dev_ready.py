@@ -73,7 +73,8 @@ class SandboxTest(unittest.TestCase):
 class HandoffTests(SandboxTest):
     def setUp(self):
         super().setUp()
-        self.packet.update(topology="django", ports={}, assigned_at_utc=utc_text(time.time_ns() - 100_000_000))
+        self.packet.update(topology="django", ports={}, return_custodian="bitacora",
+                           assigned_at_utc=utc_text(time.time_ns() - 100_000_000))
         self.packet["contexts"] = [
             {"id": context, "actor": "anonymous", "mode": "public", "route": "/api/qa-role-context/",
              "permissions": {"panel_login": False}, "capabilities": []}
@@ -155,9 +156,18 @@ class HandoffTests(SandboxTest):
             self.assertIsNone(report(assignment)["first_valid_dev_ready"])
             args.context = "public-b"
             ready = launcher.admit(self.root, args)
-            self.assertEqual(client_probe.call_count, 2)
+            previous = private_json(attempt / "admitted-public-b.json")
             self.assertEqual(launcher.admit(self.root, args), ready)
+            self.assertEqual(client_probe.call_count, 2)
+            self.assertEqual(private_json(attempt / "admitted-public-b.json"), previous)
+            supplied = attempt / "other-receipt.json"
+            write_json(supplied, {**previous, "observed_at_utc": utc_text()})
+            args.receipt = supplied
+            with self.assertRaisesRegex(QaError, "otro recibo"):
+                launcher.admit(self.root, args)
+            self.assertEqual(client_probe.call_count, 2)
         self.assertEqual(ready["phase"], "dev_ready")
+        self.assertEqual(sum(row["phase"] == "preflight" for row in events_at(attempt)), 2)
         self.assertEqual(sum(row["phase"] == "dev_ready" for row in events_at(attempt)), 1)
 
     def test_return_rejects_retention_and_resumes_after_windows_releases_its_listener(self):
@@ -166,7 +176,8 @@ class HandoffTests(SandboxTest):
         update_state(self.root, assignment, attempt.name, "available")
         receipt = {
             **delivery, "observed_at_utc": utc_text(), "effects_reconciled": True,
-            "evidence_ref": "qa-evidence", "custody_ref": "accepted-by-binnacle", "retained": [],
+            "evidence_ref": "qa-evidence.json", "custody_ref": "accepted-by-binnacle.json",
+            "evidence_sha256": "0" * 64, "custody_sha256": "0" * 64, "retained": [],
         }
         path = attempt / "return-request.json"
         args = SimpleNamespace(id=assignment.name, attempt=attempt.name, receipt=path, for_retry=False,
@@ -188,6 +199,33 @@ class HandoffTests(SandboxTest):
                 with self.assertRaisesRegex(QaError, message):
                     launcher.return_assignment(self.root, args)
             release_wsgi.assert_not_called()
+            write_json(path, receipt)
+            with self.assertRaisesRegex(QaError, "no está disponible"):
+                launcher.return_assignment(self.root, args)
+            release_wsgi.assert_not_called()
+            evidence = attempt / "return-evidence" / receipt["evidence_ref"]
+            custody = attempt / "return-evidence" / receipt["custody_ref"]
+            write_json(evidence, {**delivery, "observed_at_utc": utc_text(), "kind": "qa_release", "preflights": {}})
+            receipt["evidence_sha256"] = digest_file(evidence)
+            acceptance = {
+                **delivery, "observed_at_utc": utc_text(), "kind": "custody_acceptance",
+                "qa_evidence_sha256": receipt["evidence_sha256"], "accepted": True, "custodian": "bitacora",
+                "effects_reconciled": True, "retained": [],
+            }
+            write_json(custody, acceptance)
+            receipt["custody_sha256"] = digest_file(custody)
+            receipt["observed_at_utc"] = utc_text()
+            write_json(path, receipt)
+            write_json(custody, {**acceptance, "retained": ["browser-a"]})
+            with self.assertRaisesRegex(QaError, "huella"):
+                launcher.return_assignment(self.root, args)
+            receipt["custody_sha256"] = digest_file(custody)
+            write_json(path, receipt)
+            with self.assertRaisesRegex(QaError, "retenciones"):
+                launcher.return_assignment(self.root, args)
+            release_wsgi.assert_not_called()
+            write_json(custody, acceptance)
+            receipt["custody_sha256"] = digest_file(custody)
             write_json(path, receipt)
             with self.assertRaisesRegex(QaError, "Windows conserva"):
                 launcher.return_assignment(self.root, args)

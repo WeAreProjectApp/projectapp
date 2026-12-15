@@ -631,15 +631,28 @@ nuxt_django` prepara además las dependencias de Node.
 `start` publica `delivery.json` una vez después de comprobar datos, contextos y
 servicio. Reentregar el mismo intento conserva el identificador y su huella.
 El intento siguiente usa otro identificador y la misma R. `admit` emite una
-sola L al acreditar todos los contextos. `report` compara el intervalo con
+sola L al acreditar todos los contextos. Reenviar un preflight conserva la
+respuesta ya registrada. Un recibo distinto para el mismo contexto necesita
+la retoma que corresponda al reparto vigente. `report` compara el intervalo con
 `<360 s` y la referencia histórica `<300 s`. Informa `N/D` si la incertidumbre
 cruza el límite.
 
 `return --receipt` procesa la entrega de uso que emiten QA y Bitácora al
 conciliar los efectos y la custodia. El evento incluye reparto, intento, SHA,
 copia, entrega, titular, lista de contextos, hora, referencias de evidencia y
-custodia, conciliación de efectos y retenciones. Registra los grupos propios y
-puertos libres en WSL y consulta los puertos en Windows. Un recurso retenido u
+custodia, conciliación de efectos y retenciones. El reparto fija el titular
+QA en `owner` y el custodio de Bitácora en `return_custodian`. QA deposita su recibo
+`qa_release` en `return-evidence/` dentro del intento. Aporta los contextos y
+`preflights`, con su huella JSON canónica por contexto admitido. Bitácora
+deposita después `custody_acceptance` con `custodian`, `accepted`,
+`qa_evidence_sha256`, `effects_reconciled` y `retained`. Ambos llevan las
+identidades y huellas de la entrega con sus horas UTC. El evento de devolución
+referencia sus nombres y SHA-256 mediante `evidence_ref`, `evidence_sha256`,
+`custody_ref` y `custody_sha256`. Usa archivos propios en `0600` generados
+con el escritor privado.
+
+El lanzador verifica esas pruebas antes de parar. Registra los grupos propios
+y puertos libres en WSL y consulta los puertos en Windows. Un recurso retenido u
 ocupado conserva el intento y permite reintentar la devolución. Los recibos se
 conservan en la raíz privada tras la devolución.
 

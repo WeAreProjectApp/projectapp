@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from dev_ready_environment import (
-    PreparationProcessesPending, check_binding, command, manage, prepare_copy, prepare_version,
+    PreparationProcessesPending, check_binding, command, digest_json, manage, prepare_copy, prepare_version,
     release_services, remaining, runtime_env, verify_runtime,
 )
 from dev_ready_handoff import (
@@ -341,8 +341,29 @@ def admit(root, args):
     context = reference(args.context, "contexto")
     with locked(attempt / ".operation.lock", wait=False):
         require_available(assignment, attempt)
+        if context not in {item["id"] for item in packet["contexts"]}:
+            raise QaError("El contexto no pertenece al reparto.")
         deadline = budget(packet)
         runtime = private_json(attempt / "runtime.json")
+        delivery = publication(attempt, packet) if (attempt / "delivery.json").exists() else None
+        path = attempt / f"admitted-{context}.json"
+        incoming = json_input(args.receipt) if args.receipt is not None else None
+        if path.exists():
+            proof = private_json(path)
+            if incoming is not None:
+                if delivery and 'topology' in packet:
+                    check_delivery_receipt(incoming, delivery)
+                stamp = proof.get("receipt_sha256") or digest_json(proof)
+                if digest_json(incoming) != stamp:
+                    raise QaError("Ya se admitió otro recibo para este contexto y entrega.")
+            recorded = events_at(attempt)
+            prior = next((entry for entry in recorded if entry["phase"] == "dev_ready"), None)
+            if prior:
+                return prior
+            if not any(entry["phase"] == "preflight" and entry.get("context") == context for entry in recorded):
+                event(attempt, "preflight", "receipt-recovery", observed_at=proof["observed_at_utc"],
+                      context=context, receipt=proof)
+            return publish_if_complete(root, assignment, attempt, packet, runtime, proof, deadline)
         try:
             identity = observe_services(attempt, runtime, deadline)
         except QaError as error:
@@ -351,11 +372,8 @@ def admit(root, args):
             raise
         try:
             special = runtime.get("topology") in {"django", "hosting_https"}
-            delivery = publication(attempt, packet) if (attempt / "delivery.json").exists() else None
-            if context not in {item["id"] for item in packet["contexts"]}:
-                raise QaError("El contexto no pertenece al reparto.")
-            if args.receipt is not None:
-                receipt = json_input(args.receipt)
+            if incoming is not None:
+                receipt = incoming
                 if runtime.get("topology") == "django":
                     actual = backend_probe(attempt, runtime, context, deadline)
                     if receipt.get("client") != actual:
@@ -375,15 +393,14 @@ def admit(root, args):
             proof = validation(attempt, runtime, identity, context, receipt, deadline)
             if delivery:
                 proof.update(delivery_id=delivery["delivery_id"], delivery_sha256=delivery["delivery_sha256"])
-            path = attempt / f"admitted-{context}.json"
-            if not path.exists() or private_json(path) != proof:
-                if not special:
-                    command([runtime["node"], attempt / "source/frontend/qa/admission-receipts.js", "append"],
-                            cwd=attempt, env=environment(attempt, runtime), deadline=deadline,
-                            label="el registro de admisión #627", payload=json.dumps(proof))
-                write_json(path, proof)
-                client_name = "django-client" if runtime.get("topology") == "django" else "navegador"
-                event(attempt, "preflight", client_name, observed_at=proof["observed_at_utc"], context=context, receipt=proof)
+            if not special:
+                command([runtime["node"], attempt / "source/frontend/qa/admission-receipts.js", "append"],
+                        cwd=attempt, env=environment(attempt, runtime), deadline=deadline,
+                        label="el registro de admisión #627", payload=json.dumps(proof))
+            proof["receipt_sha256"] = digest_json(incoming if incoming is not None else receipt)
+            write_json(path, proof)
+            client_name = "django-client" if runtime.get("topology") == "django" else "navegador"
+            event(attempt, "preflight", client_name, observed_at=proof["observed_at_utc"], context=context, receipt=proof)
             return publish_if_complete(root, assignment, attempt, packet, runtime, proof, deadline)
         except (QaError, OSError, ValueError) as error:
             event(attempt, "admission_blocked", "launcher", context=context, reason=reason_for(error))
@@ -419,7 +436,9 @@ def return_assignment(root, args):
         event(attempt, action, args.source, observed_at=at, released=services, windows=windows,
               verdict_ref=args.verdict_ref, return_id=receipt["delivery_id"] if receipt else None,
               custody_ref=receipt.get("custody_ref") if receipt else None,
-              evidence_ref=receipt.get("evidence_ref") if receipt else None)
+              evidence_ref=receipt.get("evidence_ref") if receipt else None,
+              evidence_sha256=receipt.get("evidence_sha256") if receipt else None,
+              custody_sha256=receipt.get("custody_sha256") if receipt else None)
         status = "retryable" if args.for_retry else "returned"
         update_state(root, assignment, attempt.name, status, return_ref=args.source,
                      returned_at_utc=at, verdict_ref=args.verdict_ref)

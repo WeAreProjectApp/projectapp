@@ -229,6 +229,8 @@ def validate_packet(packet):
             or any(type(port) is not int or not 1024 <= port <= 65535 for port in ports.values())
             or len(set(ports.values())) != len(ports)):
         raise QaError("La reserva de puertos no corresponde a la topología.")
+    if 'topology' in packet and not is_text(packet.get("return_custodian")):
+        raise QaError("El reparto debe indicar el custodio de la devolución.")
     if type(packet.get("migration_criterion", False)) is not bool:
         raise QaError("El criterio de migraciones debe declararse como booleano.")
     ids = [validate_context(context, packet["case_id"], topology) for context in contexts]
