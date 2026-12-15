@@ -1,3 +1,10 @@
+## PA-387 · RECORDATORIOS CONCURRENTES DE PROPUESTAS
+
+El correo automático toma el intervalo de 24 horas con una actualización
+condicional por propuesta. Los recordatorios ordinario y urgente comprueban
+también su marca de entrega antes de reservar. El buzón ficticio verifica
+una sola entrega principal y vincula la copia interna al mismo ID.
+
 ## PA-383 · SESIONES TITULARES DE B04
 
 B04 prepara las sesiones de Plataforma desde el comprobador de QA con un
