@@ -110,9 +110,11 @@ def mcp_signed_asset(request, asset_id, signature):
         or not asset.file
     ):
         return JsonResponse({'detail': 'Asset no disponible.'}, status=410)
-    return FileResponse(
+    response = FileResponse(
         asset.file.open('rb'),
         as_attachment=True,
         filename=asset.filename,
         content_type=asset.content_type,
     )
+    response['X-Accel-Buffering'] = 'no'
+    return response

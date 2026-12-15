@@ -657,6 +657,8 @@ def mcp_endpoint(request, slug, token=None):
         response['Mcp-Request-Id'] = request_id
         return response
     response = Response(payload, status=http_status)
+    if http_status == 200:
+        response['X-Accel-Buffering'] = 'no'
     response['Cache-Control'] = 'no-store, max-age=0'
     response['Pragma'] = 'no-cache'
     if method == 'initialize' and isinstance(payload, dict):
