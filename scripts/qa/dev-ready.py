@@ -250,10 +250,16 @@ def bind_hosting(attempt, packet, context, browser_instance, runtime):
 
 def check_special_preflight(attempt, runtime, identity, context, receipt, deadline):
     if runtime.get("topology") == "django":
-        if backend_probe(attempt, runtime, context, deadline) != receipt.get("client"):
-            raise QaError("El recibo no acredita la ruta y el actor del cliente Django.")
-        if identity["django"]["copy_id"] != receipt.get("copy_id"):
+        declared = next(item for item in verified_configuration(attempt)["contexts"] if item["id"] == context)
+        client = receipt.get("client")
+        live = identity["django"]
+        if (not isinstance(client, dict) or client.get("copy") != {"id": live["copy_id"], "sha": live["sha"]}
+                or live["copy_id"] != receipt.get("copy_id")):
             raise QaError("El recibo corresponde a otra copia de Django.")
+        if (client.get("context") != context or client.get("path") != declared["route"]
+                or client.get("actor") != declared["actor"] or client.get("permissions") != declared["permissions"]
+                or client.get("status") != declared.get("expected_status", 200)):
+            raise QaError("El recibo no acredita la ruta y el actor del cliente Django.")
         return receipt
     binding_file = attempt / f"binding-{context}.json"
     if not binding_file.exists():
@@ -350,6 +356,10 @@ def admit(root, args):
                 raise QaError("El contexto no pertenece al reparto.")
             if args.receipt is not None:
                 receipt = json_input(args.receipt)
+                if runtime.get("topology") == "django":
+                    actual = backend_probe(attempt, runtime, context, deadline)
+                    if receipt.get("client") != actual:
+                        raise QaError("El recibo externo difiere de la observación del cliente Django.")
             elif runtime.get("topology") == "django" and delivery:
                 client = backend_probe(attempt, runtime, context, deadline)
                 receipt = {

@@ -3,6 +3,7 @@
 import http.client
 import json
 import secrets
+import stat
 import ssl
 import time
 from pathlib import Path
@@ -23,6 +24,19 @@ def backend_probe(attempt, runtime, context, deadline):
         Path(runtime["version"]) / "python/bin/python", SCRIPTS / "dev_ready_django.py",
         attempt / "configuration.json", context,
     ], cwd=attempt / "source/backend", env=env, deadline=deadline, label="el cliente local de Django"))
+
+
+def backend_files(attempt):
+    data = attempt / "data"
+    database = data / "db.sqlite3"
+    try:
+        info = database.lstat()
+        manifest = digest_file(data / "qa-manifest.json")
+    except OSError as error:
+        raise QaError("La copia Django perdió su archivo o el manifiesto acreditado.") from error
+    if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
+        raise QaError("La copia Django perdió el archivo privado del intento.")
+    return {"device": info.st_dev, "inode": info.st_ino, "manifest_sha256": manifest}
 
 
 def https_observed(runtime, route, deadline):
@@ -87,6 +101,7 @@ def start_services(attempt, packet, version, node, deadline, config):
     else:
         identity = backend_probe(attempt, runtime, ":identity", deadline)
         runtime["identity"] = identity
+        runtime["files"] = backend_files(attempt)
         write_json(attempt / "runtime.json", runtime)
     return runtime
 
@@ -96,10 +111,14 @@ def observe_services(attempt, runtime, deadline, *, wait=False):
     if topology == "nuxt_django":
         return verify_runtime(attempt, runtime, deadline, wait=wait)
     if topology == "django":
-        actual = backend_probe(attempt, runtime, ":identity", deadline)
-        if actual != runtime["identity"]:
+        identity = runtime["identity"]
+        if "files" in runtime:
+            matches = backend_files(attempt) == runtime["files"]
+        else:
+            matches = backend_probe(attempt, runtime, ":identity", deadline) == identity
+        if not matches:
             raise QaError("El cliente Django abrió otra copia.")
-        return {"django": {"copy_id": actual["id"], "sha": actual["sha"]}}
+        return {"django": {"copy_id": identity["id"], "sha": identity["sha"]}}
     marker = private_json(Path(runtime["marker"]))
     if marker["boot_id"] != boot_id() or digest_file(Path(runtime["certificate"])) != runtime["certificate_sha256"]:
         raise QaError("El arranque o el certificado no corresponde al adaptador del intento.")

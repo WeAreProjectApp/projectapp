@@ -140,11 +140,14 @@ class HandoffTests(SandboxTest):
         update_state(self.root, assignment, attempt.name, "available")
 
         def client_receipt(*args):
-            return {"context": args[2], "copy": {"id": "copy-one", "sha": BASE_SHA}, "status": 200}
+            return {
+                "context": args[2], "copy": {"id": "copy-one", "sha": BASE_SHA}, "status": 200,
+                "path": "/api/qa-role-context/", "actor": "anonymous", "permissions": {"panel_login": False},
+            }
 
         with (
-            patch.object(launcher, "observe_services", return_value={"django": {"copy_id": "copy-one"}}),
-            patch.object(launcher, "backend_probe", side_effect=client_receipt),
+            patch.object(launcher, "observe_services", return_value={"django": {"copy_id": "copy-one", "sha": BASE_SHA}}),
+            patch.object(launcher, "backend_probe", side_effect=client_receipt) as client_probe,
         ):
             args = SimpleNamespace(id=assignment.name, attempt=attempt.name, receipt=None, context="public-a")
             pending = launcher.admit(self.root, args)
@@ -152,6 +155,7 @@ class HandoffTests(SandboxTest):
             self.assertIsNone(report(assignment)["first_valid_dev_ready"])
             args.context = "public-b"
             ready = launcher.admit(self.root, args)
+            self.assertEqual(client_probe.call_count, 2)
             self.assertEqual(launcher.admit(self.root, args), ready)
         self.assertEqual(ready["phase"], "dev_ready")
         self.assertEqual(sum(row["phase"] == "dev_ready" for row in events_at(attempt)), 1)
