@@ -21,6 +21,12 @@ selección efectiva que usan las descargas de Panel y público. El archivo
 conserva los bytes del adjunto y el historial permite recuperar las versiones
 anteriores. Las pruebas usan propuestas ficticias y un buzón local.
 
+## PA-389 · CAPÍTULOS DEL PDF COMERCIAL
+
+Las descargas comerciales de General y de la vista pública omiten Proceso y
+Metodología y Cronograma del Proyecto. La vista compartida entrega al
+generador la selección que se imprime en el cuerpo y en el índice.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos

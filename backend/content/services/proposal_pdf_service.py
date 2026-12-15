@@ -28,7 +28,10 @@ from content.services.hour_package_service import (
     seed_commercial_conditions_from_catalog,
 )
 from content.services.proposal_hosting_terms import resolve_hosting_terms
-from content.services.proposal_pdf_sections import ordered_commercial_sections
+from content.services.proposal_pdf_sections import (
+    COMMERCIAL_SECTION_ORDER,
+    ordered_commercial_sections,
+)
 from content.services.pdf_utils import (  # noqa: F401 — re-exported
     _register_fonts,
     _font,
@@ -1903,7 +1906,8 @@ class ProposalPdfService:
 
     @classmethod
     def generate(cls, proposal, selected_modules=None, *, sections_override=None,
-                 include_hosting=True, include_value_reasons=True, _content_start=3):
+                 included_sections=COMMERCIAL_SECTION_ORDER, include_hosting=True,
+                 include_value_reasons=True, _content_start=3):
         """
         Build a multi-page portrait-A4 PDF from the proposal's
         enabled sections and return the raw bytes.
@@ -1916,6 +1920,7 @@ class ProposalPdfService:
             proposal: BusinessProposal instance with related sections.
             selected_modules: Optional list of contracted module IDs for scope filtering.
             sections_override: Original section snapshots after whole-section exclusions.
+            included_sections: Section types to print in the body and table of contents.
             include_hosting: Whether investment includes the hosting block and KPI.
             include_value_reasons: Whether investment includes its sales rationale panel.
 
@@ -2023,7 +2028,7 @@ class ProposalPdfService:
             first_content = True
             toc_entries = []
 
-            for sec in ordered_commercial_sections(sections):
+            for sec in ordered_commercial_sections(sections, included_sections=included_sections):
                 stype = sec.section_type
                 if stype in ('technical_document', 'greeting'):
                     continue
@@ -2231,6 +2236,7 @@ class ProposalPdfService:
                 return cls.generate(
                     proposal, selected_modules=selected_modules,
                     sections_override=sections_override,
+                    included_sections=included_sections,
                     include_hosting=include_hosting,
                     include_value_reasons=include_value_reasons,
                     _content_start=ps_prefix['num'],

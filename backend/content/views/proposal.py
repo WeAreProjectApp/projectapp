@@ -307,6 +307,7 @@ def download_admin_proposal_pdf(request, proposal_id):
 
 def _proposal_pdf_response(request, proposal):
     """Render the same commercial/technical content for both access policies."""
+    from content.services.proposal_pdf_sections import COMMERCIAL_DOWNLOAD_SECTIONS
     from content.services.proposal_pdf_service import (
         ProposalPdfService,
         default_selected_modules_from_content,
@@ -331,7 +332,8 @@ def _proposal_pdf_response(request, proposal):
             )
     else:
         pdf_bytes = ProposalPdfService.generate(
-            proposal, selected_modules=selected_modules
+            proposal, selected_modules=selected_modules,
+            included_sections=COMMERCIAL_DOWNLOAD_SECTIONS,
         )
 
         if not pdf_bytes:
