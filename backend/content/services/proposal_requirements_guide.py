@@ -87,7 +87,7 @@ def read_guide(lang='es'):
         'prompt': current['prompt'][lang], 'template': current['template'][lang],
         'schema': deepcopy(current['schema']),
         'grammar': deepcopy(current['schema'][grammar.GRAMMAR_KEY]),
-        'grammar_rules': grammar.grammar_rules(),
+        'grammar_rules': grammar.grammar_rules(lang),
     }
 
 

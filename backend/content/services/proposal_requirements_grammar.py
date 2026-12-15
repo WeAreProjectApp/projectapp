@@ -257,12 +257,31 @@ def _examples(grammar, lang):
     }
 
 
-def grammar_rules():
-    return {
+def grammar_rules(lang='es'):
+    common = {
         'heading_pattern': _HEADING.pattern,
-        'heading_id': 'REQ-NNN, con tres o más dígitos. Las referencias dentro del cuerpo se permiten.',
         'case_insensitive': True,
         'code_fences_ignored': True,
+        'workflow_step_pattern': _STEP.pattern,
+    }
+    if lang == 'en':
+        return {
+            **common,
+            'heading_id': 'REQ-NNN with at least three digits. References in the body are allowed.',
+            'field_formats': {
+                'inline': '**Label:** value or a block on the following lines.',
+                'list': '- **Label:** value. The -, + and * markers are accepted.',
+                'table': '| Label | Value |. Use <br> to separate steps in a cell.',
+            },
+            'order': (
+                'Description, expected result and trigger may appear in any order. '
+                'Actions and visibility follow the role name and precede the next role. '
+                'Numbered steps follow the workflow label and end at the next field.'
+            ),
+        }
+    return {
+        **common,
+        'heading_id': 'REQ-NNN, con tres o más dígitos. Las referencias dentro del cuerpo se permiten.',
         'field_formats': {
             'inline': '**Etiqueta:** valor o bloque en las líneas siguientes.',
             'list': '- **Etiqueta:** valor. Admite los marcadores -, + y *.',
@@ -273,7 +292,6 @@ def grammar_rules():
             'Las acciones y la visibilidad de cada rol van después de su nombre y antes del siguiente rol. '
             'Los pasos numerados van después de la etiqueta de flujo, hasta el siguiente campo.'
         ),
-        'workflow_step_pattern': _STEP.pattern,
     }
 
 
