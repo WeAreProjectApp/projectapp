@@ -9,8 +9,8 @@ from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.exceptions import ValidationError
 
-from content.models import DocumentState, DocumentStateGroup
-from content.services import client_merge
+from content.models import DocumentState, DocumentStateGroup, RequirementsDiscoveryGuide, RequirementsDiscoveryGuideVersion
+from content.services import client_merge, proposal_requirements_guide
 from content.tests.data_integrity_merge_factories import client_pair, run_client_merge
 from hosting_control.models import Control, Event
 from monitoring.models import Resource
@@ -62,6 +62,29 @@ def test_merge_preserves_hosting_event_author(superuser):
     event.refresh_from_db()
     assert event.actor_id == duplicate.user_id
     assert event.actor_name == duplicate.user.username
+
+
+def test_merge_preserves_requirements_guide_author_and_active_version(superuser):
+    survivor, duplicate = client_pair()
+    original = proposal_requirements_guide.read_guide()
+    content = {
+        'prompt': {'es': original['prompt'], 'en': proposal_requirements_guide.read_guide('en')['prompt']},
+        'template': {'es': original['template'], 'en': proposal_requirements_guide.read_guide('en')['template']},
+        'schema': original['schema'],
+    }
+    version = RequirementsDiscoveryGuideVersion.objects.create(
+        version=1, content=content, author=duplicate.user, author_label=duplicate.user.username,
+        change_note='Autoría histórica previa a la fusión.',
+    )
+    RequirementsDiscoveryGuide.objects.create(current_version=version)
+    active = proposal_requirements_guide.read_guide()
+
+    run_client_merge(superuser, survivor, duplicate)
+
+    version.refresh_from_db()
+    assert version.author_id == duplicate.user_id
+    assert version.content == content
+    assert proposal_requirements_guide.read_guide() == active
 
 
 def test_merge_preview_has_no_policy_drift():

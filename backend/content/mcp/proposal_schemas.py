@@ -185,10 +185,13 @@ PROPOSAL_JSON_IMPORT['properties']['sections']['properties'] = {
 PAYLOAD_SCHEMAS.update({
     'create_proposal_requirements_discovery': object_schema({
         key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key != 'revision'
-    }, ('schema_version', 'markdown')),
+    }, ('schema_version',)),
     'update_proposal_requirements_discovery': object_schema(
-        REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'markdown', 'revision'),
+        REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'revision'),
     ),
+    'validate_requirements_discovery': object_schema({
+        'markdown': REQUIREMENTS_DISCOVERY_FIELDS['markdown'],
+    }, ('markdown',)),
     'update_proposal_from_json': PROPOSAL_JSON_IMPORT,
     'create_proposal_section': object_schema({'section_type': TEXT, 'title': TEXT}, ('section_type',)),
     'reorder_proposal_sections': object_schema({'sections': {

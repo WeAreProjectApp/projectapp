@@ -6,6 +6,7 @@ import logging
 STRUCTURED_DETAIL_KEYS = frozenset({
     'blockers', 'blocker_counts', 'planned', 'impact_hash', 'plan_hash',
     'can_apply', 'guard_code', 'resolution', 'warnings', 'conflicts',
+    'diagnostics', 'requirements', 'valid', 'valid_count', 'invalid_count',
 })
 EXCLUDED_DETAIL_KEYS = frozenset({
     'code', 'message', 'detail', 'ok', 'results', 'hint', 'matching_ids',

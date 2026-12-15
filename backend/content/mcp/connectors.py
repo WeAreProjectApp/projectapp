@@ -42,6 +42,7 @@ from content.mcp.platform_secure_link_tools import PLATFORM_SECURE_LINK_TOOLS
 from content.mcp.proposal_document_review import REVIEW_INSTRUCTIONS as PROPOSAL_REVIEW_INSTRUCTIONS
 from content.mcp.proposal_formalization_tools import PROPOSAL_FORMALIZATION_TOOLS
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
+from content.mcp.proposal_requirements_guide_tools import PROPOSAL_GUIDE_TOOLS
 from content.mcp.proposal_tools import PROPOSAL_TOOLS
 from content.mcp.secure_link_tools import SECURE_LINK_TOOLS
 from content.mcp.secure_link_folder_tools import SECURE_LINK_FOLDER_TOOLS
@@ -174,7 +175,7 @@ SOURCE_CONNECTORS: dict[str, ConnectorSpec] = {
     'proposals': ConnectorSpec(
         'proposals', '5.0.0',
         (PROPOSAL_TOOLS, PROPOSAL_PARITY_TOOLS, PROPOSAL_VIDEO_TOOLS,
-         PROPOSAL_FORMALIZATION_TOOLS),
+         PROPOSAL_FORMALIZATION_TOOLS, PROPOSAL_GUIDE_TOOLS),
         uploads=True, confirm_sensitive=True, notes=(PROPOSAL_REVIEW_INSTRUCTIONS,),
     ),
     'linkedin-personal': ConnectorSpec(
@@ -202,7 +203,7 @@ SOURCE_CONNECTORS: dict[str, ConnectorSpec] = {
     'commercial': ConnectorSpec(
         'commercial', '5.1.0',
         (CLIENT_TOOLS, PROPOSAL_TOOLS, DIAGNOSTIC_TOOLS, COMMERCIAL_PARITY_TOOLS, CONSULTING_TOOLS, CALCULATOR_TOOLS, PACKAGE_GENERAL_TOOLS,
-         PROPOSAL_VIDEO_TOOLS, PROPOSAL_FORMALIZATION_TOOLS,
+         PROPOSAL_VIDEO_TOOLS, PROPOSAL_FORMALIZATION_TOOLS, PROPOSAL_GUIDE_TOOLS,
          [tool for tool in ADDITIONAL_MODULE_TOOLS + PARTNERSHIP_PROGRAM_TOOLS
           if tool['name'] not in {existing['name'] for existing in COMMERCIAL_PARITY_TOOLS}]),
         uploads=True, confirm_sensitive=True, notes=(SECTION_NOTES['commercial'],),

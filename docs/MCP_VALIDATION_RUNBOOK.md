@@ -113,6 +113,42 @@ según el contrato de envío. Una propuesta con proyecto conserva el cliente de
 ese vínculo. El PATCH de General envía sólo la identidad del perfil para
 vincularlo, sin propagar cambios al perfil.
 
+## PA-390 — guía versionada de levantamiento de requerimientos
+
+En los catálogos canónico y `legacy` de `commercial` 6.11, usa
+`get_requirements_discovery_guide` con
+`lang=es` o `lang=en`. Incluye el prompt del Panel, la plantilla para un
+REQ de rol y otro de flujo, la gramática activa, su JSON Schema y el ETag.
+`resources/list` y `describe_capabilities` enumeran las lecturas autorizadas.
+`docs://requirements-discovery/prompt`, `/schema` y `/template` usan español
+por defecto. Agrega `?lang=en` al URI publicado para inglés. Las fichas
+`get_proposal_editor_guide` y los recursos `docs://commercial-proposal` y
+`docs://technical-detail` usan los prompts predeterminados del Panel y los
+templates JSON del editor. La personalización local del navegador se administra
+desde su editor.
+
+Para una edición, envía el ETag vigente y `change_note` a
+`update_requirements_discovery_guide`. En el esquema devuelto edita
+`x-markdown-grammar` para cambiar etiquetas, niveles, separadores, formatos
+o el mínimo de pasos. Conserva una plantilla válida por idioma y ajusta
+el prompt y la plantilla junto con la gramática cuando corresponda.
+`confirm_action` publica la vista previa autorizada. Consulta el historial
+con `list_requirements_discovery_guide_versions` y usa
+`restore_requirements_discovery_guide_version` con `version_id`, ETag vigente
+y nota. La confirmación comprueba la huella de nuevo y la restauración añade
+una versión al historial.
+
+Ejecuta `validate_requirements_discovery` con `proposal_id` y `markdown`
+antes de guardar. Los diagnósticos muestran REQ, línea, texto, regla y ejemplo.
+Usa `schema_version` y una sola fuente de Markdown en create y update. Para
+archivos, completa `begin_upload`, `upload_asset_chunk` y `complete_upload`
+como `text/markdown` o `text/plain` UTF-8 y pasa `markdown_asset_id`.
+En update incluye la `revision` del documento. Revisa `document_review`
+después de guardar. El indicador `available_in_panel` señala las propuestas
+en negociación o posteriores, y las rechazadas o vencidas con negociación
+acreditada. La API privada también admite propuestas enviadas, vistas y
+vencidas con permisos administrativos y un documento válido.
+
 ## PA-374 — cliente y destinatario al duplicar Propuestas
 
 `duplicate_proposal` crea un borrador con el cliente vinculado y los datos

@@ -1,17 +1,52 @@
 """Proposal Panel operations shared by Proposals and Commercial."""
 from content.mcp.operation_builder import _op as panel_op
 from content.mcp.proposal_approval_tools import PROPOSAL_APPROVAL_TOOLS
+from content.mcp.protocol import ToolError
 from content.mcp.proposal_schemas import PAYLOAD_SCHEMAS, VARIANT, guarded_arguments
 
 
+_DISCOVERY_WRITES = frozenset({
+    'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery',
+})
+
+
+def _discovery_arguments(arguments):
+    sources = {'markdown', 'markdown_asset_id'} & arguments.keys()
+    if len(sources) != 1 or ('markdown_asset_id' in sources and (
+        not isinstance(arguments['markdown_asset_id'], str) or not arguments['markdown_asset_id'].strip()
+    )):
+        raise ToolError('Usa exactamente uno de markdown o markdown_asset_id.')
+    return arguments
+
+
 def _op(*args, **kwargs):
-    schema = PAYLOAD_SCHEMAS.get(args[0])
+    name = args[0]
+    schema = PAYLOAD_SCHEMAS.get(name)
     if args[0] in {'send_branded_email', 'send_custom_proposal_email'}:
         kwargs['assets'] = {'attachment_asset_ids': {'field': 'attachments', 'many': True}}
+    if name in _DISCOVERY_WRITES:
+        kwargs['assets'] = {'markdown_asset_id': {
+            'field': 'markdown_file', 'content_types': ['text/markdown', 'text/plain'],
+        }}
     tool = panel_op(*args, payload_schema=schema, **kwargs)
+    if name in _DISCOVERY_WRITES:
+        tool['input_schema'].update({
+            'if': {'required': ['markdown_asset_id']},
+            'then': {'not': {'required': ['markdown']}},
+            'else': {'required': ['markdown']},
+        })
+        tool['input_schema']['properties']['markdown_asset_id']['description'] = (
+            'UUID de un asset Markdown UTF-8 completado por esta credencial.'
+        )
+        tool['strict_arguments'] = True
     if schema:
         handler = tool['handler']
-        tool['handler'] = lambda arguments: handler(guarded_arguments(arguments, tool))
+        def execute(arguments):
+            arguments = guarded_arguments(arguments, tool)
+            if name in _DISCOVERY_WRITES:
+                arguments = _discovery_arguments(arguments)
+            return handler(arguments)
+        tool['handler'] = execute
         if tool['requires_confirmation']:
             tool['prepare_arguments'] = lambda arguments: guarded_arguments(arguments, tool)
     return tool
@@ -21,8 +56,9 @@ PROPOSAL_PARITY_TOOLS = [
     # Proposal editing, analytics and delivery.
     _op('export_proposal_json', 'Obtiene el JSON completo editable de una propuesta y la revisión del levantamiento si existe.', 'export-proposal-json', path=('proposal_id',)),
     _op('get_proposal_requirements_discovery', 'Consulta el Markdown y la revisión del levantamiento privado y las referencias de los otros dos documentos.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {}, 'additionalProperties': False}),
-    _op('create_proposal_requirements_discovery', 'Crea el levantamiento Markdown privado, con schema_version y los requerimientos funcionales.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
-    _op('update_proposal_requirements_discovery', 'Reemplaza el Markdown del levantamiento con la revision vigente obtenida en la consulta.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
+    _op('create_proposal_requirements_discovery', 'Crea el levantamiento privado. Usa schema_version y markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
+    _op('update_proposal_requirements_discovery', 'Reemplaza el levantamiento con su revision vigente. Usa markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
+    _op('validate_requirements_discovery', 'Valida Markdown sin guardar. Devuelve conteos por REQ y diagnósticos con línea, regla y ejemplo.', 'proposal-requirements-discovery-validate', 'POST', ('proposal_id',), envelope_aliases=False),
     _op('update_proposal_from_json', 'Reemplaza el contenido editable usando el contrato JSON.', 'update-proposal-from-json', 'PUT', ('proposal_id',), 'write'),
     _op('preview_proposal_email', 'Previsualiza el correo inicial de la propuesta.', 'preview-proposal-email', 'POST', ('proposal_id',)),
     _op('toggle_proposal_active', 'Activa o pausa automatizaciones de la propuesta.', 'toggle-proposal-active', 'POST', ('proposal_id',), 'write'),

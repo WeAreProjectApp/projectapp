@@ -173,3 +173,7 @@ from .data_integrity_scan import DataIntegrityScan, DataIntegrityFinding, DataIn
 from .requirement_calculator import (
     RequirementCalculator, CalculatorRevision, ProjectCalculatorVersion, CalculatorEstimate, CalculatorActual, CalculatorCostReview, ProjectCalculatorChange,
 )
+from .requirements_discovery_guide import (
+    RequirementsDiscoveryGuide,
+    RequirementsDiscoveryGuideVersion,
+)
