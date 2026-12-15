@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from accounts.models import UserProfile
 from content.services.client_email_inventory import CLIENT_EMAIL_CHANNELS
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import (
     DeliveryClassification,
     EmailDeliveryGateway,
@@ -755,9 +756,14 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(
-                email, template_key='proposal_reminder',
-            )
+            if not EmailDeliveryGateway.send(email, template_key='proposal_reminder'):
+                cls._log_email(
+                    'proposal_reminder', proposal.client_email,
+                    subject=subject, proposal=proposal, status='failed',
+                    error_message=email_diagnostic_message('email_backend_rejected'),
+                    html_body=html_content, text_body=text_content,
+                )
+                return False
 
             proposal.reminder_sent_at = timezone.now()
             proposal.save(update_fields=['reminder_sent_at'])
@@ -868,7 +874,14 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                cls._log_email(
+                    template_key, proposal.client_email,
+                    subject=subject, proposal=proposal, status='failed',
+                    error_message=email_diagnostic_message('email_backend_rejected'),
+                    html_body=html_content, text_body=text_content,
+                )
+                return False
 
             proposal.urgency_email_sent_at = timezone.now()
             proposal.save(update_fields=['urgency_email_sent_at'])

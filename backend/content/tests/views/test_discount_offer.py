@@ -1,12 +1,16 @@
 """Tests for discount sends, configured client copies and automations."""
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.mail.backends.locmem import EmailBackend as LocmemEmailBackend
 from django.urls import reverse
 from django.utils import timezone
+from freezegun import freeze_time
 
 from content.models import BusinessProposal, ClientEmailCopyRecipient, EmailLog
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.proposal_email_service import ProposalEmailService
 
 pytestmark = pytest.mark.django_db
@@ -63,6 +67,45 @@ class TestSendDiscountOfferEndpoint:
         resp = api_client.post(self._url(proposal), format='json')
 
         assert resp.status_code in (401, 403)
+
+    @freeze_time('2026-11-01T15:00:00Z')
+    def test_transport_acceptance_allows_manual_offer_during_cooldown(self, admin_client, mailoutbox):
+        last_sent_at = timezone.now() - timedelta(hours=1)
+        proposal = _proposal(last_automated_email_at=last_sent_at)
+        copy_email = 'audit@example.com'
+        ClientEmailCopyRecipient.objects.create(email=copy_email)
+
+        response = admin_client.post(self._url(proposal), format='json')
+
+        assert response.status_code == 200
+        assert [message.to for message in mailoutbox if message.to] == [[proposal.client_email]]
+        assert [message.bcc for message in mailoutbox if message.bcc] == [[copy_email]]
+        primary = EmailLog.objects.get(proposal=proposal, delivery_role=EmailLog.DeliveryRole.PRIMARY)
+        copy = EmailLog.objects.get(proposal=proposal, delivery_role=EmailLog.DeliveryRole.COPY)
+        assert copy.delivery_id == primary.delivery_id
+        proposal.refresh_from_db()
+        assert proposal.urgency_email_sent_at == timezone.now()
+        assert proposal.last_automated_email_at == last_sent_at
+
+    @freeze_time('2026-11-01T15:00:00Z')
+    def test_transport_rejection_returns_the_manual_offer_error(self, admin_client, mailoutbox):
+        last_sent_at = timezone.now() - timedelta(hours=1)
+        proposal = _proposal(
+            last_automated_email_at=last_sent_at, urgency_email_sent_at=last_sent_at,
+        )
+        with patch.object(LocmemEmailBackend, 'send_messages', return_value=0):
+            response = admin_client.post(self._url(proposal), format='json')
+
+        assert response.status_code == 500
+        assert response.json()['error'] == 'Error al enviar el correo. Intenta de nuevo.'
+        assert not mailoutbox
+        primary = EmailLog.objects.get(proposal=proposal, delivery_role=EmailLog.DeliveryRole.PRIMARY)
+        assert (primary.status, primary.error_message) == (
+            EmailLog.Status.FAILED, email_diagnostic_message('email_backend_rejected'),
+        )
+        proposal.refresh_from_db()
+        assert proposal.urgency_email_sent_at == proposal.last_automated_email_at == last_sent_at
+
 
 
 class TestClientEmailCopy:

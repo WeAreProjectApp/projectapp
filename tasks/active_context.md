@@ -1,3 +1,10 @@
+## PA-388 · RECHAZO DE TRANSPORTE EN RECORDATORIOS
+
+Cuando el transporte devuelve cero, el historial conserva un solo primario
+fallido con su snapshot y su vínculo a la propuesta. La reserva automática
+de 24 horas permite una nueva ejecución elegible al cumplir el intervalo.
+La oferta manual informa el fallo por la respuesta de error de su vista.
+
 ## PA-387 · RECORDATORIOS CONCURRENTES DE PROPUESTAS
 
 El correo automático toma el intervalo de 24 horas con una actualización

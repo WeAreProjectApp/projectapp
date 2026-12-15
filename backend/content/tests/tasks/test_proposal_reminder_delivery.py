@@ -12,6 +12,7 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from content.models import BusinessProposal, ClientEmailCopyRecipient, EmailDeliverySnapshot, EmailLog
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import EmailDeliveryGateway
 from content.services.proposal_email_service import ProposalEmailService
 from content.tasks import send_proposal_reminder, send_urgency_reminder
@@ -185,3 +186,77 @@ def test_manual_discount_send_bypasses_an_active_reservation(proposal, mailoutbo
     assert [message.to for message in mailoutbox] == [[proposal.client_email]]
     proposal.refresh_from_db()
     assert proposal.last_automated_email_at == last_sent_at
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ('task', 'template_key', 'sent_at_field'),
+    [
+        pytest.param(send_proposal_reminder, 'proposal_reminder', 'reminder_sent_at', id='ordinary'),
+        pytest.param(
+            send_urgency_reminder, 'proposal_urgency_no_discount', 'urgency_email_sent_at',
+            id='urgent',
+        ),
+    ],
+)
+@freeze_time('2026-11-01T15:00:00Z')
+def test_rejected_reminder_keeps_one_failed_delivery(
+    task, template_key, sent_at_field, proposal, mailoutbox,
+):
+    ClientEmailCopyRecipient.objects.create(email='audit@example.com')
+
+    with patch.object(LocmemEmailBackend, 'send_messages', return_value=0) as transport:
+        task.call_local(proposal.pk)
+
+    transport.assert_called_once()
+    assert not mailoutbox
+    primary = EmailLog.objects.get(
+        template_key=template_key, recipient=proposal.client_email,
+        delivery_role=EmailLog.DeliveryRole.PRIMARY,
+    )
+    assert (primary.status, primary.error_message) == (
+        EmailLog.Status.FAILED, email_diagnostic_message('email_backend_rejected'),
+    )
+    assert primary.proposal_id == proposal.pk
+    snapshot = EmailDeliverySnapshot.objects.get(template_key=template_key)
+    assert (primary.snapshot_id, primary.delivery_id) == (snapshot.pk, snapshot.delivery_id)
+    assert not EmailLog.objects.filter(template_key=template_key, delivery_role=EmailLog.DeliveryRole.COPY).exists()
+    proposal.refresh_from_db()
+    assert (getattr(proposal, sent_at_field), proposal.last_automated_email_at) == (None, timezone.now())
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ('task', 'sent_at_field'),
+    [
+        pytest.param(send_proposal_reminder, 'reminder_sent_at', id='ordinary'),
+        pytest.param(send_urgency_reminder, 'urgency_email_sent_at', id='urgent'),
+    ],
+)
+def test_rejected_reminder_can_retry_at_cooldown_boundary(task, sent_at_field, proposal, mailoutbox):
+    """Only the attempt at the boundary reaches the transport after rejection."""
+    copy_email = 'audit@example.com'
+    ClientEmailCopyRecipient.objects.create(email=copy_email)
+    with freeze_time('2026-11-01T15:00:00Z') as clock:
+        with patch.object(LocmemEmailBackend, 'send_messages', return_value=0):
+            task.call_local(proposal.pk)
+        clock.tick(timedelta(hours=24) - timedelta(microseconds=1))
+        task.call_local(proposal.pk)
+        assert not mailoutbox
+
+        clock.tick(timedelta(microseconds=1))
+        retry_at = timezone.now()
+        task.call_local(proposal.pk)
+        task.call_local(proposal.pk)
+
+    assert [message.to for message in mailoutbox if message.to] == [[proposal.client_email]]
+    assert [message.bcc for message in mailoutbox if message.bcc] == [[copy_email]]
+    failed, accepted = EmailLog.objects.filter(
+        proposal=proposal, delivery_role=EmailLog.DeliveryRole.PRIMARY,
+    ).order_by('pk')
+    assert (failed.status, accepted.status) == (EmailLog.Status.FAILED, EmailLog.Status.SENT)
+    assert failed.delivery_id != accepted.delivery_id
+    copy = EmailLog.objects.get(delivery_role=EmailLog.DeliveryRole.COPY)
+    assert (copy.recipient, copy.delivery_id) == (copy_email, accepted.delivery_id)
+    proposal.refresh_from_db()
+    assert getattr(proposal, sent_at_field) == proposal.last_automated_email_at == retry_at
