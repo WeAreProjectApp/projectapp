@@ -199,7 +199,8 @@ STORAGES = {
         'BACKEND': 'django.core.files.storage.FileSystemStorage',
         'OPTIONS': {
             'location': (
-                config('MCP_DOCUMENT_PDF_DELIVERY_ROOT', default='') or str(BASE_DIR / 'mcp_pdf_delivery')
+                config('MCP_DOCUMENT_PDF_DELIVERY_ROOT', default='')
+                or str(BASE_DIR / 'private_media' / 'mcp_pdf_delivery')
             ),
             'base_url': None,
             'file_permissions_mode': 0o640,

@@ -24,7 +24,6 @@ __pycache__/
 backend/media/*
 !backend/media/temp/
 backend/private_media/
-backend/mcp_pdf_delivery/
 
 # Test results (generated)
 test-results/

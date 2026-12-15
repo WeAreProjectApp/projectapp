@@ -19,8 +19,11 @@ def document_pdf_accel_enabled():
         other_roots = (
             Path(settings.MEDIA_ROOT).resolve(),
             Path(settings.STATIC_ROOT).resolve(),
-            Path(settings.PRIVATE_MEDIA_ROOT).resolve(),
         )
+        private_root = Path(settings.PRIVATE_MEDIA_ROOT).resolve()
+        # Only the dedicated direct child may overlap the private media tree.
+        if root != private_root / 'mcp_pdf_delivery':
+            other_roots += (private_root,)
     except (OSError, RuntimeError):
         return False
     return (

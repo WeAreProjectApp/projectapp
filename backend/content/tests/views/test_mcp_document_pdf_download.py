@@ -293,9 +293,16 @@ def test_pdf_reference_cannot_outlive_asset_or_credential(api_client, pdf_access
     assert api_client.get(urlsplit(rendered['download_url']).path).status_code == 410
 
 
-def _enable_pdf_delivery(settings):
+def _enable_pdf_delivery(settings, *, location=None):
+    if location is not None:
+        alias = DOCUMENT_PDF_DELIVERY_STORAGE
+        configured = settings.STORAGES[alias]
+        settings.STORAGES = {
+            **settings.STORAGES,
+            alias: {**configured, 'OPTIONS': {**configured['OPTIONS'], 'location': location}},
+        }
     root = Path(storages[DOCUMENT_PDF_DELIVERY_STORAGE].location)
-    root.mkdir(exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     root.chmod(0o750)
     settings.MCP_DOCUMENT_PDF_USE_X_ACCEL_REDIRECT = True
     return root
@@ -309,8 +316,12 @@ def _temporary_asset(access, content, content_type='application/pdf'):
     )
 
 
-def test_document_pdf_delegation_preserves_the_authorized_asset(api_client, pdf_access, superuser, settings):
-    root = _enable_pdf_delivery(settings)
+@pytest.mark.parametrize('use_private_default', [False, True], ids=['separate-override', 'private-default'])
+def test_document_pdf_delegation_preserves_the_authorized_asset(
+    api_client, pdf_access, superuser, settings, use_private_default,
+):
+    location = Path(settings.PRIVATE_MEDIA_ROOT) / 'mcp_pdf_delivery' if use_private_default else None
+    root = _enable_pdf_delivery(settings, location=location)
     original = pdf_bytes()
     document = _document(superuser, original)
     rendered = _render(api_client, pdf_access, document)
@@ -383,6 +394,33 @@ def test_documental_pdf_delivery_rejects_a_public_or_owner_only_root(settings, t
         **settings.STORAGES,
         alias: {**configured, 'OPTIONS': {**configured['OPTIONS'], 'location': public}},
     }
+    assert document_pdf_accel_enabled() is False
+
+
+@pytest.mark.parametrize(
+    'relative_path',
+    ['.', 'private_media', 'private_media/shared_documents'],
+    ids=['private-ancestor', 'shared-private-root', 'unrelated-private-child'],
+)
+def test_documental_pdf_delivery_rejects_other_private_roots(settings, tmp_path, relative_path):
+    private_root = tmp_path / 'private_media'
+    private_root.mkdir()
+    settings.PRIVATE_MEDIA_ROOT = str(private_root)
+
+    _enable_pdf_delivery(settings, location=tmp_path / relative_path)
+
+    assert document_pdf_accel_enabled() is False
+
+
+@pytest.mark.parametrize('public_root_setting', ['MEDIA_ROOT', 'STATIC_ROOT'])
+def test_dedicated_document_pdf_root_rejects_public_overlap(settings, tmp_path, public_root_setting):
+    private_root = tmp_path / 'private_media'
+    delivery = private_root / 'mcp_pdf_delivery'
+    settings.PRIVATE_MEDIA_ROOT = str(private_root)
+    setattr(settings, public_root_setting, str(delivery))
+
+    _enable_pdf_delivery(settings, location=delivery)
+
     assert document_pdf_accel_enabled() is False
 
 
