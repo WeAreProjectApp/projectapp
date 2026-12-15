@@ -5,6 +5,7 @@ the rich block is handed to Platypus; it never fetches files or remote assets.
 """
 import copy
 import re
+import xml.etree.ElementTree as ET
 from html import escape
 
 from reportlab.lib import colors
@@ -13,6 +14,11 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Paragraph, LongTable, TableStyle, Spacer
 
 from content.services.editorial_format import FORMAT, parse_html, render_source, style_properties
+
+
+_CELL_BLOCK_TAGS = frozenset({
+    'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'div', 'hr', 'ol', 'ul', 'pre', 'table',
+})
 
 
 def _inline(element):
@@ -42,18 +48,125 @@ def _pdf_color(value):
     return value
 
 
-def _style(element, font, size, color, indent=0):
-    align = style_properties(element.attrib.get('style', '')).get('text-align', 'left')
+def _style(element, font, size, color, indent=0, align='left'):
+    align = style_properties(element.attrib.get('style', '')).get('text-align', align)
     return ParagraphStyle('editorial', fontName=font, fontSize=size, leading=size * 1.5,
                           textColor=color, alignment={'left': TA_LEFT, 'center': TA_CENTER, 'right': TA_RIGHT, 'justify': TA_JUSTIFY}[align],
                           leftIndent=indent, spaceAfter=6, allowWidows=0, allowOrphans=0)
 
 
-def _flowables(root, width, font, size, color, indent=0):
+def _layout_table(rows):
+    """Place cells on the logical grid before selecting column widths."""
+    placements = []
+    occupied = set()
+    for row_index, row in enumerate(rows):
+        column = 0
+        for cell in row:
+            colspan = int(cell.attrib.get('colspan', 1))
+            rowspan = int(cell.attrib.get('rowspan', 1))
+            while any((index, row_index) in occupied for index in range(column, column + colspan)):
+                column += 1
+            placements.append((column, row_index, colspan, rowspan, cell))
+            occupied.update(
+                (x, y)
+                for x in range(column, column + colspan)
+                for y in range(row_index, row_index + rowspan)
+            )
+            column += colspan
+    return placements
+
+
+def _cell_content(cell):
+    """Give direct inline content a paragraph without dropping text between blocks."""
+    container = ET.Element(cell.tag, cell.attrib)
+    inline_run = ET.Element('p')
+    inline_run.text = cell.text
+    for child in cell:
+        node = copy.deepcopy(child)
+        if node.tag in _CELL_BLOCK_TAGS:
+            if len(inline_run) or (inline_run.text or '').strip():
+                container.append(inline_run)
+            inline_run = ET.Element('p')
+            inline_run.text, node.tail = node.tail, None
+            container.append(node)
+        else:
+            inline_run.append(node)
+    if len(inline_run) or (inline_run.text or '').strip():
+        container.append(inline_run)
+    return container
+
+
+def _editorial_table(element, width, font, size, color, theme, align):
+    from content.services.pdf_utils import _font, _table_col_widths
+
+    rows = [
+        row for group in element
+        for row in ([group] if group.tag == 'tr' else list(group))
+        if row.tag == 'tr'
+    ]
+    placements = _layout_table(rows)
+    if not placements:
+        return None
+    count = max(column + colspan for column, _, colspan, _, _ in placements)
+    header_count = sum(len(group) for group in element if group.tag == 'thead')
+    if not header_count and any(cell.tag == 'th' for cell in rows[0]):
+        header_count = 1
+    widths = [width / count] * count
+    if theme:
+        labels = [[''] * count for _ in rows]
+        for column, row, colspan, _, cell in placements:
+            if colspan == 1:
+                labels[row][column] = ' '.join(''.join(cell.itertext()).split())
+        widths = _table_col_widths(labels[0], labels[1:], width, 6)
+
+    data = [[''] * count for _ in rows]
+    spans = []
+    for column, row, colspan, rowspan, cell in placements:
+        header = theme is not None and row < header_count
+        cell_font = _font('bold') if header else font
+        cell_color = (theme.table_header_text if header else theme.table_body_text) if theme else color
+        cell_size = (9 if header else 8) if theme else size - 1
+        cell_width = max(1, sum(widths[column:column + colspan]) - 12)
+        content = _flowables(_cell_content(cell), cell_width, cell_font, cell_size, cell_color,
+                             table_theme=theme, align=align)
+        data[row][column] = content or [
+            Paragraph(_inline(cell) or ' ', _style(cell, cell_font, cell_size, cell_color, align=align)),
+        ]
+        if colspan > 1 or rowspan > 1:
+            spans.append(('SPAN', (column, row), (column + colspan - 1, min(row + rowspan, len(rows)) - 1)))
+
+    padding = 4 if theme else 5
+    styles = [
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), padding),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), padding),
+    ]
+    if theme:
+        if header_count:
+            styles.append(('BACKGROUND', (0, 0), (-1, header_count - 1), theme.table_header_bg))
+        for row in range(header_count, len(rows)):
+            background = theme.table_stripe_bg if (row - header_count) % 2 == 0 else theme.table_row_bg
+            styles.extend([
+                ('BACKGROUND', (0, row), (-1, row), background),
+                ('LINEBELOW', (0, row), (-1, row), 0.4, theme.table_border_color),
+            ])
+    else:
+        styles.append(('GRID', (0, 0), (-1, -1), .5, colors.HexColor('#94a3b8')))
+    table = LongTable(
+        data, colWidths=widths, repeatRows=header_count, hAlign='LEFT', splitInRow=int(theme is not None),
+    )
+    table.setStyle(TableStyle(styles + spans))
+    return table
+
+
+def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, align='left'):
     from content.services.pdf_utils import _font
+    align = style_properties(root.attrib.get('style', '')).get('text-align', align)
     result = []
     if root.text and root.text.strip():
-        result.append(Paragraph(escape(root.text), _style(root, font, size, color, indent)))
+        result.append(Paragraph(escape(root.text), _style(root, font, size, color, indent, align)))
     for el in root:
         if el.tag in ('ul', 'ol'):
             start = int(el.attrib.get('start', 1))
@@ -62,45 +175,32 @@ def _flowables(root, width, font, size, color, indent=0):
                 prefix = f'{start + index}. ' if el.tag == 'ol' else '• '
                 first = item[0] if len(item) and item[0].tag == 'p' else item
                 first.text = prefix + (first.text or '')
-                result.extend(_flowables(item, width, font, size, color, indent + 14))
+                result.extend(_flowables(item, width, font, size, color, indent + 14, table_theme=table_theme, align=align))
         elif el.tag == 'table':
-            rows = list(el.iter('tr'))
-            count = max((sum(int(cell.attrib.get('colspan', 1)) for cell in row) for row in rows), default=0)
-            if not count: continue
-            data, spans = [], []
-            occupied = set()
-            for y, row in enumerate(rows):
-                values = [''] * count
-                x = 0
-                for cell in row:
-                    while (x, y) in occupied: x += 1
-                    cols, height = int(cell.attrib.get('colspan', 1)), int(cell.attrib.get('rowspan', 1))
-                    values[x] = _flowables(cell, width / count * cols - 12, font, size - 1, color) or [Paragraph(_inline(cell) or ' ', _style(cell, font, size - 1, color))]
-                    if cols > 1 or height > 1:
-                        spans.append(('SPAN', (x, y), (x + cols - 1, y + height - 1)))
-                        occupied.update((cx, cy) for cx in range(x, x + cols) for cy in range(y, y + height) if (cx, cy) != (x, y))
-                    x += cols
-                data.append(values)
-            table = LongTable(data, colWidths=[width / count] * count, repeatRows=1 if any(cell.tag == 'th' for cell in rows[0]) else 0, hAlign='LEFT')
-            table.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), .5, colors.HexColor('#94a3b8')), ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('LEFTPADDING', (0, 0), (-1, -1), 6), ('RIGHTPADDING', (0, 0), (-1, -1), 6), ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5)] + spans))
-            result.extend([table, Spacer(1, 8)])
+            table = _editorial_table(el, width, font, size, color, table_theme, align)
+            if table is not None:
+                result.extend([table, Spacer(1, 8)])
         elif el.tag in ('blockquote', 'div', 'thead', 'tbody', 'tfoot'):
-            if el.attrib.get('data-editor-block') != 'toc': result.extend(_flowables(el, width, font, size, color, indent + (12 if el.tag == 'blockquote' else 0)))
+            if el.attrib.get('data-editor-block') != 'toc':
+                extra_indent = 12 if el.tag == 'blockquote' else 0
+                result.extend(_flowables(el, width, font, size, color, indent + extra_indent,
+                                         table_theme=table_theme, align=align))
         elif el.tag == 'pre':
-            result.append(Paragraph(escape(''.join(el.itertext())).replace('\n', '<br/>'), _style(el, 'Courier', size - 1, color, indent)))
+            result.append(Paragraph(escape(''.join(el.itertext())).replace('\n', '<br/>'), _style(el, 'Courier', size - 1, color, indent, align)))
         elif el.tag == 'hr': result.append(Paragraph('―' * 24, _style(el, font, size, color)))
         else:
             heading = re.fullmatch(r'h([1-6])', el.tag)
-            result.append(Paragraph(_inline(el) or ' ', _style(el, _font('bold') if heading else font, size + max(0, 12 - int(heading[1]) * 2) if heading else size, color, indent)))
+            result.append(Paragraph(_inline(el) or ' ', _style(el, _font('bold') if heading else font, size + max(0, 12 - int(heading[1]) * 2) if heading else size, color, indent, align)))
     return result
 
 
-def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=None, size=10, color=None, paragraph_gap=None):
+def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=None,
+                         size=10, color=None, paragraph_gap=None, table_theme=None):
     from content.services.pdf_utils import CONTENT_W, MARGIN_L, MARGIN_B, MARGIN_T, PAGE_H, _font, _new_page, ESMERALD_80
     from content.services.pdf_utils import _register_fonts
     _register_fonts()
     width, x, font, color = width or CONTENT_W, MARGIN_L if x is None else x, font or _font('regular'), color or ESMERALD_80
-    queue = _flowables(parse_html(html, strict=False), width, font, size, color)
+    queue = _flowables(parse_html(html, strict=False), width, font, size, color, table_theme=table_theme)
     while queue:
         flow = queue.pop(0)
         available = max(0, y - MARGIN_B - 12)

@@ -10,6 +10,7 @@ from reportlab.pdfgen import canvas
 
 from content.services.document_pdf_service import DocumentPdfService
 from content.services.editorial_pdf import draw_editorial_source
+from content.services.markdown_parser import markdown_to_blocks
 from content.services.pdf_utils import MARGIN_B, MARGIN_T, PAGE_H
 
 
@@ -125,3 +126,70 @@ def test_editorial_pdf_rejects_a_table_row_taller_than_a_page():
         draw_editorial_source(
             pdf_canvas, PAGE_H - MARGIN_T, source, width=460, x=60, ps=page_state,
         )
+
+
+def test_plain_editorial_lists_keep_native_numbering_and_item_text():
+    """Adding the editorial annotation preserves plain list and section blocks."""
+    source = (
+        '1. Revisar alcance\n2. Confirmar entrega\n\n'
+        '<ul><li><p>Guardar evidencia</p></li><li>Registrar devolución</li></ul>\n\n'
+        '---\n\n**2.1. Verificación**\n'
+    )
+
+    blocks = markdown_to_blocks(source, editorial=True, document_style=True)
+
+    assert blocks == [
+        {
+            'type': 'list', 'ordered': True,
+            'items': [
+                {'text': 'Revisar alcance', 'children': []},
+                {'text': 'Confirmar entrega', 'children': []},
+            ],
+        },
+        {
+            'type': 'list', 'ordered': False,
+            'items': [
+                {'text': 'Guardar evidencia', 'children': []},
+                {'text': 'Registrar devolución', 'children': []},
+            ],
+        },
+        {'type': 'separator'},
+        {'type': 'sub_section', 'index': '2.1', 'title': 'Verificación'},
+    ]
+
+
+def test_rich_spanned_table_retains_cell_text_and_its_link():
+    """A themed table must keep direct text before and after a spaced block in a merged cell."""
+    source = (
+        '<h2 style="text-align:center">Cronología editorial</h2>\n'
+        '<table><tbody><tr><th colspan="2">Resumen compartido</th><th>Estado</th></tr>'
+        '<tr><td rowspan="2">Etapa común</td>'
+        '<td>Inicio directo <p>Párrafo de detalle</p> y cierre directo</td>'
+        '<td>Primera revisión</td></tr>'
+        '<tr><td><a href="mailto:fixture@example.test">Contacto de entrega</a></td>'
+        '<td>Revisión final</td></tr></tbody></table>'
+    )
+    document = SimpleNamespace(
+        id=1, title='Revisión ficticia de tabla', client_name='', cover_type='generic',
+        language='es', include_portada=False, include_subportada=False,
+        include_contraportada=False, template_style='professional',
+        content_markdown=source, text_formats={'/content_markdown': 'markdown_html_v1'},
+        content_json={},
+    )
+    expected = (
+        'Cronología editorial', 'Resumen compartido', 'Etapa común', 'Inicio directo',
+        'Párrafo de detalle', 'y cierre directo', 'Primera revisión', 'Contacto de entrega',
+        'Revisión final',
+    )
+
+    reader = PdfReader(BytesIO(DocumentPdfService.generate(document)))
+    extracted = '\n'.join(page.extract_text() or '' for page in reader.pages)
+    targets = [
+        str(link['/URI'])
+        for page in reader.pages
+        for entry in page.get('/Annots', [])
+        if (link := entry.get_object().get('/A')) and '/URI' in link
+    ]
+
+    assert all(extracted.count(marker) == 1 for marker in expected)
+    assert targets == ['mailto:fixture@example.test']

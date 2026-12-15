@@ -27,6 +27,17 @@ Las descargas comerciales de General y de la vista pública omiten Proceso y
 Metodología y Cronograma del Proyecto. La vista compartida entrega al
 generador la selección que se imprime en el cuerpo y en el índice.
 
+## PA-392 · FORMATO DEL PDF TRAS GUARDAR EN EL PANEL
+
+El PDF de Documentos conserva la presentación de títulos numerados, texto,
+listas y tablas cuando el editor declara el formato editorial. El lanzador
+del PDF usa los bloques nativos cuando la estructura puede representarse
+sin perder formato. Los bloques con color, resaltado o celdas combinadas
+conservan su representación HTML validada. Las tablas editoriales usan la
+paleta de la plantilla y anchos proporcionales sin cambiar sus enlaces.
+La regresión recorre el alta por MCP, el PATCH del Panel, la reapertura y
+las descargas de la misma plantilla.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos
