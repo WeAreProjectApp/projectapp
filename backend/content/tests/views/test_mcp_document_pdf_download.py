@@ -92,12 +92,12 @@ def _chunk_arguments(document, rendered, offset=0):
     }
 
 
-def _assert_tool_error(response, expected):
+def _tool_error_code(response):
     assert response.status_code == 200
     result = response.data['result']
     assert result['isError'] is True
-    assert result['structuredContent']['error']['code'] == expected
     assert 'base64' not in result['structuredContent']
+    return result['structuredContent']['error']['code']
 
 
 def test_pdf_recovers_through_mcp_after_the_normal_quota(api_client, pdf_access, superuser, monkeypatch):
@@ -196,20 +196,15 @@ def test_pdf_reference_and_offsets_stay_bound_to_the_original_document(api_clien
     assert replay['structuredContent'] == first['structuredContent']
 
     for invalid_offset in (-1, True, rendered['size']):
-        _assert_tool_error(
-            _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'offset': invalid_offset}),
-            'VALIDATION_ERROR',
-        )
-    _assert_tool_error(
-        _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'document_id': other.pk}),
-        'NOT_FOUND',
-    )
-    _assert_tool_error(
-        _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'download_ref': 'invalid-ref'}),
-        'NOT_FOUND',
-    )
+        response = _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'offset': invalid_offset})
+        assert _tool_error_code(response) == 'VALIDATION_ERROR'
+    wrong_document = _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'document_id': other.pk})
+    assert _tool_error_code(wrong_document) == 'NOT_FOUND'
+    invalid = _call(api_client, pdf_access, READ_CHUNK, {**arguments, 'download_ref': 'invalid-ref'})
+    assert _tool_error_code(invalid) == 'NOT_FOUND'
     document.delete()
-    _assert_tool_error(_call(api_client, pdf_access, READ_CHUNK, arguments), 'NOT_FOUND')
+    missing = _call(api_client, pdf_access, READ_CHUNK, arguments)
+    assert _tool_error_code(missing) == 'NOT_FOUND'
 
 
 def test_pdf_reference_requires_its_original_credential_and_both_scopes(api_client, pdf_access, superuser):
@@ -218,14 +213,17 @@ def test_pdf_reference_requires_its_original_credential_and_both_scopes(api_clie
     arguments = _chunk_arguments(document, rendered)
     credential, _ = pdf_access
     other_access = _access(credential.connector, 'Other PA-386 fixture')
-    _assert_tool_error(_call(api_client, other_access, READ_CHUNK, arguments), 'NOT_FOUND')
+    other_attempt = _call(api_client, other_access, READ_CHUNK, arguments)
+    assert _tool_error_code(other_attempt) == 'NOT_FOUND'
 
     credential.allowed_tools = [READ_CHUNK]
     credential.save(update_fields=['allowed_tools'])
-    _assert_tool_error(_call(api_client, pdf_access, READ_CHUNK, arguments), 'FORBIDDEN')
+    without_render = _call(api_client, pdf_access, READ_CHUNK, arguments)
+    assert _tool_error_code(without_render) == 'FORBIDDEN'
     credential.allowed_tools = ['render_document_pdf']
     credential.save(update_fields=['allowed_tools'])
-    _assert_tool_error(_call(api_client, pdf_access, READ_CHUNK, arguments), 'FORBIDDEN')
+    without_read = _call(api_client, pdf_access, READ_CHUNK, arguments)
+    assert _tool_error_code(without_read) == 'FORBIDDEN'
 
 
 def test_pdf_reference_requires_the_acting_staff_permission(api_client, pdf_access, superuser):
@@ -237,14 +235,10 @@ def test_pdf_reference_requires_the_acting_staff_permission(api_client, pdf_acce
     actor.is_active = False
     actor.save(update_fields=['is_active'])
 
-    _assert_tool_error(
-        _call(api_client, pdf_access, READ_CHUNK, _chunk_arguments(document, rendered)),
-        'FORBIDDEN',
-    )
-    _assert_tool_error(
-        _call(api_client, pdf_access, 'render_document_pdf', {'document_id': document.pk}),
-        'FORBIDDEN',
-    )
+    chunk = _call(api_client, pdf_access, READ_CHUNK, _chunk_arguments(document, rendered))
+    assert _tool_error_code(chunk) == 'FORBIDDEN'
+    render = _call(api_client, pdf_access, 'render_document_pdf', {'document_id': document.pk})
+    assert _tool_error_code(render) == 'FORBIDDEN'
 
 
 def test_pdf_reference_cannot_outlive_asset_or_credential(api_client, pdf_access, superuser):
@@ -255,7 +249,8 @@ def test_pdf_reference_cannot_outlive_asset_or_credential(api_client, pdf_access
     asset.expires_at = timezone.now() - timedelta(seconds=1)
     asset.save(update_fields=['expires_at'])
 
-    _assert_tool_error(_call(api_client, pdf_access, READ_CHUNK, arguments), 'CONFIRMATION_EXPIRED')
+    expired = _call(api_client, pdf_access, READ_CHUNK, arguments)
+    assert _tool_error_code(expired) == 'CONFIRMATION_EXPIRED'
     download = api_client.get(urlsplit(rendered['download_url']).path)
     assert download.status_code == 410
     assert 'X-Accel-Buffering' not in download.headers
