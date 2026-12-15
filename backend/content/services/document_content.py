@@ -8,7 +8,11 @@ forgot the copy (``create_estimate_document``) shipped documents whose PDF
 download answered 400 while their markdown was perfectly fine.
 """
 
-from content.services.markdown_parser import markdown_to_blocks
+from content.services.markdown_parser import has_editorial_html, markdown_to_blocks
+
+
+def _is_editorial(document):
+    return (getattr(document, 'text_formats', {}) or {}).get('/content_markdown') == 'markdown_html_v1'
 
 
 def build_content_json(document, markdown_text=None):
@@ -33,25 +37,27 @@ def build_content_json(document, markdown_text=None):
             'include_subportada': document.include_subportada,
             'include_contraportada': document.include_contraportada,
         },
-        'blocks': markdown_to_blocks(text or '', editorial=(getattr(document, 'text_formats', {}) or {}).get('/content_markdown') == 'markdown_html_v1'),
+        'blocks': markdown_to_blocks(text or '', editorial=_is_editorial(document), document_style=True),
     }
 
 
 def resolve_blocks(document):
     """Return the document's blocks, deriving them from markdown when absent.
 
-    The persisted ``content_json`` wins when it has blocks. Falling back to the
-    markdown keeps a document readable even if whatever created it skipped the
-    parsing step; the markdown is the source of truth every writer parses.
+    Editorial source is parsed with the current document template rules.
+    Other documents can reuse their persisted blocks or derive them from the
+    Markdown when the writer left the cache empty.
 
     Nothing is persisted here on purpose — this runs inside GET requests.
 
     Returns:
         list: Block dicts, empty when the document has no content at all.
     """
-    if (getattr(document, 'text_formats', {}) or {}).get('/content_markdown') == 'markdown_html_v1':
-        return markdown_to_blocks(document.content_markdown or '', editorial=True)
+    source = getattr(document, 'content_markdown', '')
+    text = source if isinstance(source, str) else ''
+    if _is_editorial(document) or has_editorial_html(text):
+        return markdown_to_blocks(text, editorial=True, document_style=True)
     blocks = (document.content_json or {}).get('blocks')
     if blocks:
         return blocks
-    return markdown_to_blocks(document.content_markdown or '')
+    return markdown_to_blocks(text, document_style=True)

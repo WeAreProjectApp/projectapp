@@ -199,7 +199,8 @@ class DocumentPdfService:
 
                 if block_type == 'rich_html':
                     from content.services.editorial_pdf import draw_editorial_html
-                    y = draw_editorial_html(c, y, block.get('html', ''), ps=ps, color=theme.body_color)
+                    y = draw_editorial_html(c, y, block.get('html', ''), ps=ps,
+                                            color=theme.body_color, table_theme=theme)
                 elif block_type == 'heading':
                     if has_toc and idx in toc_by_idx:
                         c.bookmarkPage(toc_by_idx[idx]['key'])
@@ -324,7 +325,7 @@ class DocumentPdfService:
         """Render h1/h2/h3 headings."""
         if block.get('html'):
             from content.services.editorial_pdf import draw_editorial_html
-            return draw_editorial_html(c, y, block['html'], ps=ps, color=theme.body_color)
+            return draw_editorial_html(c, y, block['html'], ps=ps, color=theme.body_color, table_theme=theme)
         level = block.get('level', 1)
         text = block.get('text', '')
 
@@ -528,7 +529,8 @@ class DocumentPdfService:
                 y = cls._render_heading(c, y, block, ps, theme)
             elif block_type == 'rich_html':
                 from content.services.editorial_pdf import draw_editorial_html
-                y = draw_editorial_html(c, y, block.get('html', ''), ps=ps, color=theme.body_color)
+                y = draw_editorial_html(c, y, block.get('html', ''), ps=ps,
+                                        color=theme.body_color, table_theme=theme)
             elif block_type == 'paragraph':
                 y = cls._render_paragraph(c, y, block, ps, theme)
             elif block_type == 'table':
