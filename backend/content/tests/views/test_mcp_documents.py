@@ -1006,14 +1006,15 @@ def _pdf_witness_style(response, witness):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize('alignment, cell', [('---', 'Cobertura'), ('---:', '`DOC_392`')])
 def test_visual_save_preserves_professional_header_after_mcp_creation(
-    api_client, admin_client, documents_connector, markdown_doc_type,
+    api_client, admin_client, documents_connector, markdown_doc_type, alignment, cell,
 ):
     """A Visual edit declares the editorial format without restyling the existing table."""
     _, token = documents_connector
     source = (
         '### 1. Resumen\n\nMarca editable A\n\n'
-        '| TESTIGO-CABECERA | Alcance |\n| --- | --- |\n| Cobertura | Control |\n\n'
+        f'| TESTIGO-CABECERA | Alcance |\n| --- | {alignment} |\n| Cobertura | {cell} |\n\n'
         'Texto *TESTIGO-CURSIVA*.\n'
     )
     create = _call(api_client, token, 'create_document', {
@@ -1060,3 +1061,49 @@ def test_visual_save_preserves_professional_header_after_mcp_creation(
     assert _pdf_witness_style(rich_pdf, 'Marca editable B')[1] == pytest.approx(
         (24 / 255, 53 / 255, 42 / 255), abs=0.000001,
     )
+
+
+
+@pytest.mark.django_db
+def test_rich_document_pdf_keeps_formatted_table_cells_and_link_destinations(
+    admin_client, markdown_doc_type,
+):
+    """A saved editorial document keeps cell typography and safe URI schemes."""
+    document = _make_doc(
+        markdown_doc_type,
+        title='Tabla editorial ficticia',
+        include_portada=False,
+        include_subportada=False,
+        include_contraportada=False,
+        text_formats={'/content_markdown': 'markdown_html_v1'},
+        content_markdown=(
+            '<table><thead><tr><th><strong>TESTIGO-FUERTE</strong></th><th>Destino</th></tr></thead>'
+            '<tbody><tr><td><em>TESTIGO-CURSIVA</em></td><td>'
+            '<a href="mailto:fixture@example.test">Correo</a>, '
+            '<a href="tel:+15550100100">Teléfono</a>, '
+            '<a href="/es-co/documentos">Ruta</a> y '
+            '<a href="https://example.test/documentos">HTTPS</a>'
+            '</td></tr></tbody></table>'
+        ),
+    )
+    url = reverse('download-document-pdf', args=[document.pk])
+    response = admin_client.get(url, {'template': 'professional'})
+    assert _pdf_witness_style(response, 'TESTIGO-FUERTE')[1] == (1.0, 1.0, 1.0)
+    pdf = PdfReader(BytesIO(response.content))
+    extracted = ''.join(page.extract_text() for page in pdf.pages)
+    assert '**TESTIGO-FUERTE**' not in extracted
+    assert 'Italic' in _pdf_witness_style(response, 'TESTIGO-CURSIVA')[0] or (
+        'Oblique' in _pdf_witness_style(response, 'TESTIGO-CURSIVA')[0]
+    )
+    destinations = {
+        str(action['/URI'])
+        for page in pdf.pages
+        for reference in page.get('/Annots', [])
+        if (action := reference.get_object().get('/A')) and '/URI' in action
+    }
+    assert destinations == {
+        'mailto:fixture@example.test',
+        'tel:+15550100100',
+        '/es-co/documentos',
+        'https://example.test/documentos',
+    }

@@ -29,18 +29,13 @@ def _native_inline(element):
         text, tail = child.text or '', child.tail or ''
         if len(child) or _LITERAL_INLINE_MARKUP_RE.search(text + tail):
             return None
-        if child.tag == 'a' and set(child.attrib) == {'href'}:
-            href = child.attrib['href']
-            if not href or re.search(r'[()\s]', href):
-                return None
-            parts.extend((f'[{text}]({href})', tail))
-        elif not child.attrib and child.tag in ('b', 'strong', 'em', 'i', 'code'):
-            delimiter = {'b': '**', 'strong': '**', 'em': '*', 'i': '*', 'code': "`"}[child.tag]
-            if not text or text != text.strip():
-                return None
-            parts.extend((f'{delimiter}{text}{delimiter}', tail))
-        else:
+        # Keep anchors on the HTML renderer, which retains their exact URI.
+        if child.attrib or child.tag not in ('b', 'strong', 'em', 'i', 'code'):
             return None
+        delimiter = {'b': '**', 'strong': '**', 'em': '*', 'i': '*', 'code': "`"}[child.tag]
+        if not text or text != text.strip():
+            return None
+        parts.extend((f'{delimiter}{text}{delimiter}', tail))
     if _LITERAL_INLINE_MARKUP_RE.search(parts[0]):
         return None
     return ''.join(parts)
@@ -73,7 +68,7 @@ def _native_editorial_table(element):
             ):
                 return None
             value = _native_block_text(cell)
-            if value is None:
+            if value is None or (index == 0 and _LITERAL_INLINE_MARKUP_RE.search(value)):
                 return None
             values.append(value)
         data.append(values)
