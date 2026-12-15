@@ -9,8 +9,20 @@
       <BaseButton variant="secondary" size="md" @click="loadPrompt">Reintentar</BaseButton>
     </div>
     <div class="flex flex-wrap gap-2">
-      <BaseButton variant="secondary" size="md" :disabled="!prompt" @click="copyPrompt">Copiar Prompt</BaseButton>
-      <BaseButton variant="secondary" size="md" :disabled="!prompt" @click="downloadPrompt">Descargar Prompt</BaseButton>
+      <BaseButton
+        variant="secondary"
+        size="md"
+        :disabled="!prompt"
+        :disabled-reason="loadError || 'Cargando la guía vigente.'"
+        @click="copyPrompt"
+      >Copiar Prompt</BaseButton>
+      <BaseButton
+        variant="secondary"
+        size="md"
+        :disabled="!prompt"
+        :disabled-reason="loadError || 'Cargando la guía vigente.'"
+        @click="downloadPrompt"
+      >Descargar Prompt</BaseButton>
     </div>
     <BaseTextarea
       :model-value="prompt"
