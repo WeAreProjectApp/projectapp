@@ -200,23 +200,58 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
         assert 'Presupuesto ficticio Tiza.' in targets[1]
 
 
-@pytest.mark.parametrize(('labels', 'summary', 'has_hosting', 'conditional_first'), [
-    (('40 % al abrir el cuaderno', '30% a la entrega de las fases 1, 2 y 5 del ensayo ficticio',
-      '30% al cerrar el ensayo'), '40/30/30', True, False),
-    (('50% al aprobar el acta', '50% al entregar'), '50/50', False, False),
-    (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True, False),
-    (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True, False),
-    (('40% o 50% según alcance', '50% al entregar'), 'Por definir', True, False),
-    (('Hasta el 50% al acta inicial, pendiente de confirmar', '50% al terminar el cuaderno didáctico'),
-     'Por definir', True, True),
-    (('50 % a convenir', '50 % a la aprobación del hito'), 'Por definir', True, True),
-    (('Aporte inicial del 50% estimado', '50% al entregar el informe'), 'Por definir', True, True),
-    ((), 'Por definir', True, False),
-], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'a-convenir', 'estimado', 'ausente'))
+@pytest.mark.parametrize(('labels', 'summary', 'has_hosting', 'uncertain_installment', 'calculated_amounts'), (
+    pytest.param(
+        ('40 % al abrir el cuaderno', '30% a la entrega de las fases 1, 2 y 5 del ensayo ficticio',
+         '30% al cerrar el ensayo'),
+        '40/30/30', True, None, ('$9.600.000', '$7.200.000', '$7.200.000'), id='tres-hitos',
+    ),
+    pytest.param(
+        ('50% al aprobar el acta', '50% al entregar'),
+        '50/50', False, None, ('$12.000.000', '$12.000.000'), id='dos-hitos',
+    ),
+    pytest.param(
+        ('12,5 % al iniciar', '87.5% al entregar'),
+        '12,5/87,5', True, None, ('$3.000.000', '$21.000.000'), id='decimales',
+    ),
+    pytest.param(
+        ('40% al iniciar', 'Saldo al entregar'),
+        'Por definir', True, 1, ('$9.600.000',), id='parcial',
+    ),
+    pytest.param(
+        ('40% o 50% según alcance', '50% al entregar'),
+        'Por definir', True, 0, ('$12.000.000',), id='ambiguo',
+    ),
+    pytest.param(
+        ('Hasta el 50% al acta inicial, pendiente de confirmar', '50% al terminar el cuaderno didáctico'),
+        'Por definir', True, 0, ('$12.000.000',), id='tope',
+    ),
+    pytest.param(
+        ('50 % a convenir', '50 % a la aprobación del hito'),
+        'Por definir', True, 0, ('$12.000.000',), id='a-convenir',
+    ),
+    pytest.param(
+        ('Aporte inicial del 50% estimado', '50% al entregar el informe'),
+        'Por definir', True, 0, ('$12.000.000',), id='estimado',
+    ),
+    pytest.param((), 'Por definir', True, None, (), id='ausente'),
+    pytest.param(
+        ('40% al abrir el cuaderno', '30% a la entrega (porcentaje aún por acordar)', '30% al cerrar el ensayo'),
+        'Por definir', True, 1, ('$9.600.000', '$7.200.000'), id='porcentaje-por-acordar-en-hito',
+    ),
+    pytest.param(
+        ('40% al abrir el cuaderno', '30% a la entrega con porcentaje estimado', '30% al cerrar el ensayo'),
+        'Por definir', True, 1, ('$9.600.000', '$7.200.000'), id='porcentaje-estimado-en-hito',
+    ),
+    pytest.param(
+        ('50% al aprobar el acta', '50% en la fecha estimada de entrega del informe'),
+        '50/50', False, None, ('$12.000.000', '$12.000.000'), id='fecha-estimada',
+    ),
+))
 def test_downloads_show_only_configured_payment_percentages(
-    admin_client, pdf_proposal, labels, summary, has_hosting, conditional_first, tmp_path,
+    admin_client, pdf_proposal, labels, summary, has_hosting, uncertain_installment, calculated_amounts, tmp_path,
 ):
-    """Commercial downloads use exactly the installment order saved in Investment."""
+    """Commercial downloads keep explicit installments and any saved undefined amount."""
     pdf_proposal.total_investment = Decimal('24000000')
     pdf_proposal.currency = 'COP'
     pdf_proposal.hosting_percent = 60 if has_hosting else 0
@@ -226,6 +261,9 @@ def test_downloads_show_only_configured_payment_percentages(
         content_json={'totalDuration': '17 semanas'},
     )
     options = [{'label': label, 'description': 'Acuerdo de laboratorio'} for label in labels]
+    saved_description = 'Acta ficticia · $3.456.789 acordados'
+    if uncertain_installment is not None:
+        options[uncertain_installment]['description'] = saved_description
     investment = ProposalSection.objects.create(
         proposal=pdf_proposal, section_type='investment', title='Inversión y Formas de Pago', order=5,
         content_json={
@@ -236,10 +274,9 @@ def test_downloads_show_only_configured_payment_percentages(
     )
     downloads = {
         'publica': APIClient().get(reverse('download-proposal-pdf', args=[pdf_proposal.uuid])),
+        'general': admin_client.get(reverse('download-admin-proposal-pdf', args=[pdf_proposal.pk])),
         'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
     }
-    if conditional_first or summary == '40/30/30':
-        downloads['general'] = admin_client.get(reverse('download-admin-proposal-pdf', args=[pdf_proposal.pk]))
     for surface, response in downloads.items():
         assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
         (tmp_path / f'pago-{surface}.pdf').write_bytes(response.content)
@@ -252,14 +289,10 @@ def test_downloads_show_only_configured_payment_percentages(
         assert 'Inventario de laboratorio' in text
         assert ('Alojamiento del laboratorio' in lines) is has_hosting
         assert 'Hosting y mantenimiento' not in lines
-        if summary == '12,5/87,5':
-            assert '$3.000.000 + IVA' in lines
-        if summary == '40/30/30':
-            assert text.count('$9.600.000 + IVA') == 1
-            assert text.count('$7.200.000 + IVA') == 2
-        if conditional_first:
-            assert text.count('$12.000.000 + IVA') == 1
-            assert 'Acuerdo de laboratorio' in lines
+        assert [line for line in lines if line.startswith('$') and line.endswith(' + IVA')] == [
+            f'{amount} + IVA' for amount in calculated_amounts
+        ]
+        assert (saved_description in lines) is (uncertain_installment is not None)
     investment.refresh_from_db()
     assert investment.content_json['paymentOptions'] == options
 
@@ -272,12 +305,33 @@ def test_downloads_show_only_configured_payment_percentages(
     '50% estimado', 'Aporte inicial del 50% estimado', '50% at most',
     '50% al inicio (estimado)', '50% en estimación',
     '50% al firmar el acta, porcentaje estimado', '50% al entregar, por acordar',
+    '30% a la entrega con una cuota todavía sujeta a ajuste',
+    '30% a la entrega con el importe aún sin confirmar',
+    '30% a la entrega con el monto aún no confirmado',
+    '30% a la entrega cuyo importe se ajustará más adelante',
+    '30% a la entrega cuando se acuerde el monto',
+    '30% a la entrega con un monto máximo',
+    '30% on delivery with the amount still to be agreed',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""
     from content.services.proposal_pdf_service import _payment_pill_desc
 
     assert _payment_pill_desc(label, 'Importe acordado', 1000) == 'Importe acordado'
+
+
+@pytest.mark.parametrize('label', (
+    '30% en la fecha estimada de entrega',
+    '30% al entregar el informe, fecha aún por confirmar',
+    '30% a la entrega de las fases 1, 2 y 5 (fecha provisional)',
+    '30% on the estimated delivery date',
+    '30% al aprobar el presupuesto estimado del hito',
+))
+def test_estimated_payment_event_keeps_a_fixed_installment(label):
+    """Qualifying the payment date or milestone leaves an explicit share fixed."""
+    from content.services.proposal_pdf_service import _payment_pill_desc
+
+    assert _payment_pill_desc(label, 'Acuerdo de laboratorio', 1000, ' + IVA') == '$300 + IVA'
 
 
 def test_documents_technical_keeps_its_chapters_and_access(admin_client, pdf_proposal, tmp_path):

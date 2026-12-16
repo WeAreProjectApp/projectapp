@@ -785,28 +785,49 @@ def _tax_suffix(currency):
 
 _FIXED_PAYMENT_LABEL = re.compile(
     rf'\s*{PAYMENT_PERCENT.pattern}'
-    r'(?:\s*(?:[:–—-]\s*)?'
-    r'(?:(?:al|a la|a las|a los|contra|en(?=\s+(?:el|la|los|las|\d))|tras|antes de|despu[eé]s de|'
+    r'(?:\s*[:–—-]?\s*(?P<milestone>'
+    r'(?:al|a la|a las|a los|contra|en(?=\s+(?:el|la|los|las|\d))|tras|antes de|despu[eé]s de|'
     r'upon|at(?!\s+(?:most|least)\b)|on|when|after|before)\s+[^%\n]+'
     r'|inicio|final|entrega|firma|cierre|kickoff|completion|delivery))?\s*',
     re.IGNORECASE,
 )
+_PAYMENT_AMOUNT_TERM = (
+    r'(?:porcentaje|cuota|importe|monto|abono|cuant[ií]a|valor del pago|valor de la cuota|'
+    r'percentage|installment|payment(?: amount)?|amount)'
+)
+_PAYMENT_UNCERTAINTY = (
+    r'(?:estimad[oa]s?|estimaci[oó]n|aprox(?:imad[oa]s?|imadamente)?|referencial|provisional|tentativ[oa]|'
+    r'pendiente|negociable|variable|m[aá]xim[oa]|m[ií]nim[oa]|tope|'
+    r'(?:a|por|sin)\s+(?:confirmar|acordar|convenir|definir|estimar|negociar|determinar|fijar)(?:se)?|'
+    r'no\s+(?:confirmad[oa]|acordad[oa]|definid[oa]|fijad[oa])|'
+    r'(?:puede\s+(?:variar|cambiar|ajustarse)|ajustar[aá]|recalcular[aá]|variar[aá])|'
+    r'sujet[oa]\s+a\s+(?:(?:la|un|una)\s+)?(?:ajustes?|cambios?|confirmaci[oó]n|negociaci[oó]n|revisi[oó]n)|'
+    r'estimated|approximate|tentative|pending|capped|maximum|minimum|'
+    r'(?:to be|not yet)\s+(?:confirmed|agreed|determined|negotiated|fixed)|'
+    r'subject to\s+(?:adjustment|change|confirmation|negotiation|review))'
+)
+_PAYMENT_NOTE_MODIFIERS = (
+    r'(?:(?:a[uú]n|todav[ií]a|es|est[aá]|que|se|encuentra|sigue|queda|ser[aá]|'
+    r'de momento|por ahora|still|is|remains?|currently)\s+)*'
+)
+# Qualifiers on dates or deliverables do not change a fixed percentage. A qualifier
+# attached to the amount, or a separate unqualified note, can make the quota uncertain.
 _UNFIXED_PAYMENT_NOTE = re.compile(
-    r'[,;:.(–—-]\s*(?:(?:cuota|porcentaje|importe|monto|payment|percentage|amount)\s+(?:es\s+|is\s+)?)?'
-    r'(?:estimad[oa]|estimaci[oó]n|aprox(?:imad[oa]|imadamente)?|referencial|provisional|tentativ[oa]|pendiente|'
-    r'(?:a|por)\s+(?:confirmar|acordar|convenir|definir|estimar|negociar)|'
-    r'estimated|approximate|tentative|pending|to be (?:confirmed|agreed|determined|negotiated))\b',
+    rf'\b{_PAYMENT_AMOUNT_TERM}\s+{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b'
+    rf'|\b(?:{_PAYMENT_UNCERTAINTY}|se\s+(?:acuerde|defina|confirme|negocie|determine))\s+'
+    rf'(?:(?:el|la|un|una|the)\s+)?{_PAYMENT_AMOUNT_TERM}\b'
+    rf'|[,;:.(–—-]\s*{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b',
     re.IGNORECASE,
 )
 
 
 def _configured_payment_percent(label):
-    """Accept the Panel's leading percentage followed by an optional payment event."""
+    """Accept a leading percentage when its payment terms leave it fixed."""
     if not isinstance(label, str):
         return None
     label = _clean_inline_bold(strip_tags(unescape(label)))
     match = _FIXED_PAYMENT_LABEL.fullmatch(label)
-    if match is None or _UNFIXED_PAYMENT_NOTE.search(label):
+    if match is None or _UNFIXED_PAYMENT_NOTE.search(match['milestone'] or ''):
         return None
     percent = Decimal(match[1].replace(',', '.'))
     return percent if percent <= 100 else None
