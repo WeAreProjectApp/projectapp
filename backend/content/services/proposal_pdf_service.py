@@ -787,8 +787,15 @@ _FIXED_PAYMENT_LABEL = re.compile(
     rf'\s*{PAYMENT_PERCENT.pattern}'
     r'(?:\s*(?:[:–—-]\s*)?'
     r'(?:(?:al|a la|a las|a los|contra|en(?=\s+(?:el|la|los|las|\d))|tras|antes de|despu[eé]s de|'
-    r'upon|at(?!\s+(?:most|least)\b)|on|when|after|before)\s+[^,;()%\n]+'
+    r'upon|at(?!\s+(?:most|least)\b)|on|when|after|before)\s+[^%\n]+'
     r'|inicio|final|entrega|firma|cierre|kickoff|completion|delivery))?\s*',
+    re.IGNORECASE,
+)
+_UNFIXED_PAYMENT_NOTE = re.compile(
+    r'[,;:.(–—-]\s*(?:(?:cuota|porcentaje|importe|monto|payment|percentage|amount)\s+(?:es\s+|is\s+)?)?'
+    r'(?:estimad[oa]|estimaci[oó]n|aprox(?:imad[oa]|imadamente)?|referencial|provisional|tentativ[oa]|pendiente|'
+    r'(?:a|por)\s+(?:confirmar|acordar|convenir|definir|estimar|negociar)|'
+    r'estimated|approximate|tentative|pending|to be (?:confirmed|agreed|determined|negotiated))\b',
     re.IGNORECASE,
 )
 
@@ -799,7 +806,7 @@ def _configured_payment_percent(label):
         return None
     label = _clean_inline_bold(strip_tags(unescape(label)))
     match = _FIXED_PAYMENT_LABEL.fullmatch(label)
-    if match is None:
+    if match is None or _UNFIXED_PAYMENT_NOTE.search(label):
         return None
     percent = Decimal(match[1].replace(',', '.'))
     return percent if percent <= 100 else None

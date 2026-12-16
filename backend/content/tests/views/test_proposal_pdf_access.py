@@ -201,7 +201,8 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
 
 
 @pytest.mark.parametrize(('labels', 'summary', 'has_hosting', 'conditional_first'), [
-    (('40 % al iniciar', '30% al revisar', '30% al entregar'), '40/30/30', True, False),
+    (('40 % al abrir el cuaderno', '30% a la entrega de las fases 1, 2 y 5 del ensayo ficticio',
+      '30% al cerrar el ensayo'), '40/30/30', True, False),
     (('50% al aprobar el acta', '50% al entregar'), '50/50', False, False),
     (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True, False),
     (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True, False),
@@ -237,7 +238,7 @@ def test_downloads_show_only_configured_payment_percentages(
         'publica': APIClient().get(reverse('download-proposal-pdf', args=[pdf_proposal.uuid])),
         'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
     }
-    if conditional_first:
+    if conditional_first or summary == '40/30/30':
         downloads['general'] = admin_client.get(reverse('download-admin-proposal-pdf', args=[pdf_proposal.pk]))
     for surface, response in downloads.items():
         assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
@@ -253,6 +254,9 @@ def test_downloads_show_only_configured_payment_percentages(
         assert 'Hosting y mantenimiento' not in lines
         if summary == '12,5/87,5':
             assert '$3.000.000 + IVA' in lines
+        if summary == '40/30/30':
+            assert text.count('$9.600.000 + IVA') == 1
+            assert text.count('$7.200.000 + IVA') == 2
         if conditional_first:
             assert text.count('$12.000.000 + IVA') == 1
             assert 'Acuerdo de laboratorio' in lines
@@ -267,6 +271,7 @@ def test_downloads_show_only_configured_payment_percentages(
     '50 % por negociar', 'To be negotiated: 50%',
     '50% estimado', 'Aporte inicial del 50% estimado', '50% at most',
     '50% al inicio (estimado)', '50% en estimación',
+    '50% al firmar el acta, porcentaje estimado', '50% al entregar, por acordar',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""

@@ -64,6 +64,8 @@ Las descargas comerciales muestran los porcentajes de Inversión en el orden
 guardado y mantienen el detalle de las condiciones de hosting. Los topes,
 rangos y cuotas pendientes conservan el detalle guardado y la tarjeta indica
 «Por definir».
+Los hitos pueden enumerar fases con comas. Una nota que califica el importe
+como estimado o negociable conserva el detalle y deja la tarjeta por definir.
 En dos columnas, Incluye comparte el borde superior de la primera cuota.
 Al paginar, el título Formas de Pago acompaña a la primera tarjeta.
 
