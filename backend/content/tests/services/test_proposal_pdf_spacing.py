@@ -335,3 +335,42 @@ def test_quote_preserves_paragraphs_at_the_page_boundary(drawing, page_state, li
     assert sum(t[0] == 'Registro' for t in drawing.text) == lines
     assert next(t[1] for t in drawing.text if t[0] == 'Cierre.') == bars[-1][0]
     assert all(b[2] >= pdf.MARGIN_B for b in bars)
+
+
+@pytest.mark.parametrize('repeat', [8, 52, 145])
+def test_detail_table_keeps_group_and_first_printable_row_together(drawing, page_state, repeat):
+    """A normal row moves intact and a taller one starts under the same heading."""
+    description = 'Entrega de las tarjetas con una ficha explicativa y registro de visitante. ' * repeat
+    item = {'name': 'Tarjetas166', 'priority': 'medium', 'description': description + 'FINCUADERNO'}
+    _render_requirement_group_page(drawing, {'title': 'SALA166', 'items': [item]},
+                                   ps=page_state, y=pdf.MARGIN_B + 166, sub_index='03.2')
+
+    first = next(t[1] for t in drawing.text if t[0] == 'Tarjetas166')
+    labels = ('03.2', 'SALA166', '1 elemento', 'Media')
+    headers = [t[1] for t in drawing.text if t[0] == 'Requerimiento']
+    details = [t for t in drawing.text if t[2] > 240 and t[0] != 'Descripción']
+    assert {t[1] for t in drawing.text if t[0] in labels} == {first}
+    assert headers == sorted({t[1] for t in details})
+    assert details[0][1] == first
+    assert ' '.join(t[0] for t in details) == description + 'FINCUADERNO'
+    assert min(t[3] for t in details) >= pdf.MARGIN_B
+
+
+def test_detail_without_rows_does_not_emit_an_empty_header(drawing, page_state):
+    y = _render_requirement_group_page(drawing, {'title': 'Sin fichas'}, ps=page_state)
+    assert layout._draw_requirements_table(drawing, y, [], page_state) == y
+    assert [entry[0] for entry in drawing.text] == ['Sin fichas']
+    assert not drawing.pills
+
+
+def test_detail_after_multipage_introduction_preserves_first_row_and_header(drawing, page_state):
+    intro = '\n'.join(f'Sala{i:03}' for i in range(68))
+    _render_requirement_group_page(drawing, {
+        'title': 'Circuito', 'description': intro, 'items': [{'name': 'Consulta', 'priority': 'high'}],
+    }, ps=page_state, y=pdf.MARGIN_B + 55)
+
+    pages = {t[0]: t[1] for t in drawing.text}
+    assert pages['Circuito'] == pages['1 elemento'] == pages['Sala000']
+    assert pages['Sala067'] > pages['Circuito']
+    assert pages['Requerimiento'] == pages['Consulta'] == pages['Alta']
+    assert [t[0] for t in drawing.text if t[0].startswith('Sala')] == intro.splitlines()

@@ -145,3 +145,37 @@ def test_summary_table_keeps_its_first_group_after_two_column_investment(admin_c
     assert 'Requerimientos ficticios' in bodies[4] and 'Ítems' not in bodies[4]
     assert 'Ítems' in bodies[5] and 'Archivo' in bodies[5]
     assert sum(text.count('Ítems') for text in bodies) == 1
+
+
+@pytest.mark.parametrize('kind', ('commercial', 'technical'))
+@pytest.mark.parametrize('lines', (12, 61, 95))
+def test_download_keeps_the_first_row_with_the_count_and_repeats_the_table_header(
+    admin_client, sent_proposal, kind, lines,
+):
+    """The first row may fill a sheet or span pages after a preceding group."""
+    sent_proposal.language = 'es'
+    sent_proposal.save(update_fields=['language'])
+    description = '\n'.join(f'Ficha{i:03}' for i in range(lines))
+    first = {'name': 'Tarjetas', 'title': 'Tarjetas', 'priority': 'critical', 'description': description}
+    technical = kind == 'technical'
+    key = 'requirements' if technical else 'items'
+    title = 'Módulos del producto' if technical else 'Requerimientos funcionales'
+    groups = [
+        {'title': 'Galería', key: [{'title': 'Plano', 'name': 'Plano', 'description': 'Orientación'}
+                                   for _ in range(11)]},
+        {'title': 'Cuaderno', key: [first]},
+    ]
+    ProposalSection.objects.create(
+        proposal=sent_proposal, section_type='technical_document' if technical else 'functional_requirements',
+        order=1, title=title, content_json={'epics' if technical else 'groups': groups},
+    )
+    pdf = _download(admin_client, sent_proposal, 'documents', kind)
+    _assert_index(pdf, (title,))
+    bodies = [p.extract_text() for p in pdf.pages]
+    count = '1 requerimiento' if technical else '1 elemento'
+    start = next(i for i, text in enumerate(bodies) if count in text.splitlines())
+    assert all(term in bodies[start] for term in ('Cuaderno', 'Requerimiento', 'Tarjetas', 'Crítico', 'Ficha000'))
+    assert all('Requerimiento' in text for text in bodies if 'Ficha' in text)
+    assert '\n'.join(bodies).count('Ficha') == lines
+    assert sum(text.count('Crítico') for text in bodies) == 1
+    assert any(f'Ficha{lines - 1:03}' in text for text in bodies)

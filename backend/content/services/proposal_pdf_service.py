@@ -121,7 +121,7 @@ from content.services.proposal_pdf_layout import (
     _draw_badge_group, _draw_heading_badge, _draw_requirements_table,
     _draw_linked_row, BADGE_GAP, _paint_badge, _draw_feature_row,
     _draw_badge_panel, _payment_option_height, _draw_payment_option,
-    _count_heading, _count_heading_need, _draw_count_heading,
+    _count_heading, _requirement_start, _draw_count_heading,
     _draw_contact_value,
 )
 
@@ -646,16 +646,20 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     items = _safe(grp, 'items', [])
     label = f'{len(items)} elemento{"s" if len(items) != 1 else ""}' if items else ''
     heading = _count_heading(c, _safe(grp, 'title'), label, font='light', size=20)
+    desc = _safe(grp, 'description')
+    rows = [dict(item, title=_safe(item, 'name')) for item in items]
+    prefix = 22 if sub_index else 0
+    start = _requirement_start(c, heading, rows, ps, prefix=prefix,
+                               gap=12 + (6 if desc else 0), description=desc)
     if ps:
-        need = _count_heading_need(heading) + 12 + (22 if sub_index else 0)
-        y = _check_y(c, y, ps, need=need)
+        y = _check_y(c, y, ps, need=start.need + prefix)
     if sub_index:
         c.setFont(_font('light'), 11)
         c.setFillColor(GREEN_LIGHT)
         c.drawString(MARGIN_L, y, str(sub_index))
         y -= 22
 
-    y = _draw_count_heading(c, y, heading, ps)
+    y = _draw_count_heading(c, y, heading, ps, start)
 
     # Thin accent line
     c.setStrokeColor(LEMON)
@@ -663,7 +667,6 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     c.line(MARGIN_L, y + 6, MARGIN_L + 40, y + 6)
     y -= 12
 
-    desc = _safe(grp, 'description')
     if desc:
         y = _draw_paragraphs(c, y, [desc], ps=ps)
         y -= 6
@@ -672,8 +675,7 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     if not items:
         return y
 
-    rows = [dict(item, title=_safe(item, 'name')) for item in items]
-    return _draw_requirements_table(c, y, rows, ps, _render_linked_requirements)
+    return _draw_requirements_table(c, y, rows, ps, _render_linked_requirements, start=start)
 
 
 def _render_timeline(c, data, _proposal, ps=None, y=None):

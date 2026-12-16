@@ -15,7 +15,10 @@ BADGE_GAP = 30
 CELL_GAP = 6
 PARAGRAPH_GAP = 8
 BLOCK_GAP = 12
-TABLE_START = 80
+_TABLE_HEADER = 22
+_NAME_WIDTH = int((pdf.CONTENT_W - 28) * .36)
+_DESC_WIDTH = pdf.CONTENT_W - 28 - _NAME_WIDTH
+_PAGE_BODY = pdf.PAGE_H - pdf.MARGIN_T - pdf.MARGIN_B
 
 _draw_paragraphs = partial(pdf._draw_paragraphs, preserve_breaks=True,
                            paragraph_gap=PARAGRAPH_GAP, block_gap=BLOCK_GAP)
@@ -228,18 +231,61 @@ def _count_heading(c, title, label, *, font='bold', size=12):
     return blocks
 
 
-def _count_heading_need(blocks):
-    # Include the table's first-row reservation, also when an index precedes the heading.
-    return sum(block.height for block in blocks) + BLOCK_GAP + TABLE_START
+def _row_height(cells):
+    return max([16] + [sum(b.height for b in cell) for cell in cells]) + CELL_GAP * 2
 
 
-def _draw_count_heading(c, y, blocks, ps):
+def _first_table_height(cells, before=0):
+    if not cells:
+        return 0
+    height = _TABLE_HEADER + _row_height(cells)
+    if before + height > _PAGE_BODY:
+        # Fit three measured lines, including a priority below its title.
+        height = _TABLE_HEADER + _row_height([cell[:3] for cell in cells])
+    return height
+
+
+def _requirement_cells(c, row, ps):
+    title = _title_blocks(c, row.get('title', ''), _NAME_WIDTH - CELL_GAP * 2,
+                          row.get('priority'), (ps or {}).get('_pdf_lang', 'es'))
+    desc = _cell_text(row.get('description', ''), _DESC_WIDTH - CELL_GAP * 2)
+    return [title, desc]
+
+
+@dataclass
+class _RequirementStart:
+    cells: list
+    table_need: float
+    after_heading: float
+    need: float
+
+
+def _requirement_start(c, heading, rows, ps, *, prefix=0, gap=0, description=''):
+    """Reserve the heading, description, header and actual first row as a unit.
+
+    When that group cannot fit on a fresh page, keep a readable first slice.
+    The exact blocks measured here are reused for drawing, including priority.
+    """
+    first = heading[0]
+    heading_h = sum(b.height for b in heading) - pdfmetrics.getAscent(pdf._font(first.font), first.size)
+    description_h = _estimate_text_height([description]) if description else 0
+    before_table = heading_h + BLOCK_GAP + gap + description_h
+    cells = _requirement_cells(c, rows[0], ps) if rows else []
+    table_need = _first_table_height(cells, prefix + before_table)
+    after = gap + description_h + table_need
+    if prefix + heading_h + BLOCK_GAP + after > _PAGE_BODY and description:
+        # A description may itself span several pages.
+        after = gap + 30
+    return _RequirementStart(cells, table_need, after, heading_h + BLOCK_GAP + after)
+
+
+def _draw_count_heading(c, y, blocks, ps, start):
     first = blocks[0]
     top = y + pdfmetrics.getAscent(pdf._font(first.font), first.size)
     for index, block in enumerate(blocks):
         reserve = block.height + block.keep_next
         if index == len(blocks) - 1 or block.keep_next:
-            reserve += BLOCK_GAP + TABLE_START
+            reserve += BLOCK_GAP + start.after_heading
         if ps and top - reserve < pdf.MARGIN_B:
             top = pdf._new_page(c, ps)
         _paint_cell(c, pdf.MARGIN_L, top, [block], pdf.CONTENT_W, color=pdf.ESMERALD)
@@ -277,19 +323,18 @@ def _paint_cell(c, x, top, blocks, width, color=pdf.ESMERALD_80):
 
 
 def _draw_measured_row(c, y, cells, widths, ps=None, redraw=None,
-                       number='', bg=pdf.ESMERALD_LIGHT, accent=pdf.LEMON):
+                       number='', bg=pdf.ESMERALD_LIGHT, accent=pdf.LEMON, *, keep_whole=True):
     """Draw measured cells, splitting oversized rows at block boundaries."""
     pending = [list(cell) for cell in cells]
-    full_h = max(16, max((sum(b.height for b in cell) for cell in pending), default=0)) + CELL_GAP * 2
-    page_capacity = pdf.PAGE_H - pdf.MARGIN_T - pdf.MARGIN_B - 22
-    if ps and full_h <= page_capacity:
+    full_h = _row_height(pending)
+    if ps and keep_whole and full_h <= _PAGE_BODY - _TABLE_HEADER:
         y = pdf._check_y_with_redraw(c, y, ps, need=full_h, redraw=redraw)
     first = True
     while first or any(pending):
         first = False
         available = y - pdf.MARGIN_B - CELL_GAP * 2 if ps else full_h
         chunks = [_take_blocks(cell, available) for cell in pending]
-        if not any(chunk for chunk, _, _ in chunks) and any(pending):
+        if available < 16 or (not any(chunk for chunk, _, _ in chunks) and any(pending)):
             y = pdf._new_page(c, ps)
             if redraw:
                 y = redraw(c, y)
@@ -317,32 +362,31 @@ def _draw_measured_row(c, y, cells, widths, ps=None, redraw=None,
     return y
 
 
-def _draw_requirements_table(c, y, rows, ps=None, linked_renderer=None):
+def _draw_requirements_table(c, y, rows, ps=None, linked_renderer=None, *, start=None):
     """Shared compact commercial/technical requirement table."""
-    name_w = int((pdf.CONTENT_W - 28) * .36)
-    desc_w = pdf.CONTENT_W - 28 - name_w
-    lang = (ps or {}).get('_pdf_lang', 'es')
-
     def header(canvas, top):
         canvas.setFillColor(pdf.ESMERALD)
-        canvas.rect(pdf.MARGIN_L, top - 22, pdf.CONTENT_W, 22, fill=1, stroke=0)
+        canvas.rect(pdf.MARGIN_L, top - _TABLE_HEADER, pdf.CONTENT_W, _TABLE_HEADER, fill=1, stroke=0)
         canvas.setFont(pdf._font('bold'), 8)
         canvas.setFillColor(pdf.WHITE)
         canvas.drawCentredString(pdf.MARGIN_L + 14, top - 14, '#')
         canvas.drawString(pdf.MARGIN_L + 34, top - 14, 'Requerimiento')
-        canvas.drawString(pdf.MARGIN_L + 28 + name_w + CELL_GAP, top - 14, 'Descripción')
-        return top - 22
+        canvas.drawString(pdf.MARGIN_L + 28 + _NAME_WIDTH + CELL_GAP, top - 14, 'Descripción')
+        return top - _TABLE_HEADER
 
+    if not rows:
+        return y
+    first = start.cells if start else _requirement_cells(c, rows[0], ps)
     if ps:
-        y = pdf._check_y(c, y, ps, need=TABLE_START)
+        need = start.table_need if start else _first_table_height(first)
+        y = pdf._check_y(c, y, ps, need=need)
     y = header(c, y)
     for index, row in enumerate(rows):
-        title = _title_blocks(c, row.get('title', ''), name_w - CELL_GAP * 2,
-                               row.get('priority'), lang)
-        desc = _cell_text(row.get('description', ''), desc_w - CELL_GAP * 2)
-        y = _draw_measured_row(c, y, [title, desc], [name_w, desc_w], ps, header,
+        cells = first if index == 0 else _requirement_cells(c, row, ps)
+        y = _draw_measured_row(c, y, cells, [_NAME_WIDTH, _DESC_WIDTH], ps, header,
                                str(index + 1).zfill(2),
-                               pdf.ESMERALD_LIGHT if index % 2 == 0 else pdf.WHITE)
+                               pdf.ESMERALD_LIGHT if index % 2 == 0 else pdf.WHITE,
+                               keep_whole=index != 0)
         if linked_renderer:
             y = linked_renderer(c, row, ps, y, redraw=header)
     return y - BLOCK_GAP

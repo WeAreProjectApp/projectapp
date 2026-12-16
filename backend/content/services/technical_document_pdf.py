@@ -37,7 +37,7 @@ from content.services.pdf_utils import (
 
 from content.services.proposal_pdf_layout import (
     _draw_paragraphs, _draw_subtitle, _draw_table,
-    _count_heading, _count_heading_need, _draw_count_heading, _draw_requirements_table,
+    _count_heading, _requirement_start, _draw_count_heading, _draw_requirements_table,
 )
 
 logger = logging.getLogger(__name__)
@@ -299,27 +299,28 @@ def generate_technical_document_pdf(proposal, selected_modules=None, *,
                 head = _safe(ep, 'title') or _safe(ep, 'epicKey') or 'Módulo'
                 label = f'{len(reqs)} requerimiento{"s" if len(reqs) != 1 else ""}' if reqs else ''
                 heading = _count_heading(c, head, label)
-                need = _count_heading_need(heading)
-                if ei == 0:
-                    y = next_section('Módulos del producto', need)
-                else:
-                    y = _check_y(c, y, ps, need=need + 24)
-                    y = _draw_separator(c, y, ps=ps)
-                y = _draw_count_heading(c, y, heading, ps)
-
                 desc = (_safe(ep, 'description') or '').strip()
+                records = []
+                for req in reqs:
+                    details = [req.get('description') or '']
+                    for field, key in (('Config:', 'configuration'), ('Flujo:', 'usageFlow')):
+                        if req.get(key):
+                            details.append(f"**{field}** {req[key]}")
+                    records.append(dict(req, description='\n\n'.join(filter(None, details))))
+
+                section_title = 'Módulos del producto'
+                prefix = _section_header_height(section_title) if ei == 0 else 24
+                start = _requirement_start(c, heading, records, ps, prefix=prefix, description=desc)
+                if ei == 0:
+                    y = next_section(section_title, start.need)
+                else:
+                    y = _check_y(c, y, ps, need=start.need + prefix)
+                    y = _draw_separator(c, y, ps=ps)
+                y = _draw_count_heading(c, y, heading, ps, start)
                 if desc:
                     y = _draw_paragraphs(c, y, [desc], ps=ps)
-
-                if reqs:
-                    records = []
-                    for req in reqs:
-                        details = [req.get('description') or '']
-                        for label, key in (('Config:', 'configuration'), ('Flujo:', 'usageFlow')):
-                            if req.get(key):
-                                details.append(f"**{label}** {req[key]}")
-                        records.append(dict(req, description='\n\n'.join(filter(None, details))))
-                    y = _draw_requirements_table(c, y, records, ps)
+                if records:
+                    y = _draw_requirements_table(c, y, records, ps, start=start)
 
         # ── 7. API ────────────────────────────────────────────
         api_sum = (data.get('apiSummary') or '').strip()
