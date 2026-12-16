@@ -209,8 +209,9 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
     (('Hasta el 50% al acta inicial, pendiente de confirmar', '50% al terminar el cuaderno didáctico'),
      'Por definir', True, True),
     (('50 % a convenir', '50 % a la aprobación del hito'), 'Por definir', True, True),
+    (('Aporte inicial del 50% estimado', '50% al entregar el informe'), 'Por definir', True, True),
     ((), 'Por definir', True, False),
-], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'a-convenir', 'ausente'))
+], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'a-convenir', 'estimado', 'ausente'))
 def test_downloads_show_only_configured_payment_percentages(
     admin_client, pdf_proposal, labels, summary, has_hosting, conditional_first, tmp_path,
 ):
@@ -264,6 +265,8 @@ def test_downloads_show_only_configured_payment_percentages(
     '40 a 50% al iniciar', '50% máximo', '50% pendiente de confirmar', 'Up to 50% at kickoff',
     'Hasta el **50%** al inicio', 'Hasta el <strong>50%</strong> al inicio',
     '50 % por negociar', 'To be negotiated: 50%',
+    '50% estimado', 'Aporte inicial del 50% estimado', '50% at most',
+    '50% al inicio (estimado)', '50% en estimación',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""

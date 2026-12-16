@@ -53,6 +53,8 @@ editoriales, también al calcular el índice. Las comparecencias envuelven
 los tramos en negrita por espacios y conservan su fuente. Las tablas nativas
 y editoriales reservan ancho para las palabras de sus cabeceras cuando las
 celdas del cuerpo compiten por el espacio, con margen para el redondeo.
+Las citas editoriales usan la barra izquierda de la plantilla. La barra
+acompaña el texto al paginar y termina antes del párrafo de cuerpo.
 
 ## PA-396 · CAPÍTULOS Y FORMA DE PAGO EN LAS DESCARGAS
 

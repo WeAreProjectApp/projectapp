@@ -783,45 +783,23 @@ def _tax_suffix(currency):
     return ' + Tax' if str(currency or '').upper() == 'USD' else ' + IVA'
 
 
-_PAYMENT_LIMIT_BEFORE = re.compile(
-    r'\b(?:hasta|desde|entre|al menos|como m[aá]ximo|como m[ií]nimo|'
-    r'm[aá]ximo(?: de)?|m[ií]nimo(?: de)?|aprox(?:imadamente)?\.?|'
-    r'up to|from|between|at most|at least|about|approximately)'
-    r'(?:\s+(?:el|un|the))?\s*$'
-    r'|[<>≤≥~]\s*$'
-    r'|\b(?:a|por)\s+(?:convenir|acordar|negociar)\s*[:,-]?\s*$'
-    r'|\d\s*(?:[-–—/]|\b(?:a|y|o|to|and|or)\b)\s*(?:\b(?:el|un|the)\s+)?$',
-    re.IGNORECASE,
-)
-_PAYMENT_LIMIT_AFTER = re.compile(
-    r'^\s*(?:\(?\b(?:m[aá]x(?:imo)?|m[ií]n(?:imo)?|aprox(?:imadamente)?|'
-    r'maximum|minimum|approx(?:imately)?|negociable|negotiable)\b|'
-    r'(?:a|por)\s+(?:convenir|acordar|negociar)\b|to be negotiated\b|'
-    r'(?:[-–—/]|\b(?:a|y|o|to|or|and)\b)\s*(?:\b(?:el|un|the)\s+)?\d)',
-    re.IGNORECASE,
-)
-_PAYMENT_PENDING = re.compile(
-    r'\b(?:pendiente de (?:confirmar|definir|acordar|convenir|negociar)|por (?:confirmar|definir|acordar)|'
-    r'sujet[oa] a (?:confirmaci[oó]n|acuerdo)|provisional(?:mente)?|'
-    r'pending (?:confirmation|approval)|to be (?:confirmed|determined|agreed|negotiated)|'
-    r'subject to (?:confirmation|approval)|tentative(?:ly)?)\b',
+_FIXED_PAYMENT_LABEL = re.compile(
+    rf'\s*{PAYMENT_PERCENT.pattern}'
+    r'(?:\s*(?:[:–—-]\s*)?'
+    r'(?:(?:al|a la|a las|a los|contra|en(?=\s+(?:el|la|los|las|\d))|tras|antes de|despu[eé]s de|'
+    r'upon|at(?!\s+(?:most|least)\b)|on|when|after|before)\s+[^,;()%\n]+'
+    r'|inicio|final|entrega|firma|cierre|kickoff|completion|delivery))?\s*',
     re.IGNORECASE,
 )
 
 
 def _configured_payment_percent(label):
-    """Read a fixed milestone percentage from the stored investment label."""
+    """Accept the Panel's leading percentage followed by an optional payment event."""
     if not isinstance(label, str):
         return None
     label = _clean_inline_bold(strip_tags(unescape(label)))
-    if label.count('%') != 1:
-        return None
-    match = PAYMENT_PERCENT.search(label)
-    if not match:
-        return None
-    before, after = label[:match.start()], label[match.end():]
-    if (before.endswith(('-', '−')) or _PAYMENT_LIMIT_BEFORE.search(before)
-            or _PAYMENT_LIMIT_AFTER.search(after) or _PAYMENT_PENDING.search(label)):
+    match = _FIXED_PAYMENT_LABEL.fullmatch(label)
+    if match is None:
         return None
     percent = Decimal(match[1].replace(',', '.'))
     return percent if percent <= 100 else None
@@ -2297,6 +2275,7 @@ class ProposalPdfService:
                     sections_override=sections_override,
                     included_sections=included_sections,
                     include_hosting=include_hosting,
+                    show_payment_summary=show_payment_summary,
                     include_value_reasons=include_value_reasons,
                     _content_start=ps_prefix['num'],
                 )

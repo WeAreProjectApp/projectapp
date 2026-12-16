@@ -62,7 +62,7 @@ def _text_baseline(page, label):
 def test_investment_download_aligns_the_first_payment_with_included(
     admin_client, sent_proposal, surface, tmp_path,
 ):
-    """The two cards share a top edge through every commercial download."""
+    """The card style and alignment survive the index rebuild for a proposal without a greeting."""
     ProposalSection.objects.create(
         proposal=sent_proposal, section_type='investment', title='Inversión y Formas de Pago',
         order=1, content_json=_investment(PAYMENT_ROWS, INCLUDED_ROWS),
@@ -82,9 +82,11 @@ def test_investment_download_aligns_the_first_payment_with_included(
     right_width = CONTENT_W - left_width - 20
     payments = _card_tops(page, MARGIN_L, left_width)
     included = _card_tops(page, MARGIN_L + left_width + 20, right_width)
+    lines = page.extract_text().splitlines()
     assert len(payments) == 2 and len(included) == 1
     assert max(payments) == pytest.approx(included[0], abs=0.01)
     assert _text_baseline(page, 'Formas de Pago')[0] > max(payments)
+    assert lines[lines.index('Forma de pago') - 1] == '50/50'
 
 
 def _render_investment_pages(proposal, data, y=None):
