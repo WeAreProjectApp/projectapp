@@ -16,7 +16,7 @@ from reportlab.platypus import Paragraph, LongTable, TableStyle, Spacer
 from content.services.editorial_format import FORMAT, parse_html, render_source, style_properties
 
 
-_CELL_BLOCK_TAGS = frozenset({
+_CONTENT_BLOCK_TAGS = frozenset({
     'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'div', 'hr', 'ol', 'ul', 'pre', 'table',
 })
 
@@ -76,14 +76,14 @@ def _layout_table(rows):
     return placements
 
 
-def _cell_content(cell):
-    """Give direct inline content a paragraph without dropping text between blocks."""
-    container = ET.Element(cell.tag, cell.attrib)
+def _wrap_inline_content(element):
+    """Group direct inline content without dropping text between blocks."""
+    container = ET.Element(element.tag, element.attrib)
     inline_run = ET.Element('p')
-    inline_run.text = cell.text
-    for child in cell:
+    inline_run.text = element.text
+    for child in element:
         node = copy.deepcopy(child)
-        if node.tag in _CELL_BLOCK_TAGS:
+        if node.tag in _CONTENT_BLOCK_TAGS:
             if len(inline_run) or (inline_run.text or '').strip():
                 container.append(inline_run)
             inline_run = ET.Element('p')
@@ -127,7 +127,7 @@ def _editorial_table(element, width, font, size, color, theme, align):
         cell_color = (theme.table_header_text if header else theme.table_body_text) if theme else color
         cell_size = (9 if header else 8) if theme else size - 1
         cell_width = max(1, sum(widths[column:column + colspan]) - 12)
-        content = _flowables(_cell_content(cell), cell_width, cell_font, cell_size, cell_color,
+        content = _flowables(_wrap_inline_content(cell), cell_width, cell_font, cell_size, cell_color,
                              table_theme=theme, align=align)
         data[row][column] = content or [
             Paragraph(_inline(cell) or ' ', _style(cell, cell_font, cell_size, cell_color, align=align)),
@@ -171,7 +171,7 @@ def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, al
         if el.tag in ('ul', 'ol'):
             start = int(el.attrib.get('start', 1))
             for index, item in enumerate(el):
-                item = copy.deepcopy(item)
+                item = _wrap_inline_content(item)
                 prefix = f'{start + index}. ' if el.tag == 'ol' else '• '
                 first = item[0] if len(item) and item[0].tag == 'p' else item
                 first.text = prefix + (first.text or '')

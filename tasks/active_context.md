@@ -38,6 +38,14 @@ paleta de la plantilla y anchos proporcionales sin cambiar sus enlaces.
 La regresión recorre el alta por MCP, el PATCH del Panel, la reapertura y
 las descargas de la misma plantilla.
 
+## PA-394 · LISTAS EDITORIALES EN PDF
+
+El PDF agrupa el texto directo y los tramos con formato de cada viñeta antes
+de calcular el salto de página. Conserva el marcador junto al comienzo, la
+numeración de las sublistas y los destinos de enlace. La regresión guarda y
+reabre una fuente ficticia en el Panel y comprueba la descarga Amigable y
+Profesional.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos
