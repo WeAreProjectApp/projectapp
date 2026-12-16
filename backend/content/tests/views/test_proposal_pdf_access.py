@@ -1,6 +1,7 @@
 """PDF access distinguishes public readers from authenticated panel staff."""
 import io
 from datetime import timedelta
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -134,8 +135,8 @@ def test_public_active_pdf_is_readable(api_client, pdf_proposal, doc, expected_t
     assert expected_text in pdf_text
 
 
-def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal, record_property):
-    """Both download routes render the same chapters and index from one proposal."""
+def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal, record_property, tmp_path):
+    """The three commercial entry points omit the same chapters and index links."""
     ProposalSection.objects.bulk_create([
         ProposalSection(
             proposal=pdf_proposal, section_type='process_methodology',
@@ -159,8 +160,9 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
     staff_url = reverse('download-admin-proposal-pdf', kwargs={'proposal_id': pdf_proposal.pk})
     public_url = reverse('download-proposal-pdf', kwargs={'proposal_uuid': pdf_proposal.uuid})
     downloads = {
-        'staff': admin_client.get(staff_url),
-        'visitor': APIClient().get(public_url),
+        'general': admin_client.get(staff_url),
+        'publica': APIClient().get(public_url),
+        'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
     }
     kept_titles = ['Summary', 'Inversión del proyecto']
     omitted_titles = ['Proceso y Metodología', 'Cronograma del Proyecto']
@@ -169,8 +171,10 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
     ]
     unexpected_content = {}
     index_titles = {}
+    index_targets = {}
     for role, response in downloads.items():
         assert (response.status_code, response['Content-Type']) == (200, 'application/pdf'), role
+        (tmp_path / f'capitulos-{role}.pdf').write_bytes(response.content)
         pdf = PdfReader(io.BytesIO(response.content))
         record_property(f'{role}_pages', len(pdf.pages))
         text = ' '.join(page.extract_text() for page in pdf.pages)
@@ -181,9 +185,101 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
         index_titles[role] = [
             line.strip() for line in index.splitlines() if line.strip() in kept_titles + omitted_titles
         ]
+        target_pages = {page.indirect_reference.idnum: page for page in pdf.pages}
+        index_targets[role] = [
+            target_pages[reference.get_object()['/Dest'][0].idnum].extract_text()
+            for page in pdf.pages for reference in page.get('/Annots', [])
+            if '/Dest' in reference.get_object()
+        ]
 
-    assert unexpected_content == {'staff': [], 'visitor': []}
-    assert index_titles == {'staff': kept_titles, 'visitor': kept_titles}
+    assert unexpected_content == dict.fromkeys(downloads, [])
+    assert index_titles == dict.fromkeys(downloads, kept_titles)
+    for targets in index_targets.values():
+        assert len(targets) == 2
+        assert 'Observable commercial content' in targets[0]
+        assert 'Presupuesto ficticio Tiza.' in targets[1]
+
+
+@pytest.mark.parametrize(('labels', 'summary', 'has_hosting'), [
+    (('40 % al iniciar', '30% al revisar', '30% al entregar'), '40/30/30', True),
+    (('50% al iniciar', '50% al entregar'), '50/50', False),
+    (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True),
+    (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True),
+    (('40% o 50% según alcance', '50% al entregar'), 'Por definir', True),
+    ((), 'Por definir', True),
+], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'ausente'))
+def test_downloads_show_only_configured_payment_percentages(
+    admin_client, pdf_proposal, labels, summary, has_hosting, tmp_path,
+):
+    """Commercial downloads use exactly the installment order saved in Investment."""
+    pdf_proposal.total_investment = Decimal('24000000')
+    pdf_proposal.currency = 'COP'
+    pdf_proposal.hosting_percent = 60 if has_hosting else 0
+    pdf_proposal.save(update_fields=['total_investment', 'currency', 'hosting_percent'])
+    ProposalSection.objects.create(
+        proposal=pdf_proposal, section_type='timeline', title='Cronograma del Proyecto', order=4,
+        content_json={'totalDuration': '17 semanas'},
+    )
+    options = [{'label': label, 'description': 'Acuerdo de laboratorio'} for label in labels]
+    investment = ProposalSection.objects.create(
+        proposal=pdf_proposal, section_type='investment', title='Inversión y Formas de Pago', order=5,
+        content_json={
+            'paymentOptions': options,
+            'modules': [{'id': 'lab', 'name': 'Inventario de laboratorio'}],
+            'hostingPlan': {'title': 'Alojamiento del laboratorio'} if has_hosting else {},
+        },
+    )
+    downloads = {
+        'publica': APIClient().get(reverse('download-proposal-pdf', args=[pdf_proposal.uuid])),
+        'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
+    }
+    for surface, response in downloads.items():
+        assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
+        (tmp_path / f'pago-{surface}.pdf').write_bytes(response.content)
+    for response in downloads.values():
+        text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
+        lines = [line.strip() for line in text.splitlines()]
+        assert lines[lines.index('Forma de pago') - 1] == summary
+        assert all(label in text for label in labels)
+        assert {'Inversión Total · COP', '$24.000.000', 'Duración estimada', '17 semanas'} <= set(lines)
+        assert ('Alojamiento del laboratorio' in lines) is has_hosting
+        assert 'Hosting y mantenimiento' not in lines
+        if summary == '12,5/87,5':
+            assert '$3.000.000 + IVA' in lines
+    investment.refresh_from_db()
+    assert investment.content_json['paymentOptions'] == options
+
+
+@pytest.mark.parametrize('label', ('Saldo en % por definir', '-40% al iniciar', '120% al iniciar'))
+def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
+    """An ambiguous or out-of-range percentage cannot generate a payment amount."""
+    from content.services.proposal_pdf_service import _payment_pill_desc
+
+    assert _payment_pill_desc(label, 'Importe acordado', 1000) == 'Importe acordado'
+
+
+def test_documents_technical_keeps_its_chapters_and_access(admin_client, pdf_proposal, tmp_path):
+    """The technical button keeps its own PDF and the same staff access policy."""
+    technical = pdf_proposal.sections.get(section_type='technical_document')
+    technical.content_json['stack'] = [
+        {'layer': 'Backend', 'technology': 'Framework del laboratorio', 'rationale': 'Detalle de ensayo'},
+    ]
+    technical.save(update_fields=['content_json'])
+    for order, (section_type, title) in enumerate((
+        ('process_methodology', 'Proceso y Metodología'), ('timeline', 'Cronograma del Proyecto'),
+    ), start=4):
+        ProposalSection.objects.create(
+            proposal=pdf_proposal, section_type=section_type, title=title, order=order,
+            content_json={'title': title},
+        )
+    url = reverse('formalization-pdf', args=[pdf_proposal.pk, 'technical'])
+    response = admin_client.get(url)
+    assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
+    (tmp_path / 'panel-detalle-tecnico.pdf').write_bytes(response.content)
+    text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
+    assert 'Framework del laboratorio' in text
+    assert all(label not in text for label in ('Proceso y Metodología', 'Cronograma del Proyecto', 'Forma de pago'))
+    assert APIClient().get(url).status_code == 401
 
 
 @freeze_time('2026-09-29T12:00:00Z')

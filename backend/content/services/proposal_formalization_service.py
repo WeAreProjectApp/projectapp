@@ -163,7 +163,7 @@ def source_hash(proposal, payload):
     return hashlib.sha256(json.dumps(sources, sort_keys=True, default=str).encode()).hexdigest()
 
 
-def document_bytes(proposal, kind, *, issued_at=None, reference=None, content=None):
+def document_bytes(proposal, kind, *, issued_at=None, reference=None, content=None, download=False):
     issued_at = issued_at or timezone.now()
     if kind not in DOCUMENTS:
         raise FormalizationError('Tipo de documento inválido.', 'invalid_document')
@@ -173,7 +173,10 @@ def document_bytes(proposal, kind, *, issued_at=None, reference=None, content=No
         if not data.startswith(b'%PDF-'):
             raise FormalizationError('El contrato guardado no es un PDF válido.', 'invalid_contract')
         return data
-    return generate_formal_pdf(content or FormalContent(proposal), kind, issued_at, reference or f'PROP-{proposal.pk}')
+    return generate_formal_pdf(
+        content or FormalContent(proposal), kind, issued_at, reference or f'PROP-{proposal.pk}',
+        download=download,
+    )
 
 
 def availability(proposal):

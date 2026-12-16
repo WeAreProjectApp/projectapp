@@ -46,6 +46,20 @@ numeración de las sublistas y los destinos de enlace. La regresión guarda y
 reabre una fuente ficticia en el Panel y comprueba la descarga Amigable y
 Profesional.
 
+## PA-395 · ESPACIADO Y AJUSTE DE LÍNEA EN PDF
+
+El gestor documental usa la misma línea base en los bloques nativos y
+editoriales, también al calcular el índice. Las comparecencias envuelven
+los tramos en negrita por espacios y conservan su fuente. La regresión de
+cinco columnas protege el reparto de PA-393 en tablas nativas y editoriales.
+
+## PA-396 · CAPÍTULOS Y FORMA DE PAGO EN LAS DESCARGAS
+
+La Propuesta comercial del tab Documentos usa la exclusión de capítulos de
+la descarga pública. El Detalle técnico conserva sus capítulos propios.
+Las descargas comerciales muestran los porcentajes de Inversión en el orden
+guardado y mantienen el detalle de las condiciones de hosting.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos

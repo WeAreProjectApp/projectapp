@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
@@ -32,6 +33,7 @@ from content.services.proposal_pdf_sections import (
     COMMERCIAL_SECTION_ORDER,
     ordered_commercial_sections,
 )
+from content.services.proposal_totals_service import PAYMENT_PERCENT
 from content.services.pdf_utils import (  # noqa: F401 — re-exported
     _register_fonts,
     _font,
@@ -779,6 +781,23 @@ def _tax_suffix(currency):
     return ' + Tax' if str(currency or '').upper() == 'USD' else ' + IVA'
 
 
+def _configured_payment_percent(label):
+    if not isinstance(label, str) or label.count('%') != 1:
+        return None
+    match = PAYMENT_PERCENT.search(label)
+    if not match or label[:match.start()].endswith(('-', '−')):
+        return None
+    percent = Decimal(match[1].replace(',', '.'))
+    return percent if percent <= 100 else None
+
+
+def _payment_schedule_label(options):
+    percentages = [_configured_payment_percent(_safe(option, 'label')) for option in options]
+    if not percentages or None in percentages:
+        return 'Por definir'
+    return '/'.join(f'{percent.normalize():f}'.replace('.', ',') for percent in percentages)
+
+
 def _payment_pill_desc(label, desc, display_num, tax_suffix=''):
     """Build the amount pill for a single payment option.
 
@@ -793,11 +812,10 @@ def _payment_pill_desc(label, desc, display_num, tax_suffix=''):
     """
     if not display_num or display_num <= 0:
         return desc
-    pct_match = re.search(r'(\d+)\s*%', str(label or ''))
-    if not pct_match:
+    percent = _configured_payment_percent(label)
+    if percent is None:
         return desc
-    pct = int(pct_match.group(1))
-    new_amount = round(display_num * pct / 100)
+    new_amount = round(Decimal(str(display_num)) * percent / 100)
     formatted = _format_cop(new_amount).lstrip('$')
     desc_str = _strip_emoji(desc or '')
     if desc_str and re.search(r'[\$]?[\d.,]+', desc_str):
@@ -875,7 +893,9 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
     if duration_value:
         tiles.append({'value': duration_value,
                       'label': 'Duración estimada', 'sub': duration_sub})
-    if include_hosting and hosting_twelve_month_reference > 0:
+    if (ps or {}).get('show_payment_summary'):
+        tiles.append({'value': _payment_schedule_label(options), 'label': 'Forma de pago', 'sub': ''})
+    elif include_hosting and hosting_twelve_month_reference > 0:
         first_tier = (hosting_terms['tiers'] or [{}])[0]
         if _safe(first_tier, 'frequency') == 'nine_month':
             nine_month_total = first_tier['period_total']
@@ -1906,7 +1926,7 @@ class ProposalPdfService:
 
     @classmethod
     def generate(cls, proposal, selected_modules=None, *, sections_override=None,
-                 included_sections=COMMERCIAL_SECTION_ORDER, include_hosting=True,
+                 included_sections=COMMERCIAL_SECTION_ORDER, include_hosting=True, show_payment_summary=False,
                  include_value_reasons=True, _content_start=3):
         """
         Build a multi-page portrait-A4 PDF from the proposal's
@@ -1921,7 +1941,8 @@ class ProposalPdfService:
             selected_modules: Optional list of contracted module IDs for scope filtering.
             sections_override: Original section snapshots after whole-section exclusions.
             included_sections: Section types to print in the body and table of contents.
-            include_hosting: Whether investment includes the hosting block and KPI.
+            include_hosting: Whether investment includes detailed hosting terms.
+            show_payment_summary: Show the configured installments in the investment card.
             include_value_reasons: Whether investment includes its sales rationale panel.
 
         Returns:
@@ -1952,6 +1973,7 @@ class ProposalPdfService:
                 'client': proposal.client_name,
                 'selected_modules': selected_modules,
                 'include_hosting': include_hosting,
+                'show_payment_summary': show_payment_summary,
                 'include_value_reasons': include_value_reasons,
             }
 

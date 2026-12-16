@@ -6,7 +6,11 @@ from content.services.formalization_content import FormalizationError, formal_do
 from content.services.editorial_format import render_source
 from content.services.editorial_projection import EditorialSource, editorial_projection
 from content.services.proposal_pdf_service import ProposalPdfService
-from content.services.proposal_pdf_sections import FORMAL_TECHNICAL_SECTIONS
+from content.services.proposal_pdf_sections import (
+    COMMERCIAL_DOWNLOAD_SECTIONS,
+    COMMERCIAL_SECTION_ORDER,
+    FORMAL_TECHNICAL_SECTIONS,
+)
 from content.services.technical_document_pdf import generate_technical_document_pdf
 
 
@@ -76,7 +80,7 @@ def _technical_snapshot(content):
     return _FrozenProposal(content.proposal, sections)
 
 
-def generate_formal_pdf(content, kind, issued_at, reference):
+def generate_formal_pdf(content, kind, issued_at, reference, *, download=False):
     # Keep the delivery adapter's interface; issuance/reference belong to the
     # frozen package. The printed sections remain the ones the client reviewed.
     formal_document_title(content, kind)
@@ -85,6 +89,8 @@ def generate_formal_pdf(content, kind, issued_at, reference):
             content.proposal,
             selected_modules=content.selected,
             sections_override=content.commercial(),
+            included_sections=COMMERCIAL_DOWNLOAD_SECTIONS if download else COMMERCIAL_SECTION_ORDER,
+            show_payment_summary=download,
             include_hosting=modality(content.proposal) != 'split',
             include_value_reasons=False,
         )

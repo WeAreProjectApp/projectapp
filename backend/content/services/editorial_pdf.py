@@ -195,7 +195,8 @@ def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, al
 
 
 def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=None,
-                         size=10, color=None, paragraph_gap=None, table_theme=None):
+                         size=10, color=None, paragraph_gap=None, table_theme=None,
+                         paragraph_baseline=False):
     from content.services.pdf_utils import CONTENT_W, MARGIN_L, MARGIN_B, MARGIN_T, PAGE_H, _font, _new_page, ESMERALD_80
     from content.services.pdf_utils import _register_fonts
     _register_fonts()
@@ -203,7 +204,10 @@ def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=No
     queue = _flowables(parse_html(html, strict=False), width, font, size, color, table_theme=table_theme)
     while queue:
         flow = queue.pop(0)
-        available = max(0, y - MARGIN_B - 12)
+        # The Document Manager's native text cursor is a baseline. Platypus
+        # positions the first baseline one font size below the paragraph top.
+        top = y + flow.style.fontSize if paragraph_baseline and isinstance(flow, Paragraph) else y
+        available = max(0, top - MARGIN_B - 12)
         _, height = flow.wrap(width, available)
         if height > available:
             parts = flow.split(width, available) if available > size * 2 else []
@@ -218,7 +222,7 @@ def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=No
                 queue.insert(0, flow)
                 continue
             else: return y
-        flow.drawOn(canvas, x, y - height)
+        flow.drawOn(canvas, x, top - height)
         gap = paragraph_gap if paragraph_gap is not None and isinstance(flow, Paragraph) else flow.getSpaceAfter()
         y -= height + gap
     return y

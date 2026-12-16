@@ -606,6 +606,26 @@ def _string_width_mixed(text, font_name, font_size):
     return total
 
 
+def _inline_font(token_type, font_name, bold_font_name):
+    if token_type == 'bold':
+        return bold_font_name
+    if token_type == 'italic':
+        return _font('italic')
+    if token_type == 'bold_italic':
+        return _font('bolditalic')
+    if token_type == 'code':
+        return 'Courier'
+    return font_name
+
+
+def _inline_run_width(token, font_name, font_size, bold_font_name):
+    token_type, text = token['type'], token['text']
+    font = _inline_font(token_type, font_name, bold_font_name)
+    if token_type == 'code':
+        return pdfmetrics.stringWidth(text, font, max(font_size - 1, 7)) + 6
+    return _string_width_mixed(text, font, font_size)
+
+
 def _measure_inline_width(text, font_name, font_size, bold_font_name=None):
     """Width of one line as _draw_line_with_links will draw it.
 
@@ -618,29 +638,10 @@ def _measure_inline_width(text, font_name, font_size, bold_font_name=None):
     _register_fonts()
     if bold_font_name is None:
         bold_font_name = _font('bold')
-    total = 0.0
-    for tok in _tokenize_inline(text):
-        tok_text = tok.get('text', '')
-        if not tok_text:
-            continue
-        tok_type = tok['type']
-        if tok_type == 'bold':
-            fn = bold_font_name
-        elif tok_type == 'italic':
-            fn = _font('italic')
-        elif tok_type == 'bold_italic':
-            fn = _font('bolditalic')
-        elif tok_type == 'code':
-            fn = 'Courier'
-        else:
-            fn = font_name
-        fs = max(font_size - 1, 7) if tok_type == 'code' else font_size
-        if tok_type == 'code':
-            # Code tokens are drawn raw (no emoji runs) plus bg padding.
-            total += pdfmetrics.stringWidth(tok_text, fn, fs) + 6
-        else:
-            total += _string_width_mixed(tok_text, fn, fs)
-    return total
+    return sum(
+        _inline_run_width(token, font_name, font_size, bold_font_name)
+        for token in _tokenize_inline(text) if token['text']
+    )
 
 
 def _break_token_by_width(token, font_name, font_size, max_width):
@@ -953,6 +954,66 @@ def _tokenize_inline(text):
     return tokens
 
 
+_ATOMIC_INLINE_RUNS = frozenset(('code', 'link'))
+
+
+def _inline_words(tokens):
+    """Yield styled words and their leading spaces together with adjacent punctuation."""
+    spaces, word = [], []
+    for token in tokens:
+        if token['type'] in _ATOMIC_INLINE_RUNS:
+            word.append(token)
+            continue
+        text = re.sub(r'[\r\n\t]+', ' ', token['text'])
+        for part in re.findall(r' +|[^ ]+', text):
+            if part.startswith(' '):
+                if word:
+                    yield spaces, word
+                    spaces, word = [], []
+                spaces.append({'type': token['type'], 'text': part})
+            else:
+                word.append({'type': token['type'], 'text': part})
+    if word:
+        yield spaces, word
+
+
+def _join_inline_runs(tokens):
+    runs = []
+    for token in tokens:
+        if runs and token['type'] == runs[-1]['type'] and token['type'] not in _ATOMIC_INLINE_RUNS:
+            runs[-1]['text'] += token['text']
+        else:
+            runs.append(token.copy())
+    return runs
+
+
+def _wrap_inline_runs(text, font_name, font_size, max_width, bold_font_name):
+    """Wrap at spaces with the drawn fonts and carry emphasis across lines.
+
+    The usual wrapper still handles paragraphs with an oversized unbroken word.
+    """
+    def width(runs):
+        return sum(_inline_run_width(run, font_name, font_size, bold_font_name) for run in runs)
+
+    lines, line, used = [], [], 0
+    for spaces, word in _inline_words(_tokenize_inline(text)):
+        word_width = width(word)
+        if word_width > max_width:
+            return None
+        gap = width(spaces)
+        if line and used + gap + word_width > max_width:
+            lines.append(_join_inline_runs(line))
+            line, used = [], 0
+        if line:
+            line.extend(spaces)
+            used += gap
+        line.extend(word)
+        used += word_width
+    if line:
+        lines.append(_join_inline_runs(line))
+    return lines
+
+
 def _draw_line_with_links(c, x, y, line, font_name, font_size, text_color,
                           link_color=None, bold_font_name=None,
                           justify=False, max_width=None):
@@ -969,18 +1030,7 @@ def _draw_line_with_links(c, x, y, line, font_name, font_size, text_color,
     if bold_font_name is None:
         bold_font_name = _font('bold')
 
-    tokens = _tokenize_inline(line)
-
-    def _tok_font(ttype):
-        if ttype == 'bold':
-            return bold_font_name
-        if ttype == 'italic':
-            return _font('italic')
-        if ttype == 'bold_italic':
-            return _font('bolditalic')
-        if ttype == 'code':
-            return 'Courier'
-        return font_name
+    tokens = _tokenize_inline(line) if isinstance(line, str) else line
 
     # Calculate extra space per word gap when justifying
     extra = 0.0
@@ -992,7 +1042,7 @@ def _draw_line_with_links(c, x, y, line, font_name, font_size, text_color,
             if not tt:
                 continue
             tp = tok['type']
-            fn = _tok_font(tp)
+            fn = _inline_font(tp, font_name, bold_font_name)
             fs = max(font_size - 1, 7) if tp == 'code' else font_size
             w = _mixed_string_width(c, tt, fn, fs)
             if tp == 'code':
@@ -1010,7 +1060,7 @@ def _draw_line_with_links(c, x, y, line, font_name, font_size, text_color,
         if not tok_text:
             continue
 
-        fn = _tok_font(tok_type)
+        fn = _inline_font(tok_type, font_name, bold_font_name)
         fs = max(font_size - 1, 7) if tok_type == 'code' else font_size
 
         # Code blocks: single unit, no word-splitting
@@ -1271,7 +1321,7 @@ def _draw_paragraphs(c, y, paragraphs, max_width=None, font_size=10,
                       leading=15, color=ESMERALD_80, ps=None, x=None,
                       font_name=None, justify=False, bold_font_name=None,
                       link_color=None, preserve_breaks=False,
-                      paragraph_gap=5, block_gap=0):
+                      paragraph_gap=5, block_gap=0, wrap_inline=False):
     """Draw a list of paragraph strings and return the new y."""
     if max_width is None:
         max_width = CONTENT_W
@@ -1292,10 +1342,12 @@ def _draw_paragraphs(c, y, paragraphs, max_width=None, font_size=10,
             continue
         source = _paragraph_breaks(str(para)) if preserve_breaks else str(para)
         clean, _links = _replace_urls_with_placeholders(_sanitize_pdf_text(source))
-        lines = (_wrap_paragraph_lines(clean, fn, font_size, max_width, bfn)
-                 if preserve_breaks else
-                 _wrap_by_width(clean, fn, font_size, max_width,
-                                bold_font_name=bfn))
+        if preserve_breaks:
+            lines = _wrap_paragraph_lines(clean, fn, font_size, max_width, bfn)
+        else:
+            lines = _wrap_inline_runs(clean, fn, font_size, max_width, bfn) if wrap_inline else None
+            if lines is None:
+                lines = _wrap_by_width(clean, fn, font_size, max_width, bold_font_name=bfn)
         if not lines:
             continue
         drawn = True
