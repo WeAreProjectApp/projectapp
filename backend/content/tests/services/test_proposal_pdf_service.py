@@ -2068,11 +2068,19 @@ class TestInvestmentManualTotalWithScope:
             ],
         )
         y = _render_investment(pdf_canvas, data, proposal_obj, ps=ps)
-        draw_ops = '\n'.join(pdf_canvas._code)
+        # The renewal quote can start a new page after the payment cards.
+        pdf_canvas.save()
+        text = '\n'.join(
+            page.extract_text() or ''
+            for page in PdfReader(pdf_canvas._test_buf).pages
+        )
+
         assert y < PAGE_H - MARGIN_T
-        assert '50% inicio' in draw_ops
-        assert '$2.500.000' in draw_ops
-        assert '$1.500.000' not in draw_ops
+        assert text.count('Web') == 1 and 'SEO' not in text
+        assert text.count('$5.000.000') == 1
+        assert text.count('50% inicio') == text.count('50% final') == 1
+        assert text.count('$2.500.000') == 2
+        assert '$1.500.000' not in text
 
 
 # ── Helper unit tests ─────────────────────────────────────────
