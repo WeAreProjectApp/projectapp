@@ -17,9 +17,12 @@ import logging
 import os
 import re
 import tempfile
+from decimal import Decimal
+from html import unescape
 from pathlib import Path
 
 from django.conf import settings
+from django.utils.html import strip_tags
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
@@ -32,6 +35,7 @@ from content.services.proposal_pdf_sections import (
     COMMERCIAL_SECTION_ORDER,
     ordered_commercial_sections,
 )
+from content.services.proposal_totals_service import PAYMENT_PERCENT
 from content.services.pdf_utils import (  # noqa: F401 — re-exported
     _register_fonts,
     _font,
@@ -779,6 +783,100 @@ def _tax_suffix(currency):
     return ' + Tax' if str(currency or '').upper() == 'USD' else ' + IVA'
 
 
+_FIXED_PAYMENT_LABEL = re.compile(
+    rf'\s*{PAYMENT_PERCENT.pattern}'
+    r'(?:\s*[:–—-]?\s*(?P<milestone>'
+    r'(?:al|a la|a las|a los|contra|en(?=\s+(?:el|la|los|las|\d))|tras|antes de|despu[eé]s de|'
+    r'upon|at(?!\s+(?:most|least)\b)|on|when|after|before)\s+[^%\n]+'
+    r'|inicio|final|entrega|firma|cierre|kickoff|completion|delivery))?\s*',
+    re.IGNORECASE,
+)
+_PAYMENT_AMOUNT_TERM = (
+    r'(?:porcentajes?|cuotas?|importes?|montos?|pagos?|abonos?|desembolsos?|cuant[ií]as?|valor del pago|valor de la cuota|'
+    r'percentages?|installments?|payment(?: amounts?)?|amounts?)'
+)
+_PAYMENT_TIMING_TERM = (
+    r'(?:fechas?|plazos?|d[ií]as?|momentos?|entregas?|cronogramas?|hitos?|'
+    r'dates?|deadlines?|times?|deliver(?:y|ies)|milestones?)'
+)
+_PAYMENT_MONTH = (
+    r'(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|'
+    r'january|february|march|april|may|june|july|august|september|october|november|december)'
+)
+_PAYMENT_CALENDAR_REFERENCE = (
+    rf'(?:(?:\d{{1,2}}\s+de\s+)?{_PAYMENT_MONTH}|'
+    r'\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|'
+    r'\d+(?:\s*(?:[-–]|a|to)\s*\d+)?\s*(?:d[ií]as?|semanas?|mes(?:es)?|a[ñn]os?|'
+    r'days?|weeks?|months?|years?))'
+)
+_PAYMENT_DECISION_VERB = r'(?:confirmar|acordar|convenir|definir|estimar|negociar|determinar|fijar|ajustar|recalcular)'
+_PAYMENT_UNCERTAINTY = (
+    r'(?:estimad[oa]s?|estimaci[oó]n|aprox(?:imad[oa]s?|imadamente)?|referencial|provisional|tentativ[oa]|'
+    rf'pendiente(?:\s+de\s+{_PAYMENT_DECISION_VERB})?|negociable|variable|m[aá]xim[oa]|m[ií]nim[oa]|tope|'
+    rf'(?:a|por|sin)\s+{_PAYMENT_DECISION_VERB}(?:se)?|'
+    r'no\s+(?:confirmad[oa]|acordad[oa]|definid[oa]|fijad[oa])|'
+    r'(?:puede\s+(?:variar|cambiar|ajustarse)|ajustar[aá]|recalcular[aá]|variar[aá])|'
+    r'sujet[oa]\s+a\s+(?:(?:la|un|una)\s+)?(?:ajustes?|cambios?|confirmaci[oó]n|negociaci[oó]n|revisi[oó]n)|'
+    r'estimated|approx(?:imate(?:ly)?)?|tentative|pending|capped|maximum|minimum|'
+    r'(?:to be|not yet)\s+(?:confirmed|agreed|determined|negotiated|fixed)|'
+    r'subject to\s+(?:adjustment|change|confirmation|negotiation|review))'
+)
+_DEFERRED_PAYMENT_DECISION = (
+    rf'(?:se\s+(?:{_PAYMENT_DECISION_VERB}[aá]n?|van?\s+a\s+{_PAYMENT_DECISION_VERB}|'
+    r'acuerde|confirme|convenga|defina|negocie|determine|fije)|'
+    rf'(?:falta|resta)\s+{_PAYMENT_DECISION_VERB}|'
+    r'will be\s+(?:confirmed|agreed|determined|negotiated|fixed))'
+)
+_PAYMENT_NOTE_MODIFIERS = (
+    r'(?:(?:a[uú]n|todav[ií]a|es|est[aá]|que|se|encuentra|sigue|queda|ser[aá]|'
+    r'de momento|por ahora|m[aá]s adelante|still|is|remains?|currently)\s+)*'
+)
+_PAYMENT_NOTE_ARTICLE = r'(?:(?:el|la|los|las|un|una|the|a|an)\s+)?'
+_PAYMENT_NOTE_SEPARATOR = re.compile(r'[,;:(\[]|(?<!\d)[–—-]|(?<!\baprox)(?<!\bapprox)\.', re.IGNORECASE)
+_AMOUNT_UNCERTAINTY = rf'(?:{_PAYMENT_UNCERTAINTY}|{_DEFERRED_PAYMENT_DECISION})'
+_PAYMENT_AMOUNT_NOTE = re.compile(
+    # Stay within the amount's clause and stop at an explicit timing subject.
+    rf'\b{_PAYMENT_AMOUNT_TERM}\s+(?:(?!{_PAYMENT_TIMING_TERM}\b)[^\W\d_]+\s+)*{_AMOUNT_UNCERTAINTY}\b'
+    rf'|\b{_AMOUNT_UNCERTAINTY}\s+{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_AMOUNT_TERM}\b',
+    re.IGNORECASE,
+)
+_PAYMENT_NOTE_START = re.compile(rf'\s*{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b', re.IGNORECASE)
+_PAYMENT_TIMING_NOTE = re.compile(
+    rf'\b{_PAYMENT_UNCERTAINTY}\.?\s+(?:{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_TIMING_TERM}'
+    rf'|(?:(?:en|para|el|in|on|by|within)\s+)?{_PAYMENT_CALENDAR_REFERENCE})\b',
+    re.IGNORECASE,
+)
+
+
+def _milestone_changes_payment_amount(milestone):
+    """Distinguish qualifications of the amount from qualifications of the payment date."""
+    if _PAYMENT_AMOUNT_NOTE.search(milestone):
+        return True
+    return any(
+        _PAYMENT_NOTE_START.match(note) and not _PAYMENT_TIMING_NOTE.search(note)
+        for note in _PAYMENT_NOTE_SEPARATOR.split(milestone)[1:]
+    )
+
+
+def _configured_payment_percent(label):
+    """Accept a leading percentage when its payment terms leave it fixed."""
+    if not isinstance(label, str):
+        return None
+    label = _clean_inline_bold(strip_tags(unescape(label)))
+    match = _FIXED_PAYMENT_LABEL.fullmatch(label)
+    if match is None or _milestone_changes_payment_amount(match['milestone'] or ''):
+        return None
+    percent = Decimal(match[1].replace(',', '.'))
+    return percent if percent <= 100 else None
+
+
+def _payment_schedule_label(options):
+    percentages = [_configured_payment_percent(_safe(option, 'label')) for option in options]
+    if not percentages or None in percentages:
+        return 'Por definir'
+    return '/'.join(f'{percent.normalize():f}'.replace('.', ',') for percent in percentages)
+
+
 def _payment_pill_desc(label, desc, display_num, tax_suffix=''):
     """Build the amount pill for a single payment option.
 
@@ -793,11 +891,10 @@ def _payment_pill_desc(label, desc, display_num, tax_suffix=''):
     """
     if not display_num or display_num <= 0:
         return desc
-    pct_match = re.search(r'(\d+)\s*%', str(label or ''))
-    if not pct_match:
+    percent = _configured_payment_percent(label)
+    if percent is None:
         return desc
-    pct = int(pct_match.group(1))
-    new_amount = round(display_num * pct / 100)
+    new_amount = round(Decimal(str(display_num)) * percent / 100)
     formatted = _format_cop(new_amount).lstrip('$')
     desc_str = _strip_emoji(desc or '')
     if desc_str and re.search(r'[\$]?[\d.,]+', desc_str):
@@ -875,7 +972,9 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
     if duration_value:
         tiles.append({'value': duration_value,
                       'label': 'Duración estimada', 'sub': duration_sub})
-    if include_hosting and hosting_twelve_month_reference > 0:
+    if (ps or {}).get('show_payment_summary'):
+        tiles.append({'value': _payment_schedule_label(options), 'label': 'Forma de pago', 'sub': ''})
+    elif include_hosting and hosting_twelve_month_reference > 0:
         first_tier = (hosting_terms['tiers'] or [{}])[0]
         if _safe(first_tier, 'frequency') == 'nine_month':
             nine_month_total = first_tier['period_total']
@@ -901,8 +1000,8 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
                                         _strip_emoji(_safe(opt, 'description')),
                                         display_num, tax_suffix=tax_suffix))
                     for opt in options]
-    left_need = 20 + sum(_payment_option_height(c, label, badge, left_w)
-                         for label, badge in payment_rows) if options else 0
+    heading_gap = 20 if payment_rows else 0
+    left_need = sum(_payment_option_height(c, label, badge, left_w) for label, badge in payment_rows)
     items_text = []
     if included:
         items_text = [
@@ -911,40 +1010,41 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
             for it in included
         ]
     right_need = _sidebar_box_height(items_text, sidebar_w=right_w) if items_text else 0
-    total_need = max(left_need, right_need)
+    total_need = heading_gap + max(left_need, right_need)
     use_two_col = (y - MARGIN_B) > total_need + 30
 
     if use_two_col:
         # ── Two-column layout ──
-        columns_top = y
+        cards_top = y - heading_gap
 
         # LEFT COLUMN: Formas de Pago
-        left_y = columns_top
-        if options:
+        left_y = cards_top
+        if payment_rows:
             c.setFont(_font('bold'), 12)
             c.setFillColor(ESMERALD)
-            c.drawString(MARGIN_L, left_y, 'Formas de Pago')
-            left_y -= 20
+            c.drawString(MARGIN_L, y, 'Formas de Pago')
 
             for label, badge in payment_rows:
                 left_y = _draw_payment_option(c, left_y, label, badge, left_w)
 
         # RIGHT COLUMN: Incluye
-        right_bottom = columns_top
+        right_bottom = cards_top
         if items_text:
-            right_bottom = _draw_sidebar_box(c, columns_top, 'Incluye', items_text,
+            right_bottom = _draw_sidebar_box(c, cards_top, 'Incluye', items_text,
                                               sidebar_x=right_x, sidebar_w=right_w)
 
         y = min(left_y, right_bottom) - 12
     else:
         # ── Linear layout (paginated) ──
-        if options:
+        if payment_rows:
             if ps:
-                y = _check_y(c, y, ps, need=40)
+                first_label, first_badge = payment_rows[0]
+                first_height = _payment_option_height(c, first_label, first_badge, CONTENT_W)
+                y = _check_y(c, y, ps, need=heading_gap + first_height)
             c.setFont(_font('bold'), 12)
             c.setFillColor(ESMERALD)
             c.drawString(MARGIN_L, y, 'Formas de Pago')
-            y -= 20
+            y -= heading_gap
 
             for label, badge in payment_rows:
                 y = _draw_payment_option(c, y, label, badge, CONTENT_W, ps)
@@ -1906,7 +2006,7 @@ class ProposalPdfService:
 
     @classmethod
     def generate(cls, proposal, selected_modules=None, *, sections_override=None,
-                 included_sections=COMMERCIAL_SECTION_ORDER, include_hosting=True,
+                 included_sections=COMMERCIAL_SECTION_ORDER, include_hosting=True, show_payment_summary=False,
                  include_value_reasons=True, _content_start=3):
         """
         Build a multi-page portrait-A4 PDF from the proposal's
@@ -1921,7 +2021,8 @@ class ProposalPdfService:
             selected_modules: Optional list of contracted module IDs for scope filtering.
             sections_override: Original section snapshots after whole-section exclusions.
             included_sections: Section types to print in the body and table of contents.
-            include_hosting: Whether investment includes the hosting block and KPI.
+            include_hosting: Whether investment includes detailed hosting terms.
+            show_payment_summary: Show the configured installments in the investment card.
             include_value_reasons: Whether investment includes its sales rationale panel.
 
         Returns:
@@ -1952,6 +2053,7 @@ class ProposalPdfService:
                 'client': proposal.client_name,
                 'selected_modules': selected_modules,
                 'include_hosting': include_hosting,
+                'show_payment_summary': show_payment_summary,
                 'include_value_reasons': include_value_reasons,
             }
 
@@ -2238,6 +2340,7 @@ class ProposalPdfService:
                     sections_override=sections_override,
                     included_sections=included_sections,
                     include_hosting=include_hosting,
+                    show_payment_summary=show_payment_summary,
                     include_value_reasons=include_value_reasons,
                     _content_start=ps_prefix['num'],
                 )

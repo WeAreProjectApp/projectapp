@@ -193,3 +193,63 @@ def test_rich_spanned_table_retains_cell_text_and_its_link():
 
     assert all(extracted.count(marker) == 1 for marker in expected)
     assert targets == ['mailto:fixture@example.test']
+
+def test_editorial_pdf_keeps_mixed_ordered_item_content():
+    """Nested lists keep their numbering and the outer item's surrounding prose."""
+    source = (
+        '<ol start="7"><li>Inicio <strong>marcado</strong> antes del párrafo.'
+        '<p>Detalle <em>intermedio</em> del mismo elemento.</p>'
+        '<ol start="3"><li><code>anexo</code> con su explicación.</li></ol>'
+        'Cierre del elemento exterior.</li><li>Siguiente elemento.</li></ol>'
+    )
+    output = BytesIO()
+    pdf_canvas = canvas.Canvas(output, pagesize=A4)
+
+    draw_editorial_source(pdf_canvas, 700, source, width=460, x=60)
+    pdf_canvas.save()
+    text = ' '.join(pdf_text(output.getvalue()).split())
+
+    assert text == (
+        '7. Inicio marcado antes del párrafo. Detalle intermedio del mismo elemento. '
+        '3. anexo con su explicación. Cierre del elemento exterior. 8. Siguiente elemento.'
+    )
+
+
+def test_editorial_pdf_keeps_marker_on_leading_paragraph():
+    """An ordered item that already starts with a paragraph retains its marker and continuation."""
+    source = (
+        '<ol start="13"><li><p><strong>Apertura</strong> con su texto.</p>'
+        '<p>Párrafo siguiente del elemento.</p></li><li>Elemento final.</li></ol>'
+    )
+    output = BytesIO()
+    pdf_canvas = canvas.Canvas(output, pagesize=A4)
+
+    draw_editorial_source(pdf_canvas, 700, source, width=460, x=60)
+    pdf_canvas.save()
+    text = ' '.join(pdf_text(output.getvalue()).split())
+
+    assert text == '13. Apertura con su texto. Párrafo siguiente del elemento. 14. Elemento final.'
+
+
+def test_editorial_pdf_preserves_inline_list_in_spanned_cell():
+    """The merged cell retains its list's prose and its link instead of drawing separate fragments."""
+    source = (
+        '<table><tr><td colspan="2"><ul><li>Entrada <strong>principal</strong> '
+        'consulta <a href="https://example.test/tabla">anexo</a> antes de cerrar.'
+        '</li></ul></td></tr><tr><td>Uno</td><td>Dos</td></tr></table>'
+    )
+    output = BytesIO()
+    pdf_canvas = canvas.Canvas(output, pagesize=A4)
+
+    draw_editorial_source(pdf_canvas, 700, source, width=460, x=60)
+    pdf_canvas.save()
+    reader = PdfReader(BytesIO(output.getvalue()))
+    text = ' '.join(reader.pages[0].extract_text().split())
+    destinations = {
+        str(action['/URI'])
+        for annotation in reader.pages[0].get('/Annots', [])
+        if (action := annotation.get_object().get('/A')) and '/URI' in action
+    }
+
+    assert '• Entrada principal consulta anexo antes de cerrar.' in text
+    assert destinations == {'https://example.test/tabla'}

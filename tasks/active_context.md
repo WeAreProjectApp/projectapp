@@ -38,6 +38,39 @@ paleta de la plantilla y anchos proporcionales sin cambiar sus enlaces.
 La regresión recorre el alta por MCP, el PATCH del Panel, la reapertura y
 las descargas de la misma plantilla.
 
+## PA-394 · LISTAS EDITORIALES EN PDF
+
+El PDF agrupa el texto directo y los tramos con formato de cada viñeta antes
+de calcular el salto de página. Conserva el marcador junto al comienzo, la
+numeración de las sublistas y los destinos de enlace. La regresión guarda y
+reabre una fuente ficticia en el Panel y comprueba la descarga Amigable y
+Profesional.
+
+## PA-395 · ESPACIADO Y AJUSTE DE LÍNEA EN PDF
+
+El gestor documental usa la misma línea base en los bloques nativos y
+editoriales, también al calcular el índice. Las comparecencias envuelven
+los tramos en negrita por espacios y conservan su fuente. Las tablas nativas
+y editoriales reservan ancho para las palabras de sus cabeceras cuando las
+celdas del cuerpo compiten por el espacio, con margen para el redondeo.
+Las citas editoriales usan la barra izquierda de la plantilla. La barra
+acompaña el texto al paginar y termina antes del párrafo de cuerpo.
+
+## PA-396 · CAPÍTULOS Y FORMA DE PAGO EN LAS DESCARGAS
+
+La Propuesta comercial del tab Documentos usa la exclusión de capítulos de
+la descarga pública. El Detalle técnico conserva sus capítulos propios.
+Las descargas comerciales muestran los porcentajes de Inversión en el orden
+guardado y mantienen el detalle de las condiciones de hosting. Los topes,
+rangos y cuotas pendientes conservan el detalle guardado y la tarjeta indica
+«Por definir».
+Los hitos pueden enumerar fases con comas. Una salvedad sobre el porcentaje
+o el importe deja la tarjeta por definir y conserva el detalle guardado,
+incluso si aparece dentro del hito. Una fecha estimada de entrega admite
+una cuota fija.
+En dos columnas, Incluye comparte el borde superior de la primera cuota.
+Al paginar, el título Formas de Pago acompaña a la primera tarjeta.
+
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
 Aplicar JSON conserva la cadena decimal exportada y acepta los formatos

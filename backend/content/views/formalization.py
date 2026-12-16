@@ -61,7 +61,7 @@ def formalization_options(request, proposal_id):
 def formalization_pdf(request, proposal_id, kind):
     proposal = _proposal(proposal_id)
     try:
-        data = service.document_bytes(proposal, kind)
+        data = service.document_bytes(proposal, kind, download=True)
     except FormalizationError as exc:
         return _error(exc)
     name = safe_pdf_filename(service.DOCUMENTS[kind][0], proposal.title, timezone.now().strftime('%Y-%m-%d'))

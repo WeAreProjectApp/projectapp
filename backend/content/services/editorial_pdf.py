@@ -11,14 +11,57 @@ from html import escape
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT, TA_JUSTIFY
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import Paragraph, LongTable, TableStyle, Spacer
+from reportlab.platypus import Flowable, Paragraph, LongTable, TableStyle, Spacer
 
 from content.services.editorial_format import FORMAT, parse_html, render_source, style_properties
 
 
-_CELL_BLOCK_TAGS = frozenset({
+_CONTENT_BLOCK_TAGS = frozenset({
     'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'div', 'hr', 'ol', 'ul', 'pre', 'table',
 })
+
+
+class _QuotedFlowable(Flowable):
+    """Paint a themed left rule on each fragment of an editorial quote."""
+
+    def __init__(self, content, rules):
+        super().__init__()
+        self.content = content
+        self.rules = rules
+        self.trailing_space = None
+
+    @classmethod
+    def decorate(cls, flow, rule):
+        if isinstance(flow, cls):
+            return cls(flow.content, (*flow.rules, rule))
+        return cls(flow, (rule,))
+
+    def wrap(self, width, height):
+        self.width, self.height = self.content.wrapOn(getattr(self, 'canv', None), width, height)
+        return self.width, self.height
+
+    def split(self, width, height):
+        parts = self.content.splitOn(getattr(self, 'canv', None), width, height)
+        return [_QuotedFlowable(part, self.rules) for part in parts]
+
+    def minWidth(self):
+        return self.content.minWidth()
+
+    def getSpaceBefore(self):
+        return self.content.getSpaceBefore()
+
+    def getSpaceAfter(self):
+        return self.content.getSpaceAfter()
+
+    def draw(self):
+        self.content.drawOn(self.canv, 0, 0)
+        space = self.getSpaceAfter() if self.trailing_space is None else self.trailing_space
+        self.canv.saveState()
+        for left, color, continues in self.rules:
+            gap = space if continues else 0
+            self.canv.setFillColor(color)
+            self.canv.rect(left, -gap, 3, self.height + gap, fill=1, stroke=0)
+        self.canv.restoreState()
 
 
 def _inline(element):
@@ -76,14 +119,14 @@ def _layout_table(rows):
     return placements
 
 
-def _cell_content(cell):
-    """Give direct inline content a paragraph without dropping text between blocks."""
-    container = ET.Element(cell.tag, cell.attrib)
+def _wrap_inline_content(element):
+    """Group direct inline content without dropping text between blocks."""
+    container = ET.Element(element.tag, element.attrib)
     inline_run = ET.Element('p')
-    inline_run.text = cell.text
-    for child in cell:
+    inline_run.text = element.text
+    for child in element:
         node = copy.deepcopy(child)
-        if node.tag in _CELL_BLOCK_TAGS:
+        if node.tag in _CONTENT_BLOCK_TAGS:
             if len(inline_run) or (inline_run.text or '').strip():
                 container.append(inline_run)
             inline_run = ET.Element('p')
@@ -127,7 +170,7 @@ def _editorial_table(element, width, font, size, color, theme, align):
         cell_color = (theme.table_header_text if header else theme.table_body_text) if theme else color
         cell_size = (9 if header else 8) if theme else size - 1
         cell_width = max(1, sum(widths[column:column + colspan]) - 12)
-        content = _flowables(_cell_content(cell), cell_width, cell_font, cell_size, cell_color,
+        content = _flowables(_wrap_inline_content(cell), cell_width, cell_font, cell_size, cell_color,
                              table_theme=theme, align=align)
         data[row][column] = content or [
             Paragraph(_inline(cell) or ' ', _style(cell, cell_font, cell_size, cell_color, align=align)),
@@ -171,7 +214,7 @@ def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, al
         if el.tag in ('ul', 'ol'):
             start = int(el.attrib.get('start', 1))
             for index, item in enumerate(el):
-                item = copy.deepcopy(item)
+                item = _wrap_inline_content(item)
                 prefix = f'{start + index}. ' if el.tag == 'ol' else '• '
                 first = item[0] if len(item) and item[0].tag == 'p' else item
                 first.text = prefix + (first.text or '')
@@ -180,10 +223,18 @@ def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, al
             table = _editorial_table(el, width, font, size, color, table_theme, align)
             if table is not None:
                 result.extend([table, Spacer(1, 8)])
-        elif el.tag in ('blockquote', 'div', 'thead', 'tbody', 'tfoot'):
+        elif el.tag == 'blockquote':
+            children = _flowables(el, width, font, size, color, indent + 12,
+                                  table_theme=table_theme, align=align)
+            if table_theme:
+                children = [
+                    _QuotedFlowable.decorate(child, (indent, table_theme.quote_accent, index < len(children) - 1))
+                    for index, child in enumerate(children)
+                ]
+            result.extend(children)
+        elif el.tag in ('div', 'thead', 'tbody', 'tfoot'):
             if el.attrib.get('data-editor-block') != 'toc':
-                extra_indent = 12 if el.tag == 'blockquote' else 0
-                result.extend(_flowables(el, width, font, size, color, indent + extra_indent,
+                result.extend(_flowables(el, width, font, size, color, indent,
                                          table_theme=table_theme, align=align))
         elif el.tag == 'pre':
             result.append(Paragraph(escape(''.join(el.itertext())).replace('\n', '<br/>'), _style(el, 'Courier', size - 1, color, indent, align)))
@@ -195,7 +246,8 @@ def _flowables(root, width, font, size, color, indent=0, *, table_theme=None, al
 
 
 def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=None,
-                         size=10, color=None, paragraph_gap=None, table_theme=None):
+                         size=10, color=None, paragraph_gap=None, table_theme=None,
+                         paragraph_baseline=False):
     from content.services.pdf_utils import CONTENT_W, MARGIN_L, MARGIN_B, MARGIN_T, PAGE_H, _font, _new_page, ESMERALD_80
     from content.services.pdf_utils import _register_fonts
     _register_fonts()
@@ -203,7 +255,12 @@ def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=No
     queue = _flowables(parse_html(html, strict=False), width, font, size, color, table_theme=table_theme)
     while queue:
         flow = queue.pop(0)
-        available = max(0, y - MARGIN_B - 12)
+        content = flow.content if isinstance(flow, _QuotedFlowable) else flow
+        is_paragraph = isinstance(content, Paragraph)
+        # The Document Manager's native text cursor is a baseline. Platypus
+        # positions the first baseline one font size below the paragraph top.
+        top = y + content.style.fontSize if paragraph_baseline and is_paragraph else y
+        available = max(0, top - MARGIN_B - 12)
         _, height = flow.wrap(width, available)
         if height > available:
             parts = flow.split(width, available) if available > size * 2 else []
@@ -218,8 +275,10 @@ def draw_editorial_html(canvas, y, html, *, ps=None, width=None, x=None, font=No
                 queue.insert(0, flow)
                 continue
             else: return y
-        flow.drawOn(canvas, x, y - height)
-        gap = paragraph_gap if paragraph_gap is not None and isinstance(flow, Paragraph) else flow.getSpaceAfter()
+        gap = paragraph_gap if paragraph_gap is not None and is_paragraph else flow.getSpaceAfter()
+        if isinstance(flow, _QuotedFlowable):
+            flow.trailing_space = gap
+        flow.drawOn(canvas, x, top - height)
         y -= height + gap
     return y
 

@@ -334,6 +334,7 @@ def _proposal_pdf_response(request, proposal):
         pdf_bytes = ProposalPdfService.generate(
             proposal, selected_modules=selected_modules,
             included_sections=COMMERCIAL_DOWNLOAD_SECTIONS,
+            show_payment_summary=True,
         )
 
         if not pdf_bytes:

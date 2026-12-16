@@ -198,9 +198,7 @@ class DocumentPdfService:
                 first_block = False
 
                 if block_type == 'rich_html':
-                    from content.services.editorial_pdf import draw_editorial_html
-                    y = draw_editorial_html(c, y, block.get('html', ''), ps=ps,
-                                            color=theme.body_color, table_theme=theme)
+                    y = cls._render_editorial_body(c, y, block, ps, theme)
                 elif block_type == 'heading':
                     if has_toc and idx in toc_by_idx:
                         c.bookmarkPage(toc_by_idx[idx]['key'])
@@ -320,6 +318,17 @@ class DocumentPdfService:
 
     # -- Block renderers -------------------------------------------
 
+    _BODY_PARAGRAPH_GAP = 5
+
+    @classmethod
+    def _render_editorial_body(cls, c, y, block, ps, theme):
+        from content.services.editorial_pdf import draw_editorial_html
+
+        return draw_editorial_html(
+            c, y, block.get('html', ''), ps=ps, color=theme.body_color, table_theme=theme,
+            paragraph_gap=cls._BODY_PARAGRAPH_GAP, paragraph_baseline=True,
+        )
+
     @classmethod
     def _render_heading(cls, c, y, block, ps, theme):
         """Render h1/h2/h3 headings."""
@@ -360,15 +369,16 @@ class DocumentPdfService:
 
         return y
 
-    @staticmethod
-    def _render_paragraph(c, y, block, ps, theme):
+    @classmethod
+    def _render_paragraph(cls, c, y, block, ps, theme):
         """Render a paragraph."""
         text = block.get('text', '')
         if not text:
             return y
-        y = _draw_paragraphs(c, y, [text], max_width=CONTENT_W, ps=ps,
-                              color=theme.body_color, link_color=theme.link_color)
-        return y
+        return _draw_paragraphs(
+            c, y, [text], max_width=CONTENT_W, ps=ps, color=theme.body_color,
+            link_color=theme.link_color, paragraph_gap=cls._BODY_PARAGRAPH_GAP, wrap_inline=True,
+        )
 
     @staticmethod
     def _render_table(c, y, block, ps, theme):
@@ -528,9 +538,7 @@ class DocumentPdfService:
                     })
                 y = cls._render_heading(c, y, block, ps, theme)
             elif block_type == 'rich_html':
-                from content.services.editorial_pdf import draw_editorial_html
-                y = draw_editorial_html(c, y, block.get('html', ''), ps=ps,
-                                        color=theme.body_color, table_theme=theme)
+                y = cls._render_editorial_body(c, y, block, ps, theme)
             elif block_type == 'paragraph':
                 y = cls._render_paragraph(c, y, block, ps, theme)
             elif block_type == 'table':
