@@ -1930,52 +1930,60 @@ def _priority_pill_width(priority, lang='es'):
 # New drawing functions
 # ─────────────────────────────────────────────────────────────
 
-def _table_col_widths(headers, rows, max_width, pad_h, font_size=8):
-    """Distribute *max_width* across columns proportionally to content.
+_TABLE_HEADER_FONT_SIZE = 9
+_TABLE_DATA_FONT_SIZE = 8
 
-    Returns absolute widths (summing to ~max_width). Each column is sized
-    to its widest cell, then a per-column floor is enforced by shaving the
-    excess off wider columns. Callers that feed a fraction-based drawer
-    should normalise ``w / sum(w)``.
-    """
+
+def _widest_fitting_table_word(cells, font, font_size, limit):
+    words = {word for cell in cells for word in cell.split()}
+    widths = (_measure_inline_width(word, font, font_size) for word in words)
+    return max((width for width in widths if width <= limit), default=0.0)
+
+
+def _table_col_widths(headers, rows, max_width, pad_h, font_size=_TABLE_DATA_FONT_SIZE):
+    """Allocate proportional table widths while reserving room for whole words."""
     num_cols = len(headers)
     if num_cols == 0:
         return []
+
     min_w = max(30.0, (max_width / num_cols) * 0.35)
-    fn = _font('regular')
-    desired = []
-    for ci in range(num_cols):
-        cells = [str(headers[ci])] + [
-            str(r[ci]) for r in (rows or []) if ci < len(r)]
+    padding = 2 * pad_h
+    word_limit = max_width - (num_cols - 1) * min_w - padding
+    regular, bold = _font('regular'), _font('bold')
+    desired, floors = [], []
+    for column, header in enumerate(headers):
+        heading = _sanitize_pdf_text(str(header))
+        body = [_sanitize_pdf_text(str(row[column])) for row in (rows or []) if column < len(row)]
         widest = max(
-            (_string_width_mixed(_clean_inline_bold(_sanitize_pdf_text(cell)),
-                                 fn, font_size) for cell in cells),
-            default=0.0)
-        desired.append(widest + 2 * pad_h + 4)
+            _string_width_mixed(_clean_inline_bold(cell), regular, font_size)
+            for cell in [heading, *body]
+        )
+        desired.append(widest + padding + 4)
+        longest_word = max(
+            _widest_fitting_table_word([heading], bold, _TABLE_HEADER_FONT_SIZE, word_limit),
+            _widest_fitting_table_word(body, regular, font_size, word_limit),
+        )
+        floors.append(max(min_w, longest_word + padding))
+
+    # When the words cannot all fit, preserve the proportional wrapping layout.
+    if sum(floors) > max_width:
+        floors = [min_w] * num_cols
+
     total = sum(desired)
-    if total <= 0:
-        return [max_width / num_cols] * num_cols
-    widths = [d * max_width / total for d in desired]
-    # enforce the floor, shaving the excess off wider columns
-    deficit = sum(min_w - w for w in widths if w < min_w)
-    if deficit > 0:
-        pool_idx = [i for i, w in enumerate(widths) if w > min_w]
-        pool = sum(widths[i] - min_w for i in pool_idx)
-        for i, w in enumerate(widths):
-            if w < min_w:
-                widths[i] = min_w
-        if pool >= deficit:
-            # Feasible: shave the deficit only from wide columns; the floor
-            # is preserved and the set still sums to max_width.
-            for i in pool_idx:
-                widths[i] -= deficit * (widths[i] - min_w) / pool
-        else:
-            # Infeasible (too many columns for the floor): renormalize so the
-            # widths still sum to max_width, degrading proportionally below
-            # the floor — unavoidable when min_w * num_cols > max_width.
-            scale = max_width / sum(widths)
-            widths = [w * scale for w in widths]
-    return widths
+    widths = [width * max_width / total for width in desired]
+    bounded = [max(width, floor) for width, floor in zip(widths, floors)]
+    deficit = sum(bounded) - max_width
+    if deficit <= 0:
+        return bounded
+
+    spare = [max(width - floor, 0) for width, floor in zip(widths, floors)]
+    pool = sum(spare)
+    if pool >= deficit:
+        return [width - deficit * room / pool for width, room in zip(bounded, spare)]
+
+    # More columns than the generic minimum can accommodate.
+    scale = max_width / sum(bounded)
+    return [width * scale for width in bounded]
 
 
 def _draw_table(c, y, headers, rows, ps=None, max_width=None,
@@ -2017,8 +2025,8 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
 
     cell_pad_h = 6
     cell_pad_v = 4
-    header_font_size = 9
-    data_font_size = 8
+    header_font_size = _TABLE_HEADER_FONT_SIZE
+    data_font_size = _TABLE_DATA_FONT_SIZE
     leading = 12
     fn_bold = _font('bold')
     fn = _font('regular')
