@@ -200,18 +200,19 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
         assert 'Presupuesto ficticio Tiza.' in targets[1]
 
 
-@pytest.mark.parametrize(('labels', 'summary', 'has_hosting'), [
-    (('40 % al iniciar', '30% al revisar', '30% al entregar'), '40/30/30', True),
-    (('50% al iniciar', '50% al entregar'), '50/50', False),
-    (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True),
-    (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True),
-    (('40% o 50% según alcance', '50% al entregar'), 'Por definir', True),
+@pytest.mark.parametrize(('labels', 'summary', 'has_hosting', 'conditional_first'), [
+    (('40 % al iniciar', '30% al revisar', '30% al entregar'), '40/30/30', True, False),
+    (('50% al aprobar el acta', '50% al entregar'), '50/50', False, False),
+    (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True, False),
+    (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True, False),
+    (('40% o 50% según alcance', '50% al entregar'), 'Por definir', True, False),
     (('Hasta el 50% al acta inicial, pendiente de confirmar', '50% al terminar el cuaderno didáctico'),
-     'Por definir', True),
-    ((), 'Por definir', True),
-], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'ausente'))
+     'Por definir', True, True),
+    (('50 % a convenir', '50 % a la aprobación del hito'), 'Por definir', True, True),
+    ((), 'Por definir', True, False),
+], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'a-convenir', 'ausente'))
 def test_downloads_show_only_configured_payment_percentages(
-    admin_client, pdf_proposal, labels, summary, has_hosting, tmp_path,
+    admin_client, pdf_proposal, labels, summary, has_hosting, conditional_first, tmp_path,
 ):
     """Commercial downloads use exactly the installment order saved in Investment."""
     pdf_proposal.total_investment = Decimal('24000000')
@@ -235,8 +236,7 @@ def test_downloads_show_only_configured_payment_percentages(
         'publica': APIClient().get(reverse('download-proposal-pdf', args=[pdf_proposal.uuid])),
         'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
     }
-    has_cap = bool(labels and labels[0].startswith('Hasta'))
-    if has_cap:
+    if conditional_first:
         downloads['general'] = admin_client.get(reverse('download-admin-proposal-pdf', args=[pdf_proposal.pk]))
     for surface, response in downloads.items():
         assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
@@ -252,7 +252,7 @@ def test_downloads_show_only_configured_payment_percentages(
         assert 'Hosting y mantenimiento' not in lines
         if summary == '12,5/87,5':
             assert '$3.000.000 + IVA' in lines
-        if has_cap:
+        if conditional_first:
             assert text.count('$12.000.000 + IVA') == 1
             assert 'Acuerdo de laboratorio' in lines
     investment.refresh_from_db()
@@ -263,6 +263,7 @@ def test_downloads_show_only_configured_payment_percentages(
     'Saldo en % por definir', '-40% al iniciar', '120% al iniciar', 'Hasta el 50% al inicio',
     '40 a 50% al iniciar', '50% máximo', '50% pendiente de confirmar', 'Up to 50% at kickoff',
     'Hasta el **50%** al inicio', 'Hasta el <strong>50%</strong> al inicio',
+    '50 % por negociar', 'To be negotiated: 50%',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""

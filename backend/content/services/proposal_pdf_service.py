@@ -37,7 +37,6 @@ from content.services.proposal_pdf_sections import (
 )
 from content.services.proposal_totals_service import PAYMENT_PERCENT
 from content.services.pdf_utils import (  # noqa: F401 — re-exported
-    _clean_inline_bold,
     _register_fonts,
     _font,
     # Brand colours
@@ -790,19 +789,21 @@ _PAYMENT_LIMIT_BEFORE = re.compile(
     r'up to|from|between|at most|at least|about|approximately)'
     r'(?:\s+(?:el|un|the))?\s*$'
     r'|[<>≤≥~]\s*$'
+    r'|\b(?:a|por)\s+(?:convenir|acordar|negociar)\s*[:,-]?\s*$'
     r'|\d\s*(?:[-–—/]|\b(?:a|y|o|to|and|or)\b)\s*(?:\b(?:el|un|the)\s+)?$',
     re.IGNORECASE,
 )
 _PAYMENT_LIMIT_AFTER = re.compile(
     r'^\s*(?:\(?\b(?:m[aá]x(?:imo)?|m[ií]n(?:imo)?|aprox(?:imadamente)?|'
-    r'maximum|minimum|approx(?:imately)?)\b|'
+    r'maximum|minimum|approx(?:imately)?|negociable|negotiable)\b|'
+    r'(?:a|por)\s+(?:convenir|acordar|negociar)\b|to be negotiated\b|'
     r'(?:[-–—/]|\b(?:a|y|o|to|or|and)\b)\s*(?:\b(?:el|un|the)\s+)?\d)',
     re.IGNORECASE,
 )
 _PAYMENT_PENDING = re.compile(
-    r'\b(?:pendiente de (?:confirmar|definir|acordar)|por (?:confirmar|definir|acordar)|'
-    r'sujet[oa] a (?:confirmaci[oó]n|aprobaci[oó]n|acuerdo)|provisional(?:mente)?|'
-    r'pending (?:confirmation|approval)|to be (?:confirmed|determined|agreed)|'
+    r'\b(?:pendiente de (?:confirmar|definir|acordar|convenir|negociar)|por (?:confirmar|definir|acordar)|'
+    r'sujet[oa] a (?:confirmaci[oó]n|acuerdo)|provisional(?:mente)?|'
+    r'pending (?:confirmation|approval)|to be (?:confirmed|determined|agreed|negotiated)|'
     r'subject to (?:confirmation|approval)|tentative(?:ly)?)\b',
     re.IGNORECASE,
 )
@@ -956,8 +957,8 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
                                         _strip_emoji(_safe(opt, 'description')),
                                         display_num, tax_suffix=tax_suffix))
                     for opt in options]
-    left_need = 20 + sum(_payment_option_height(c, label, badge, left_w)
-                         for label, badge in payment_rows) if options else 0
+    heading_gap = 20 if payment_rows else 0
+    left_need = sum(_payment_option_height(c, label, badge, left_w) for label, badge in payment_rows)
     items_text = []
     if included:
         items_text = [
@@ -966,40 +967,41 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
             for it in included
         ]
     right_need = _sidebar_box_height(items_text, sidebar_w=right_w) if items_text else 0
-    total_need = max(left_need, right_need)
+    total_need = heading_gap + max(left_need, right_need)
     use_two_col = (y - MARGIN_B) > total_need + 30
 
     if use_two_col:
         # ── Two-column layout ──
-        columns_top = y
+        cards_top = y - heading_gap
 
         # LEFT COLUMN: Formas de Pago
-        left_y = columns_top
-        if options:
+        left_y = cards_top
+        if payment_rows:
             c.setFont(_font('bold'), 12)
             c.setFillColor(ESMERALD)
-            c.drawString(MARGIN_L, left_y, 'Formas de Pago')
-            left_y -= 20
+            c.drawString(MARGIN_L, y, 'Formas de Pago')
 
             for label, badge in payment_rows:
                 left_y = _draw_payment_option(c, left_y, label, badge, left_w)
 
         # RIGHT COLUMN: Incluye
-        right_bottom = columns_top
+        right_bottom = cards_top
         if items_text:
-            right_bottom = _draw_sidebar_box(c, columns_top, 'Incluye', items_text,
+            right_bottom = _draw_sidebar_box(c, cards_top, 'Incluye', items_text,
                                               sidebar_x=right_x, sidebar_w=right_w)
 
         y = min(left_y, right_bottom) - 12
     else:
         # ── Linear layout (paginated) ──
-        if options:
+        if payment_rows:
             if ps:
-                y = _check_y(c, y, ps, need=40)
+                first_label, first_badge = payment_rows[0]
+                first_height = _payment_option_height(c, first_label, first_badge, CONTENT_W)
+                y = _check_y(c, y, ps, need=heading_gap + first_height)
             c.setFont(_font('bold'), 12)
             c.setFillColor(ESMERALD)
             c.drawString(MARGIN_L, y, 'Formas de Pago')
-            y -= 20
+            y -= heading_gap
 
             for label, badge in payment_rows:
                 y = _draw_payment_option(c, y, label, badge, CONTENT_W, ps)
