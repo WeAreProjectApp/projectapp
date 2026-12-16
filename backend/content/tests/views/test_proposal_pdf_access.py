@@ -206,8 +206,10 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
     (('12,5 % al iniciar', '87.5% al entregar'), '12,5/87,5', True),
     (('40% al iniciar', 'Saldo al entregar'), 'Por definir', True),
     (('40% o 50% según alcance', '50% al entregar'), 'Por definir', True),
+    (('Hasta el 50% al acta inicial, pendiente de confirmar', '50% al terminar el cuaderno didáctico'),
+     'Por definir', True),
     ((), 'Por definir', True),
-], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'ausente'))
+], ids=('tres-hitos', 'dos-hitos', 'decimales', 'parcial', 'ambiguo', 'tope', 'ausente'))
 def test_downloads_show_only_configured_payment_percentages(
     admin_client, pdf_proposal, labels, summary, has_hosting, tmp_path,
 ):
@@ -233,6 +235,9 @@ def test_downloads_show_only_configured_payment_percentages(
         'publica': APIClient().get(reverse('download-proposal-pdf', args=[pdf_proposal.uuid])),
         'panel-comercial': admin_client.get(reverse('formalization-pdf', args=[pdf_proposal.pk, 'commercial'])),
     }
+    has_cap = bool(labels and labels[0].startswith('Hasta'))
+    if has_cap:
+        downloads['general'] = admin_client.get(reverse('download-admin-proposal-pdf', args=[pdf_proposal.pk]))
     for surface, response in downloads.items():
         assert (response.status_code, response['Content-Type']) == (200, 'application/pdf')
         (tmp_path / f'pago-{surface}.pdf').write_bytes(response.content)
@@ -240,17 +245,25 @@ def test_downloads_show_only_configured_payment_percentages(
         text = '\n'.join(page.extract_text() for page in PdfReader(io.BytesIO(response.content)).pages)
         lines = [line.strip() for line in text.splitlines()]
         assert lines[lines.index('Forma de pago') - 1] == summary
-        assert all(label in text for label in labels)
+        assert all(label in ' '.join(text.split()) for label in labels)
         assert {'Inversión Total · COP', '$24.000.000', 'Duración estimada', '17 semanas'} <= set(lines)
+        assert 'Inventario de laboratorio' in text
         assert ('Alojamiento del laboratorio' in lines) is has_hosting
         assert 'Hosting y mantenimiento' not in lines
         if summary == '12,5/87,5':
             assert '$3.000.000 + IVA' in lines
+        if has_cap:
+            assert text.count('$12.000.000 + IVA') == 1
+            assert 'Acuerdo de laboratorio' in lines
     investment.refresh_from_db()
     assert investment.content_json['paymentOptions'] == options
 
 
-@pytest.mark.parametrize('label', ('Saldo en % por definir', '-40% al iniciar', '120% al iniciar'))
+@pytest.mark.parametrize('label', (
+    'Saldo en % por definir', '-40% al iniciar', '120% al iniciar', 'Hasta el 50% al inicio',
+    '40 a 50% al iniciar', '50% máximo', '50% pendiente de confirmar', 'Up to 50% at kickoff',
+    'Hasta el **50%** al inicio', 'Hasta el <strong>50%</strong> al inicio',
+))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""
     from content.services.proposal_pdf_service import _payment_pill_desc

@@ -1999,10 +1999,11 @@ def _table_col_widths(headers, rows, max_width, pad_h, font_size=_TABLE_DATA_FON
         return []
 
     min_w = max(30.0, (max_width / num_cols) * 0.35)
-    padding = 2 * pad_h
+    # Leave room for floating-point normalization of the allocated columns.
+    padding = 2 * pad_h + 0.01
     word_limit = max_width - (num_cols - 1) * min_w - padding
     regular, bold = _font('regular'), _font('bold')
-    desired, floors = [], []
+    desired, header_floors, floors = [], [], []
     for column, header in enumerate(headers):
         heading = _sanitize_pdf_text(str(header))
         body = [_sanitize_pdf_text(str(row[column])) for row in (rows or []) if column < len(row)]
@@ -2011,15 +2012,15 @@ def _table_col_widths(headers, rows, max_width, pad_h, font_size=_TABLE_DATA_FON
             for cell in [heading, *body]
         )
         desired.append(widest + padding + 4)
-        longest_word = max(
-            _widest_fitting_table_word([heading], bold, _TABLE_HEADER_FONT_SIZE, word_limit),
-            _widest_fitting_table_word(body, regular, font_size, word_limit),
-        )
-        floors.append(max(min_w, longest_word + padding))
+        header_word = _widest_fitting_table_word([heading], bold, _TABLE_HEADER_FONT_SIZE, word_limit)
+        body_word = _widest_fitting_table_word(body, regular, font_size, word_limit)
+        header_floor = max(min_w, header_word + padding)
+        header_floors.append(header_floor)
+        floors.append(max(header_floor, body_word + padding))
 
-    # When the words cannot all fit, preserve the proportional wrapping layout.
+    # Reserve complete header words when wide body cells compete for space.
     if sum(floors) > max_width:
-        floors = [min_w] * num_cols
+        floors = header_floors if sum(header_floors) <= max_width else [min_w] * num_cols
 
     total = sum(desired)
     widths = [width * max_width / total for width in desired]

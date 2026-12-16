@@ -18,9 +18,11 @@ import os
 import re
 import tempfile
 from decimal import Decimal
+from html import unescape
 from pathlib import Path
 
 from django.conf import settings
+from django.utils.html import strip_tags
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
@@ -35,6 +37,7 @@ from content.services.proposal_pdf_sections import (
 )
 from content.services.proposal_totals_service import PAYMENT_PERCENT
 from content.services.pdf_utils import (  # noqa: F401 — re-exported
+    _clean_inline_bold,
     _register_fonts,
     _font,
     # Brand colours
@@ -781,11 +784,43 @@ def _tax_suffix(currency):
     return ' + Tax' if str(currency or '').upper() == 'USD' else ' + IVA'
 
 
+_PAYMENT_LIMIT_BEFORE = re.compile(
+    r'\b(?:hasta|desde|entre|al menos|como m[aá]ximo|como m[ií]nimo|'
+    r'm[aá]ximo(?: de)?|m[ií]nimo(?: de)?|aprox(?:imadamente)?\.?|'
+    r'up to|from|between|at most|at least|about|approximately)'
+    r'(?:\s+(?:el|un|the))?\s*$'
+    r'|[<>≤≥~]\s*$'
+    r'|\d\s*(?:[-–—/]|\b(?:a|y|o|to|and|or)\b)\s*(?:\b(?:el|un|the)\s+)?$',
+    re.IGNORECASE,
+)
+_PAYMENT_LIMIT_AFTER = re.compile(
+    r'^\s*(?:\(?\b(?:m[aá]x(?:imo)?|m[ií]n(?:imo)?|aprox(?:imadamente)?|'
+    r'maximum|minimum|approx(?:imately)?)\b|'
+    r'(?:[-–—/]|\b(?:a|y|o|to|or|and)\b)\s*(?:\b(?:el|un|the)\s+)?\d)',
+    re.IGNORECASE,
+)
+_PAYMENT_PENDING = re.compile(
+    r'\b(?:pendiente de (?:confirmar|definir|acordar)|por (?:confirmar|definir|acordar)|'
+    r'sujet[oa] a (?:confirmaci[oó]n|aprobaci[oó]n|acuerdo)|provisional(?:mente)?|'
+    r'pending (?:confirmation|approval)|to be (?:confirmed|determined|agreed)|'
+    r'subject to (?:confirmation|approval)|tentative(?:ly)?)\b',
+    re.IGNORECASE,
+)
+
+
 def _configured_payment_percent(label):
-    if not isinstance(label, str) or label.count('%') != 1:
+    """Read a fixed milestone percentage from the stored investment label."""
+    if not isinstance(label, str):
+        return None
+    label = _clean_inline_bold(strip_tags(unescape(label)))
+    if label.count('%') != 1:
         return None
     match = PAYMENT_PERCENT.search(label)
-    if not match or label[:match.start()].endswith(('-', '−')):
+    if not match:
+        return None
+    before, after = label[:match.start()], label[match.end():]
+    if (before.endswith(('-', '−')) or _PAYMENT_LIMIT_BEFORE.search(before)
+            or _PAYMENT_LIMIT_AFTER.search(after) or _PAYMENT_PENDING.search(label)):
         return None
     percent = Decimal(match[1].replace(',', '.'))
     return percent if percent <= 100 else None

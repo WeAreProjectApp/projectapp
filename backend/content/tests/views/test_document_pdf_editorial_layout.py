@@ -46,18 +46,22 @@ APPEARANCE_SOURCE = ''.join(
     f'**{text}**' if style == 'bold' else text for style, text in APPEARANCE_RUNS
 )
 HEADERS = ('FASE', 'SEMANAS', 'INICIO', 'ENTREGA Y DESPLIEGUE', 'FIN DE LA REVISIÓN (5 DÍAS HÁBILES)')
+TABLE_RICH_WORD = 'REVISIONDEBITACORASDEENSAYOCONTROLDEVERSIONESDELABORATORIOS'
 TABLE_ROW = (
-    'Ensayo', '2',
-    'Al recibir la autorización del equipo ficticio de laboratorio se registra la ficha '
-    'y se prepara una reunión de coordinación para confirmar la fecha inicial.',
-    'Registro docente', 'Lunes',
+    'PROBETA', '2',
+    'Control inicial con simulaciones de lectura, análisis, verificación de materiales y seguimiento de ensayos; '
+    'el equipo revisará las fichas ficticias del museo, los conjuntos de práctica y las minutas del laboratorio '
+    'durante el ciclo regional. El inicio se confirma con el registro completo y el marcador FINCELDAFICTICIA.',
+    'Ciclo demo', 'Validado',
 )
 
 
 def table_source(rich):
     if rich:
         header = ''.join(f'<th>{escape(label)}</th>' for label in HEADERS)
-        row = ''.join(f'<td><p style="text-align:left">{escape(value)}</p></td>' for value in TABLE_ROW)
+        cells = [escape(value) for value in TABLE_ROW]
+        cells[2] = f'<p><span style="color:#274e73">{TABLE_RICH_WORD}</span> {cells[2]}</p>'
+        row = ''.join(f'<td>{cell}</td>' for cell in cells)
         return f'<table><thead><tr>{header}</tr></thead><tbody><tr>{row}</tr></tbody></table>'
     rows = (HEADERS, ('---',) * len(HEADERS), TABLE_ROW)
     return '\n'.join('|' + '|'.join(row) + '|' for row in rows)
@@ -175,3 +179,5 @@ def test_download_keeps_whole_five_column_headers(download_editorial_layout, ric
 
     assert Counter(header_words) == Counter(' '.join(HEADERS).split())
     assert TABLE_ROW[2] in ' '.join(page.extract_text().split())
+    if rich:
+        assert TABLE_RICH_WORD in ''.join(page.extract_text().split())

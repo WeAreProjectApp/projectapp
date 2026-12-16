@@ -50,15 +50,18 @@ Profesional.
 
 El gestor documental usa la misma línea base en los bloques nativos y
 editoriales, también al calcular el índice. Las comparecencias envuelven
-los tramos en negrita por espacios y conservan su fuente. La regresión de
-cinco columnas protege el reparto de PA-393 en tablas nativas y editoriales.
+los tramos en negrita por espacios y conservan su fuente. Las tablas nativas
+y editoriales reservan ancho para las palabras de sus cabeceras cuando las
+celdas del cuerpo compiten por el espacio, con margen para el redondeo.
 
 ## PA-396 · CAPÍTULOS Y FORMA DE PAGO EN LAS DESCARGAS
 
 La Propuesta comercial del tab Documentos usa la exclusión de capítulos de
 la descarga pública. El Detalle técnico conserva sus capítulos propios.
 Las descargas comerciales muestran los porcentajes de Inversión en el orden
-guardado y mantienen el detalle de las condiciones de hosting.
+guardado y mantienen el detalle de las condiciones de hosting. Los topes,
+rangos y cuotas pendientes conservan el detalle guardado y la tarjeta indica
+«Por definir».
 
 ## PA-377 · IMPORTE DECIMAL EN IMPORTACIONES JSON
 
