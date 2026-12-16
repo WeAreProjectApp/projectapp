@@ -244,6 +244,15 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
         'Por definir', True, 1, ('$9.600.000', '$7.200.000'), id='porcentaje-estimado-en-hito',
     ),
     pytest.param(
+        ('40% al abrir el cuaderno', '30% a la entrega. El porcentaje definitivo queda por acordar',
+         '30% al cerrar el ensayo'),
+        'Por definir', True, 1, ('$9.600.000', '$7.200.000'), id='porcentaje-definitivo-pendiente',
+    ),
+    pytest.param(
+        ('40% al abrir el cuaderno', '30% a la entrega; se acordará el porcentaje', '30% al cerrar el ensayo'),
+        'Por definir', True, 1, ('$9.600.000', '$7.200.000'), id='porcentaje-a-acordar-despues-del-hito',
+    ),
+    pytest.param(
         ('50% al aprobar el acta', '50% en la fecha estimada de entrega del informe'),
         '50/50', False, None, ('$12.000.000', '$12.000.000'), id='fecha-estimada',
     ),
@@ -312,6 +321,10 @@ def test_downloads_show_only_configured_payment_percentages(
     '30% a la entrega cuando se acuerde el monto',
     '30% a la entrega con un monto máximo',
     '30% on delivery with the amount still to be agreed',
+    '30% al finalizar; se va a confirmar el importe final',
+    '30% a la entrega; falta definir la cuota definitiva',
+    '30% a la entrega. El importe definitivo de la fase inicial todavía queda por acordar',
+    '30% a la entrega; se acordarán los porcentajes',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""
@@ -323,6 +336,8 @@ def test_invalid_payment_percentage_leaves_the_saved_installment_description(lab
 @pytest.mark.parametrize('label', (
     '30% en la fecha estimada de entrega',
     '30% al entregar el informe, fecha aún por confirmar',
+    '30% al entregar el informe; se acordará la fecha definitiva',
+    '30% al entregar el informe; pendiente de confirmar la fecha',
     '30% a la entrega de las fases 1, 2 y 5 (fecha provisional)',
     '30% on the estimated delivery date',
     '30% al aprobar el presupuesto estimado del hito',

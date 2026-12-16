@@ -792,13 +792,18 @@ _FIXED_PAYMENT_LABEL = re.compile(
     re.IGNORECASE,
 )
 _PAYMENT_AMOUNT_TERM = (
-    r'(?:porcentaje|cuota|importe|monto|abono|cuant[ií]a|valor del pago|valor de la cuota|'
-    r'percentage|installment|payment(?: amount)?|amount)'
+    r'(?:porcentajes?|cuotas?|importes?|montos?|pagos?|abonos?|desembolsos?|cuant[ií]as?|valor del pago|valor de la cuota|'
+    r'percentages?|installments?|payment(?: amounts?)?|amounts?)'
 )
+_PAYMENT_TIMING_TERM = (
+    r'(?:fechas?|plazos?|d[ií]as?|momentos?|entregas?|cronogramas?|hitos?|'
+    r'dates?|deadlines?|times?|deliver(?:y|ies)|milestones?)'
+)
+_PAYMENT_DECISION_VERB = r'(?:confirmar|acordar|convenir|definir|estimar|negociar|determinar|fijar|ajustar|recalcular)'
 _PAYMENT_UNCERTAINTY = (
     r'(?:estimad[oa]s?|estimaci[oó]n|aprox(?:imad[oa]s?|imadamente)?|referencial|provisional|tentativ[oa]|'
-    r'pendiente|negociable|variable|m[aá]xim[oa]|m[ií]nim[oa]|tope|'
-    r'(?:a|por|sin)\s+(?:confirmar|acordar|convenir|definir|estimar|negociar|determinar|fijar)(?:se)?|'
+    rf'pendiente(?:\s+de\s+{_PAYMENT_DECISION_VERB})?|negociable|variable|m[aá]xim[oa]|m[ií]nim[oa]|tope|'
+    rf'(?:a|por|sin)\s+{_PAYMENT_DECISION_VERB}(?:se)?|'
     r'no\s+(?:confirmad[oa]|acordad[oa]|definid[oa]|fijad[oa])|'
     r'(?:puede\s+(?:variar|cambiar|ajustarse)|ajustar[aá]|recalcular[aá]|variar[aá])|'
     r'sujet[oa]\s+a\s+(?:(?:la|un|una)\s+)?(?:ajustes?|cambios?|confirmaci[oó]n|negociaci[oó]n|revisi[oó]n)|'
@@ -806,19 +811,40 @@ _PAYMENT_UNCERTAINTY = (
     r'(?:to be|not yet)\s+(?:confirmed|agreed|determined|negotiated|fixed)|'
     r'subject to\s+(?:adjustment|change|confirmation|negotiation|review))'
 )
+_DEFERRED_PAYMENT_DECISION = (
+    rf'(?:se\s+(?:{_PAYMENT_DECISION_VERB}[aá]n?|van?\s+a\s+{_PAYMENT_DECISION_VERB}|'
+    r'acuerde|confirme|convenga|defina|negocie|determine|fije)|'
+    rf'(?:falta|resta)\s+{_PAYMENT_DECISION_VERB}|'
+    r'will be\s+(?:confirmed|agreed|determined|negotiated|fixed))'
+)
 _PAYMENT_NOTE_MODIFIERS = (
     r'(?:(?:a[uú]n|todav[ií]a|es|est[aá]|que|se|encuentra|sigue|queda|ser[aá]|'
-    r'de momento|por ahora|still|is|remains?|currently)\s+)*'
+    r'de momento|por ahora|m[aá]s adelante|still|is|remains?|currently)\s+)*'
 )
-# Qualifiers on dates or deliverables do not change a fixed percentage. A qualifier
-# attached to the amount, or a separate unqualified note, can make the quota uncertain.
-_UNFIXED_PAYMENT_NOTE = re.compile(
-    rf'\b{_PAYMENT_AMOUNT_TERM}\s+{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b'
-    rf'|\b(?:{_PAYMENT_UNCERTAINTY}|se\s+(?:acuerde|defina|confirme|negocie|determine))\s+'
-    rf'(?:(?:el|la|un|una|the)\s+)?{_PAYMENT_AMOUNT_TERM}\b'
-    rf'|[,;:.(–—-]\s*{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b',
+_PAYMENT_NOTE_ARTICLE = r'(?:(?:el|la|los|las|un|una|the|a|an)\s+)?'
+_PAYMENT_NOTE_SEPARATOR = re.compile(r'[,;:.(\[–—-]')
+_AMOUNT_UNCERTAINTY = rf'(?:{_PAYMENT_UNCERTAINTY}|{_DEFERRED_PAYMENT_DECISION})'
+_PAYMENT_AMOUNT_NOTE = re.compile(
+    # Stay within the amount's clause and stop at an explicit timing subject.
+    rf'\b{_PAYMENT_AMOUNT_TERM}\s+(?:(?!{_PAYMENT_TIMING_TERM}\b)[^\W\d_]+\s+)*{_AMOUNT_UNCERTAINTY}\b'
+    rf'|\b{_AMOUNT_UNCERTAINTY}\s+{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_AMOUNT_TERM}\b',
     re.IGNORECASE,
 )
+_PAYMENT_NOTE_START = re.compile(rf'\s*{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b', re.IGNORECASE)
+_PAYMENT_TIMING_NOTE = re.compile(
+    rf'\b{_PAYMENT_UNCERTAINTY}\s+{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_TIMING_TERM}\b',
+    re.IGNORECASE,
+)
+
+
+def _milestone_changes_payment_amount(milestone):
+    """Distinguish qualifications of the amount from qualifications of the payment date."""
+    if _PAYMENT_AMOUNT_NOTE.search(milestone):
+        return True
+    return any(
+        _PAYMENT_NOTE_START.match(note) and not _PAYMENT_TIMING_NOTE.search(note)
+        for note in _PAYMENT_NOTE_SEPARATOR.split(milestone)[1:]
+    )
 
 
 def _configured_payment_percent(label):
@@ -827,7 +853,7 @@ def _configured_payment_percent(label):
         return None
     label = _clean_inline_bold(strip_tags(unescape(label)))
     match = _FIXED_PAYMENT_LABEL.fullmatch(label)
-    if match is None or _UNFIXED_PAYMENT_NOTE.search(match['milestone'] or ''):
+    if match is None or _milestone_changes_payment_amount(match['milestone'] or ''):
         return None
     percent = Decimal(match[1].replace(',', '.'))
     return percent if percent <= 100 else None
