@@ -799,6 +799,16 @@ _PAYMENT_TIMING_TERM = (
     r'(?:fechas?|plazos?|d[ií]as?|momentos?|entregas?|cronogramas?|hitos?|'
     r'dates?|deadlines?|times?|deliver(?:y|ies)|milestones?)'
 )
+_PAYMENT_MONTH = (
+    r'(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|'
+    r'january|february|march|april|may|june|july|august|september|october|november|december)'
+)
+_PAYMENT_CALENDAR_REFERENCE = (
+    rf'(?:(?:\d{{1,2}}\s+de\s+)?{_PAYMENT_MONTH}|'
+    r'\d{1,2}/\d{1,2}(?:/\d{2,4})?|\d{4}-\d{2}-\d{2}|'
+    r'\d+(?:\s*(?:[-–]|a|to)\s*\d+)?\s*(?:d[ií]as?|semanas?|mes(?:es)?|a[ñn]os?|'
+    r'days?|weeks?|months?|years?))'
+)
 _PAYMENT_DECISION_VERB = r'(?:confirmar|acordar|convenir|definir|estimar|negociar|determinar|fijar|ajustar|recalcular)'
 _PAYMENT_UNCERTAINTY = (
     r'(?:estimad[oa]s?|estimaci[oó]n|aprox(?:imad[oa]s?|imadamente)?|referencial|provisional|tentativ[oa]|'
@@ -807,7 +817,7 @@ _PAYMENT_UNCERTAINTY = (
     r'no\s+(?:confirmad[oa]|acordad[oa]|definid[oa]|fijad[oa])|'
     r'(?:puede\s+(?:variar|cambiar|ajustarse)|ajustar[aá]|recalcular[aá]|variar[aá])|'
     r'sujet[oa]\s+a\s+(?:(?:la|un|una)\s+)?(?:ajustes?|cambios?|confirmaci[oó]n|negociaci[oó]n|revisi[oó]n)|'
-    r'estimated|approximate|tentative|pending|capped|maximum|minimum|'
+    r'estimated|approx(?:imate(?:ly)?)?|tentative|pending|capped|maximum|minimum|'
     r'(?:to be|not yet)\s+(?:confirmed|agreed|determined|negotiated|fixed)|'
     r'subject to\s+(?:adjustment|change|confirmation|negotiation|review))'
 )
@@ -822,7 +832,7 @@ _PAYMENT_NOTE_MODIFIERS = (
     r'de momento|por ahora|m[aá]s adelante|still|is|remains?|currently)\s+)*'
 )
 _PAYMENT_NOTE_ARTICLE = r'(?:(?:el|la|los|las|un|una|the|a|an)\s+)?'
-_PAYMENT_NOTE_SEPARATOR = re.compile(r'[,;:.(\[–—-]')
+_PAYMENT_NOTE_SEPARATOR = re.compile(r'[,;:(\[]|(?<!\d)[–—-]|(?<!\baprox)(?<!\bapprox)\.', re.IGNORECASE)
 _AMOUNT_UNCERTAINTY = rf'(?:{_PAYMENT_UNCERTAINTY}|{_DEFERRED_PAYMENT_DECISION})'
 _PAYMENT_AMOUNT_NOTE = re.compile(
     # Stay within the amount's clause and stop at an explicit timing subject.
@@ -832,7 +842,8 @@ _PAYMENT_AMOUNT_NOTE = re.compile(
 )
 _PAYMENT_NOTE_START = re.compile(rf'\s*{_PAYMENT_NOTE_MODIFIERS}{_PAYMENT_UNCERTAINTY}\b', re.IGNORECASE)
 _PAYMENT_TIMING_NOTE = re.compile(
-    rf'\b{_PAYMENT_UNCERTAINTY}\s+{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_TIMING_TERM}\b',
+    rf'\b{_PAYMENT_UNCERTAINTY}\.?\s+(?:{_PAYMENT_NOTE_ARTICLE}{_PAYMENT_TIMING_TERM}'
+    rf'|(?:(?:en|para|el|in|on|by|within)\s+)?{_PAYMENT_CALENDAR_REFERENCE})\b',
     re.IGNORECASE,
 )
 

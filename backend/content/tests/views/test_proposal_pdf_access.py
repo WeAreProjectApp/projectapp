@@ -256,6 +256,11 @@ def test_commercial_downloads_apply_chapter_selection(admin_client, pdf_proposal
         ('50% al aprobar el acta', '50% en la fecha estimada de entrega del informe'),
         '50/50', False, None, ('$12.000.000', '$12.000.000'), id='fecha-estimada',
     ),
+    pytest.param(
+        ('40% al firmar el acta ficticia', '30% al entregar (aproximadamente en diciembre)',
+         '30% al certificar el recorrido de ensayo'),
+        '40/30/30', True, None, ('$9.600.000', '$7.200.000', '$7.200.000'), id='mes-aproximado',
+    ),
 ))
 def test_downloads_show_only_configured_payment_percentages(
     admin_client, pdf_proposal, labels, summary, has_hosting, uncertain_installment, calculated_amounts, tmp_path,
@@ -325,6 +330,7 @@ def test_downloads_show_only_configured_payment_percentages(
     '30% a la entrega; falta definir la cuota definitiva',
     '30% a la entrega. El importe definitivo de la fase inicial todavía queda por acordar',
     '30% a la entrega; se acordarán los porcentajes',
+    '30% al entregar (aproximadamente $2.000.000)',
 ))
 def test_invalid_payment_percentage_leaves_the_saved_installment_description(label):
     """An ambiguous or out-of-range percentage cannot generate a payment amount."""
@@ -339,6 +345,9 @@ def test_invalid_payment_percentage_leaves_the_saved_installment_description(lab
     '30% al entregar el informe; se acordará la fecha definitiva',
     '30% al entregar el informe; pendiente de confirmar la fecha',
     '30% a la entrega de las fases 1, 2 y 5 (fecha provisional)',
+    '30% al entregar (aprox. el 15 de diciembre)',
+    '30% al entregar (aproximadamente en 4–6 semanas)',
+    '30% on handover (approximately in December)',
     '30% on the estimated delivery date',
     '30% al aprobar el presupuesto estimado del hito',
 ))
