@@ -1530,30 +1530,54 @@ def _wrap_sidebar_items(items, sw):
     ]
 
 
+_SIDEBAR_LEADING = 13
+_SIDEBAR_PADDING = 36  # Header (22) and bottom padding (14).
+
+
 def _sidebar_box_height(items, sidebar_w=None):
     """Pre-calculate the height a sidebar box would occupy (without drawing)."""
     sw = sidebar_w or SIDEBAR_W
-    line_h = 13
-    header_h = 22
     items_h = sum(
-        max(1, len(lines)) * line_h + 2
+        max(1, len(lines)) * _SIDEBAR_LEADING + 2
         for lines in _wrap_sidebar_items(items, sw)
     )
-    return header_h + items_h + 14
+    return _SIDEBAR_PADDING + items_h
 
 
 def _draw_sidebar_box(c, y_start, title, items, sidebar_x=None,
-                       sidebar_w=None):
+                       sidebar_w=None, ps=None):
     """Draw a branded sidebar box with a title and bullet items."""
     sx = sidebar_x or SIDEBAR_X
     sw = sidebar_w or SIDEBAR_W
-    line_h = 13
-    header_h = 22
     wrapped = _wrap_sidebar_items(items, sw)
-    items_h = sum(max(1, len(lines)) * line_h + 2 for lines in wrapped)
-    box_h = header_h + items_h + 14
-    box_y = y_start - box_h
+    # Keep each entry intact unless it exceeds an entire page.
+    capacity = PAGE_H - MARGIN_T - MARGIN_B - _SIDEBAR_PADDING
+    page_items = []
+    used = 0
+    for lines in wrapped:
+        continuation = False
+        while lines:
+            need = len(lines) * _SIDEBAR_LEADING + 2
+            if ps:
+                room = y_start - MARGIN_B - _SIDEBAR_PADDING - used
+                if room < min(need, capacity):
+                    if page_items:
+                        _paint_sidebar(c, y_start, title, sx, sw, _SIDEBAR_PADDING + used, page_items)
+                    y_start = _new_page(c, ps)
+                    page_items, used = [], 0
+                    room = capacity
+                take = int((room - 2) // _SIDEBAR_LEADING)
+            else:
+                take = len(lines)
+            chunk, lines = lines[:take], lines[take:]
+            page_items.append((chunk, continuation))
+            used += len(chunk) * _SIDEBAR_LEADING + 2
+            continuation = True
+    return _paint_sidebar(c, y_start, title, sx, sw, _SIDEBAR_PADDING + used, page_items)
 
+
+def _paint_sidebar(c, y_start, title, sx, sw, box_h, items):
+    box_y = y_start - box_h
     c.setFillColor(ESMERALD_LIGHT)
     c.roundRect(sx, box_y, sw, box_h, 6, fill=1, stroke=0)
 
@@ -1565,11 +1589,11 @@ def _draw_sidebar_box(c, y_start, title, items, sidebar_x=None,
 
     c.setFont(_font('regular'), 9)
     c.setFillColor(ESMERALD_80)
-    for lines in wrapped:
+    for lines, continuation in items:
         for j, line in enumerate(lines):
-            prefix = '\u2022  ' if j == 0 else '    '
+            prefix = '\u2022  ' if j == 0 and not continuation else '    '
             _draw_mixed_string(c, sx + 10, inner_y, f'{prefix}{line}', _font('regular'), 9)
-            inner_y -= line_h
+            inner_y -= _SIDEBAR_LEADING
         inner_y -= 2
 
     return box_y
@@ -2093,20 +2117,17 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
             return x_offsets[ci] + widths[ci] - cell_pad_h - lw
         return x_offsets[ci] + (widths[ci] - lw) / 2.0
 
-    def _draw_header_row(c, y):
-        """Draw the header row and return new y."""
-        wrapped_h = []
-        max_lines = 1
-        for ci, h in enumerate(headers):
-            clean = _sanitize_pdf_text(str(h))
-            lines = _wrap_by_width(clean, fn_bold, header_font_size,
-                                   max(widths[ci] - 2 * cell_pad_h, 20))
-            wrapped_h.append(lines or [''])
-            max_lines = max(max_lines, len(lines) or 1)
-        row_h = max_lines * leading + 2 * cell_pad_v
+    wrapped_h = [
+        _wrap_by_width(_sanitize_pdf_text(str(header)), fn_bold, header_font_size,
+                       max(width - 2 * cell_pad_h, 20)) or ['']
+        for header, width in zip(headers, widths)
+    ]
+    header_h = max(map(len, wrapped_h)) * leading + 2 * cell_pad_v
 
+    def _draw_header_row(c, y):
+        """Paint exactly the header measured before placing the first row."""
         c.setFillColor(t.table_header_bg)
-        c.rect(x_start, y - row_h, max_width, row_h, fill=1, stroke=0)
+        c.rect(x_start, y - header_h, max_width, header_h, fill=1, stroke=0)
 
         for ci, lines in enumerate(wrapped_h):
             ty = y - cell_pad_v - header_font_size + 2
@@ -2118,7 +2139,7 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
                     ty, line, fn_bold, header_font_size)
                 ty -= leading
 
-        return y - row_h
+        return y - header_h
 
     def _draw_row_slice(c, y, wrapped, start, take, bg, v_center):
         """Draw *take* lines of every cell starting at *start*. Returns y."""
@@ -2157,12 +2178,12 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
 
         return y - chunk_h
 
-    # Draw initial header
-    if ps:
-        y = _check_y(c, y, ps, need=40)
-    y = _draw_header_row(c, y)
-
-    page_capacity = PAGE_H - MARGIN_T - MARGIN_B - 60
+    reserve = 20
+    page_capacity = PAGE_H - MARGIN_T - MARGIN_B - header_h - reserve
+    if not rows:
+        if ps:
+            y = _check_y(c, y, ps, need=header_h + reserve)
+        y = _draw_header_row(c, y)
 
     for ri, row in enumerate(rows or []):
         # Wrap each cell once and reuse for height + render.
@@ -2181,9 +2202,17 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
         row_h = max_lines * leading + 2 * cell_pad_v
         bg = t.table_stripe_bg if ri % 2 == 0 else t.table_row_bg
 
+        if ri == 0:
+            # The initial header must fit with the first *printable* part
+            # of the row. A taller-than-page row can start with one line.
+            first_h = row_h if row_h <= page_capacity else leading + 2 * cell_pad_v
+            if ps:
+                y = _check_y(c, y, ps, need=header_h + first_h + reserve)
+            y = _draw_header_row(c, y)
+
         if row_h <= page_capacity or not ps:
             # Normal row: fits on one page (header repeats on break).
-            if ps and y - row_h < MARGIN_B + 20:
+            if ri and ps and y - row_h < MARGIN_B + reserve:
                 y = _new_page(c, ps)
                 y = _draw_header_row(c, y)
             y = _draw_row_slice(c, y, wrapped, 0, max_lines, bg,
@@ -2193,11 +2222,11 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
             # header, so it never overruns the bottom margin.
             offset = 0
             while offset < max_lines:
-                avail = y - (MARGIN_B + 20) - 2 * cell_pad_v
+                avail = y - (MARGIN_B + reserve) - 2 * cell_pad_v
                 if avail < leading:
                     y = _new_page(c, ps)
                     y = _draw_header_row(c, y)
-                    avail = y - (MARGIN_B + 20) - 2 * cell_pad_v
+                    avail = y - (MARGIN_B + reserve) - 2 * cell_pad_v
                 take = max(int(avail // leading), 1)
                 take = min(take, max_lines - offset)
                 y = _draw_row_slice(c, y, wrapped, offset, take, bg,
@@ -2207,7 +2236,7 @@ def _draw_table(c, y, headers, rows, ps=None, max_width=None,
     return y - (12 if preserve_breaks else 6)
 
 
-def _draw_blockquote(c, y, text, ps=None, theme=None):
+def _draw_blockquote(c, y, text, ps=None, theme=None, *, preserve_breaks=False):
     """Draw a blockquote with left accent bar. Returns new y."""
     if not text:
         return y
@@ -2219,17 +2248,28 @@ def _draw_blockquote(c, y, text, ps=None, theme=None):
     pad = 12
     accent_w = 3
     avail_w = CONTENT_W - 2 * pad - accent_w
-    lines = _wrap_by_width(clean, _font('regular'), font_size, avail_w)
-    if not lines:
-        lines = ['']
+    wrap = _wrap_paragraph_lines if preserve_breaks else _wrap_by_width
+    lines = wrap(clean, _font('regular'), font_size, avail_w) or ['']
+    capacity = int((PAGE_H - MARGIN_T - MARGIN_B - 2 * pad - 8) // line_leading)
+    if not preserve_breaks or not ps:
+        capacity = len(lines)
+    while lines:
+        chunk, lines = lines[:capacity], lines[capacity:]
+        if lines and lines[0] is None:
+            lines = lines[1:]
+        if chunk[-1] is None:
+            chunk.pop()
+        box_h = 2 * pad + len(chunk) * line_leading
+        if ps:
+            y = _check_y(c, y, ps, need=box_h + 8)
+        y = _paint_quote(c, y, chunk, box_h, pad, accent_w, font_size, line_leading, t)
+        if lines and ps:
+            y = _new_page(c, ps)
+    return y
 
-    box_h = 2 * pad + len(lines) * line_leading
 
-    if ps:
-        y = _check_y(c, y, ps, need=box_h + 8)
-
+def _paint_quote(c, y, lines, box_h, pad, accent_w, font_size, line_leading, t):
     box_y = y - box_h
-
     # Background
     c.setFillColor(t.quote_bg)
     c.roundRect(MARGIN_L, box_y, CONTENT_W, box_h, 6, fill=1, stroke=0)
@@ -2242,8 +2282,9 @@ def _draw_blockquote(c, y, text, ps=None, theme=None):
     fn = _font('regular')
     ty = y - pad - font_size + 2
     for line in lines:
-        _draw_line_with_links(c, MARGIN_L + accent_w + pad, ty, line,
-                              fn, font_size, t.quote_text)
+        if line is not None:
+            _draw_line_with_links(c, MARGIN_L + accent_w + pad, ty, line,
+                                  fn, font_size, t.quote_text)
         ty -= line_leading
 
     return box_y - 6

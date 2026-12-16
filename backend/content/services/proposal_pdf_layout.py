@@ -15,6 +15,7 @@ BADGE_GAP = 30
 CELL_GAP = 6
 PARAGRAPH_GAP = 8
 BLOCK_GAP = 12
+TABLE_START = 80
 
 _draw_paragraphs = partial(pdf._draw_paragraphs, preserve_breaks=True,
                            paragraph_gap=PARAGRAPH_GAP, block_gap=BLOCK_GAP)
@@ -176,6 +177,7 @@ class _CellBlock:
     height: float = 11
     badge: dict | None = None
     keep_next: float = 0
+    badge_offset: float = 0
 
 
 def _cell_text(text, width, *, font='regular', size=8):
@@ -197,11 +199,52 @@ def _title_blocks(c, title, width, priority='', lang='es'):
     blocks = _cell_text(pdf._clean_cell_text(title), width, font='bold', size=9)
     spec = _priority_spec(priority, lang)
     if spec:
-        badge_h = _badge_size(c, spec['text'], max_width=width)[2] + CELL_GAP
-        if blocks:
-            blocks[-1].keep_next = badge_h
-        blocks.append(_CellBlock(height=badge_h, badge=spec))
+        _attach_badge(c, blocks, spec, width)
     return blocks
+
+
+def _attach_badge(c, blocks, spec, width):
+    """Keep a count or priority with the last title line, using its actual font."""
+    _, badge_w, badge_h = _badge_size(c, spec['text'], max_width=width)
+    if blocks:
+        last = blocks[-1]
+        offset = pdf._measure_inline_width(last.text, pdf._font(last.font), last.size) + CELL_GAP
+        if offset + badge_w <= width:
+            last.badge = spec
+            last.badge_offset = offset
+            last.height = max(last.height, badge_h)
+            return
+        last.keep_next = CELL_GAP + badge_h
+    blocks.append(_CellBlock(height=CELL_GAP + badge_h, badge=spec))
+
+
+def _count_heading(c, title, label, *, font='bold', size=12):
+    """Measure the same lines for section pagination and rendering."""
+    text = pdf._sanitize_pdf_text(pdf._strip_emoji(title))
+    lines = pdf._wrap_by_width(text, pdf._font(font), size, pdf.CONTENT_W)
+    blocks = [_CellBlock(line, font, size, size + 6) for line in lines]
+    if label:
+        _attach_badge(c, blocks, {'text': label, 'bg': pdf.BONE}, pdf.CONTENT_W)
+    return blocks
+
+
+def _count_heading_need(blocks):
+    # Include the table's first-row reservation, also when an index precedes the heading.
+    return sum(block.height for block in blocks) + BLOCK_GAP + TABLE_START
+
+
+def _draw_count_heading(c, y, blocks, ps):
+    first = blocks[0]
+    top = y + pdfmetrics.getAscent(pdf._font(first.font), first.size)
+    for index, block in enumerate(blocks):
+        reserve = block.height + block.keep_next
+        if index == len(blocks) - 1 or block.keep_next:
+            reserve += BLOCK_GAP + TABLE_START
+        if ps and top - reserve < pdf.MARGIN_B:
+            top = pdf._new_page(c, ps)
+        _paint_cell(c, pdf.MARGIN_L, top, [block], pdf.CONTENT_W, color=pdf.ESMERALD)
+        top -= block.height
+    return top - BLOCK_GAP
 
 
 def _take_blocks(blocks, available):
@@ -214,16 +257,22 @@ def _take_blocks(blocks, available):
     return blocks[:take], blocks[take:], height
 
 
-def _paint_cell(c, x, top, blocks, width):
+def _paint_cell(c, x, top, blocks, width, color=pdf.ESMERALD_80):
     cursor = top
     for block in blocks:
-        if block.badge:
-            _paint_badge(c, x, cursor - CELL_GAP, block.badge, width)
-        elif block.text:
+        badge_top = cursor - CELL_GAP
+        if block.text:
             font = pdf._font(block.font)
-            ascent, _ = pdfmetrics.getAscentDescent(font, block.size)
-            pdf._draw_line_with_links(c, x, cursor - ascent, block.text,
-                                      font, block.size, pdf.ESMERALD_80)
+            ascent, descent = pdfmetrics.getAscentDescent(font, block.size)
+            baseline = cursor - ascent
+            if block.badge:
+                height = _badge_size(c, block.badge['text'], max_width=width)[2]
+                center = cursor - max(ascent - descent, height) / 2
+                baseline = center - (ascent + descent) / 2
+                badge_top = center + height / 2
+            pdf._draw_line_with_links(c, x, baseline, block.text, font, block.size, color)
+        if block.badge:
+            _paint_badge(c, x + block.badge_offset, badge_top, block.badge, width)
         cursor -= block.height
 
 
@@ -285,7 +334,7 @@ def _draw_requirements_table(c, y, rows, ps=None, linked_renderer=None):
         return top - 22
 
     if ps:
-        y = pdf._check_y(c, y, ps, need=80)
+        y = pdf._check_y(c, y, ps, need=TABLE_START)
     y = header(c, y)
     for index, row in enumerate(rows):
         title = _title_blocks(c, row.get('title', ''), name_w - CELL_GAP * 2,

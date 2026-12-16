@@ -31,14 +31,13 @@ from content.services.pdf_utils import (
     _font,
     _register_fonts,
     _safe,
-    _strip_emoji,
     format_date_es,
     merge_with_covers,
 )
 
 from content.services.proposal_pdf_layout import (
     _draw_paragraphs, _draw_subtitle, _draw_table,
-    _draw_heading_badge, _draw_requirements_table, _heading_badge_height,
+    _count_heading, _count_heading_need, _draw_count_heading, _draw_requirements_table,
 )
 
 logger = logging.getLogger(__name__)
@@ -296,20 +295,17 @@ def generate_technical_document_pdf(proposal, selected_modules=None, *,
             if _nonempty_str(ep.get('title')) or _nonempty_str(ep.get('description')) or reqs:
                 epic_blocks.append((ep, reqs))
         if epic_blocks:
-            first_epic, first_reqs = epic_blocks[0]
-            first_title = _safe(first_epic, 'title') or _safe(first_epic, 'epicKey') or 'Módulo'
-            first_badge = f'{len(first_reqs)} requerimientos' if first_reqs else ''
-            y = next_section('M\u00f3dulos del producto',
-                             _heading_badge_height(c, first_title, first_badge))
             for ei, (ep, reqs) in enumerate(epic_blocks):
-                if ei > 0:
+                head = _safe(ep, 'title') or _safe(ep, 'epicKey') or 'Módulo'
+                label = f'{len(reqs)} requerimiento{"s" if len(reqs) != 1 else ""}' if reqs else ''
+                heading = _count_heading(c, head, label)
+                need = _count_heading_need(heading)
+                if ei == 0:
+                    y = next_section('Módulos del producto', need)
+                else:
+                    y = _check_y(c, y, ps, need=need + 24)
                     y = _draw_separator(c, y, ps=ps)
-
-                head = _safe(ep, 'title') or _safe(ep, 'epicKey') or 'M\u00f3dulo'
-                count_label = (
-                    f'{len(reqs)} requerimiento'
-                    f'{"s" if len(reqs) != 1 else ""}' if reqs else '')
-                y = _draw_heading_badge(c, y, _strip_emoji(head), count_label, ps=ps)
+                y = _draw_count_heading(c, y, heading, ps)
 
                 desc = (_safe(ep, 'description') or '').strip()
                 if desc:
