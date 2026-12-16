@@ -145,6 +145,29 @@ describe('BaseFloatingListbox', () => {
     expect(panel.style.left).toBe('16px');
   });
 
+  // Falla si se ensancha el menú después de calcular su posición contra el borde.
+  it('keeps a widened listbox inside the right gutter', async () => {
+    const { panel } = await mountList({
+      anchorBox: box({ left: 704, top: 100, width: 80, height: 40 }),
+      props: { minWidth: 224 },
+    });
+
+    expect(panel.style.width).toBe('224px');
+    expect(panel.style.left).toBe('560px');
+  });
+
+  // Falla si el mínimo solicitado desplaza el menú fuera de una pantalla estrecha.
+  it('caps the requested minimum at the available viewport width', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 200 });
+    const { panel } = await mountList({
+      anchorBox: box({ left: 100, top: 100, width: 80, height: 40 }),
+      props: { minWidth: 224 },
+    });
+
+    expect(panel.style.width).toBe('168px');
+    expect(panel.style.left).toBe('16px');
+  });
+
   // Falla si una lista con espacio inferior aparece despegada de su campo de búsqueda.
   it('positions the listbox below its anchor', async () => {
     const { panel } = await mountList();

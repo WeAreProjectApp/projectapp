@@ -19,6 +19,7 @@ const props = defineProps({
   error: { type: Boolean, default: false },
   searchable: { type: Boolean, default: null },
   triggerClass: { type: [String, Array, Object], default: '' },
+  listboxMinWidth: { type: Number, default: 0 },
 });
 const emit = defineEmits(['update:modelValue']);
 const attrs = useAttrs();
@@ -112,6 +113,7 @@ watch(() => props.modelValue, () => close(false));
     >
     <BaseFloatingListbox
       :id="`${controlId}-options`" :open="open && !disabled" :anchor="trigger" :owner="owner"
+      :min-width="listboxMinWidth"
       :aria-label="attrs['aria-label'] || selected?.label || placeholder || t('global.choiceSelect.placeholder')"
       @close="close()"
     >
