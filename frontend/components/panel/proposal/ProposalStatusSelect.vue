@@ -6,6 +6,7 @@
       :disabled="updating"
       disabled-reason="Guardando el estado de la propuesta."
       size="sm"
+      :listbox-min-width="224"
       :trigger-class="statusClass(proposal.status)"
       aria-label="Cambiar estado de la propuesta"
       @update:model-value="onChange"

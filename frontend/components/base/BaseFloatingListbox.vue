@@ -18,6 +18,7 @@ const props = defineProps({
   id: { type: String, default: undefined },
   ariaLabel: { type: String, default: undefined },
   as: { type: String, default: 'div' },
+  minWidth: { type: Number, default: 0 },
   maxHeight: { type: Number, default: 320 },
   offset: { type: Number, default: 4 },
   viewportPadding: { type: Number, default: 16 },
@@ -68,7 +69,7 @@ function updatePosition() {
   const anchorRect = anchor.getBoundingClientRect();
   const padding = props.viewportPadding;
   const availableWidth = Math.max(0, bounds.width - (padding * 2));
-  const width = Math.min(anchorRect.width, availableWidth);
+  const width = Math.min(Math.max(anchorRect.width, props.minWidth), availableWidth);
   const left = Math.min(
     Math.max(anchorRect.left, bounds.left + padding),
     bounds.right - padding - width,

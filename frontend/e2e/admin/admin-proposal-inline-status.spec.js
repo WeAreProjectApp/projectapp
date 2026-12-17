@@ -22,6 +22,10 @@ function setupMock(page, { onStatusUpdate = null, emailDelivery = null } = {}) {
     if (apiPath === 'auth/check/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
     }
+    if (apiPath === 'proposals/1/detail/') {
+      const detail = { ...mockProposals[0], sections: [], requirement_groups: [], expires_at: '2099-06-30T00:00:00Z' };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(detail) };
+    }
     if (apiPath === 'proposals/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(mockProposals) };
     }
@@ -56,6 +60,27 @@ async function chooseStatus(page, control, label) {
   await page.getByRole('option', { name: label, exact: true }).click();
 }
 
+async function openDocuments(page) {
+  await setupMock(page);
+  await page.goto('/panel/proposals/1/edit?tab=documents', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Documentos para formalización' })).toBeVisible();
+  return page.getByRole('combobox', { name: 'Cambiar estado de la propuesta' });
+}
+
+async function expectReadableStatuses(listbox) {
+  await expect(listbox).toBeVisible();
+  const labels = ['Vista', 'Flujo normal', 'En negociación', 'Rechazada', 'Forzar estado'];
+  const wrapped = await Promise.all(labels.map(async label => {
+    const lines = await listbox.getByText(label, { exact: true }).evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    });
+    return lines === 1 ? null : { label, lines };
+  }));
+  expect(wrapped.filter(Boolean)).toEqual([]);
+}
+
 test.describe('Admin Proposal Inline Status Change', () => {
   test.describe.configure({ timeout: 60_000 });
 
@@ -79,6 +104,7 @@ test.describe('Admin Proposal Inline Status Change', () => {
 
     const confirmButton = page.getByTestId('confirm-modal-confirm');
     await expect(confirmButton).toBeVisible();
+    expect(updates).toHaveLength(0);
     const responsePromise = page.waitForResponse((resp) => resp.url().includes('update-status') && resp.status() === 200);
     await confirmButton.click();
     await responsePromise;
@@ -114,10 +140,11 @@ test.describe('Admin Proposal Inline Status Change', () => {
 
     await statusSelect.click();
     const listbox = page.getByRole('listbox', { name: 'Cambiar estado de la propuesta' });
+    await expectReadableStatuses(listbox);
     const labels = await listbox.getByRole('option').allTextContents();
-    for (const label of ['Vista', 'En negociación', 'Rechazada', 'Borrador', 'Enviada', 'Aceptada', 'Finalizada', 'Expirada']) {
-      expect(labels).toContain(label);
-    }
+    expect(labels).toEqual(expect.arrayContaining([
+      'Vista', 'En negociación', 'Rechazada', 'Borrador', 'Enviada', 'Aceptada', 'Finalizada', 'Expirada',
+    ]));
     await expect(listbox).toContainText('Flujo normal');
     await expect(listbox).toContainText('Forzar estado');
     await expect(listbox.getByRole('option', { name: 'En negociación', exact: true })).toHaveCount(1);
@@ -167,37 +194,61 @@ test.describe('Admin Proposal Inline Status Change', () => {
     await gotoProposals(page);
 
     await page.getByTestId('proposal-actions-1').click();
-    const modalRow = page.locator('div.fixed').filter({ hasText: 'Cambiar estado' });
-    await expect(modalRow.first()).toBeVisible();
-
+    const modal = page.getByRole('dialog').filter({ hasText: 'Cambiar estado' });
+    await expect(modal).toBeVisible();
+    await modal.getByRole('combobox', { name: 'Cambiar estado de la propuesta' }).click();
+    const listbox = page.getByRole('listbox', { name: 'Cambiar estado de la propuesta' });
+    await expectReadableStatuses(listbox);
     await Promise.all([
       page.waitForResponse((resp) => resp.url().includes('update-status')),
-      chooseStatus(page, modalRow.getByRole('combobox').first(), 'Rechazada'),
+      listbox.getByRole('option', { name: 'Rechazada' }).click(),
     ]);
     expect(updates).toEqual([{ id: 1, body: { status: 'rejected' } }]);
+  });
+
+  // Falla si las opciones vuelven a heredar el ancho reducido de la píldora.
+  test('documents shows readable status labels beside a compact trigger', {
+    tag: [...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const trigger = await openDocuments(page);
+    await expect(trigger).toHaveText('Vista');
+    const closed = await trigger.boundingBox();
+    await trigger.click();
+    const listbox = page.getByRole('listbox', { name: 'Cambiar estado de la propuesta' });
+    await expectReadableStatuses(listbox);
+    expect((await trigger.boundingBox()).width).toBeCloseTo(closed.width, 0);
+    expect((await listbox.boundingBox()).width).toBeGreaterThan(closed.width);
+  });
+
+  // Falla si el menú sale de la pantalla o pierde el foco al recorrerlo con teclado.
+  test('mobile documents keeps keyboard navigation inside the status menu', {
+    tag: [...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 480 });
+    const trigger = await openDocuments(page);
+    await trigger.press('ArrowDown');
+    const listbox = page.getByRole('listbox', { name: 'Cambiar estado de la propuesta' });
+    await expectReadableStatuses(listbox);
+    await expect(listbox).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('End');
+    const last = listbox.getByRole('option', { name: 'Expirada' });
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(trigger).toHaveAttribute('aria-activedescendant', await last.getAttribute('id'));
+    expect(await listbox.evaluate(menu => menu.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await expect(listbox).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText('Vista');
   });
 
   test('edit page header select PATCHes the status inline', {
     tag: [...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
     const updates = [];
-    await mockApi(page, async ({ apiPath, route }) => {
-      if (apiPath === 'auth/check/') {
-        return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
-      }
-      if (apiPath === 'proposals/1/detail/') {
-        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...mockProposals[0], sections: [], requirement_groups: [], expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) };
-      }
-      if (apiPath === 'proposals/1/update-status/') {
-        const body = JSON.parse(route.request().postData() || '{}');
-        updates.push(body);
-        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...mockProposals[0], status: body.status, available_transitions: [] }) };
-      }
-      return null;
-    });
+    await setupMock(page, { onStatusUpdate: (_id, body) => updates.push(body) });
     await page.goto('/panel/proposals/1/edit', { waitUntil: 'domcontentloaded' });
 
-    const headerSelect = page.getByRole('combobox').first();
+    const headerSelect = page.getByRole('combobox', { name: 'Cambiar estado de la propuesta' });
     await expect(headerSelect).toBeVisible({ timeout: 15000 });
     await Promise.all([
       page.waitForResponse((resp) => resp.url().includes('update-status')),

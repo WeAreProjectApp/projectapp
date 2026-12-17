@@ -120,7 +120,8 @@ from content.services.proposal_pdf_layout import (
     _draw_paragraphs, _estimate_text_height, _draw_subtitle, _draw_table,
     _draw_badge_group, _draw_heading_badge, _draw_requirements_table,
     _draw_linked_row, BADGE_GAP, _paint_badge, _draw_feature_row,
-    _draw_badge_panel, _payment_option_height, _draw_payment_option, _heading_badge_height,
+    _draw_badge_panel, _payment_option_height, _draw_payment_option,
+    _count_heading, _requirement_start, _draw_count_heading,
     _draw_contact_value,
 )
 
@@ -642,24 +643,23 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     if y is None:
         y = PAGE_H - MARGIN_T
 
-    # Sub-index numeral (e.g. "07.1")
+    items = _safe(grp, 'items', [])
+    label = f'{len(items)} elemento{"s" if len(items) != 1 else ""}' if items else ''
+    heading = _count_heading(c, _safe(grp, 'title'), label, font='light', size=20)
+    desc = _safe(grp, 'description')
+    rows = [dict(item, title=_safe(item, 'name')) for item in items]
+    prefix = 22 if sub_index else 0
+    start = _requirement_start(c, heading, rows, ps, prefix=prefix,
+                               gap=12 + (6 if desc else 0), description=desc)
     if ps:
-        count = len(_safe(grp, 'items', []))
-        label = f'{count} elemento{"s" if count != 1 else ""}' if count else ''
-        need = _heading_badge_height(c, _safe(grp, 'title'), label,
-                                     font_size=20, font_name=_font('light'))
-        y = _check_y(c, y, ps, need=need + (22 if sub_index else 0))
+        y = _check_y(c, y, ps, need=start.need + prefix)
     if sub_index:
         c.setFont(_font('light'), 11)
         c.setFillColor(GREEN_LIGHT)
         c.drawString(MARGIN_L, y, str(sub_index))
         y -= 22
 
-    items = _safe(grp, 'items', [])
-    title_text = _strip_emoji(_safe(grp, 'title'))
-    pill_label = f'{len(items)} elemento{"s" if len(items) != 1 else ""}' if items else ''
-    y = _draw_heading_badge(c, y, title_text, pill_label, ps=ps,
-                            font_size=20, font_name=_font('light'))
+    y = _draw_count_heading(c, y, heading, ps, start)
 
     # Thin accent line
     c.setStrokeColor(LEMON)
@@ -667,7 +667,6 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     c.line(MARGIN_L, y + 6, MARGIN_L + 40, y + 6)
     y -= 12
 
-    desc = _safe(grp, 'description')
     if desc:
         y = _draw_paragraphs(c, y, [desc], ps=ps)
         y -= 6
@@ -676,8 +675,7 @@ def _render_requirement_group_page(c, grp, ps=None, y=None,
     if not items:
         return y
 
-    rows = [dict(item, title=_safe(item, 'name')) for item in items]
-    return _draw_requirements_table(c, y, rows, ps, _render_linked_requirements)
+    return _draw_requirements_table(c, y, rows, ps, _render_linked_requirements, start=start)
 
 
 def _render_timeline(c, data, _proposal, ps=None, y=None):
@@ -915,6 +913,27 @@ def _payment_pill_desc(label, desc, display_num, tax_suffix=''):
     return f'{pill}{tax_suffix}'
 
 
+def _draw_renewal_note(c, y, renewal, ps):
+    """Pair only adjacent formula/example paragraphs, even without an introduction."""
+    paragraphs = [p.strip() for p in re.split(r'\r?\n\s*\r?\n', str(renewal)) if p.strip()]
+    index = 0
+    while index < len(paragraphs):
+        text = paragraphs[index]
+        index += 1
+        if text.casefold().startswith(('costo de renovación', 'renewal cost')):
+            if index < len(paragraphs) and paragraphs[index].casefold().startswith(
+                ('por ejemplo', 'ejemplo', 'for example', 'example')
+            ):
+                text += '\n\n' + paragraphs[index]
+                index += 1
+            y = _draw_blockquote(c, y, text, ps=ps, preserve_breaks=True)
+        elif index == 1:
+            y = _draw_callout_box(c, y, text, style='note', ps=ps, label='RENOVACIONES')
+        else:
+            y = _draw_paragraphs(c, y, [text], font_size=8, leading=11, ps=ps)
+    return y
+
+
 def _render_investment(c, data, _proposal, ps=None, y=None):
     """Render investment section with two-column layout.
 
@@ -1011,7 +1030,11 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
         ]
     right_need = _sidebar_box_height(items_text, sidebar_w=right_w) if items_text else 0
     total_need = heading_gap + max(left_need, right_need)
-    use_two_col = (y - MARGIN_B) > total_need + 30
+    # A short remainder is not a reason to switch to a stacked layout.
+    # The title belongs to the columns, while the summary may stay behind.
+    if ps and items_text and total_need <= PAGE_H - MARGIN_T - MARGIN_B:
+        y = _check_y(c, y, ps, need=total_need)
+    use_two_col = y - MARGIN_B >= total_need
 
     if use_two_col:
         # ── Two-column layout ──
@@ -1049,15 +1072,9 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
             for label, badge in payment_rows:
                 y = _draw_payment_option(c, y, label, badge, CONTENT_W, ps)
 
-        if included:
-            y -= 10
-            y = _draw_subtitle(c, y, 'Incluye', ps=ps)
-            for it in included:
-                y = _draw_feature_row(
-                    c, y, _safe(it, 'title'),
-                    description=_safe(it, 'description'), ps=ps)
-            y -= 4
-
+        if items_text:
+            y = _draw_sidebar_box(c, y - 10, 'Incluye', items_text,
+                                  sidebar_x=MARGIN_L, sidebar_w=CONTENT_W, ps=ps) - 12
 
     # ── Interactive Modules (if present) ──────────────────────────
     modules = _safe(data, 'modules', [])
@@ -1185,21 +1202,7 @@ def _render_investment(c, data, _proposal, ps=None, y=None):
         renewal = hosting_terms['renewal_note']
         if renewal:
             y -= 8
-            # Split on double-newlines to preserve paragraph breaks. The
-            # intro goes in a labelled callout, the formula line stands
-            # out as a blockquote, remaining paragraphs as fine print.
-            renewal_paras = [
-                p.strip() for p in str(renewal).split('\n\n') if p.strip()
-            ]
-            if renewal_paras:
-                y = _draw_callout_box(c, y, renewal_paras[0], style='note',
-                                      ps=ps, label='RENOVACIONES')
-                for para in renewal_paras[1:]:
-                    if para.lower().startswith('costo de renovación'):
-                        y = _draw_blockquote(c, y, para, ps=ps)
-                    else:
-                        y = _draw_paragraphs(c, y, [para], font_size=8,
-                                             leading=11, ps=ps)
+            y = _draw_renewal_note(c, y, renewal, ps)
 
     # Value reasons \u2014 grouped in a branded panel with numbered chips
     reasons = _safe(data, 'valueReasons', [])
