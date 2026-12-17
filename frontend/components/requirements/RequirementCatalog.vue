@@ -53,6 +53,11 @@ defineExpose({ edit })
     <aside v-if="preview" role="status" class="space-y-2 rounded-lg border border-border-default bg-surface p-3">
       <h4 class="font-semibold">Revisar antes de aplicar</h4>
       <p v-if="preview.from">{{ preview.from.name }} → {{ preview.into.name }} · {{ preview.assignments }} asignaciones. Se archivará el origen.</p>
+      <ul v-else-if="preview.archive" class="list-inside list-disc">
+        <li v-for="item in preview.archive" :key="item.category ? item.category + '/' + item.key : item.key">
+          {{ item.category ? item.category + ' › ' : '' }}{{ item.key }} · Se conservarán {{ item.assignments }} asignaciones.
+        </li>
+      </ul>
       <p v-else>{{ preview.join(' · ') }}</p>
       <BaseButton size="sm" :loading="pending" @click="emit('confirm')">Confirmar</BaseButton>
       <BaseButton size="sm" variant="ghost" @click="emit('cancel')">Cancelar</BaseButton>
@@ -60,10 +65,13 @@ defineExpose({ edit })
     <form v-if="editing" class="grid gap-3 rounded-lg border border-border-default bg-surface p-3 sm:grid-cols-2" @submit.prevent="save">
       <label>Nombre<input v-model.trim="editing.name" maxlength="120" required></label>
       <label>Clave<input v-model="editing.key" pattern="[a-z0-9][a-z0-9_-]{0,79}" :disabled="!!editing.id" placeholder="Automática"></label>
+      <label>Nombre en español<input v-model.trim="editing.name_es" maxlength="120"></label>
+      <label>Nombre en inglés<input v-model.trim="editing.name_en" maxlength="120"></label>
       <label>Alias separados por coma<input v-model="aliases"></label>
+      <label class="sm:col-span-2">Descripción<textarea v-model.trim="editing.description" rows="2" maxlength="1000" /></label>
       <template v-if="!editing.category">
         <label>Selección<select v-model="editing.selection"><option value="multiple">Múltiple</option><option value="single">Única</option></select></label>
-        <label>Sugerencias<select v-model="editing.derive_from"><option value="">Desactivadas</option><option value="role_labels">Etiquetas de rol</option><option value="module_labels">Módulos del levantamiento</option></select></label>
+        <label>Sugerencias<select v-model="editing.derive_from"><option value="">Desactivadas</option><option value="role_labels">Etiquetas de rol</option><option value="module_labels">Módulos del levantamiento</option><option value="scope_items">Referencias de alcance</option></select></label>
         <label><input v-model="editing.required" type="checkbox"> Obligatoria</label>
         <label><input v-model="editing.client_visible" type="checkbox"> Visible para el cliente</label>
       </template>
@@ -104,6 +112,6 @@ defineExpose({ edit })
 </template>
 
 <style scoped>
-input:not([type=checkbox]), select { display:block; width:100%; max-width:100%; background:transparent; padding:.45rem; border:1px solid currentColor; border-radius:.5rem }
+input:not([type=checkbox]), select, textarea { display:block; width:100%; max-width:100%; background:transparent; padding:.45rem; border:1px solid currentColor; border-radius:.5rem }
 button { padding:.35rem; text-decoration: underline; font-size:.875rem }
 </style>

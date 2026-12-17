@@ -701,3 +701,37 @@ def test_bilingual_guide_accepts_optional_category_pairs(api_client, commercial_
     assert es['schema']['properties']['schema_version']['enum'] == [1, 2]
     assert 'Categorías:' in es['template']
     assert 'Categories:' in en['template']
+
+
+@pytest.mark.parametrize(('total', 'suffix_heading'), [
+    (39, '## FUENTES'),
+    (25, '## FUENTES'),
+    (37, '## VERIFICACIÓN DE LA FASE'),
+    (35, '## VERIFICACIÓN DE LA FASE'),
+    (12, '## MÓDULO 8 · RESUMEN'),
+])
+def test_compound_fields_and_req_boundary(api_client, commercial_token, proposal, total, suffix_heading):
+    from accounts.tests.requirement_category_helpers import markdown
+
+    source = markdown(total).replace(
+        '**Qué puede hacer:** Ver avances',
+        '**Módulo:** Cursos y oferta · **Prioridad:** Alta · **Alcance:** Trámites; Cursos · **Verificación:** Lista visible\r\n'
+        '**Qué puede hacer:** Ver avances',
+    ) + f'{suffix_heading}\r\nResumen independiente.\r\n'
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': source}
+    proposal.save()
+    report = _call(api_client, commercial_token, 'validate_requirements_discovery', {
+        'proposal_id': proposal.pk, 'markdown': source,
+    })
+    assert report['valid']
+    assert report['valid_count'] == total
+    result = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', {
+        'proposal_id': proposal.pk, 'include_categories': False,
+    })
+    assert result['document']['markdown'] == source
+    rows = result['requirements']
+    assert len(rows) == total
+    assert rows[-1]['expected_result'] == f'Aparece el avance {total}.'
+    assert all(row['module_labels'] == ['Cursos y oferta'] and row['priority'] == 'Alta'
+               and row['scope_refs'] == ['Trámites', 'Cursos'] and row['verification'] == 'Lista visible'
+               for row in rows)

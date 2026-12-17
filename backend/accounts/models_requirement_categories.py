@@ -25,6 +25,9 @@ class RequirementCatalog(RetainedProjectModel):
 class CatalogEntry(models.Model):
     key = models.SlugField(max_length=80)
     name = models.CharField(max_length=120)
+    name_es = models.CharField(max_length=120, blank=True, default='')
+    name_en = models.CharField(max_length=120, blank=True, default='')
+    description = models.TextField(blank=True, default='')
     aliases = models.JSONField(default=list, blank=True)
     order = models.PositiveIntegerField(default=0)
     archived = models.BooleanField(default=False)
@@ -40,7 +43,7 @@ class RequirementCategory(CatalogEntry):
     required = models.BooleanField(default=False)
     client_visible = models.BooleanField(default=True)
     derive_from = models.CharField(max_length=16, blank=True, default='', choices=[
-        ('role_labels', 'Roles'), ('module_labels', 'Módulos'),
+        ('role_labels', 'Roles'), ('module_labels', 'Módulos'), ('scope_items', 'Ítems de alcance'),
     ])
 
     class Meta(CatalogEntry.Meta):

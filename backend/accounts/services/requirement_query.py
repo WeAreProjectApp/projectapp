@@ -1,27 +1,53 @@
 """One authorized projection and faceting engine for the Panel, Platform and MCP."""
 from collections import Counter, defaultdict
 
-from accounts.models import DiscoveryReference, Requirement
+from accounts.models import ProjectPhase, Requirement
 from accounts.services import requirement_categories as cat
 from accounts.services.delivery_access import fail, is_admin
 from content.services import proposal_requirements_grammar as grammar
 from content.services.proposal_requirements_guide import current_grammar
 
 
-def rows_for(catalog, actor, *, proposal=None, project=None, client_preview=False):
+def _discovery_rows(proposal, phase, config, tags, *, across_phases=False):
+    rows = grammar.interpreted(proposal.requirements_discovery.get('markdown', ''), config)
+    for row in rows:
+        row.pop('annotations')
+        row.update(
+            key=row['id'], proposal_id=proposal.pk, categories=tags[row['id']],
+            phase_id=phase.pk if phase else None, phase=proposal.title if phase else None,
+            stage_id=None, stage='Levantamiento', review_status='pending',
+            scope_items=row.get('scope_refs', []),
+        )
+        if across_phases:
+            row['row_key'] = f"{proposal.pk}:{row['id']}"
+    return rows
+
+
+def _row_id(row):
+    return row.get('row_key', row['id'])
+
+
+def rows_for(catalog, actor, *, proposal=None, project=None, client_preview=False, discovery=False):
     client = not proposal and not is_admin(actor)
     items = cat.axes(catalog, client=client or client_preview)
     if proposal:
-        rows = grammar.interpreted(proposal.requirements_discovery.get('markdown', ''), current_grammar())
-        tags = cat.tags(items, proposal=proposal)
-        for row in rows:
-            row.pop('annotations')
-            row.update(key=row['id'], categories=tags[row['id']], phase_id=proposal.pk, phase=proposal.title,
-                       stage_id=proposal.pk, stage='Levantamiento', review_status='pending')
+        phase = proposal.project_phases.filter(project__isnull=False).first()
+        return items, _discovery_rows(proposal, phase, current_grammar(), cat.tags(items, proposal=proposal))
+    if discovery:
+        phases = list(ProjectPhase.objects.filter(project=project).select_related('business_proposal'))
+        assigned = cat.tags(items, group_by_proposal=True,
+                            proposal_id__in=[phase.business_proposal_id for phase in phases])
+        config = current_grammar()
+        rows = [
+            row for phase in phases
+            for row in _discovery_rows(phase.business_proposal, phase, config,
+                                       assigned[phase.business_proposal_id], across_phases=True)
+        ]
         return items, rows
     from accounts.services.delivery_workflow import overview
     visible = overview(project.pk, actor)
     rows = []
+    allowed = cat.option_map(items)
     for scope in visible['scopes']:
         for phase in scope['phases']:
             for stage in phase['stages']:
@@ -29,18 +55,13 @@ def rows_for(catalog, actor, *, proposal=None, project=None, client_preview=Fals
                     row = {k: req[k] for k in ('id', 'key', 'title', 'description', 'guide', 'review_status', 'version')}
                     row.update(phase_id=phase['id'], phase=phase['title'], stage_id=stage['id'], stage=stage['title'],
                                publication_id=stage['publication_id'], expected_result=req['guide'].get('expected_result', ''))
+                    row['categories'] = [tag for tag in req['categories']
+                                         if (tag['category'], tag['subcategory']) in allowed]
                     if not client:
                         row['role_labels'] = [req['guide'].get('role', '')]
+                        if req['discovery_ref']:
+                            row['discovery_ref'] = req['discovery_ref']
                     rows.append(row)
-    ids = [r['id'] for r in rows]
-    tags = cat.tags(items, delivery_requirement_id__in=ids)
-    refs = {r.pop('requirement_id'): r for r in DiscoveryReference.objects.filter(
-        requirement_id__in=ids,
-    ).values('requirement_id', 'proposal_id', 'req_id', 'revision')} if not client else {}
-    for row in rows:
-        row['categories'] = tags[row['id']]
-        if row['id'] in refs:
-            row['discovery_ref'] = refs[row['id']]
     return items, rows
 
 
@@ -69,7 +90,7 @@ def tree(items, rows, group_by=None, page=None):
                 phases[member['phase_id']].append(member)
             children.append({'key': sub['key'], 'name': sub['name'], **progress(members), 'phases': [
                 {'id': pk, 'name': group[0]['phase'], **progress(group),
-                 'requirements': [r['id'] for r in group if page is None or r['id'] in page]}
+                 'requirements': [_row_id(r) for r in group if page is None or _row_id(r) in page]}
                 for pk, group in phases.items()
             ]})
         nodes.append({'key': axis['key'], 'name': axis['name'], **progress(rows), 'children': children})
@@ -79,10 +100,11 @@ def tree(items, rows, group_by=None, page=None):
 def stages(rows, page):
     groups = defaultdict(list)
     for row in rows:
-        groups[row['stage_id']].append(row)
-    return [{'key': pk, 'name': group[0]['stage'], 'phase_id': group[0]['phase_id'], 'phase': group[0]['phase'],
-             **progress(group), 'requirements': [r['id'] for r in group if r['id'] in page]}
-            for pk, group in groups.items()]
+        groups[(row['stage_id'], row['phase_id'])].append(row)
+    return [{'key': pk if pk is not None else f'phase:{phase}', 'name': group[0]['stage'],
+             'phase_id': phase, 'phase': group[0]['phase'], **progress(group),
+             'requirements': [_row_id(r) for r in group if _row_id(r) in page]}
+            for (pk, phase), group in groups.items()]
 
 
 def _number(value, maximum):
@@ -128,7 +150,7 @@ def query(items, rows, filters):
     selected['status'].update(statuses)
     base = set()
     for row in rows:
-        pk = row['id']
+        pk = _row_id(row)
         if text and not any(text in cat.normalized(value) for value in _search_values(row)):
             continue
         base.add(pk)
@@ -159,9 +181,9 @@ def query(items, rows, filters):
         return len(matching(key) & set().union(*(facets[v] for v in choices)))
 
     matched = matching()
-    result = [r for r in rows if r['id'] in matched]
+    result = [r for r in rows if _row_id(r) in matched]
     batch = result[(page - 1) * size:page * size]
-    ids = {r['id'] for r in batch}
+    ids = {_row_id(r) for r in batch}
     options = []
     for axis in items:
         subs = [{'key': s['key'], 'name': s['name'], 'archived': s['archived'],
@@ -171,7 +193,7 @@ def query(items, rows, filters):
             options.append({'key': axis['key'], 'name': axis['name'], 'subcategories': subs})
     dimensions = {
         field: [{'id': pk, 'name': name, 'count': count(field, (field, pk), True)}
-                for pk, name in dict((r[field], r[field[:-3]]) for r in rows).items()]
+                for pk, name in dict((r[field], r[field[:-3]]) for r in rows).items() if pk is not None]
         for field in ('phase_id', 'stage_id')
     }
     return {**progress(result), 'page': page, 'page_size': size, 'requirements': batch,
@@ -180,9 +202,11 @@ def query(items, rows, filters):
                        'status': {s: count('status', s) for s in Requirement.ReviewStatus.values}}}
 
 
-def read(actor, filters, *, proposal=None, project=None):
+def read(actor, filters, *, proposal=None, project=None, discovery=False):
     catalog = cat.catalog_for(cat.owner(proposal, project))
     admin = bool(proposal) or is_admin(actor)
+    if discovery and not admin:
+        fail('Consulta no disponible.')
     action = filters.get('action', 'query')
     if action == 'catalog' and admin:
         data = cat.brief(catalog)
@@ -192,7 +216,7 @@ def read(actor, filters, *, proposal=None, project=None):
             )[:100])
         return data
     items, rows = rows_for(catalog, actor, proposal=proposal, project=project,
-                           client_preview=filters.get('client_preview') is True)
+                           client_preview=filters.get('client_preview') is True, discovery=discovery)
     if action == 'suggest' and admin:
         return {'categories_etag': cat.etag(catalog), 'assignments': cat.suggestions(items, rows, bool(proposal))}
     if action != 'query':

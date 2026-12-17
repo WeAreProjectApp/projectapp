@@ -59,22 +59,66 @@ PAYLOAD_SCHEMAS.update({
     'manage_proposal_requirement_catalog': categories.obj(categories.MANAGE, 'action', 'if_match', 'request_id'),
     'set_requirement_discovery_categories': categories.obj(categories.assignment(True), 'assignments', 'if_match', 'request_id'),
 })
+def _scoped_category_tool(name, description, operation, method='GET'):
+    risk = 'sensitive' if operation == 'manage' else 'read'
+    options = {'envelope_aliases': False} if method != 'GET' else {'query_schema': categories.obj({})}
+    proposal = _op(name, description, f'proposal-categories-{operation}', method, ('proposal_id',),
+                   risk, operation == 'manage', **options)
+    project = _op(name, description, f'project-discovery-categories-{operation}', method, ('project_id',),
+                  risk, operation == 'manage', **options)
+
+    def select(arguments):
+        scopes = {'project_id', 'proposal_id'} & arguments.keys()
+        if len(scopes) != 1:
+            raise ToolError('Usa exactamente uno de project_id o proposal_id.')
+        key = next(iter(scopes))
+        if type(arguments[key]) is not int or arguments[key] < 1:
+            raise ToolError(f'{key} debe ser un entero positivo.')
+        return project if key == 'project_id' else proposal
+
+    def prepare(arguments):
+        selected = select(arguments)
+        if selected.get('prepare_arguments'):
+            return selected['prepare_arguments'](arguments)
+        return arguments
+
+    schema = proposal['input_schema']
+    required = [field for field in schema.get('required', []) if field != 'proposal_id']
+    schema['properties']['project_id'] = categories.number('Proyecto de las fases comerciales.')
+    schema['oneOf'] = [
+        {'required': ['proposal_id'], 'not': {'required': ['project_id']}},
+        {'required': ['project_id'], 'not': {'required': ['proposal_id']}},
+    ]
+    if required:
+        schema['required'] = required
+    else:
+        schema.pop('required', None)
+    handler = proposal['handler']
+
+    def execute(arguments):
+        selected = select(arguments)
+        return (handler if selected is proposal else selected['handler'])(arguments)
+
+    return {**proposal, 'handler': execute, 'prepare_arguments': prepare, 'strict_arguments': True}
+
+
 PROPOSAL_PARITY_TOOLS = [
     _op('preview_requirement_catalog_merge', 'Revisa choques por key y ambas huellas antes de vincular una propuesta.',
         'proposal-categories-preview', 'POST', ('proposal_id',), envelope_aliases=False),
-    _op('get_proposal_requirement_catalog', 'Lee catálogo, conteos, historial y categories_etag.',
-        'proposal-categories-catalog', path=('proposal_id',), query_schema=categories.obj({})),
-    _op('query_requirement_discovery', 'Filtra los REQ del levantamiento por categoría.',
-        'proposal-categories-query', 'POST', ('proposal_id',), envelope_aliases=False),
+    _scoped_category_tool('get_proposal_requirement_catalog',
+                          'Lee catálogo, conteos, historial y categories_etag del proyecto o de la propuesta.', 'catalog'),
+    _scoped_category_tool('query_requirement_discovery',
+                          'Filtra los REQ de una propuesta o de las fases comerciales de un proyecto.', 'query', 'POST'),
     _op('suggest_requirement_discovery_categories', 'Propone asignaciones sin guardarlas.',
         'proposal-categories-suggest', path=('proposal_id',), query_schema=categories.obj({})),
-    _op('manage_proposal_requirement_catalog', 'Configura el catálogo. Revisa la previa antes de sembrar o fusionar.',
-        'proposal-categories-manage', 'POST', ('proposal_id',), 'sensitive', True, envelope_aliases=False),
+    _scoped_category_tool('manage_proposal_requirement_catalog',
+                          'Edita el catálogo del proyecto o la propuesta. Revisa la previa de operaciones sensibles.',
+                          'manage', 'POST'),
     _op('set_requirement_discovery_categories', 'Clasifica los REQ sin modificar el documento.',
         'proposal-categories-assign', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
     # Proposal editing, analytics and delivery.
     _op('export_proposal_json', 'Obtiene el JSON completo editable de una propuesta y la revisión del levantamiento si existe.', 'export-proposal-json', path=('proposal_id',)),
-    _op('get_proposal_requirements_discovery', 'Consulta el Markdown y la revisión del levantamiento privado y las referencias de los otros dos documentos.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {'include_categories': {'type': 'boolean', 'description': 'Incluir líneas proyectadas, por defecto sí.'}}, 'additionalProperties': False}),
+    _op('get_proposal_requirements_discovery', 'Consulta el levantamiento privado. text_locked se activa por anexo legal registrado o firma/evidencia vinculada. Clasifica un texto bloqueado con set_requirement_discovery_categories.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {'include_categories': {'type': 'boolean', 'description': 'Incluir líneas proyectadas, por defecto sí.'}}, 'additionalProperties': False}),
     _op('create_proposal_requirements_discovery', 'Crea el levantamiento privado. Usa schema_version y markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
     _op('update_proposal_requirements_discovery', 'Reemplaza el levantamiento con su revision vigente. Usa markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
     _op('validate_requirements_discovery', 'Valida Markdown sin guardar. Devuelve conteos por REQ y diagnósticos con línea, regla y ejemplo.', 'proposal-requirements-discovery-validate', 'POST', ('proposal_id',), envelope_aliases=False),

@@ -6,7 +6,7 @@ from content.mcp.registry import capability_entry, visible_tools
 
 
 def build_common_tools(connector, tools_provider):
-    def confirmation_tools():
+    def credential_tools():
         context = current_mcp_context()
         if context is None:
             return tools_provider()
@@ -22,7 +22,7 @@ def build_common_tools(connector, tools_provider):
             raise ToolError('tools debe ser una lista de nombres.')
         context = current_mcp_context()
         tools = visible_tools(
-            tools_provider(), context.credential if context is not None else None,
+            credential_tools(), context.credential if context is not None else None,
         )
         resources = [
             entry['resource'] for entry in guide_resources(tools).values()
@@ -88,7 +88,7 @@ def build_common_tools(connector, tools_provider):
                 'required': ['confirmation_id'],
                 'additionalProperties': False,
             },
-            'handler': lambda arguments: confirm_action(arguments, confirmation_tools()),
+            'handler': lambda arguments: confirm_action(arguments, credential_tools()),
         },
         {
             'name': 'cancel_action',
