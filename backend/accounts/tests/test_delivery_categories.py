@@ -197,3 +197,22 @@ def test_custom_axis_stays_independent_of_standard_facets(ctx, key):
     assert result['facets']['status']['approved'] == 1
     assert result['facets']['status']['in_review'] == 0
     assert read(ctx, subcategories=values, status=['approved'])['count'] == 1
+
+
+# La búsqueda no presenta nombres de propiedades JSON como resultados del cliente.
+def test_search_ignores_guide_keys(ctx):
+    publish(ctx)
+    assert read(ctx, text='failure_signals')['count'] == 0
+    assert mcp(ctx, text='failure')['count'] == 0
+
+
+# Sólo los valores de los campos visibles, incluidos los pasos, producen coincidencias.
+@pytest.mark.parametrize('term', ['REQ-009', 'Guardar registro', 'curso asignado', 'cédula',
+                                  'Intentar publicar', 'acceso inválido', 'resultado exitoso'])
+def test_visible_guide_search(ctx, term):
+    ctx.first.guide = {**ctx.first.guide, 'steps': ['Ingresar cédula'], 'blocked_steps': ['Intentar publicar'],
+                       'failure_signals': 'Acceso inválido', 'expected_result': 'Resultado exitoso'}
+    ctx.first.save()
+    publish(ctx)
+    result = read(ctx, text=term)
+    assert [item['key'] for item in result['requirements']] == ['REQ-009']

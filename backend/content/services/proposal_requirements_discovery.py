@@ -140,8 +140,9 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
     obsolete = removed.intersection(cat.tags(cat.axes(catalog), proposal=proposal))
     if assignments or obsolete:
         cat.check(catalog, value.get('categories_etag'))
+    counts = {}
     if obsolete:
-        cat.change_tags(catalog, actor, [
+        counts = cat.change_tags(catalog, actor, [
             {'req_id': key, 'mode': 'replace', 'categories': []} for key in sorted(obsolete)
         ], proposal=proposal, source='markdown')
     if changed:
@@ -152,7 +153,10 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
             old_value=previous['revision'] if previous else '', new_value=document(proposal)['revision'],
             description='Se guardó el levantamiento de requerimientos.',
         )
-    counts = cat.change_tags(catalog, actor, assignments, proposal=proposal, source='markdown') if assignments else {}
+    if assignments:
+        edits = cat.change_tags(catalog, actor, assignments, proposal=proposal, source='markdown')
+        # The removed REQs and those still in the document are disjoint.
+        counts = {key: counts.get(key, 0) + value for key, value in edits.items()}
     return {'category_changes': counts, 'aliases': report['aliases']}
 
 

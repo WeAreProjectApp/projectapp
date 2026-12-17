@@ -132,3 +132,23 @@ def test_panel_can_fetch_plain_discovery(target, admin_user, api_client):
     url = reverse('proposal-requirements-discovery', args=[proposal.pk])
     assert 'Roles › Docente' in api_client.get(url).data['document']['markdown']
     assert api_client.get(url, {'include_categories': 'false'}).data['document']['markdown'] == markdown()
+
+
+# El recibo incluye las dos bajas del requerimiento eliminado y las del texto editado.
+@pytest.mark.parametrize('mixed', [False, True])
+def test_deleted_requirement_receipt(target, admin_user, mixed):
+    proposal = target['proposal']
+    classify(admin_user, target, 'REQ-009', TEACHER + labels(('modulos', 'encuestas')))
+    if mixed:
+        classify(admin_user, target, 'REQ-001', labels(('roles', 'estudiante')))
+    value = annotated(proposal, 'Categorías: Roles > Profesor') if mixed else {
+        **service.document(proposal), 'categories_etag': cat.etag(current(target)),
+    }
+    value['markdown'] = value['markdown'].replace(markdown(9)[len(markdown(8)):], '')
+    result = service.save(proposal, value, actor=admin_user)
+    expected = {'removed': 3, 'created': 1, 'changed': 2} if mixed else {'removed': 2, 'created': 0, 'changed': 1}
+    assert result['category_changes'] == expected
+    events = current(target).events.filter(action='remove', detail__req_id='REQ-009')
+    assert {e.detail['subcategory'] for e in events} == {'docente', 'encuestas'}
+    assert not cat.Assignment.objects.filter(req_id='REQ-009').exists()
+    assert cat.etag(current(target)) != value['categories_etag']

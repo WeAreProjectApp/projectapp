@@ -1,6 +1,5 @@
 """One authorized projection and faceting engine for the Panel, Platform and MCP."""
 from collections import Counter, defaultdict
-import json
 
 from accounts.models import DiscoveryReference, Requirement
 from accounts.services import requirement_categories as cat
@@ -92,6 +91,20 @@ def _number(value, maximum):
     return value
 
 
+def _search_values(row):
+    for key in ('key', 'title', 'description', 'expected_result'):
+        yield row.get(key, '')
+    guide = row.get('guide', {})
+    for key in ('role', 'environment', 'preparation', 'access', 'data', 'allowed_actions',
+                'failure_signals', 'blocked_actions', 'blocked_result', 'dependencies',
+                'steps', 'blocked_steps'):
+        value = guide.get(key)
+        if isinstance(value, list):
+            yield from value
+        elif value:
+            yield value
+
+
 def query(items, rows, filters):
     group = filters.get('group_by') or 'stage'
     if not isinstance(group, str) or any(type(filters[k]) is not int for k in ('phase_id', 'stage_id') if k in filters):
@@ -116,9 +129,7 @@ def query(items, rows, filters):
     base = set()
     for row in rows:
         pk = row['id']
-        if text and text not in cat.normalized(' '.join(
-            json.dumps(row.get(k, ''), ensure_ascii=False) for k in ('key', 'title', 'description', 'guide', 'expected_result')
-        )):
+        if text and not any(text in cat.normalized(value) for value in _search_values(row)):
             continue
         base.add(pk)
         facets[row['review_status']].add(pk)
