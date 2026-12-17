@@ -17,7 +17,7 @@ const route = useRoute() || { query: {} }
 const router = useRouter()
 const filters = ref(readRequirementFilters(route.query))
 const search = ref(filters.value.text)
-const result = ref(null)
+const lastQuery = ref(null)
 const catalog = ref(null)
 const catalogView = ref(null)
 const editor = ref(null)
@@ -37,7 +37,11 @@ let sequence = 0
 let timer
 const field = computed(() => props.discovery ? 'req_id' : 'delivery_requirement_id')
 const editing = computed(() => props.admin && !clientPreview.value)
-const facets = computed(() => result.value?.facets || {})
+// The two tree shapes are incompatible. Keep the selectors available during
+// a transition, but only render rows produced by the current, authorized query.
+const queryKey = computed(() => JSON.stringify({ ...filters.value, client_preview: clientPreview.value }))
+const result = computed(() => lastQuery.value?.key === queryKey.value ? lastQuery.value.data : null)
+const facets = computed(() => lastQuery.value?.clientPreview === clientPreview.value ? lastQuery.value.data.facets : {})
 const axes = computed(() => facets.value.categories || [])
 const assignable = computed(() => catalog.value?.categories.filter(a => !a.archived) || [])
 const category = computed(() => assignable.value.find(a => a.key === assignAxis.value))
@@ -82,9 +86,10 @@ async function refresh() {
   const id = ++sequence
   error.value = ''
   try {
-    const response = await props.request('query', JSON.parse(JSON.stringify({ ...filters.value, client_preview: clientPreview.value })))
-    if (id !== sequence || !response?.facets) return
-    result.value = response
+    const key = queryKey.value
+    const response = await props.request('query', JSON.parse(key))
+    if (id !== sequence || key !== queryKey.value || !response?.facets) return
+    lastQuery.value = { key, data: response, clientPreview: clientPreview.value }
     if (!activeAxis.value) axis.value = grouped.value ? filters.value.group_by.replace(/^category:/, '') : axes.value[0]?.key
   } catch (e) {
     if (id === sequence) error.value = message(e)
@@ -170,8 +175,8 @@ watch(() => JSON.stringify({ ...filters.value, page: 1 }), () => { filters.value
 watch(filters, () => {
   if (!ready.value) return
   router.replace({ query: requirementUrl(route.query, filters.value), hash: route.hash })
-  refresh()
 }, { deep: true })
+watch(queryKey, () => { if (ready.value) refresh() })
 watch(() => route.query, next => {
   const incoming = readRequirementFilters(next)
   if (JSON.stringify(incoming) !== JSON.stringify(filters.value)) {
@@ -181,7 +186,7 @@ watch(() => route.query, next => {
 })
 watch(filtering, value => emit('browse', value), { immediate: true })
 watch(() => props.version, load)
-watch(clientPreview, () => { selected.value = []; reset(); filters.value.group_by = 'stage'; refresh() })
+watch(clientPreview, () => { selected.value = []; reset(); filters.value.group_by = 'stage' }, { flush: 'sync' })
 watch(assignAxis, () => { assignKeys.value = [] })
 onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
 </script>
@@ -192,6 +197,7 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
       <div>
         <h3 class="text-base font-semibold">Requerimientos</h3>
         <p v-if="result" role="status" class="text-text-muted">{{ result.count }} resultados · {{ progress(result) }}</p>
+        <p v-else-if="ready && !error" role="status" class="text-text-muted">Consultando requerimientos…</p>
       </div>
       <label v-if="admin && discovery"><input v-model="clientPreview" type="checkbox"> Vista del cliente</label>
       <BaseButton v-if="admin && !discovery" size="sm" variant="secondary" @click="showList = !showList">{{ showList ? 'Volver a etapas' : 'Clasificar requerimientos' }}</BaseButton>

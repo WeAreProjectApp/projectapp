@@ -193,3 +193,58 @@ it('confirms only the catalog action shown in the preview', async () => {
   expect(request).not.toHaveBeenCalledWith('assign', expect.anything())
   expect(button('Confirmar')).toBeUndefined()
 })
+
+const selectedRoles = [teacher, { category: 'roles', subcategory: 'estudiante' }]
+const options = { ...axis, subcategories: [option, student] }
+const rolesResult = { ...result, facets: { ...result.facets, categories: [options] } }
+const stagesResult = { ...rolesResult, tree: [
+  { id: 7, phase: 'Fase 1', name: 'Etapa revisada', count: 1, progress: { in_review: 1 }, requirements: [9] },
+] }
+
+async function withActiveRoles() {
+  await render({}, async () => rolesResult)
+  for (const name of ['Docente', 'Estudiante']) {
+    const picker = wrapper.findAllComponents(RequirementPicker).find(p => p.props('label') === 'Subcategorías')
+    await picker.findAll('label').find(l => l.text().includes(name)).get('input').setValue(true)
+    await flushPromises()
+  }
+  return wrapper.findAll('label').find(l => l.text().startsWith('Ver por')).get('select')
+}
+
+function holdNextQuery() {
+  let send
+  request.mockImplementationOnce(() => new Promise(resolve => { send = resolve }))
+  return async data => { send(data); await flushPromises() }
+}
+
+// No se interpreta un grupo de Roles como etapa mientras sigue pendiente la nueva consulta.
+it('preserves active role filters through both view changes', async () => {
+  const view = await withActiveRoles()
+  const showStages = holdNextQuery()
+  await view.setValue('stage')
+  expect(request).toHaveBeenLastCalledWith('query', expect.objectContaining({ group_by: 'stage', subcategories: selectedRoles }))
+  expect(wrapper.find('article').exists()).toBe(false)
+  await showStages(stagesResult)
+  expect(wrapper.text()).toContain('Fase 1 · Etapa revisada')
+  const showRoles = holdNextQuery()
+  await view.setValue('roles')
+  expect(wrapper.text()).not.toContain('Etapa revisada')
+  await showRoles(rolesResult)
+  expect(wrapper.text()).toContain('Roles · 1')
+  expect(wrapper.text()).toContain('REQ-009')
+  expect(mockReplace).toHaveBeenLastCalledWith(expect.objectContaining({ query: { ver: 'roles', sub: 'docente,estudiante' } }))
+})
+
+// Una respuesta retrasada de Etapas no puede reemplazar la última vista de Roles.
+it('ignores a stage response arriving after the latest role query', async () => {
+  const view = await withActiveRoles()
+  const stale = holdNextQuery()
+  await view.setValue('stage')
+  const latest = holdNextQuery()
+  await view.setValue('roles')
+  await latest({ ...rolesResult, requirements: [{ ...row, title: 'Curso actualizado' }] })
+  await stale(stagesResult)
+  expect(wrapper.text()).toContain('Curso actualizado')
+  expect(wrapper.text()).not.toContain('Etapa revisada')
+  expect(wrapper.get('[aria-label="Quitar Roles › Estudiante"]').exists()).toBe(true)
+})

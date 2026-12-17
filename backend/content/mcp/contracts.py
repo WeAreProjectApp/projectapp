@@ -51,6 +51,7 @@ _RETENTION_MODELS = frozenset({
     'accounts.projectidea',
     'accounts.projectideacollection',
     'accounts.projectphase',
+    'accounts.requirementcatalog',
     'content.communicationfolder',
     'content.communicationthread',
     'content.document',

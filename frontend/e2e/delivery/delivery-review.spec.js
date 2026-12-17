@@ -295,3 +295,28 @@ test('client approves a published requirement by role on mobile', {
   await expect(page.getByTestId(`delivery-requirement-${data.requirement_ids[0]}`)).toContainText('Aprobado')
   await expect(page.getByTestId(`delivery-requirement-${data.requirement_ids[1]}`)).toContainText('En revisión')
 })
+
+// Con filtros activos ambas formas del árbol deben conservar los mismos requerimientos.
+test('client keeps a combined role filter across delivery views', {
+  tag: [...PLATFORM_DELIVERY_REVIEW, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the client starts on the authenticated projects list and clicks the project and Entregas)
+  const data = await fixture(request, testInfo, 'categories')
+  await authenticate(page, request, data)
+  await openWorkspace(page, data)
+  const explorer = page.getByTestId('requirement-explorer')
+  const dimension = explorer.getByLabel('Ver por')
+  await dimension.selectOption('roles')
+  await explorer.locator('summary').filter({ hasText: /^Subcategorías/ }).click()
+  await explorer.getByRole('checkbox', { name: /Docente/ }).check()
+  await explorer.getByRole('checkbox', { name: /Estudiante/ }).check()
+  await expect(explorer.getByRole('heading', { name: 'Roles · 1' })).toBeVisible()
+  await dimension.selectOption('stage')
+  await expect(explorer).toContainText('Fase 1.5 · Etapa de validación')
+  await expect(explorer.getByText('REQ-009', { exact: true })).toBeVisible()
+  await expect(explorer).not.toContainText('Recepción del correo diario')
+  await dimension.selectOption('roles')
+  await expect(explorer.getByRole('heading', { name: 'Roles · 1' })).toBeVisible()
+  await expect(explorer.getByRole('button', { name: 'Quitar Roles › Docente' })).toBeVisible()
+  await expect(explorer.getByRole('button', { name: 'Quitar Roles › Estudiante' })).toBeVisible()
+})

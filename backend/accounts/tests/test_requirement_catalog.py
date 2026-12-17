@@ -164,3 +164,87 @@ def test_catalog_retained_for_commercial_reassignment(c):
     assert ProjectPhase.objects.get(business_proposal=c.proposal).project_id == c.project.pk
     item = cat.Assignment.objects.get(proposal=c.proposal, req_id='REQ-009')
     assert (item.subcategory.category.catalog_id, item.author_id) == (current(c.target).pk, c.admin.pk)
+
+
+# La misma edición deja el ETag intacto y se puede consultar de nuevo sin otra escritura.
+def test_replaying_a_rename_is_a_noop(c):
+    setup(c.admin, c.target)
+    edit = [{'category': 'roles', 'key': 'docente', 'name': 'Maestro'}]
+    send(c.admin, c.target, 'upsert', entries=edit)
+    before = requirement_query.read(c.admin, {'action': 'catalog'}, **c.target)
+    send(c.admin, c.target, 'upsert', entries=edit)
+    after = requirement_query.read(c.admin, {'action': 'catalog'}, **c.target)
+    assert before == after
+    assert after['history'][0]['author_id'] == c.admin.pk
+    assert after['categories'][0]['subcategories'][0]['name'] == 'Maestro'
+
+
+# La clasificación nunca sustituye a la aceptación de sugerencias.
+@pytest.mark.parametrize('confirmation', [False, True])
+def test_unapproved_role_suggestion_is_rejected(c, confirmation):
+    setup(c.admin, c.target)
+    with pytest.raises(ValidationError):
+        classify(c.admin, c.target, c.first.pk, labels(('roles', 'docente')), mode='add',
+                 accept_suggestions=True, confirm=confirmation)
+    assert not cat.Assignment.objects.exists()
+
+
+# Pasar a selección única no descarta elecciones anteriores de un mismo REQ.
+def test_single_selection_preserves_preexisting_memberships(c):
+    setup(c.admin, c.target)
+    both = labels(('roles', 'docente'), ('roles', 'estudiante'))
+    classify(c.admin, c.target, c.first.pk, both)
+    with pytest.raises(ValidationError):
+        send(c.admin, c.target, 'upsert', entries=[{'key': 'roles', 'selection': 'single'}])
+    assert cat.Assignment.objects.count() == 2
+    assert current(c.target).categories.get(key='roles').selection == 'multiple'
+
+
+# La confirmación de una fusión sólo puede ejecutar la previa presentada a la persona.
+def test_merge_rejects_a_different_preview(c):
+    setup(c.admin, c.target)
+    fields = {'category': 'roles', 'from': 'docente', 'into': 'estudiante'}
+    report = send(c.admin, c.target, 'merge', **fields)
+    classify(c.admin, c.target, c.first.pk, labels(('roles', 'docente')))
+    with pytest.raises(DeliveryConflict):
+        send(c.admin, c.target, 'merge', **fields, confirm=True, preview_hash=report['preview_hash'])
+    assert cat.Assignment.objects.get().subcategory.key == 'docente'
+
+
+# Una doble pertenencia se consolida sin duplicar la etiqueta de destino.
+def test_merge_deduplicates_the_target_membership(c):
+    setup(c.admin, c.target)
+    classify(c.admin, c.target, c.first.pk, labels(('roles', 'docente'), ('roles', 'estudiante')))
+    fields = {'category': 'roles', 'from': 'docente', 'into': 'estudiante'}
+    report = send(c.admin, c.target, 'merge', **fields)
+    send(c.admin, c.target, 'merge', **fields, confirm=True, preview_hash=report['preview_hash'])
+    assert cat.Assignment.objects.get().subcategory.key == 'estudiante'
+    assert current(c.target).events.filter(action='add').count() == 2
+    assert current(c.target).events.filter(action='remove').count() == 1
+
+
+# Los tipos de filtros inválidos deben dar un diagnóstico antes de calcular facetas.
+@pytest.mark.parametrize('bad', [
+    {'stage_id': 'demo'}, {'status': ['made-up']}, {'page_size': 101},
+    {'text': []}, {'subcategories': [{'category': 'roles'}]}, {'action': 'catalog'},
+])
+def test_client_filter_contract_rejects_invalid_values(c, bad):
+    with pytest.raises(ValidationError) as caught:
+        requirement_query.read(c.client, bad, **c.target)
+    assert caught.value.detail['detail']
+
+
+# Se rechazan las operaciones incompletas sin cambiar el ETag del catálogo.
+@pytest.mark.parametrize(('action', 'data'), [
+    ('assign', {'assignments': []}), ('assign', {'assignments': [{}]}),
+    ('merge', {'category': 'roles', 'from': 'docente', 'into': 'docente'}),
+    ('merge', {'category': 'roles', 'from': 'docente', 'into': 'inexistente'}),
+    ('seed', {'template': 'default'}), ('upsert', {'entries': []}),
+    ('upsert', {'request_id': ''}), ('drop', {}),
+])
+def test_malformed_catalog_operation_is_atomic(c, action, data):
+    setup(c.admin, c.target)
+    before = cat.brief(current(c.target))
+    with pytest.raises(ValidationError):
+        send(c.admin, c.target, action, **data)
+    assert cat.brief(current(c.target)) == before
