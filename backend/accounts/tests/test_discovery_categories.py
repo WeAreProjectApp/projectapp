@@ -180,3 +180,26 @@ def test_discovery_continuation_fields(target, admin_user, prefix, english):
     assert cat.pairs(suggested[0]['categories']) == {('roles', 'docente'), ('modulos', 'venta')}
     assert not cat.Assignment.objects.exists()
     assert service.document(proposal)['markdown'] == body
+
+
+# El segundo encabezado no invalida al primero aunque comparta ID y tenga errores de clasificación.
+@pytest.mark.parametrize('annotation', ['', 'Categorías: Roles › Rector\r\n'])
+def test_duplicate_diagnostics_belong_to_the_repeated_heading(target, annotation):
+    first = markdown(1)
+    repeated = first.replace('**Descripción:', annotation + '**Descripción:')
+    report = service.validate_markdown(first + repeated, target['proposal'])
+
+    assert [row['valid'] for row in report['requirements']] == [True, False]
+    assert (report['valid_count'], report['invalid_count']) == (1, 1)
+    assert report['diagnostics'][0]['rule'] == 'duplicate_id'
+    assert all(issue['line'] > len(first.splitlines()) for issue in report['diagnostics'])
+
+
+# Varios diagnósticos de una fila sólo descuentan un requerimiento.
+def test_multiple_category_diagnostics_count_one_heading(target):
+    text = annotated(target['proposal'], 'Categorías: Roles › Rector; Roles › Decano')['markdown']
+    report = service.validate_markdown(text, target['proposal'])
+
+    assert [issue['rule'] for issue in report['diagnostics']] == ['category_unknown', 'category_unknown']
+    assert [row['line'] for row in report['requirements'] if not row['valid']] == [2]
+    assert (report['valid_count'], report['invalid_count']) == (11, 1)

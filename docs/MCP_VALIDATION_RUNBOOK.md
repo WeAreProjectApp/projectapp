@@ -4,6 +4,8 @@
 
 ### COMERCIAL
 
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.12.0 y se mantienen en `proposals` 6.7.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+
 Todas las operaciones de Comercial reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
 | OPERACIÓN | CONTRATO |

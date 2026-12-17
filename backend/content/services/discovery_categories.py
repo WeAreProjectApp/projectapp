@@ -42,6 +42,8 @@ def extract(markdown, config, catalog, report, proposal):
     items = cat.axes(catalog)
     current = cat.tags(items, proposal=proposal)
     annotations, changes, aliases = set(), [], []
+    # IDs can repeat in an invalid draft. Only the affected heading changes status.
+    invalid_headings = set()
     for row in grammar.interpreted(markdown, config):
         fields = row['annotations']
         if not fields:
@@ -52,6 +54,7 @@ def extract(markdown, config, catalog, report, proposal):
             annotations.add(number)
 
             def issue(rule, token, suggestions=None):
+                invalid_headings.add(row['line'])
                 report['diagnostics'].append({
                     'requirement_id': row['id'], 'line': number, 'found': raw[:500], 'rule': rule,
                     'message': f'Revisa la clasificación «{token}» en el catálogo.',
@@ -81,9 +84,8 @@ def extract(markdown, config, catalog, report, proposal):
                     issue('category_single', value)
                 keys.add(pair)
         changes.append({'req_id': row['id'], 'mode': 'replace', 'categories': cat.as_pairs(keys)})
-    invalid = {x['requirement_id'] for x in report['diagnostics']}
     for item in report['requirements']:
-        if item['valid'] and item['id'] in invalid:
+        if item['valid'] and item['line'] in invalid_headings:
             item['valid'] = False
             report['invalid_count'] += 1
             report['valid_count'] -= 1

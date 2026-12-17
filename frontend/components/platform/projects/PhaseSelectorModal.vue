@@ -77,7 +77,7 @@
           <p v-if="step === 3 && error" role="alert">{{ error }}</p>
           <!-- Footer -->
           <div class="mt-6 flex justify-between">
-            <BaseButton v-if="step > 1 && mode === 'create'" variant="secondary" @click="step--">Atrás</BaseButton>
+            <BaseButton v-if="step > 1 && mode === 'create' && !createdProject" variant="secondary" @click="step--">Atrás</BaseButton>
             <span v-else></span>
             <BaseButton
               v-if="(mode === 'create' && step < 3) || (mode === 'add' && step < 2)"
@@ -173,15 +173,20 @@ function unselect(id) {
 }
 
 async function submit() {
-  if (merge.value && !accepted.value) return
+  if (busy.value || (merge.value && !accepted.value)) return
   busy.value = true
+  error.value = ''
   try {
     if (props.mode === 'create' && !createdProject.value) {
       const created = await store.createProject({
         name: selectedProposals.value[0]?.title || 'Nuevo proyecto',
         client_id: selectedClientId.value,
       })
-      createdProject.value = created?.project || created
+      if (!created.success || !created.data?.id) {
+        error.value = created.message || 'No se pudo crear el proyecto.'
+        return
+      }
+      createdProject.value = created.data
     }
     const projectId = createdProject.value?.id || props.projectId
     if (!projectId) return

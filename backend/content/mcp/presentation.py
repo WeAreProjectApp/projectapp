@@ -30,7 +30,9 @@ DESCRIPTIONS = {
 CAPABILITY_GROUPS = {
     'operations': (('Casos, reportes y recursos observados', ('monitoring',)), ('Indicadores y Radar de atención', ())),
     'commercial': (
-        ('Clientes y contactos', ('client',)), ('Propuestas y documentos comerciales', ('proposal', 'create_share_link')),
+        ('Clientes y contactos', ('client',)),
+        ('Propuestas y documentos comerciales', ('proposal', 'create_share_link', 'requirement_discovery',
+                                                  'requirement_catalog')),
         ('Diagnósticos', ('diagnostic', 'send_initial', 'send_final', 'mark_in_analysis')),
         ('Consultoría y asesoría', ('consulting',)),
         ('Calculadora de requerimientos', ('calculator', 'requirement_estimate', 'requirement_actual',
@@ -65,7 +67,7 @@ CAPABILITY_GROUPS = {
 }
 
 ACTION_LABELS = (
-    ('Consultar', ('get_', 'list_', 'describe_', 'search_', 'read_', 'browse_', 'compare_', 'reveal_')),
+    ('Consultar', ('get_', 'list_', 'describe_', 'search_', 'query_', 'read_', 'browse_', 'compare_', 'reveal_')),
     ('Previsualizar', ('preview_',)),
     ('Sugerir', ('suggest_',)),
     ('Crear', ('create_', 'add_', 'duplicate_', 'prepare_')),
@@ -114,6 +116,7 @@ ACTION_LABELS = (
     ('Liquidar', ('settle_', 'bulk_settle_')),
     ('Generar', ('generate_', 'render_')),
     ('Importar', ('import_',)),
+    ('Gestionar', ('manage_',)),
     ('Gestionar por lote', ('bulk_action_',)),
     ('Otras acciones del módulo', ()),
 )

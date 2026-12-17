@@ -248,3 +248,40 @@ def test_malformed_catalog_operation_is_atomic(c, action, data):
     with pytest.raises(ValidationError):
         send(c.admin, c.target, action, **data)
     assert cat.brief(current(c.target)) == before
+
+
+# La fase pendiente debe entregar la previa al Panel antes de crear cualquier vínculo.
+def test_phase_transfer_returns_the_exact_preview_before_linking(c):
+    report = linked_proposal(c)
+    with pytest.raises(DeliveryConflict) as exc:
+        add_phase(c.project, c.proposal, actor=c.admin)
+    assert exc.value.detail['category_merge'] == report
+    assert not c.project.phases.exists()
+    assert not current(c.target).pk
+
+
+# Ninguna de las huellas puede sustituirse entre vista previa y confirmación.
+@pytest.mark.parametrize('field', ['source_etag', 'target_etag', 'preview_hash'])
+def test_phase_transfer_rejects_stale_preconditions(c, field):
+    report = linked_proposal(c)
+    with pytest.raises(DeliveryConflict) as exc:
+        add_phase(c.project, c.proposal, actor=c.admin, category_merge={**report, field: 'stale', 'confirm': True})
+    assert exc.value.detail['code'] == 'stale_category_merge'
+    assert preview(c.proposal, c.project) == report
+    assert not c.project.phases.exists()
+
+
+# Una coincidencia interna revierte también las categorías ya copiadas en la misma transacción.
+def test_phase_transfer_rolls_back_a_private_axis_collision(c):
+    linked_proposal(c)
+    source = {'proposal': c.proposal}
+    classify(c.admin, source, 'REQ-009', labels(('modulos', 'venta')))
+    send(c.admin, source, 'upsert', entries=[{'key': 'modulos', 'client_visible': False}])
+    send(c.admin, c.target, 'upsert', entries=[{'key': 'modulos', 'name': 'Módulos públicos', 'client_visible': True}])
+    report = preview(c.proposal, c.project)
+    with pytest.raises(ValidationError) as exc:
+        add_phase(c.project, c.proposal, actor=c.admin, category_merge={**report, 'confirm': True})
+    assert exc.value.detail['code'] == 'internal_collision'
+    assert preview(c.proposal, c.project) == report
+    assert not c.project.phases.exists()
+    assert cat.Assignment.objects.get(proposal=c.proposal).subcategory.category.catalog_id == current(source).pk

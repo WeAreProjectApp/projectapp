@@ -2,7 +2,7 @@
 
 ## PA-400 · CATÁLOGO Y REVISIÓN
 
-El catálogo es del proyecto. Las categorías se almacenan fuera del contenido aprobado. La API JWT usa `POST /api/accounts/projects/{id}/delivery/categories/` y comparte servicios con el conector `projects`.
+El catálogo es del proyecto. Las categorías se almacenan fuera del contenido aprobado. La API JWT usa `POST /api/accounts/projects/{id}/delivery/categories/` y comparte servicios con el conector `projects` 7.1.0. El Panel agrupa las cinco herramientas de clasificación en **Entregas, etapas y requisitos**.
 
 | OPERACIÓN MCP | USO |
 |---|---|
