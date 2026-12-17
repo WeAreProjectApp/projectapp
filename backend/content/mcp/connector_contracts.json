@@ -36,7 +36,7 @@
     "version": "2.0.0"
   },
   "commercial": {
-    "sha256": "ed1b9ffdc8db4d46b95bb6f03c18ef6e16497908e51aef3b9b30122c67a3d636",
+    "sha256": "5f92523446db5f0174b58c005b3f6ead21ac33af1b48eb1bef12e58aeccc0c31",
     "version": "6.13.0"
   },
   "communications": {
@@ -88,7 +88,7 @@
     "version": "7.2.0"
   },
   "proposals": {
-    "sha256": "6cf513b33565e3d3e037b97b758b40baecdb4ec7f4730c3dcd749f86c500305a",
+    "sha256": "5d1b713aabef85a95dce2a6c368ce02b3a1f4e0a4799872576ec97269eaacf79",
     "version": "6.8.0"
   },
   "tasks": {

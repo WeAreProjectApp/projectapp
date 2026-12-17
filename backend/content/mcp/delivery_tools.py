@@ -262,7 +262,7 @@ def _read_node(arguments, actor, kind):
     overview = _overview(arguments, actor)
     for node in _nodes(overview, kind):
         if node['id'] == arguments['node_id']:
-            if kind == 'requirements':
+            if kind == 'requirements' and 'categories_etag' in overview:
                 return {'node': node, 'categories_etag': overview['categories_etag']}
             return {'node': node}
     raise ToolError('El elemento no pertenece a este proyecto.', code='NOT_FOUND')

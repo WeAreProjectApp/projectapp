@@ -85,14 +85,18 @@ def _scoped_category_tool(name, description, operation, method='GET'):
     schema = proposal['input_schema']
     required = [field for field in schema.get('required', []) if field != 'proposal_id']
     schema['properties']['project_id'] = categories.number('Proyecto de las fases comerciales.')
-    schema['oneOf'] = [
-        {'required': ['proposal_id'], 'not': {'required': ['project_id']}},
-        {'required': ['project_id'], 'not': {'required': ['proposal_id']}},
-    ]
+    schema.update({
+        'if': {'required': ['proposal_id']},
+        'then': {'not': {'required': ['project_id']}},
+        'else': {'required': ['project_id']},
+    })
     if required:
         schema['required'] = required
     else:
         schema.pop('required', None)
+    if accepted := proposal.get('accepted_arguments_schema'):
+        accepted['properties']['project_id'] = schema['properties']['project_id']
+        accepted['required'] = required
     handler = proposal['handler']
 
     def execute(arguments):
