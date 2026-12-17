@@ -13,10 +13,13 @@ from content.mcp.upload_tools import consume_upload, _validate_declared_content
 from content.serializers.panel_projects import CreatePanelProjectSerializer
 from content.serializers.proposal_approval import ApprovalCustomDocumentSerializer, ProposalApprovalSerializer
 
+from content.mcp.requirement_category_schemas import LINK
+
 PROJECT = writable_schema(CreatePanelProjectSerializer, exclude=('client_profile_id',))
 CUSTOM_DOCUMENT = writable_schema(ApprovalCustomDocumentSerializer)
 APPROVAL_SCHEMA = writable_schema(ProposalApprovalSerializer)
 APPROVAL_SCHEMA['properties']['new_project'] = PROJECT
+APPROVAL_SCHEMA['properties']['category_merge'] = LINK
 APPROVAL_SCHEMA['properties']['custom_documents']['items'] = CUSTOM_DOCUMENT
 APPROVAL_SCHEMA['properties']['source_hash']['description'] = (
     'Huella vigente de get_proposal_approval; obligatoria para confirm.'

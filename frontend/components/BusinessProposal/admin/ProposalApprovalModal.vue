@@ -38,6 +38,8 @@ const useContracts = ref(true);
 const documents = ref([]);
 const optionalIds = ref([]);
 const requestId = ref('');
+const categoryMerge = ref(null);
+const mergeAccepted = ref(false);
 const errorElement = ref(null);
 let generation = 0;
 const linked = computed(() => !!preview.value?.linked_project);
@@ -133,11 +135,17 @@ async function submit(action) {
     if (!useContracts.value) payload.custom_documents = documents.value.map(({title,document_type}) => ({title:title.trim(),document_type}));
   }
   if (action === 'retry') payload.request_id = requestId.value;
+  if (action === 'confirm' && categoryMerge.value && mergeAccepted.value) {
+    const { source_etag, target_etag, strategy, preview_hash } = categoryMerge.value;
+    payload.category_merge = { source_etag, target_etag, strategy, preview_hash, confirm: true };
+  }
   saving.value = true;
   const result = await store.submitApproval(props.proposal.id, payload, action === 'confirm' && !useContracts.value ? documents.value.map((item) => item.file) : [], isRevision.value);
   saving.value = false;
   if (result.success) { emit('completed', result.data); emit('close'); return; }
   errors.value = result.errors || {};
+  categoryMerge.value = errors.value.category_merge || null;
+  mergeAccepted.value = false;
   error.value = result.status === 409 ? result.errors?.detail || text.value.stale : result.message || result.errors?.detail || text.value.saveError;
   await focusError();
 }
@@ -149,6 +157,12 @@ function close() { if (!saving.value) emit('close'); }
     <div class="space-y-5 px-6 py-6" data-testid="proposal-approval-modal">
       <h2 class="break-words text-lg font-bold text-text-default">{{ text.title }}</h2>
       <p v-if="loading" role="status" class="text-text-muted">{{ text.loading }}</p>
+      <aside v-if="categoryMerge" class="space-y-2 rounded-lg border border-border-default p-3">
+        <h3 class="font-semibold">Vincular categorías del levantamiento</h3>
+        <p>Se conservarán los nombres y las reglas del proyecto donde coincidan las claves.</p>
+        <p v-for="item in categoryMerge.collisions" :key="item.key">{{ item.incoming }} → {{ item.existing }} · {{ item.subcategories.join(', ') }}</p>
+        <label><input v-model="mergeAccepted" type="checkbox"> Confirmo la fusión de {{ categoryMerge.incoming.length }} categorías</label>
+      </aside>
       <div v-if="error" ref="errorElement" tabindex="-1" role="alert" data-testid="approval-review-error" class="rounded-lg bg-danger-soft p-3 text-sm text-danger-strong">
         <p>{{ error }}</p>
         <p v-for="(value,key) in errors" :key="key">{{ messageFor(value) }}</p>

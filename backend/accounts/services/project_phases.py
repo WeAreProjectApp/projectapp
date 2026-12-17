@@ -64,7 +64,7 @@ def _validate_proposal_link(project, proposal, *, approval_request_id=None):
 
 
 @transaction.atomic
-def add_phase(project, proposal, order: int | None = None, *, approval_request_id=None) -> ProjectPhase:
+def add_phase(project, proposal, order: int | None = None, *, approval_request_id=None, category_merge=None, actor=None) -> ProjectPhase:
     """Add only a reviewed proposal; a pending acceptance needs its exact approval claim.
 
     The internal approval_request_id is never read from an HTTP/MCP payload.
@@ -86,6 +86,8 @@ def add_phase(project, proposal, order: int | None = None, *, approval_request_i
             order = serializers.IntegerField(min_value=1).run_validation(order)
         except serializers.ValidationError:
             raise PhaseError('invalid_order', extra={'order': 'Usa una posición entera mayor que cero.'})
+    from accounts.services.requirement_catalog_link import link
+    link(proposal, project, category_merge, actor)
     return ProjectPhase.objects.create(
         project=project, business_proposal=proposal, order=order,
     )
@@ -102,6 +104,9 @@ def remove_phase(project, phase_id: int) -> None:
     if phase.delivery_phases.select_for_update().exists() or phase.hosting_activated_at or phase.hosting_start_date:
         message = 'Esta fase tiene entrega o hosting asociado. Conserva esas relaciones antes de desvincularla.'
         raise PhaseError('phase_bound', extra={'code': 'phase_bound', 'detail': message, 'phase_id': message})
+    from accounts.models import RequirementAssignment
+    if RequirementAssignment.objects.filter(proposal=phase.business_proposal).exists():
+        raise PhaseError('phase_bound', extra={'detail': 'Reasigna la propuesta con sus categorías antes de desvincularla.'})
     phase.delete()
     for new_order, ph in enumerate(project.phases.select_for_update().order_by('order'), start=1):
         if ph.order != new_order:

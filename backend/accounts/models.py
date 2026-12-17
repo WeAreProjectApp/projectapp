@@ -1931,3 +1931,8 @@ from accounts.models_requirement_packages import (  # noqa: E402, F401
     PackageOrder, PackageProjectSettings, PackageRequest, PackageSizingProposal,
 )
 from accounts.models_feature_flags import ClientPlatformFeatureSettings, PlatformFeatureEvent, PlatformFeatureSettings  # noqa: E402,F401
+
+from accounts.models_requirement_categories import (  # noqa: E402,F401
+    DiscoveryReference, RequirementAssignment, RequirementCatalog, RequirementCategory,
+    RequirementCategoryEvent, RequirementCategoryRequest, RequirementSubcategory,
+)

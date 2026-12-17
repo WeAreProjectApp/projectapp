@@ -26,6 +26,7 @@ from content.views.building_on_demand import (
 from content.views.video_resources import admin_module_video, admin_proposal_video, public_video_file
 from content.views.proposal_document_exports import contract_markdown, formalization_markdown, attachment_markdown, attachment_download
 from content.views.proposal_requirements_discovery import (
+    proposal_categories,
     proposal_requirements_discovery,
     proposal_requirements_discovery_guide,
     validate_proposal_requirements_discovery,
@@ -773,6 +774,8 @@ urlpatterns = [
     path('proposals/json-template/', get_proposal_json_template, name='proposal-json-template'),
     path('proposals/<int:proposal_id>/detail/', retrieve_proposal, name='retrieve-proposal'),
     path('proposals/<int:proposal_id>/export-json/', export_proposal_json, name='export-proposal-json'),
+    *[path(f'proposals/<int:proposal_id>/requirements-discovery/categories/{op}/', proposal_categories,
+           {'operation': op}, name=f'proposal-categories-{op}') for op in ('catalog', 'assign', 'query', 'suggest', 'manage', 'preview')],
     path('proposals/<int:proposal_id>/requirements-discovery/', proposal_requirements_discovery, name='proposal-requirements-discovery'),
     path('proposals/requirements-discovery/guide/', proposal_requirements_discovery_guide, name='proposal-requirements-discovery-guide'),
     path('proposals/<int:proposal_id>/requirements-discovery/validate/', validate_proposal_requirements_discovery, name='proposal-requirements-discovery-validate'),

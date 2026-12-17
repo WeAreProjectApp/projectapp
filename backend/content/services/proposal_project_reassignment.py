@@ -151,6 +151,8 @@ def preview_reassignment(proposal_id, target_project_id, *, hosting_start_date=N
         'accept_hosting_start': bool(accept_hosting_start),
         'blockers': blockers,
     }
+    from accounts.services.requirement_catalog_link import preview
+    public['category_merge'] = preview(proposal, target, source=source)
     public['impact_hash'] = _digest({'impact': public, 'proposal': [proposal.updated_at, proposal.client_id, proposal.deliverable_id, proposal.platform_approval_manifest], 'target': [target.updated_at, target.client_id, target.current_state_id], 'phases': phases, 'deliverables': deliverables, 'files': files, 'documents': documents})
     return public
 
@@ -227,6 +229,9 @@ def reassign_proposal(proposal_id, payload, *, actor):
         raise ApprovalConflict({'detail': 'La reasignación tiene dependencias pendientes.', 'blockers': impact['blockers'], 'code': 'reassignment_blocked'})
     target = next(project for project in projects if project.pk == data['target_project_id'])
     source = next((project for project in projects if project.pk == source_id), None)
+    if impact['category_merge']:
+        from accounts.services.requirement_catalog_link import link
+        link(proposal, target, {**impact['category_merge'], 'confirm': True}, actor, source=source)
     next_order = (target.phases.aggregate(value=Max('order'))['value'] or 0) + 1
     released = []
     if context:

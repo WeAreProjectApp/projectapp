@@ -143,7 +143,7 @@ def test_tab_availability_uses_structured_status_history(api_client, staff, prop
 
 
 @pytest.mark.parametrize(('document', 'field'), [
-    ({'schema_version': 2, 'markdown': ROLE_MARKDOWN}, 'schema_version'),
+    ({'schema_version': 3, 'markdown': ROLE_MARKDOWN}, 'schema_version'),
     ({'schema_version': 1, 'markdown': ROLE_MARKDOWN + ROLE_MARKDOWN}, 'markdown'),
     ({'schema_version': 1, 'markdown': '### REQ-001 — Sin descripción ni resultado'}, 'markdown'),
 ])
@@ -238,7 +238,7 @@ def test_decimal_import_persists_with_the_private_discovery_revision(api_client,
 
     history_ids = list(proposal.change_logs.values_list('id', flat=True))
     for document, status in (
-        (_document(schema_version=2), 400),
+        (_document(schema_version=3), 400),
         (_document(revision='0' * 64), 409),
     ):
         refused = _json_payload(proposal, requirementsDiscovery=document)
@@ -666,3 +666,38 @@ def test_create_and_update_consume_owned_markdown_assets(api_client, guide_token
     assert updated['document']['markdown'] == docs[1]
     assert updated['document_review']['changes'][0]['document'] == 'requirements_discovery'
     assert set(McpUpload.objects.filter(pk__in=[first, second]).values_list('status', flat=True)) == {McpUpload.STATUS_CONSUMED}
+
+
+# Una asignación de metadatos no exige revisar los documentos comerciales.
+def test_mcp_reports_metadata_only(api_client, commercial_token, proposal, staff):
+    from accounts.tests.requirement_category_helpers import setup, labels, markdown
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown(1)}
+    proposal.save()
+    catalog = setup(staff, {'proposal': proposal})
+    result = _call(api_client, commercial_token, 'set_requirement_discovery_categories', {
+        'proposal_id': proposal.pk, 'if_match': catalog['categories_etag'], 'request_id': 'first-assignment',
+        'assignments': [{'req_id': 'REQ-001', 'mode': 'add', 'categories': labels(('roles', 'docente'))}],
+    })
+    assert not result['document_review']['semantic_review_required']
+    assert result['document_review']['changes'][0]['type'] == 'metadata'
+    original = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', {
+        'proposal_id': proposal.pk, 'include_categories': False,
+    })
+    assert original['document']['markdown'] == markdown(1)
+
+
+# La misma publicación debe alimentar las dos guías con un ETag común.
+def test_bilingual_guide_accepts_optional_category_pairs(api_client, commercial_token):
+    from pathlib import Path
+    guide = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {})
+    content = json.loads((Path(__file__).resolve().parents[4] / 'contracts/requirements-discovery-categories.json').read_text())
+    preview = _call(api_client, commercial_token, 'update_requirements_discovery_guide', {
+        'if_match': guide['etag'], 'change_note': 'Clasificación ES y EN', **content,
+    })
+    _call(api_client, commercial_token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
+    es = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {'lang': 'es'})
+    en = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {'lang': 'en'})
+    assert es['etag'] == en['etag']
+    assert es['schema']['properties']['schema_version']['enum'] == [1, 2]
+    assert 'Categorías:' in es['template']
+    assert 'Categories:' in en['template']

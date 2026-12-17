@@ -1,0 +1,176 @@
+{
+  "prompt": {
+    "es": "# Levantamiento de requerimientos\n\nUsa el JSON comercial de la propuesta y su detalle técnico completo. Si falta uno de estos insumos, pídelo antes de generar el documento.\nDescribe qué hará la solución y sus resultados verificables. Mantén el alcance comercial, el comportamiento acordado y los identificadores de los insumos.\nIdentifica cada compromiso nuevo como pendiente de validación. Señala diferencias entre los insumos para revisarlas.\n\nUsa Markdown con un encabezado de nivel 3 por requerimiento, por ejemplo «### REQ-001 — Nombre». Asigna IDs únicos y estables.\nIncluye en cada requerimiento «**Descripción:**» y «**Resultado esperado:**», con contenido comprobable.\nPara cada rol que participa, incluye «**Rol:**» con su nombre, seguido de «**Qué puede hacer:**» y «**Qué puede ver:**». Indica su resultado particular cuando corresponda.\nPara procesos e integraciones, incluye «**Evento desencadenante:**» y «**Flujo de trabajo:**» con pasos numerados, condiciones, validaciones y excepciones aplicables. Cubre también procesos automáticos.\nSi la propuesta está en inglés, usa Description, Expected result, Role, What they can do, What they can see, Trigger y Workflow.\nUsa los IDs de items y épicas vigentes al citar el alcance. Conserva las referencias útiles y evita duplicar las decisiones de arquitectura.\n\nDevuelve solo un objeto JSON válido con la clave requirementsDiscovery. Dentro, incluye schema_version con valor 2 y markdown con el documento completo como cadena JSON.\nPara actualizar un documento existente, conserva el valor revision del bloque obtenido en la exportación vigente.\n\nConsulta get_proposal_requirement_catalog con la propuesta. Usa sólo categorías y subcategorías del catálogo recibido. Tras el encabezado de cada REQ puedes escribir **Categorías:** Roles › Agente con los valores reales del catálogo. Separa pares con punto y coma, una viñeta por par o <br> en una tabla. Si faltan valores válidos, omite la línea. Conserva categories_etag al enviar líneas. Para borrar usa Categorías: —. En anexos o documentos firmados usa sólo set_requirement_discovery_categories.",
+    "en": "# Requirements discovery\n\nUse the commercial proposal JSON and the complete technical document. Ask for either input if it is missing before creating the document.\nDescribe what the solution will do and its verifiable outcomes. Keep the commercial scope, agreed behavior, and source identifiers.\nFlag every new commitment for review. Identify differences between the two inputs.\n\nUse Markdown with a level-three heading per requirement, for example “### REQ-001 — Name”. Assign stable, unique IDs.\nInclude **Description:** and **Expected result:** with verifiable content in every requirement.\nFor every role involved include **Role:** with its name, followed by **What they can do:** and **What they can see:**. Include the outcome for that role when relevant.\nFor processes and integrations include **Trigger:** and **Workflow:** with numbered steps, conditions, validations and applicable exceptions. Cover automated processes as well.\nFor a Spanish proposal use Descripción, Resultado esperado, Rol, Qué puede hacer, Qué puede ver, Evento desencadenante and Flujo de trabajo.\nUse the current item and epic IDs to reference scope. Preserve the useful references and avoid duplicating architecture decisions.\n\nReturn only valid JSON with the requirementsDiscovery key. Set schema_version to 2 and provide the entire Markdown document as the markdown string.\nTo update an existing document, retain the revision value returned in the current export.\n\nCall get_proposal_requirement_catalog for this proposal. Use only categories and subcategories from that catalog. Under each REQ heading you may write **Categories:** Roles › Agent using actual catalog values. Separate pairs with a semicolon, one bullet per pair or <br> in tables. Omit the line when no values apply. Include categories_etag when submitting annotations. Use Categories: — to clear assignments. For signed documents or annexes, only use set_requirement_discovery_categories."
+  },
+  "template": {
+    "es": "### REQ-001 — Consultar solicitudes\n**Categorías:** Roles › Agente\n\n**Descripción:** El agente consulta las solicitudes abiertas que tiene asignadas.\n**Rol:** Agente\n**Qué puede hacer:** Abrir el listado de solicitudes y filtrarlo por estado.\n**Qué puede ver:** Solo las solicitudes que tiene asignadas.\n**Resultado esperado:** El listado muestra únicamente las solicitudes abiertas asignadas al agente.\n\n### REQ-002 — Registrar cierre\n\n**Descripción:** El agente cierra una solicitud resuelta y el sistema deja registro del cierre.\n**Evento desencadenante:** El agente marca la solicitud como cerrada.\n**Flujo de trabajo:**\n1. El agente abre la solicitud y elige «Cerrar».\n2. El sistema verifica que la solicitud tenga una respuesta registrada. Si no la tiene, muestra un aviso y no la cierra.\n3. El sistema cambia el estado a «Cerrada» y guarda la fecha y el autor del cierre.\n**Resultado esperado:** La solicitud queda en estado «Cerrada», con su fecha y autor de cierre, y deja de aparecer en el listado de solicitudes abiertas.\n",
+    "en": "### REQ-001 — Review requests\n**Categories:** Roles › Agent\n\n**Description:** The agent reviews the open requests assigned to them.\n**Role:** Agent\n**What they can do:** Open the request list and filter it by status.\n**What they can see:** Only the requests assigned to them.\n**Expected result:** The list shows only the open requests assigned to the agent.\n\n### REQ-002 — Record closure\n\n**Description:** The agent closes a resolved request and the system records the closure.\n**Trigger:** The agent marks the request as closed.\n**Workflow:**\n1. The agent opens the request and selects “Close”.\n2. The system checks that the request has a recorded response. If it does not, it shows a warning and keeps the request open.\n3. The system sets the status to “Closed” and records the closing date and user.\n**Expected result:** The request is “Closed”, with its closing date and user, and no longer appears in the list of open requests.\n"
+  },
+  "schema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "required": [
+      "schema_version",
+      "requirements"
+    ],
+    "properties": {
+      "requirements": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "anyOf": [
+            {
+              "required": [
+                "roles"
+              ]
+            },
+            {
+              "required": [
+                "workflows"
+              ]
+            }
+          ],
+          "required": [
+            "id",
+            "title",
+            "description",
+            "expected_result"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^REQ-\\d{3,}$"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "actions",
+                  "visibility"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "actions": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "visibility": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "workflows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "trigger",
+                  "steps"
+                ],
+                "properties": {
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1
+                  },
+                  "trigger": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "expected_result": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "minItems": 1
+      },
+      "schema_version": {
+        "const": 1
+      }
+    },
+    "x-markdown-grammar": {
+      "labels": {
+        "role": [
+          "Rol",
+          "Role"
+        ],
+        "actions": [
+          "Qué puede hacer",
+          "What they can do"
+        ],
+        "trigger": [
+          "Evento desencadenante",
+          "Trigger"
+        ],
+        "workflow": [
+          "Flujo de trabajo",
+          "Workflow"
+        ],
+        "visibility": [
+          "Qué puede ver",
+          "What they can see"
+        ],
+        "description": [
+          "Descripción",
+          "Description"
+        ],
+        "expected_result": [
+          "Resultado esperado",
+          "Expected result"
+        ],
+        "categories": [
+          "Categorías",
+          "Categories"
+        ]
+      },
+      "field_formats": [
+        "inline",
+        "list",
+        "table"
+      ],
+      "heading_levels": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "title_separators": [
+        "—",
+        "–",
+        ":",
+        "-"
+      ],
+      "minimum_workflow_steps": 1
+    },
+    "additionalProperties": false
+  }
+}

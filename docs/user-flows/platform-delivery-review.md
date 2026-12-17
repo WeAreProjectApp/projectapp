@@ -5,6 +5,7 @@ Fuente: `DeliveryWorkspace.vue`, `DeliveryStage.vue`, `DeliveryReviewForm.vue` y
 | Acción | Resultado | Evidencia |
 |---|---|---|
 | Abrir Entregas desde el proyecto | Mostrar guía publicada con datos y pasos; ocultar borradores | `delivery-review.spec.js` |
+| Validar por Roles desde el móvil | Abrir Docente con teclado, consultar REQ-009 y comprobar la misma aprobación al volver a Etapas | `delivery-review.spec.js` |
 | Aprobar solamente lo probado | Conservar conformidad parcial y dejar abiertos los demás casos | `delivery-review.spec.js` |
 | Objetar o rechazar sin motivo | Pedir el motivo sin guardar una decisión | `delivery-review.spec.js` |
 | Rechazar con un motivo | Conservar la decisión y el motivo al volver a abrir la entrega | `delivery-review.spec.js` |

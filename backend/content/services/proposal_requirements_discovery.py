@@ -3,7 +3,11 @@
 import re
 from hashlib import sha256
 
+from django.db import transaction
 from django.db.models import Q
+
+from accounts.services import requirement_categories as cat
+from content.services import discovery_categories as overlay
 from rest_framework.exceptions import APIException, ValidationError
 
 from content.models import BusinessProposal
@@ -57,7 +61,7 @@ class RequirementsMarkupError(ValidationError):
         super().__init__({'markdown': messages})
 
 
-def validate_markdown(markdown):
+def validate_markdown(markdown, proposal=None):
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValidationError({'markdown': 'Ingresa el Markdown del levantamiento.'})
     if '\x00' in markdown:
@@ -66,14 +70,18 @@ def validate_markdown(markdown):
         markdown.encode('utf-8')
     except UnicodeEncodeError as exc:
         raise ValidationError({'markdown': 'El Markdown debe poder guardarse en UTF-8.'}) from exc
-    return grammar.diagnose(markdown, guide.current_grammar())
+    config = guide.current_grammar()
+    report = grammar.diagnose(markdown, grammar.category_grammar(config))
+    if proposal is not None:
+        overlay.extract(markdown, config, cat.catalog_for(cat.owner(proposal)), report, proposal)
+    return report
 
 
 def validate_block(value):
-    if not isinstance(value, dict) or value.keys() - {'schema_version', 'markdown', 'revision'}:
+    if not isinstance(value, dict) or value.keys() - {'schema_version', 'markdown', 'revision', 'categories_etag'}:
         raise ValidationError('Usa un objeto con schema_version, markdown y una revision opcional.')
-    if type(value.get('schema_version')) is not int or value['schema_version'] != SCHEMA_VERSION:
-        raise ValidationError({'schema_version': f'Usa la versión {SCHEMA_VERSION}.'})
+    if type(value.get('schema_version')) is not int or value['schema_version'] not in (1, 2):
+        raise ValidationError({'schema_version': 'Usa la versión 1 o 2.'})
     report = validate_markdown(value.get('markdown'))
     if not report['valid']:
         raise RequirementsMarkupError(report)
@@ -91,13 +99,21 @@ def document(proposal):
     return {**content, 'revision': sha256(source).hexdigest()}
 
 
-def payload(proposal):
+def payload(proposal, *, include_categories=True):
+    from accounts.services.requirement_query import rows_for, tree
+    catalog = cat.catalog_for(cat.owner(proposal))
+    items, rows = rows_for(catalog, None, proposal=proposal)
+    current = document(proposal)
+    if current and include_categories:
+        current['markdown'] = overlay.project_text(current['markdown'], rows, items)
     panel_enabled, reason = panel_availability(proposal)
     return {
         'proposal_id': proposal.pk,
         'available_in_panel': panel_enabled,
         'panel_availability_reason': reason,
-        'document': document(proposal),
+        'document': current, 'requirements': rows,
+        'categories_etag': cat.etag(catalog), 'category_tree': tree(items, rows),
+        'text_locked': overlay.locked(proposal),
         'related_documents': {
             'commercial': {'proposal_id': proposal.pk, 'source': 'sections'},
             'technical': {'proposal_id': proposal.pk, 'source': 'sections.technicalDocument'},
@@ -105,22 +121,39 @@ def payload(proposal):
     }
 
 
-def save(proposal, value, *, creating_proposal=False):
+@transaction.atomic
+def save(proposal, value, *, creating_proposal=False, actor=None):
     """Persist a validated block while the proposal is locked or being created."""
     previous = document(proposal)
     expected = None if creating_proposal else value.get('revision')
     if expected != (previous['revision'] if previous else None):
         raise RequirementsDiscoveryConflict()
-    data = {'schema_version': value['schema_version'], 'markdown': value['markdown']}
-    if data == proposal.requirements_discovery:
-        return
-    proposal.requirements_discovery = data
-    proposal.save(update_fields=['requirements_discovery'])
-    log_proposal_change(
-        proposal, 'updated', actor_type='seller', field_name='requirements_discovery',
-        old_value=previous['revision'] if previous else '', new_value=document(proposal)['revision'],
-        description='Se guardó el levantamiento de requerimientos.',
-    )
+    catalog = cat.catalog_for(cat.owner(proposal, lock=True), lock=True)
+    report = validate_markdown(value['markdown'])
+    text, assignments = overlay.extract(value['markdown'], guide.current_grammar(), catalog, report, proposal)
+    if not report['valid']:
+        raise RequirementsMarkupError(report)
+    changed = previous is None or text != previous['markdown']
+    if (changed or assignments) and overlay.locked(proposal):
+        raise ValidationError({'markdown': 'Documento firmado o anexo. Usa la asignación independiente.'})
+    removed = set(requirement_revisions(previous['markdown'])) - set(requirement_revisions(text)) if previous else set()
+    obsolete = removed.intersection(cat.tags(cat.axes(catalog), proposal=proposal))
+    if assignments or obsolete:
+        cat.check(catalog, value.get('categories_etag'))
+    if obsolete:
+        cat.change_tags(catalog, actor, [
+            {'req_id': key, 'mode': 'replace', 'categories': []} for key in sorted(obsolete)
+        ], proposal=proposal, source='markdown')
+    if changed:
+        proposal.requirements_discovery = {'schema_version': value['schema_version'], 'markdown': text}
+        proposal.save(update_fields=['requirements_discovery'])
+        log_proposal_change(
+            proposal, 'updated', actor_type='seller', field_name='requirements_discovery',
+            old_value=previous['revision'] if previous else '', new_value=document(proposal)['revision'],
+            description='Se guardó el levantamiento de requerimientos.',
+        )
+    counts = cat.change_tags(catalog, actor, assignments, proposal=proposal, source='markdown') if assignments else {}
+    return {'category_changes': counts, 'aliases': report['aliases']}
 
 
 def template_metadata():

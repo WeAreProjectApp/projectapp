@@ -16,6 +16,7 @@ from content.models import BusinessProposal
 
 
 class AddCommercialPhaseSerializer(StrictSerializer):
+    category_merge = serializers.DictField(required=False)
     proposal_id = serializers.IntegerField(min_value=1)
     order = serializers.IntegerField(min_value=1, required=False)
 
@@ -66,7 +67,7 @@ def project_commercial_phases(request, project_id):
         project = Project.objects.select_for_update().get(pk=project_id)
         proposal = get_object_or_404(BusinessProposal.objects.select_for_update().select_related('client', 'deliverable'), pk=serializer.validated_data['proposal_id'])
         try:
-            phase = add_phase(project, proposal, order=serializer.validated_data.get('order'))
+            phase = add_phase(project, proposal, actor=request.user, category_merge=serializer.validated_data.get('category_merge'), order=serializer.validated_data.get('order'))
         except PhaseError as exc:
             return _phase_error(exc)
     return Response(ProjectPhaseSerializer(phase).data, status=201)

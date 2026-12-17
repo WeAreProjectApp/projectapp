@@ -1,5 +1,26 @@
 # Platform: paridad administrativa de entregas por MCP
 
+## PA-400 · CATÁLOGO Y REVISIÓN
+
+El catálogo es del proyecto. Las categorías se almacenan fuera del contenido aprobado. La API JWT usa `POST /api/accounts/projects/{id}/delivery/categories/` y comparte servicios con el conector `projects`.
+
+| OPERACIÓN MCP | USO |
+|---|---|
+| `get_delivery_requirement_catalog` | Lee el catálogo administrativo por `project_id` y su `categories_etag`. |
+| `manage_delivery_requirement_catalog` | Aplica el mismo contrato de gestión de [Comercial](MCP_VALIDATION_RUNBOOK.md) con `expected_version` de `get_delivery_overview`, `request_id`, `if_match` y confirmación MCP. |
+| `suggest_delivery_categories` | Propone asignaciones al coincidir `guide.role` con una opción de un eje derivado por rol. |
+| `set_delivery_requirement_categories` | Envía los mismos controles de concurrencia y lotes que Comercial con `delivery_requirement_id`. Mantiene versiones, publicación y evidencia. |
+| `query_delivery_requirements` | Devuelve `requirements`, `tree`, `count`, `progress`, `facets`, `page` y `page_size`. Una credencial de cliente sólo lee su proyecto y las publicaciones visibles. Se excluyen opciones, conteos y asignaciones internas. |
+
+En `group_by` usa `stage` o una clave de categoría, por ejemplo `roles`. Si una clave coincide con `stage`, usa `category:stage`. Se admiten `phase_id`, `stage_id`, `status` como lista, `text`, `uncategorized` y `subcategories` como lista de pares de claves. Se suman opciones dentro de un eje y se intersectan los ejes y dimensiones. Los conteos abarcan todo el resultado. Cada página devuelve hasta 100 requerimientos distintos con referencias a los nodos que les corresponden. El enlace `?ver=roles&sub=docente&estado=pendiente` conserva la vista.
+
+`create_delivery_guide_prompt` admite una referencia con `discovery_proposal_id`, `role=reference` y `applicability_note`. En JSON v2 conserva la cita normativa, agrega la cita exacta del REQ, la fase comercial y `discovery_ref` con `proposal_id` y `req_id`. Omitir `categories` hereda las asignaciones del REQ. También se admiten pares explícitos. `preview_delivery_import` comprueba las claves y devuelve el ETag que debe acompañar al JSON de `apply_delivery_import`. Ambos conservan v1 manual. Sólo se escriben borradores y se exige completar las categorías obligatorias antes de publicar.
+
+Para validar en DEV, abre Roles, Docente y REQ-009 desde una sesión de cliente. Comprueba descripción, pasos y resultado. Aprueba sólo ese caso, vuelve a Etapas y compara la decisión. Reclasifica desde administración y compara el SHA de publicación, la versión y la evidencia de revisión. Consulta con los mismos filtros desde HTTP y MCP y verifica el árbol completo, incluso con una categoría interna y otra llamada `status`.
+
+## OPERACIONES DE ENTREGA
+
+
 La interfaz se abre en `/platform/projects/{id}/delivery`, con controles
 administrativos de contratos, alcances, importación, firma y publicación.
 El conector **Gestor de la plataforma** (`projects`) incluye la autoría y administración de la jerarquía

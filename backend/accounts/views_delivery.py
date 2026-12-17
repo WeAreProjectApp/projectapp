@@ -234,3 +234,14 @@ def delivery_closure_email_attachment(request, project_id, preparation_id, file_
     response['Cache-Control'] = 'private, no-store'
     response['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+@delivery_endpoint(['POST'])
+def delivery_categories(request, project_id):
+    from accounts.services import requirement_categories, requirement_query
+    from accounts.services.delivery_access import project_for_actor, require_admin
+    project = project_for_actor(project_id, request.user)
+    if request.data.get('action', 'query') in ('query', 'catalog', 'suggest'):
+        return Response(requirement_query.read(request.user, request.data, project=project))
+    require_admin(request.user)
+    return Response(requirement_categories.write(request.user, request.data, project=project))

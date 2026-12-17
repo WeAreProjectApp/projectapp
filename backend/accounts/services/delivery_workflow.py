@@ -267,6 +267,8 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
             stage = node.stage if kind == 'requirements' else None
             if kind in ('contracts', 'amendments') and node.signature_evidence.exists():
                 fail('No puedes eliminar evidencia de firma.')
+            from accounts.services.requirement_categories import record_removals
+            record_removals(project, actor, kind, node)
             try:
                 node.delete()
             except ProtectedError:
@@ -388,6 +390,8 @@ def publish_stage(project_id, actor, stage_id, data):
             fail('Agrega al menos un requerimiento antes de publicar.', 'empty_stage')
         from accounts.services.delivery_integrity import validate_requirement_contexts
         validate_requirement_contexts(project, requirements)
+        from accounts.services.requirement_import import check_required
+        check_required(project, requirements)
         for req in requirements:
             _validate_guide(req)
         stage.editorial_status = 'published'
@@ -938,18 +942,28 @@ def import_payload(project_id, actor, payload, expected_version, apply=False, re
             normalized = validate_guides_payload(locked_project, actor, payload)
         else:
             normalized = payload
-        return normalized, cited
+        if cited:
+            from accounts.services.requirement_import import extract
+            catalog, metadata = extract(locked_project, normalized, payload.get('categories_etag'), apply=apply)
+            return normalized, cited, catalog, metadata
+        return normalized, cited, None, {}
 
     if not apply:
         if values['expected_version'] != _workspace_version(project):
             raise DeliveryConflict()
-        normalized, cited = prepared(project)
+        normalized, cited, catalog, metadata = prepared(project)
         summary = _validate_import(project, normalized, allow_provenance=cited)
-        return {'valid': True, 'summary': summary, 'payload': payload, 'version': values['expected_version']}
+        extra = {}
+        if metadata:
+            from accounts.services.requirement_categories import etag
+            extra = {'categories_etag': etag(catalog), 'classification': [
+                {'discovery_ref': ref, 'categories': tags} for ref, tags in metadata.values()
+            ]}
+        return {'valid': True, 'summary': summary, 'payload': payload, 'version': values['expected_version'], **extra}
     values['payload'] = payload
 
     def change(locked_project):
-        normalized, cited = prepared(locked_project)
+        normalized, cited, catalog, metadata = prepared(locked_project)
         _validate_import(locked_project, normalized, allow_provenance=cited)
         def walk(kind, items, parent=None):
             child_kind = IMPORT_CHILDREN.get(kind)
@@ -970,6 +984,11 @@ def import_payload(project_id, actor, payload, expected_version, apply=False, re
                     node.save(update_fields=['version', 'updated_at'])
                     if kind == 'requirements':
                         _mark_draft(node.stage)
+                        if id(item) in metadata:
+                            from accounts.services.requirement_import import attach
+                            attach(catalog, actor, node, metadata[id(item)])
+                elif id(item) in metadata:
+                    fail('Clasifica entregas publicadas con asignación independiente.', 'import_drafts_only')
                 if kind == 'scopes' and node.is_current:
                     DeliveryScope.objects.filter(contract=node.contract, is_current=True).exclude(pk=node.pk).update(is_current=False)
                 if child_kind:

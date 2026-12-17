@@ -432,3 +432,28 @@ def test_invalid_xlsx_asset_is_rejected(api_client, access, approval_arguments):
     assert result['isError'] is True
     assert result['structuredContent']['error']['code'] == 'INVALID_FILE_CONTENT'
     assert Project.objects.count() == 0
+
+
+# El lanzamiento por MCP debe acreditar las dos huellas antes de trasladar el catálogo.
+def test_launch_applies_reviewed_catalog(api_client, access, proposal, approval_arguments):
+    from accounts.tests.requirement_category_helpers import setup
+    from accounts.services import requirement_categories as cat
+    from content.mcp.principal import service_actor_for_connector
+    token, credential = access
+    actor = service_actor_for_connector(credential.connector)
+    setup(actor, {'proposal': proposal})
+    preview = rpc(api_client, token, 'preview_requirement_catalog_merge', {'proposal_id': proposal.pk})
+    merge = preview['structuredContent']['category_merge']
+    assert merge['requires_confirmation']
+    assert not Project.objects.exists()
+    approval_arguments['accept_proposal'] = True
+    approval_arguments['category_merge'] = {
+        **{k: merge[k] for k in ('source_etag', 'target_etag', 'strategy', 'preview_hash')},
+        'confirm': True,
+    }
+    intent = rpc(api_client, token, 'launch_proposal_to_platform', approval_arguments)
+    assert not intent['isError'], intent
+    result = confirm(api_client, token, intent)
+    assert not result['isError'], result
+    assert cat.Catalog.objects.get().project_id == Project.objects.get().pk
+    assert not cat.Catalog.objects.filter(proposal=proposal).exists()

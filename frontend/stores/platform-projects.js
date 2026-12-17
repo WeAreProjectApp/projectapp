@@ -148,9 +148,10 @@ export const usePlatformProjectsStore = defineStore('platformProjects', {
       return r.data
     },
 
-    async addPhase(projectId, proposalId, order = null) {
+    async addPhase(projectId, proposalId, order = null, merge = null) {
       const { post } = usePlatformApi()
       const body = { proposal_id: proposalId }
+      if (merge) body.category_merge = merge
       if (order !== null) body.order = order
       const r = await post(`projects/${projectId}/phases/`, body)
       return { success: true, phase: r.data }

@@ -64,13 +64,22 @@ def schema_for(grammar):
             'workflows': {'type': 'array', 'minItems': 1, 'items': workflow},
         },
     }
+    version = {'const': SCHEMA_VERSION}
+    if 'categories' in grammar['labels']:
+        version = {'type': 'integer', 'enum': [1, 2]}
+        requirement['properties']['categories'] = {
+            'type': 'array', 'uniqueItems': True, 'items': {
+                'type': 'object', 'additionalProperties': False, 'required': ['category', 'subcategory'],
+                'properties': {'category': text, 'subcategory': text},
+            },
+        }
     return deepcopy({
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
         'type': 'object',
         'required': ['schema_version', 'requirements'],
         'additionalProperties': False,
         'properties': {
-            'schema_version': {'const': SCHEMA_VERSION},
+            'schema_version': version,
             'requirements': {'type': 'array', 'minItems': 1, 'items': requirement},
         },
         GRAMMAR_KEY: grammar,
@@ -98,7 +107,7 @@ def grammar_from_schema(schema, current_schema):
     if type(minimum) is not int or not 1 <= minimum <= 100:
         raise ValueError('minimum_workflow_steps debe ser un entero de 1 a 100.')
     fields = grammar['labels']
-    if not isinstance(fields, dict) or set(fields) != set(LABELS):
+    if not isinstance(fields, dict) or set(fields) not in (set(LABELS), set(LABELS) | {'categories'}):
         raise ValueError('Conserva un conjunto de etiquetas para cada campo obligatorio.')
     seen = set()
     for labels in fields.values():
@@ -129,10 +138,11 @@ class Requirement:
     rows: list
     level: int = 0
     separator: str = ''
+    module: str = ''
 
 
 def _scan(markdown):
-    requirements, current, fence = [], None, None
+    requirements, current, fence, module = [], None, None, ''
     for number, line in enumerate(markdown.splitlines(), 1):
         if marker := _FENCE.match(line):
             delim = marker[1]
@@ -143,8 +153,10 @@ def _scan(markdown):
             continue
         if fence is not None:
             continue
+        if group := re.match(r'^#{1,6}\s+m[oó]dul(?:o|e)\s+\d+\s*[·:—–-]\s*(.+)', line, re.I):
+            module = group[1].strip()
         if heading := _HEADING.match(line):
-            current = Requirement(number, line, heading[2].upper(), [], len(heading[1]), heading[3])
+            current = Requirement(number, line, heading[2].upper(), [], len(heading[1]), heading[3], module)
             requirements.append(current)
         elif _REQ_PREFIX.match(line):
             identifier = re.search(r'REQ-\d+', line, re.IGNORECASE)
@@ -261,6 +273,10 @@ def grammar_rules(lang='es'):
     common = {
         'heading_pattern': _HEADING.pattern,
         'case_insensitive': True,
+        'categories': {
+            'path': 'category › subcategory', 'alternate_separator': '>', 'clear': '—',
+            'inline': [';', ';;'], 'list': 'bullet', 'table': '<br>', 'accent_insensitive': True,
+        },
         'code_fences_ignored': True,
         'workflow_step_pattern': _STEP.pattern,
     }
@@ -362,3 +378,54 @@ def _requirement_diagnostics(item, seen, grammar, marker, aliases, examples):
                 examples['workflow'], location=(number, line),
             ))
     return issues
+
+
+CATEGORY_LABELS = ['Categorías', 'Categories']
+
+
+def category_grammar(grammar):
+    result = deepcopy(grammar)
+    result['labels'].setdefault('categories', CATEGORY_LABELS)
+    return result
+
+
+def interpreted(markdown, grammar):
+    """Return REQs and exact category spans. Markers in code fences are ignored."""
+    grammar = category_grammar(grammar)
+    grammar['labels']['module'] = ['Módulo', 'Module', 'Modulo']
+    marker, aliases = _marker_for(grammar)
+    result = []
+    for item in _scan(markdown):
+        if not item.level:
+            continue
+        row = {'id': item.identifier, 'line': item.line, 'title': _HEADING.match(item.heading)[4],
+               'description': '', 'expected_result': '', 'roles': [], 'role_labels': [],
+               'module_labels': [item.module] if item.module else [], 'annotations': []}
+        fields = _fields(item.rows, grammar, marker, aliases)
+        lines = dict(item.rows)
+        for field, number, raw, body in fields:
+            value = body[0].strip()
+            if field == 'categories':
+                style, _ = _field_line(raw)
+                values = _BREAK.split('<br>'.join(body[:len(_BREAK.split(raw))])) if style == 'table' else re.split(r';{1,2}', value)
+                row['annotations'].append((number, raw, values if value else []))
+                if not value:
+                    n = number + 1
+                    while n in lines and _LIST_MARKER.match(lines[n].strip()):
+                        bullet = _LIST_MARKER.sub('', lines[n].strip())
+                        if marker.match(bullet.lstrip('*_')):
+                            break
+                        row['annotations'].append((n, lines[n], [bullet]))
+                        n += 1
+                continue
+            if field == 'module' and not _SECTION_MARKER.match(raw):
+                row['module_labels'] = [value]
+            if field == 'role':
+                row['role_labels'].append(value)
+                row['roles'].append({'name': value, 'actions': '', 'visibility': ''})
+            if field in ('actions', 'visibility') and row['roles']:
+                row['roles'][-1][field] = value
+            if field in ('description', 'expected_result'):
+                row[field] = '\n'.join(line for line in body if not _SECTION_MARKER.match(line)).strip()
+        result.append(row)
+    return result

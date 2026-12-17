@@ -1,3 +1,36 @@
+## PA-400 · CLASIFICACIÓN DEL LEVANTAMIENTO
+
+**16 DIC, 2026** · La migración `accounts.0096_requirement_categories` sólo crea esquema. Para ejecutarla en datos reales se requiere autorización expresa. No siembra catálogos ni modifica documentos.
+
+### COMERCIAL
+
+Todas las operaciones de Comercial reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
+
+| OPERACIÓN | CONTRATO |
+|---|---|
+| `get_proposal_requirement_catalog` | Lee claves, nombres, alias, orden, reglas, archivo, usos distintos, historial reciente, plantillas y `categories_etag`. |
+| `manage_proposal_requirement_catalog` | Usa `if_match` con el ETag anterior y `request_id` único. Permite `seed`, `upsert` y `merge`. Requiere la confirmación MCP. |
+| `preview_requirement_catalog_merge` | Devuelve `category_merge` con los dos ETag, huella, ejes, claves coincidentes y estrategia. Indica `project_id` para un destino existente u omítelo para uno nuevo. |
+| `get_proposal_requirements_discovery` | Devuelve `requirements`, `category_tree`, `categories_etag` y `text_locked`. Con `include_categories=false` devuelve el Markdown almacenado. |
+| `query_requirement_discovery` | Admite los filtros de Plataforma y `client_preview` para omitir ejes internos. |
+| `suggest_requirement_discovery_categories` | Devuelve operaciones `add` sugeridas sin escribir. Resuelve nombres, alias o claves de roles y módulos. |
+| `set_requirement_discovery_categories` | Envía `if_match`, `request_id` y un lote `assignments`. Cada objeto lleva `req_id`, `mode` entre `add`, `remove` y `replace`, y `categories` con pares de claves `category` y `subcategory`. Con `complete=true` valida obligatorias. Para aplicar una sugerencia incluye `accept_suggestions=true` y `confirm=true`. |
+
+Para sembrar, revisa `action=seed`, `template=default`, y después confirma explícitamente con `confirm=true`. Para editar, `entries` contiene objetos con `key` estable, `name`, `aliases`, `order` y `archived`. Una subcategoría incluye la clave padre en `category`. En ejes se admiten `selection` (`single` o `multiple`), `required`, `client_visible` y `derive_from` (vacío, `role_labels` o `module_labels`). Para fusionar dos opciones del mismo eje, usa `action=merge`, `category`, `from` e `into`. Revisa cuántas etiquetas se moverán. Confirma con la misma selección, `preview_hash` y `confirm=true`. Se conserva el destino, se elimina la duplicidad y se archiva el origen.
+
+Al usar `add_project_commercial_phase`, `review_proposal_approval` o su alias `launch_proposal_to_platform`, si hay catálogo de origen se requiere `category_merge` con `source_etag`, `target_etag`, `preview_hash`, `strategy=keep_target` y `confirm=true`. Revisa los choques primero. Las reglas del destino prevalecen. Se rechazan las colisiones que vuelvan pública una categoría privada o excedan una selección única. Repite la previa ante cambios de cualquier catálogo. La reasignación integra esta revisión en su huella de impacto.
+
+### GUÍA ES Y EN
+
+1. Consulta `get_requirements_discovery_guide` en ambos idiomas. El archivo [de publicación](../contracts/requirements-discovery-categories.json) contiene el prompt, la plantilla de cada idioma y el esquema de origen con la ampliación de `x-markdown-grammar`. El servidor deriva y verifica el esquema final.
+2. Revisa diferencias antes de invocar `update_requirements_discovery_guide` con el contenido, `if_match` y `change_note`. Verifica la previa y usa `confirm_action` con el `confirmation_id`. Consulta ambas versiones y los recursos `docs://requirements-discovery/prompt`, `schema` y `template`. Deben compartir ETag.
+3. `validate_requirements_discovery` devuelve REQ, línea, regla, ejemplo y sugerencias ante rutas inválidas, ambiguas, desconocidas, archivadas o selecciones incompatibles. Se aceptan `Categorías` y `Categories`, `›` y `>`, separadores `;` o `;;`, listas y tablas con `<br>`.
+4. `create_proposal_requirements_discovery` y `update_proposal_requirements_discovery` aceptan v1 o v2. Conserva la revisión de texto y usa `categories_etag` para indicar asignaciones. Omitir conserva. `Categorías: —` retira las del REQ. Los anexos y firmados admiten la herramienta independiente. El informe `document_review` registra metadatos sin requerir sincronización de Comercial o Técnico.
+
+### VALIDACIÓN AISLADA
+
+Usa copias ficticias de 117, 118, 120, 121 y 122. Para la fase 5 introduce 12 REQ con Rol y encabezado de módulo. Tras revisar y aceptar sugerencias, verifica 12 distintos en Roles y Módulos. Profesor debe resolver a Docente y Rector debe devolver su línea. Compara la revisión y el SHA del texto de los dos anexos antes y después. Sigue [la matriz de entregas](PLATFORM_DELIVERY_MCP_MATRIX.md) para REQ-009.
+
 ## PA-221 — impacto, catálogo y cobertura (2026-11-12)
 
 El ticket conserva **TO DO por indicación de Carlos**. Este guion no acredita

@@ -1004,6 +1004,8 @@ def project_list_view(request):
         )
         proposal.deliverable = d
         proposal.save(update_fields=['deliverable_id'])
+        from accounts.services.requirement_catalog_link import link
+        link(proposal, project, request.data.get('category_merge'), request.user, new_project=True)
         ProjectPhase.objects.create(
             project=project,
             business_proposal=proposal,
@@ -3694,7 +3696,7 @@ def project_phases_view(request, project_id):
     profile = getattr(request.user, 'profile', None)
     if not (profile and profile.is_admin):
         return Response({'detail': 'forbidden'}, status=403)
-    if not isinstance(request.data, dict) or set(request.data) - {'proposal_id', 'order'}:
+    if not isinstance(request.data, dict) or set(request.data) - {'proposal_id', 'order', 'category_merge'}:
         return Response({'detail': 'La fase sólo admite propuesta y posición.'}, status=400)
     proposal_id = request.data.get('proposal_id')
     if not proposal_id:
@@ -3709,7 +3711,7 @@ def project_phases_view(request, project_id):
     if proposal is None:
         return Response({'detail': 'proposal_not_found'}, status=404)
     try:
-        phase = add_phase(project, proposal, order=request.data.get('order'))
+        phase = add_phase(project, proposal, order=request.data.get('order'), actor=request.user, category_merge=request.data.get('category_merge'))
     except PhaseError as exc:
         return Response({'detail': exc.code, **exc.extra}, status=exc.http_status)
     return Response(ProjectPhaseSerializer(phase).data, status=201)

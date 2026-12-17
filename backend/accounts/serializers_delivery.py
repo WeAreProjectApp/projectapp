@@ -163,13 +163,14 @@ class MessageSerializer(PublishSerializer):
 
 
 class PromptAttachmentSerializer(StrictSerializer):
+    discovery_proposal_id = serializers.IntegerField(min_value=1, required=False)
     document_id = serializers.IntegerField(min_value=1, required=False)
     proposal_document_id = serializers.IntegerField(min_value=1, required=False)
     role = serializers.ChoiceField(choices=['contractual_annex', 'reference'])
     applicability_note = serializers.CharField(max_length=5000)
 
     def validate(self, data):
-        if bool(data.get('document_id')) == bool(data.get('proposal_document_id')):
+        if len({'document_id', 'proposal_document_id', 'discovery_proposal_id'} & data.keys()) != 1:
             raise serializers.ValidationError('Selecciona exactamente un documento de origen.')
         return data
 

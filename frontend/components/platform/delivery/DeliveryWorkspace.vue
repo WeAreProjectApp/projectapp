@@ -20,6 +20,8 @@ import DeliveryAuthoringForm from './DeliveryAuthoringForm.vue'
 import DeliveryDocumentPicker from './DeliveryDocumentPicker.vue'
 import DeliveryDocuments from './DeliveryDocuments.vue'
 import DeliveryReviewForm from './DeliveryReviewForm.vue'
+import RequirementExplorer from '~/components/requirements/RequirementExplorer.vue'
+import DeliveryRequirementGuide from './DeliveryRequirementGuide.vue'
 import DeliveryStage from './DeliveryStage.vue'
 import DeliveryPromptWorkbench from './DeliveryPromptWorkbench.vue'
 import DeliveryPromptSources from './DeliveryPromptSources.vue'
@@ -40,6 +42,13 @@ const feedbackTone = ref('success')
 const formError = ref('')
 const optionsError = ref(false)
 const commercialPhases = ref([])
+const browsing = ref(false)
+function reviewRow(row) {
+  const stage = store.stages.find(s => s.id === row.stage_id)
+  const requirement = stage?.requirements.find(r => r.id === row.id && r.version === row.version)
+  if (requirement && stage.publication_id === row.publication_id) openReview({ ...stage, requirements: [requirement] })
+  else load()
+}
 const dialog = ref('')
 const selected = ref(null)
 const reviewDraft = ref(null)
@@ -225,7 +234,10 @@ async function previewImport() {
 }
 async function applyImport() {
   if (previewedJson.value !== importJson.value || !preview.value?.valid) { formError.value = t('platformDelivery.previewChanged'); return }
-  const result = await store.applyImport(preview.value.payload || JSON.parse(importJson.value))
+  const result = await store.applyImport({
+    ...(preview.value.payload || JSON.parse(importJson.value)),
+    ...(preview.value.categories_etag ? { categories_etag: preview.value.categories_etag } : {}),
+  })
   if (!result.success) { failure(result); return }
   close(); announce(t('platformDelivery.imported'))
 }
@@ -294,6 +306,11 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
         <p>{{ t('platformDelivery.documentOptionsError') }}</p>
         <BaseButton variant="secondary" size="sm" class="mt-2" @click="loadOptions">{{ t('platformDelivery.retry') }}</BaseButton>
       </BaseAlert>
+      <RequirementExplorer :key="projectId" :scope="'delivery-' + projectId" :request="store.requirementCategories"
+        :admin="!!isAdmin" :version="store.version" @browse="browsing = $event" @review="reviewRow">
+        <template #guide="{ row, search }"><DeliveryRequirementGuide :requirement="row" compact :search="search" /></template>
+      </RequirementExplorer>
+      <template v-if="!browsing">
       <DeliveryDocuments :documents="store.workspace.project?.documents" :can-edit="isAdmin" @attach="openAttach({ level: 'project', node: store.workspace.project })" @download="downloadDocument" @unlink="requestUnlink" />
       <DeliveryNoticeHistory v-if="isAdmin" :project-id="projectId" :workspace-version="store.version" />
       <div v-if="!store.contracts.length" class="rounded-xl bg-surface-raised p-6 text-center">
@@ -371,6 +388,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
           </section>
         </section>
       </section>
+      </template>
     </template>
 
     <BaseModal :model-value="!!dialog" :kind="dialog === 'confirm' ? 'confirm' : ['review', 'historical', 'author', 'import', 'guidesPrompt', 'replyPrompt', 'promptContext', 'promptHistory'].includes(dialog) ? 'form-wide' : 'form'" :close-on-backdrop="!store.isUpdating" :close-on-esc="!store.isUpdating" @update:model-value="!$event && close()">

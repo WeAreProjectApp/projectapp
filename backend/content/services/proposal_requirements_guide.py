@@ -83,7 +83,7 @@ def read_guide(lang='es'):
     revision = _current()
     current = revision.content
     return {
-        **_metadata(revision), 'lang': lang, 'schema_version': grammar.SCHEMA_VERSION,
+        **_metadata(revision), 'lang': lang, 'schema_version': 2 if 'categories' in current['schema'][grammar.GRAMMAR_KEY]['labels'] else grammar.SCHEMA_VERSION,
         'prompt': current['prompt'][lang], 'template': current['template'][lang],
         'schema': deepcopy(current['schema']),
         'grammar': deepcopy(current['schema'][grammar.GRAMMAR_KEY]),

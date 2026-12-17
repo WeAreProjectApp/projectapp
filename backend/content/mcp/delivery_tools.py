@@ -13,6 +13,7 @@ from accounts.services import delivery_authoring as authoring
 from accounts.services import delivery_closure_email as closure_email
 from accounts.services import delivery_workflow as delivery
 from accounts.services._platform_authority import mcp_delivery_actor_is_bound
+from content.mcp import requirement_category_schemas as category_schemas
 from accounts.services.delivery_access import is_admin
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
@@ -182,7 +183,7 @@ def _actor(*, tool_name=''):
         message = ('La descarga requiere una credencial MCP.' if tool_name.startswith('download_')
                    else 'La operación requiere una credencial MCP válida.')
         raise ToolError(message, code='FORBIDDEN')
-    if not is_admin(actor):
+    if not is_admin(actor) and not (tool_name == 'query_delivery_requirements' and context is not None):
         raise ToolError('Solo los administradores pueden gestionar entregas.', code='FORBIDDEN')
     return actor
 
@@ -575,14 +576,14 @@ PROMPT_SELECTION = {
         'items': {
             'type': 'object', 'additionalProperties': False,
             'properties': {
-                'document_id': ID, 'proposal_document_id': ID,
+                'document_id': ID, 'proposal_document_id': ID, 'discovery_proposal_id': ID,
                 'role': {'type': 'string', 'enum': ['contractual_annex', 'reference']},
                 'applicability_note': {**TEXT, 'minLength': 1, 'maxLength': 5000},
             },
             'required': ['role', 'applicability_note'],
             'oneOf': [
-                {'required': ['document_id'], 'not': {'required': ['proposal_document_id']}},
-                {'required': ['proposal_document_id'], 'not': {'required': ['document_id']}},
+                {'required': ['document_id']}, {'required': ['proposal_document_id']},
+                {'required': ['discovery_proposal_id']},
             ],
         },
     },
@@ -606,7 +607,30 @@ IMPORT_PAYLOAD = {
     'description': 'Entrega JSON v1 manual o v2 con UUID de contexto y citas; importa sólo borradores, sin firmas ni aprobaciones.',
     'oneOf': [delivery.import_schema(), authoring.guides_schema()],
 }
+def _categories(operation):
+    def handler(arguments, actor):
+        from accounts.services import requirement_categories, requirement_query
+        from accounts.services.delivery_access import project_for_actor
+        values = dict(arguments)
+        project = _call(project_for_actor, values.pop('project_id'), actor)
+        if operation != 'manage':
+            values['action'] = operation
+        method = requirement_categories.write if operation in ('manage', 'assign') else requirement_query.read
+        return _call(method, actor, values, project=project)
+    return handler
+
+
 DELIVERY_TOOLS = [
+    _tool('query_delivery_requirements', 'Consulta el árbol, filtros, conteos y avance según las publicaciones autorizadas.',
+          _categories('query'), category_schemas.QUERY),
+    _tool('get_delivery_requirement_catalog', 'Consulta el catálogo del proyecto y su historial.', _categories('catalog')),
+    _tool('suggest_delivery_categories', 'Sugiere subcategorías según el rol de la guía.', _categories('suggest')),
+    _tool('manage_delivery_requirement_catalog', 'Edita el catálogo. Revisa la vista previa antes de fusionar o sembrar.',
+          _categories('manage'), {**category_schemas.MANAGE, 'expected_version': VERSION},
+          ('action', 'expected_version', 'if_match', 'request_id'), risk='sensitive'),
+    _tool('set_delivery_requirement_categories', 'Clasifica una entrega sin tocar su versión o aprobación.',
+          _categories('assign'), {**category_schemas.assignment(False), 'expected_version': VERSION},
+          ('assignments', 'expected_version', 'if_match', 'request_id'), risk='write'),
     _tool('prepare_delivery_stage_closure_email',
           'Prepara un correo privado de cierre sólo para una etapa completamente aprobada; conserva destinatario, cuerpo y adjuntos para revisar sin enviar.',
           _closure_prepare, {

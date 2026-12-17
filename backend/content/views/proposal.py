@@ -570,7 +570,7 @@ def create_proposal_from_json(request):
 
     from content.services.proposal_service import build_proposal_from_json
 
-    proposal, unmapped_keys = build_proposal_from_json(serializer.validated_data)
+    proposal, unmapped_keys = build_proposal_from_json(serializer.validated_data, actor=request.user)
 
     detail = ProposalDetailSerializer(
         proposal, context={'request': request, 'is_admin': True}
@@ -1006,7 +1006,7 @@ def update_proposal_from_json(request, proposal_id):
 
     try:
         proposal, updated_sections, unmapped_keys = apply_proposal_json_update(
-            proposal, serializer.validated_data,
+            proposal, serializer.validated_data, actor=request.user,
         )
     except ValueError as e:  # includes ProposalActionError
         return error_response_from_exc(e)
