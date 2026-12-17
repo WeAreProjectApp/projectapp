@@ -157,9 +157,10 @@ COMPOSED_EMAIL = object_schema({
     'doc_refs': {'oneOf': [{'type': 'array', 'items': JSON_OBJECT}, TEXT]},
 }, ('subject', 'recipient_emails'))
 REQUIREMENTS_DISCOVERY_FIELDS = {
+    'categories_etag': {'type': 'string', 'description': 'Huella actual para editar categorías.', 'pattern': '^[0-9a-f]{64}$'},
     'schema_version': {
-        'type': 'integer', 'enum': [1],
-        'description': 'Versión del esquema del levantamiento. Usa 1.',
+        'type': 'integer', 'enum': [1, 2],
+        'description': 'Versión del esquema del levantamiento. Usa 1 o 2.',
     },
     'markdown': {
         'type': 'string', 'minLength': 1,

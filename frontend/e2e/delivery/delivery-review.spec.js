@@ -269,3 +269,54 @@ test('a stale response preserves the unsent message', {
   await expect(page.getByTestId(`delivery-stage-${data.stage_id}`)).not.toContainText('Observación pendiente de envío.')
   await context.close()
 })
+
+// Una revisión desde el árbol debe persistir en la etapa original sin afectar al otro REQ.
+test('client approves a published requirement by role on mobile', {
+  tag: [...PLATFORM_DELIVERY_REVIEW, '@role:platform-client', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const data = await fixture(request, testInfo, 'categories')
+  await authenticate(page, request, data)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openWorkspace(page, data)
+  const explorer = page.getByTestId('requirement-explorer')
+  await explorer.getByLabel('Ver por').selectOption('roles')
+  await expect(page).toHaveURL(/ver=roles/)
+  const teacher = explorer.locator('summary').filter({ hasText: /^Docente/ })
+  await teacher.press('Enter')
+  const row = explorer.locator('article').filter({ hasText: 'REQ-009' }).filter({ visible: true })
+  await expect(row).toContainText('También en Roles › Estudiante')
+  await row.locator('summary').press('Enter')
+  await expect(row).toContainText('La sucursal de destino muestra el traslado.')
+  await row.getByRole('button', { name: 'Validar requerimiento' }).click()
+  await chooseReviewDecision(page, data.requirement_ids[0], 'approved')
+  await page.getByTestId('delivery-review-submit').click()
+  await expect(page.getByTestId('delivery-review-form')).toHaveCount(0)
+  await explorer.getByLabel('Ver por').selectOption('stage')
+  await expect(page.getByTestId(`delivery-requirement-${data.requirement_ids[0]}`)).toContainText('Aprobado')
+  await expect(page.getByTestId(`delivery-requirement-${data.requirement_ids[1]}`)).toContainText('En revisión')
+})
+
+// Con filtros activos ambas formas del árbol deben conservar los mismos requerimientos.
+test('client keeps a combined role filter across delivery views', {
+  tag: [...PLATFORM_DELIVERY_REVIEW, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the client starts on the authenticated projects list and clicks the project and Entregas)
+  const data = await fixture(request, testInfo, 'categories')
+  await authenticate(page, request, data)
+  await openWorkspace(page, data)
+  const explorer = page.getByTestId('requirement-explorer')
+  const dimension = explorer.getByLabel('Ver por')
+  await dimension.selectOption('roles')
+  await explorer.locator('summary').filter({ hasText: /^Subcategorías/ }).click()
+  await explorer.getByRole('checkbox', { name: /Docente/ }).check()
+  await explorer.getByRole('checkbox', { name: /Estudiante/ }).check()
+  await expect(explorer.getByRole('heading', { name: 'Roles · 1' })).toBeVisible()
+  await dimension.selectOption('stage')
+  await expect(explorer).toContainText('Fase 1.5 · Etapa de validación')
+  await expect(explorer.getByText('REQ-009', { exact: true })).toBeVisible()
+  await expect(explorer).not.toContainText('Recepción del correo diario')
+  await dimension.selectOption('roles')
+  await expect(explorer.getByRole('heading', { name: 'Roles · 1' })).toBeVisible()
+  await expect(explorer.getByRole('button', { name: 'Quitar Roles › Docente' })).toBeVisible()
+  await expect(explorer.getByRole('button', { name: 'Quitar Roles › Estudiante' })).toBeVisible()
+})

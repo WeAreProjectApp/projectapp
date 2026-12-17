@@ -73,9 +73,11 @@
             <p class="mt-3 text-sm font-medium text-text-default">Total: ${{ totalAmount }}</p>
           </section>
 
+          <RequirementMergePreview v-if="merge" v-model="accepted" :preview="merge" :disabled="busy" />
+          <p v-if="step === 3 && error" role="alert">{{ error }}</p>
           <!-- Footer -->
           <div class="mt-6 flex justify-between">
-            <BaseButton v-if="step > 1 && mode === 'create'" variant="secondary" @click="step--">Atrás</BaseButton>
+            <BaseButton v-if="step > 1 && mode === 'create' && !createdProject" variant="secondary" @click="step--">Atrás</BaseButton>
             <span v-else></span>
             <BaseButton
               v-if="(mode === 'create' && step < 3) || (mode === 'add' && step < 2)"
@@ -87,7 +89,7 @@
               v-else
               variant="primary"
               :loading="busy"
-              :disabled="!selectedProposals.length"
+              :disabled="!selectedProposals.length || Boolean(merge && !accepted)"
               @click="submit"
             >{{ mode === 'create' ? 'Crear proyecto' : 'Agregar fases' }}</BaseButton>
           </div>
@@ -99,6 +101,7 @@
 
 <script setup>
 import { computed, ref, toRef, useId, watch } from 'vue'
+import RequirementMergePreview from '~/components/requirements/RequirementMergePreview.vue'
 import { useFocusTrap } from '~/composables/useFocusTrap'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 
@@ -122,6 +125,10 @@ const eligibleProposals = ref([])
 const selectedIds = ref([])
 const error = ref('')
 const busy = ref(false)
+const merge = ref(null)
+const accepted = ref(false)
+const createdProject = ref(null)
+const added = new Set()
 
 const selectedClient = computed(() => props.clients.find((c) => c.user_id === selectedClientId.value))
 const selectedProposals = computed(() =>
@@ -133,6 +140,10 @@ watch(() => props.visible, async (v) => {
   if (v) {
     step.value = props.mode === 'add' ? 2 : 1
     selectedClientId.value = props.clientId || 0
+    merge.value = null
+    accepted.value = false
+    createdProject.value = null
+    added.clear()
     selectedIds.value = []
     eligibleProposals.value = []
     error.value = ''
@@ -162,28 +173,42 @@ function unselect(id) {
 }
 
 async function submit() {
+  if (busy.value || (merge.value && !accepted.value)) return
   busy.value = true
+  error.value = ''
   try {
-    if (props.mode === 'create') {
-      // Create project bare then append phases (backend currently doesn't accept inline phases).
+    if (props.mode === 'create' && !createdProject.value) {
       const created = await store.createProject({
         name: selectedProposals.value[0]?.title || 'Nuevo proyecto',
         client_id: selectedClientId.value,
       })
-      const newProject = created?.project || created
-      if (newProject?.id) {
-        for (let i = 0; i < selectedProposals.value.length; i++) {
-          await store.addPhase(newProject.id, selectedProposals.value[i].id, i + 1)
-        }
+      if (!created.success || !created.data?.id) {
+        error.value = created.message || 'No se pudo crear el proyecto.'
+        return
       }
-      emit('created', newProject)
-    } else {
-      for (let i = 0; i < selectedProposals.value.length; i++) {
-        await store.addPhase(props.projectId, selectedProposals.value[i].id, null)
-      }
-      emit('phases-added')
+      createdProject.value = created.data
     }
+    const projectId = createdProject.value?.id || props.projectId
+    if (!projectId) return
+    for (const [i, proposal] of selectedProposals.value.entries()) {
+      if (added.has(proposal.id)) continue
+      const args = [projectId, proposal.id, props.mode === 'create' ? i + 1 : null]
+      if (merge.value && Number(merge.value.proposal_id) === proposal.id) {
+        const { source_etag, target_etag, strategy, preview_hash } = merge.value
+        args.push({ source_etag, target_etag, strategy, preview_hash, confirm: true })
+      }
+      await store.addPhase(...args)
+      added.add(proposal.id)
+      merge.value = null
+      accepted.value = false
+    }
+    if (createdProject.value) emit('created', createdProject.value)
+    else emit('phases-added')
     emit('close')
+  } catch (e) {
+    accepted.value = false
+    merge.value = e.response?.data?.category_merge || null
+    error.value = e.response?.data?.detail || 'No se pudo agregar la fase.'
   } finally {
     busy.value = false
   }

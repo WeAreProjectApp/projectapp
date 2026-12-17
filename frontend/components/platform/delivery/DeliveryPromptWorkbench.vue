@@ -48,6 +48,9 @@ const scopeOptions = computed(() => [
 ])
 const selectedScope = computed(() => store.scopes.find((item) => String(item.id) === String(selection.scope_id)))
 const candidates = computed(() => [
+  ...(!isReply.value ? options.value?.discoveries || [] : []).map(item => ({
+    ...item, title: 'Levantamiento · ' + item.title, selectionKey: 'discovery-' + item.id, discovery_proposal_id: item.id,
+  })),
   ...(options.value?.documents || store.documentOptions).map((item) => ({ ...item, selectionKey: 'document-' + item.id, document_id: item.id })),
   ...(options.value?.proposal_documents || store.proposalDocumentOptions).map((item) => ({ ...item, selectionKey: 'proposal-' + item.id, proposal_document_id: item.id })),
 ])
@@ -58,12 +61,12 @@ const sourceRoles = computed(() => [
 const hasCurrentPreview = computed(() => !!preview.value?.valid && previewedJson.value === outputJson.value)
 const splitLines = (value) => value.split('\n').map((line) => line.trim()).filter(Boolean)
 const sourceSelection = (candidate) => selection.sources.find((item) =>
-  candidate.document_id ? item.document_id === candidate.document_id : item.proposal_document_id === candidate.proposal_document_id)
+  candidate.discovery_proposal_id ? item.discovery_proposal_id === candidate.discovery_proposal_id : candidate.document_id ? item.document_id === candidate.document_id : item.proposal_document_id === candidate.proposal_document_id)
 function toggleSource(candidate, checked) {
   const current = sourceSelection(candidate)
   if (current) selection.sources.splice(selection.sources.indexOf(current), 1)
   if (checked) selection.sources.push({
-    ...(candidate.document_id ? { document_id: candidate.document_id } : { proposal_document_id: candidate.proposal_document_id }),
+    ...(candidate.discovery_proposal_id ? { discovery_proposal_id: candidate.discovery_proposal_id } : candidate.document_id ? { document_id: candidate.document_id } : { proposal_document_id: candidate.proposal_document_id }),
     role: 'reference', applicability_note: '',
   })
 }
@@ -138,7 +141,10 @@ async function validateOutput() {
 }
 async function applyGuides() {
   if (!hasCurrentPreview.value) return
-  const result = await store.applyImport(preview.value.payload || JSON.parse(outputJson.value))
+  const result = await store.applyImport({
+    ...(preview.value.payload || JSON.parse(outputJson.value)),
+    ...(preview.value.categories_etag ? { categories_etag: preview.value.categories_etag } : {}),
+  })
   if (!result.success) { fail(result); return }
   emit('imported')
 }
@@ -194,7 +200,7 @@ onMounted(loadOptions)
           <p v-if="candidate.source_version || candidate.document_type" class="text-xs text-text-muted">{{ candidate.document_type }} · {{ candidate.source_version }}</p>
           <template v-if="sourceSelection(candidate)">
             <BaseFormField :label="t('platformDelivery.promptAuthoring.sourceRole')" :for="'delivery-source-role-' + candidate.selectionKey">
-              <BaseSelect :id="'delivery-source-role-' + candidate.selectionKey" v-model="sourceSelection(candidate).role" :options="sourceRoles" />
+              <BaseSelect :id="'delivery-source-role-' + candidate.selectionKey" v-model="sourceSelection(candidate).role" :options="candidate.discovery_proposal_id ? sourceRoles.filter(o => o.value === 'reference') : sourceRoles" />
             </BaseFormField>
             <BaseFormField :label="t('platformDelivery.promptAuthoring.applicabilityNote')" :for="'delivery-source-note-' + candidate.selectionKey" :error="fieldErrors['source-' + selection.sources.indexOf(sourceSelection(candidate))]" required>
               <BaseTextarea :id="'delivery-source-note-' + candidate.selectionKey" v-model="sourceSelection(candidate).applicability_note" :rows="3" />

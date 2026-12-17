@@ -23,7 +23,7 @@ def decode_payload(request):
             raise ValidationError({'payload': 'El contenido debe ser un objeto JSON válido.'}) from exc
     else:
         value = dict(request.data) if not hasattr(request.data, 'getlist') else {key: request.data.get(key) for key in request.data}
-        for field in ('new_client', 'new_project', 'custom_documents', 'selected_document_ids'):
+        for field in ('category_merge', 'new_client', 'new_project', 'custom_documents', 'selected_document_ids'):
             if isinstance(value.get(field), str):
                 try:
                     value[field] = json.loads(value[field])

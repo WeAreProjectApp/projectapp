@@ -35,6 +35,11 @@ export const usePlatformDeliveryStore = defineStore('platformDelivery', {
   },
   actions: {
     base(path = '') { return `projects/${this.projectId}/delivery/${path}` },
+    async requirementCategories(operation, values) {
+      const action = operation === 'manage' ? values.action : operation
+      const response = await usePlatformApi().post(this.base('categories/'), { ...values, action })
+      return response.data
+    },
     async fetchDelivery(projectId) {
       this.isLoading = true
       this.error = ''

@@ -233,6 +233,12 @@ export const useProposalStore = defineStore('proposals', {
       }
     },
 
+    async requirementCategories(id, operation, payload) {
+      const path = 'proposals/' + id + '/requirements-discovery/categories/' + operation + '/';
+      const response = ['catalog', 'suggest'].includes(operation) ? await get_request(path) : await create_request(path, payload);
+      return response.data;
+    },
+
     async fetchRequirementsDiscovery(id) {
       const response = await get_request('proposals/' + id + '/requirements-discovery/');
       return response.data;

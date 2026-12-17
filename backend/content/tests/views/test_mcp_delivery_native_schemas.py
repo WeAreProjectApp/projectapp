@@ -76,7 +76,7 @@ def _node_fields(context, singular):
 
 
 @pytest.mark.parametrize(('catalog', 'count'), [
-    pytest.param(DELIVERY_TOOLS, 52, id='delivery-including-seven-public-wrappers'),
+    pytest.param(DELIVERY_TOOLS, 57, id='delivery-including-seven-public-wrappers'),
     pytest.param(DELIVERY_SOURCE_TOOLS, 1, id='contract-source'),
     pytest.param(DELIVERY_NOTIFICATION_TOOLS, 4, id='notifications'),
 ])

@@ -66,6 +66,7 @@ accounts.UserProfile.archived_by accounts.UserProfile.created_by
 accounts.AccessEvent.actor accounts.AccessEvent.user
 accounts.ProjectAdminAccess.updated_by accounts.ProjectAccessNote.created_by accounts.ProjectAccessNote.updated_by
 accounts.DeliveryPublication.published_by accounts.DeliveryDocumentLink.created_by
+accounts.RequirementAssignment.author accounts.RequirementCategoryEvent.author accounts.RequirementCategoryRequest.actor
 accounts.ContractSignatureEvidence.attested_by accounts.RequirementReview.actor accounts.DeliveryMessage.actor
 accounts.DeliveryOperation.actor accounts.DeliveryPromptContext.actor
 accounts.ChangeRequest.created_by accounts.ChangeRequestComment.user accounts.BugReport.reported_by accounts.BugComment.user

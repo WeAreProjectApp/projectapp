@@ -3,6 +3,9 @@
 from copy import deepcopy
 
 
+from content.mcp.requirement_category_schemas import LINK
+
+
 def _object(properties=None, required=()):
     return {
         'type': 'object',
@@ -220,6 +223,7 @@ PROJECTS_BRIDGE_SCHEMAS = {
     'list_project_state_history': _query(),
     'list_project_commercial_phases': _query(),
     'add_project_commercial_phase': _payload({
+        'category_merge': LINK,
         'proposal_id': _id('Id de la propuesta aceptada ya vinculada al proyecto.'),
         'order': {'type': 'integer', 'minimum': 1,
                   'description': 'Posición de la fase desde 1; omitida se agrega al final.'},

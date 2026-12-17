@@ -39,9 +39,10 @@
         <div v-if="impact" class="mt-4 rounded-lg border border-border-default p-4" data-testid="proposal-reassignment-impact">
           <p class="text-sm text-text-default">{{ impact.source_project.name }}<span v-if="impact.source_project.retained"> (proyecto eliminado)</span> → {{ impact.target_project.name }}</p>
           <p class="mt-2 text-xs text-text-muted">{{ impact.deliverable_ids.length }} entregables · {{ impact.phase_ids.length }} fases · {{ impact.approval_file_ids.length }} archivos de aprobación.</p>
+          <RequirementMergePreview v-if="impact.category_merge" v-model="mergeAccepted" :preview="impact.category_merge" :disabled="busy" />
           <ul v-if="impact.blockers.length" class="mt-3 list-disc pl-5 text-sm text-danger-strong"><li v-for="item in impact.blockers" :key="item.code">{{ item.message }}</li></ul>
-          <BaseButton variant="primary" size="sm" class="mt-3" :loading="busy" :disabled="Boolean(impact.blockers.length) || busy"
-            disabled-reason="Resuelve las dependencias indicadas antes de confirmar."
+          <BaseButton variant="primary" size="sm" class="mt-3" :loading="busy" :disabled="Boolean(impact.blockers.length) || busy || needsApproval"
+            :disabled-reason="needsApproval ? 'Confirma la fusión del catálogo antes de reasignar.' : 'Resuelve las dependencias indicadas antes de confirmar.'"
             data-testid="proposal-reassignment-confirm" @click="confirmReassignment">Confirmar reasignación</BaseButton>
         </div>
       </template>
@@ -52,6 +53,7 @@
 
 <script setup>
 import { computed, ref, onMounted, watch } from 'vue';
+import RequirementMergePreview from '~/components/requirements/RequirementMergePreview.vue';
 import ProposalClientFields from './ProposalClientFields.vue';
 import { get_request } from '~/stores/services/request_http';
 import { useProposalStore } from '~/stores/proposals';
@@ -67,6 +69,8 @@ const error = ref('');
 const targetProjectId = ref('');
 const reason = ref('');
 const impact = ref(null);
+const mergeAccepted = ref(false);
+const needsApproval = computed(() => Boolean(impact.value?.category_merge) && !mergeAccepted.value);
 // Explicit hosting decision, asked only after a preview reports that a due phase
 // would join the target's active subscription (charged by the next daily run).
 const hostingDecisionNeeded = ref(false);
@@ -96,6 +100,9 @@ onMounted(async () => {
   finally { loading.value = false; }
 });
 async function previewReassignment() {
+  if (busy.value) return;
+  impact.value = null;
+  mergeAccepted.value = false;
   busy.value = true;
   error.value = '';
   try {
@@ -108,11 +115,19 @@ async function previewReassignment() {
   finally { busy.value = false; }
 }
 async function confirmReassignment() {
-  if (!impact.value || impact.value.blockers.length || busy.value) return;
+  if (!impact.value || impact.value.blockers.length || busy.value || needsApproval.value) return;
   busy.value = true;
   error.value = '';
   try {
-    const result = await store.reassignProject(props.proposal.id, { target_project_id: Number(targetProjectId.value), reason: reason.value.trim(), expected_impact_hash: impact.value.impact_hash, request_id: requestId, ...hostingOptions() });
+    const payload = {
+      target_project_id: Number(targetProjectId.value), reason: reason.value.trim(),
+      expected_impact_hash: impact.value.impact_hash, request_id: requestId, ...hostingOptions(),
+    };
+    if (impact.value.category_merge) {
+      const { source_etag, target_etag, strategy, preview_hash } = impact.value.category_merge;
+      payload.category_merge = { source_etag, target_etag, strategy, preview_hash, confirm: true };
+    }
+    const result = await store.reassignProject(props.proposal.id, payload);
     if (!result.success) {
       error.value = result.message || 'No se pudo reasignar. Vuelve a intentar con esta misma revisión.';
       if (result.status && result.status < 500) impact.value = null;

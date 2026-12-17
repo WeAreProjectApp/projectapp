@@ -45,3 +45,12 @@ def test_stale_registry_entries_are_reported(monkeypatch):
     monkeypatch.setitem(RELATION_POLICIES, 'accounts.RemovedModel.client', NEVER)
 
     assert policy_drift()['stale'] == ['accounts.RemovedModel.client']
+
+
+# Una fusión de clientes debe respetar quién aceptó o modificó cada clasificación.
+def test_requirement_authors_stay_with_the_original_user():
+    names = {'accounts.RequirementAssignment.author', 'accounts.RequirementCategoryEvent.author',
+             'accounts.RequirementCategoryRequest.actor'}
+    assert names <= set(discover_relations())
+    assert names <= set(AUTHORSHIP_RELATIONS)
+    assert {RELATION_POLICIES[name] for name in names} == {NEVER}

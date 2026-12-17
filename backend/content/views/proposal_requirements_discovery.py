@@ -23,7 +23,9 @@ def proposal_requirements_discovery(request, proposal_id):
         proposals = proposals.select_for_update()
     proposal = get_object_or_404(proposals, pk=proposal_id)
     if request.method == 'GET':
-        return Response(discovery.payload(proposal))
+        return Response(discovery.payload(
+            proposal, include_categories=str(request.query_params.get('include_categories', 'true')).lower() not in ('0', 'false'),
+        ))
 
     raw = request.data
     if request.FILES:
@@ -47,9 +49,12 @@ def proposal_requirements_discovery(request, proposal_id):
             {'detail': 'La propuesta aún no tiene un levantamiento.', 'code': 'requirements_discovery_missing'},
             status=status.HTTP_404_NOT_FOUND,
         )
-    discovery.save(proposal, data)
+    try:
+        result = discovery.save(proposal, data, actor=request.user)
+    except discovery.RequirementsMarkupError as exc:
+        return Response({**exc.detail, 'code': 'INVALID_REQUIREMENTS_DISCOVERY', **exc.report}, status=400)
     return Response(
-        discovery.payload(proposal),
+        {**discovery.payload(proposal), **result},
         status=status.HTTP_201_CREATED if request.method == 'POST' else status.HTTP_200_OK,
     )
 
@@ -70,8 +75,8 @@ def _markdown_upload(request):
         data['markdown'] = asset.read().decode('utf-8')
     except UnicodeDecodeError as exc:
         raise ValidationError({'markdown': 'Usa un archivo Markdown UTF-8.'}) from exc
-    if data.get('schema_version') == str(discovery.SCHEMA_VERSION):
-        data['schema_version'] = discovery.SCHEMA_VERSION
+    if data.get('schema_version') in ('1', '2'):
+        data['schema_version'] = int(data['schema_version'])
     return data
 
 
@@ -94,8 +99,32 @@ def validate_proposal_requirements_discovery(request, proposal_id):
     proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
     if not isinstance(request.data, dict) or set(request.data) - {'markdown'}:
         raise ValidationError({'markdown': 'Envía únicamente el Markdown que quieres validar.'})
-    report = discovery.validate_markdown(request.data.get('markdown'))
+    report = discovery.validate_markdown(request.data.get('markdown'), proposal)
     available, reason = discovery.panel_availability(proposal)
     return Response({
         'proposal_id': proposal.pk, 'available_in_panel': available, 'panel_availability_reason': reason, **report,
     })
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAdminUser])
+def proposal_categories(request, proposal_id, operation):
+    from accounts.services import requirement_categories, requirement_query
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    if operation == 'preview':
+        from accounts.models import Project
+        from accounts.services.requirement_catalog_link import preview
+        pk = request.data.get('project_id')
+        target = get_object_or_404(Project, pk=pk) if pk else None
+        return Response({'category_merge': preview(proposal, target)})
+    if operation in ('catalog', 'query', 'suggest'):
+        data = {**request.data, 'action': operation}
+        return Response(requirement_query.read(request.user, data, proposal=proposal))
+    data = dict(request.data)
+    if request.headers.get('If-Match'):
+        data['if_match'] = request.headers['If-Match'].strip('"')
+    if operation == 'assign':
+        data['action'] = 'assign'
+    elif operation != 'manage' or data.get('action') not in ('upsert', 'seed', 'merge'):
+        raise ValidationError('Acción no disponible.')
+    return Response(requirement_categories.write(request.user, data, proposal=proposal))

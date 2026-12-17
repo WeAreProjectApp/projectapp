@@ -330,6 +330,8 @@ def review_proposal(proposal_id, payload, *, actor, files=()):
                 raise ValidationError({'project_id': 'Ese proyecto no existe.'})
             if proposal.deliverable_id and (project is None or data.get('project_id') != project.pk):
                 raise ApprovalConflict({'detail': 'La propuesta ya tiene proyecto. No se puede reemplazar el vínculo.', 'code': 'immutable_link'})
+            from accounts.services import requirement_catalog_link
+            requirement_catalog_link.verify(proposal, project, data.get('category_merge'))
             if data.get('client_profile_id'):
                 profile = UserProfile.objects.clients().select_related('user').filter(pk=data['client_profile_id'], archived_at__isnull=True).first()
                 if profile is None:
@@ -359,6 +361,7 @@ def review_proposal(proposal_id, payload, *, actor, files=()):
                 from accounts.views import _extract_proposal_financial_data
                 project.payment_milestones, project.hosting_tiers = _extract_proposal_financial_data(proposal)
                 project.save(update_fields=['payment_milestones', 'hosting_tiers'])
+            requirement_catalog_link.link(proposal, project, data.get('category_merge'), actor, new_project=not project_id)
             if not proposal.deliverable_id:
                 proposal.deliverable = Deliverable.objects.create(project=project, category=Deliverable.CATEGORY_DOCUMENTS, title=proposal.title[:300], uploaded_by=actor)
             elif proposal.deliverable.is_archived:

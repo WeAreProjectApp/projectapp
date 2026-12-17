@@ -30,6 +30,7 @@ class ApprovalCustomDocumentSerializer(serializers.Serializer):
 
 
 class ProposalApprovalSerializer(serializers.Serializer):
+    category_merge = serializers.DictField(required=False)
     action = serializers.ChoiceField(choices=['confirm', 'defer', 'retry'])
     accept_proposal = serializers.BooleanField(default=True)
     request_id = serializers.CharField(max_length=100, required=False)

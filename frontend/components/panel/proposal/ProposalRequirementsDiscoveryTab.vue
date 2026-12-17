@@ -3,6 +3,8 @@
     <h2 id="proposal-discovery-title" class="text-lg font-semibold text-text-default">
       Levantamiento de requerimientos
     </h2>
+    <RequirementExplorer v-if="!loading && !failed" :key="proposalId" :scope="'proposal-' + proposalId" discovery admin
+      :request="categories" @changed="refreshText" />
     <p v-if="loading" role="status" class="text-sm text-text-muted">Cargando levantamiento…</p>
     <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-danger-strong">
       <p>No se pudo cargar el levantamiento.</p>
@@ -33,6 +35,7 @@
 </template>
 
 <script setup>
+import RequirementExplorer from '~/components/requirements/RequirementExplorer.vue';
 import { computed, ref, watch } from 'vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useProposalStore } from '~/stores/proposals';
@@ -68,6 +71,13 @@ watch([() => props.proposalId, retry], async ([proposalId], _old, onCleanup) => 
     if (current) loading.value = false;
   }
 }, { immediate: true });
+
+const categories = (op, payload) => store.requirementCategories(props.proposalId, op, payload);
+async function refreshText() {
+  const id = props.proposalId;
+  const result = await store.fetchRequirementsDiscovery(id);
+  if (props.proposalId === id) markdown.value = result.document?.markdown ?? '';
+}
 
 async function copyMarkdown() {
   try {

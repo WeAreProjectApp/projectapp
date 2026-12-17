@@ -12,6 +12,11 @@ def platform_role_authority(actor):
     """Return the bound profile decision, or None outside a verified JWT call."""
     actor_id = _jwt_actor_id.get()
     if actor_id is None:
+        from content.mcp.context import current_mcp_context
+        context = current_mcp_context()
+        if (context and getattr(context.connector, 'slug', None) == 'projects'
+                and context.actor and actor.pk == context.actor.pk and getattr(actor, 'profile', None)):
+            return bool(actor.profile.is_admin)
         return None
     profile = getattr(actor, 'profile', None)
     return bool(actor.pk == actor_id and profile and profile.is_admin)

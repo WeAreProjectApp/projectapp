@@ -1,0 +1,99 @@
+"""Classification is independent of signed content and delivery versions."""
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from accounts.retention import RetainedProjectModel
+
+
+class RequirementCatalog(RetainedProjectModel):
+    project = models.OneToOneField('accounts.Project', on_delete=models.PROTECT, null=True)
+    proposal = models.OneToOneField('content.BusinessProposal', on_delete=models.CASCADE, null=True)
+    revision = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=(
+                Q(project__isnull=False, proposal__isnull=True, retention_context__isnull=True)
+                | Q(project__isnull=True, proposal__isnull=False, retention_context__isnull=True)
+                | Q(project__isnull=True, proposal__isnull=True, retention_context__isnull=False)
+            ),
+            name='req_catalog_one_owner',
+        )]
+
+
+class CatalogEntry(models.Model):
+    key = models.SlugField(max_length=80)
+    name = models.CharField(max_length=120)
+    aliases = models.JSONField(default=list, blank=True)
+    order = models.PositiveIntegerField(default=0)
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        abstract = True
+        ordering = ['order', 'pk']
+
+
+class RequirementCategory(CatalogEntry):
+    catalog = models.ForeignKey(RequirementCatalog, on_delete=models.CASCADE, related_name='categories')
+    selection = models.CharField(max_length=8, default='multiple', choices=[('single', 'Una'), ('multiple', 'Varias')])
+    required = models.BooleanField(default=False)
+    client_visible = models.BooleanField(default=True)
+    derive_from = models.CharField(max_length=16, blank=True, default='', choices=[
+        ('role_labels', 'Roles'), ('module_labels', 'Módulos'),
+    ])
+
+    class Meta(CatalogEntry.Meta):
+        constraints = [models.UniqueConstraint(fields=['catalog', 'key'], name='req_category_key')]
+
+
+class RequirementSubcategory(CatalogEntry):
+    category = models.ForeignKey(RequirementCategory, on_delete=models.CASCADE, related_name='subcategories')
+
+    class Meta(CatalogEntry.Meta):
+        constraints = [models.UniqueConstraint(fields=['category', 'key'], name='req_subcategory_key')]
+
+
+class RequirementAssignment(models.Model):
+    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=models.CASCADE)
+    req_id = models.CharField(max_length=100, blank=True, default='')
+    delivery_requirement = models.ForeignKey('accounts.Requirement', null=True, on_delete=models.CASCADE)
+    subcategory = models.ForeignKey(RequirementSubcategory, on_delete=models.RESTRICT, related_name='assignments')
+    source = models.CharField(max_length=12, choices=[(s, s) for s in ('manual', 'markdown', 'derived', 'import')])
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(
+                (Q(proposal__isnull=False, delivery_requirement__isnull=True) & ~Q(req_id=''))
+                | Q(proposal__isnull=True, delivery_requirement__isnull=False, req_id='')
+            ), name='req_assignment_one_target'),
+            models.UniqueConstraint(fields=['proposal', 'req_id', 'subcategory'], name='req_assignment_discovery'),
+            models.UniqueConstraint(fields=['delivery_requirement', 'subcategory'], name='req_assignment_delivery'),
+        ]
+
+
+class RequirementCategoryEvent(models.Model):
+    catalog = models.ForeignKey(RequirementCatalog, on_delete=models.CASCADE, related_name='events')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=32)
+    detail = models.JSONField()
+
+
+class RequirementCategoryRequest(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    request_id = models.CharField(max_length=100)
+    digest = models.CharField(max_length=64)
+    result = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['actor', 'request_id'], name='req_category_request')]
+
+
+class DiscoveryReference(models.Model):
+    requirement = models.OneToOneField('accounts.Requirement', on_delete=models.CASCADE)
+    proposal = models.ForeignKey('content.BusinessProposal', on_delete=models.PROTECT)
+    req_id = models.CharField(max_length=100)
+    revision = models.CharField(max_length=64)

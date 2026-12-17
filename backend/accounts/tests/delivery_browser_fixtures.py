@@ -210,6 +210,14 @@ def create_browser_fixture(key, *, mode=None):
         stage=stage, key='daily-mail', title='Recepción del correo diario',
         guide=guide('El correo llega con las cantidades esperadas.'), order=2,
     )
+    if mode == 'categories':
+        from accounts.tests.requirement_category_helpers import setup, classify, labels
+        target = {'project': project}
+        setup(admin, target)
+        transfer.key = 'REQ-009'
+        transfer.description = 'Revisar las cantidades del traslado.'
+        transfer.save()
+        classify(admin, target, transfer.pk, labels(('roles', 'docente'), ('roles', 'estudiante')))
     hidden = DeliveryStage.objects.create(
         phase=phase, key='internal-draft', title='Borrador privado del equipo', order=2,
     )

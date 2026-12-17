@@ -22,6 +22,7 @@ REVIEW_INSTRUCTIONS = (
 _CREATED_PROPOSAL = {'create_proposal', 'duplicate_proposal'}
 _SECTION_WRITE = {'update_proposal_section', 'delete_proposal_section', 'apply_proposal_section_sync'}
 _PROPOSAL_WRITE = {
+    'set_requirement_discovery_categories', 'manage_proposal_requirement_catalog',
     'update_proposal', 'update_proposal_from_json', 'update_proposal_settings',
     'create_proposal_section', 'reorder_proposal_sections', 'update_proposal_status',
     'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery',
@@ -79,6 +80,7 @@ def _snapshot(proposal):
     commercial_ids = _commercial_item_ids(commercial)
     metadata = {field: getattr(proposal, field) for field in _COMMERCIAL_FIELDS}
     return {
+        'categories_etag': discovery.cat.etag(discovery.cat.catalog_for(discovery.cat.owner(proposal))),
         'revisions': {
             'commercial': _digest({
                 'proposal': metadata,
@@ -126,13 +128,17 @@ def _impact(proposal_id, before, after):
                 for sibling in _DOCUMENTS if sibling != name
             ],
         })
+    metadata = before.get('categories_etag') and before['categories_etag'] != after['categories_etag']
+    if metadata:
+        changes.append({'document': 'requirements_discovery', 'type': 'metadata',
+                        'changed_components': ['categories'], 'review': [], 'categories_etag': after['categories_etag']})
     if not changes:
         return None
     return {
         'proposal_id': proposal_id,
         'changes': changes,
         'unresolved_commercial_items': after['unresolved_commercial_items'],
-        'semantic_review_required': True,
+        'semantic_review_required': any(c.get('type') != 'metadata' for c in changes),
     }
 
 

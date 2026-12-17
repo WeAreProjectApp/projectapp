@@ -1,4 +1,5 @@
 """Proposal Panel operations shared by Proposals and Commercial."""
+from content.mcp import requirement_category_schemas as categories
 from content.mcp.operation_builder import _op as panel_op
 from content.mcp.proposal_approval_tools import PROPOSAL_APPROVAL_TOOLS
 from content.mcp.protocol import ToolError
@@ -52,10 +53,28 @@ def _op(*args, **kwargs):
     return tool
 
 
+PAYLOAD_SCHEMAS.update({
+    'preview_requirement_catalog_merge': categories.obj({'project_id': categories.number('Destino. Omite para proyecto nuevo.')}),
+    'query_requirement_discovery': categories.obj(categories.QUERY),
+    'manage_proposal_requirement_catalog': categories.obj(categories.MANAGE, 'action', 'if_match', 'request_id'),
+    'set_requirement_discovery_categories': categories.obj(categories.assignment(True), 'assignments', 'if_match', 'request_id'),
+})
 PROPOSAL_PARITY_TOOLS = [
+    _op('preview_requirement_catalog_merge', 'Revisa choques por key y ambas huellas antes de vincular una propuesta.',
+        'proposal-categories-preview', 'POST', ('proposal_id',), envelope_aliases=False),
+    _op('get_proposal_requirement_catalog', 'Lee catálogo, conteos, historial y categories_etag.',
+        'proposal-categories-catalog', path=('proposal_id',), query_schema=categories.obj({})),
+    _op('query_requirement_discovery', 'Filtra los REQ del levantamiento por categoría.',
+        'proposal-categories-query', 'POST', ('proposal_id',), envelope_aliases=False),
+    _op('suggest_requirement_discovery_categories', 'Propone asignaciones sin guardarlas.',
+        'proposal-categories-suggest', path=('proposal_id',), query_schema=categories.obj({})),
+    _op('manage_proposal_requirement_catalog', 'Configura el catálogo. Revisa la previa antes de sembrar o fusionar.',
+        'proposal-categories-manage', 'POST', ('proposal_id',), 'sensitive', True, envelope_aliases=False),
+    _op('set_requirement_discovery_categories', 'Clasifica los REQ sin modificar el documento.',
+        'proposal-categories-assign', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
     # Proposal editing, analytics and delivery.
     _op('export_proposal_json', 'Obtiene el JSON completo editable de una propuesta y la revisión del levantamiento si existe.', 'export-proposal-json', path=('proposal_id',)),
-    _op('get_proposal_requirements_discovery', 'Consulta el Markdown y la revisión del levantamiento privado y las referencias de los otros dos documentos.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {}, 'additionalProperties': False}),
+    _op('get_proposal_requirements_discovery', 'Consulta el Markdown y la revisión del levantamiento privado y las referencias de los otros dos documentos.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {'include_categories': {'type': 'boolean', 'description': 'Incluir líneas proyectadas, por defecto sí.'}}, 'additionalProperties': False}),
     _op('create_proposal_requirements_discovery', 'Crea el levantamiento privado. Usa schema_version y markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
     _op('update_proposal_requirements_discovery', 'Reemplaza el levantamiento con su revision vigente. Usa markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
     _op('validate_requirements_discovery', 'Valida Markdown sin guardar. Devuelve conteos por REQ y diagnósticos con línea, regla y ejemplo.', 'proposal-requirements-discovery-validate', 'POST', ('proposal_id',), envelope_aliases=False),

@@ -60,6 +60,13 @@ def guides_schema():
     requirements = schema['properties']['scopes']['items']['properties']['phases']['items']['properties']['stages']['items']['properties']['requirements']['items']
     requirements['properties']['source_references'] = {'type': 'array', 'minItems': 1, 'maxItems': 100, 'items': CITATION_SCHEMA}
     requirements['required'].append('source_references')
+    from content.mcp.requirement_category_schemas import PAIR, obj, number, string, many
+    schema['properties']['categories_etag'] = string('ETag vigente del proyecto para aplicar categorías.')
+    requirements['properties'].update({
+        'categories': many('Pares del catálogo actual.', PAIR),
+        'discovery_ref': obj({'proposal_id': number('Propuesta de la fase.'), 'req_id': string('REQ citado.')},
+                             'proposal_id', 'req_id'),
+    })
     from accounts.serializers_delivery import ROLE_GUIDE_PUBLICATION_FIELDS
     requirements['properties']['guide']['description'] = (
         'Los borradores pueden importarse incompletos. Antes de publicar una guía nueva con rol, '
@@ -109,6 +116,8 @@ def prompt_options(project_id, actor):
         'version': _workspace_version(project), 'contracts': [entry(node) for node in contracts],
         'amendments': [entry(node) for node in amendments],
         'scopes': list(DeliveryScope.objects.filter(contract__project=project).values('id', 'key', 'title', 'description', 'version', 'contract_id', 'amendment_id')),
+        'discoveries': [{'id': phase.business_proposal_id, 'title': phase.business_proposal.title, 'commercial_phase_id': phase.pk}
+                        for phase in project.phases.select_related('business_proposal') if phase.business_proposal.requirements_discovery],
         **document_options(project_id, actor),
         'schema': guides_schema(), 'schemas': {'guides_v1': import_schema(), 'guides': guides_schema(), 'reply': reply_schema()},
         'warnings': ['Seleccionar un anexo es una asociación administrativa; no acredita su incorporación jurídica.'],
@@ -294,6 +303,9 @@ def _node_source(context, node, role, actor):
 
 def _attachment_source(context, item):
     from accounts.services.delivery_workflow import _document_source, _owned_document
+    if item.get('discovery_proposal_id'):
+        from accounts.services.requirement_import import discovery_source
+        return discovery_source(context, item)
     _document_source(context.project, item)
     doc = _owned_document(context.project, item['document_id']) if item.get('document_id') else None
     proposal = ProposalDocument.objects.get(pk=item['proposal_document_id']) if not doc else None
@@ -446,6 +458,9 @@ def _build_prompt(context, sources, instructions):
             'Si no existen roles acreditados, omite role y la separación por roles; no agregues texto de perfiles supuesto. '
             'Los borradores incompletos pueden importarse; una guía nueva con rol no se puede publicar sin acceso, '
             'acciones permitidas y bloqueadas, pasos y resultado del caso bloqueado. '
+            'Si usas el levantamiento, indica commercial_phase_id, cita el REQ además del contrato, '
+            'incluye discovery_ref con proposal_id y req_id, y omite categories para heredar sus claves. '
+            'Antes de aplicar incluye categories_etag de la vista previa. '
             'No reformules ni alteres guías que ya fueron aprobadas.') if context.mode == 'guides' else (
         'Prepara una respuesta borrador a las observaciones del destino capturado. Clasifica cada solicitud como '
         'inside_scope, outside_scope o indeterminate. Que una función no figure en la guía no prueba que esté fuera del contrato. '
@@ -506,7 +521,8 @@ def create_prompt_context(project_id, actor, data, *, target_provider=None):
         sources.extend(_node_source(context, node, 'amendment', actor) for node in amendments)
         seen = {(source.origin, source.source_id) for source in sources}
         for item in values['sources']:
-            key = ('document', str(item['document_id'])) if item.get('document_id') else ('proposal_document', str(item['proposal_document_id']))
+            field = next(k for k in ('document_id', 'proposal_document_id', 'discovery_proposal_id') if item.get(k))
+            key = ('requirements_discovery' if field == 'discovery_proposal_id' else field[:-3], str(item[field]))
             if key in seen:
                 fail('No repitas una fuente con distintos roles.', 'source_duplicate')
             seen.add(key)
@@ -683,7 +699,7 @@ def _validate_product_role(context, guide, references, existing_role=''):
 
 def validate_guides_payload(project, actor, payload):
     """Convert cited v2 to the existing draft import after proving its provenance."""
-    if not isinstance(payload, dict) or set(payload) != {'schema_version', 'context_id', 'scopes'} or type(payload.get('schema_version')) is not int or payload['schema_version'] != 2:
+    if not isinstance(payload, dict) or set(payload) - {'categories_etag'} != {'schema_version', 'context_id', 'scopes'} or type(payload.get('schema_version')) is not int or payload['schema_version'] != 2:
         fail('El JSON con fuentes requiere schema_version: 2, context_id y scopes.', 'import_schema')
     context = _context_for_actor(project.pk, actor, payload['context_id'])
     if context.mode != 'guides':
@@ -691,6 +707,7 @@ def validate_guides_payload(project, actor, payload):
     result = copy.deepcopy(payload)
     result['schema_version'] = 1
     result.pop('context_id')
+    result.pop('categories_etag', None)
     if not isinstance(result['scopes'], list):
         fail('Los alcances deben ser una lista.', 'import_schema')
     scope_source = next((source for source in context.sources.all() if source.role == 'scope_description'), None)
@@ -734,6 +751,9 @@ def validate_guides_payload(project, actor, payload):
                     if not isinstance(requirement, dict):
                         fail('Cada requerimiento debe ser un objeto.', 'import_schema')
                     requirement['source_references'] = validate_references(context, requirement.get('source_references', []), normative=True)
+                    if 'discovery_ref' in requirement:
+                        from accounts.services.requirement_import import resolve_reference
+                        requirement['discovery_ref'] = resolve_reference(project, context, phase, requirement)
                     key = requirement.get('key')
                     if isinstance(key, str):
                         if key in requirement_keys:

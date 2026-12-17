@@ -59,6 +59,7 @@ OWNERS = {
     'accounts.deliveryphase': ('scope',),
     'accounts.deliverystage': ('phase',),
     'accounts.requirement': ('stage',),
+    'accounts.requirementassignment': ('subcategory',),
     'accounts.deliverypublication': ('stage',),
     'accounts.deliverydocumentsnapshot': ('publication', 'link'),
     'accounts.requirementreview': ('publication', 'requirement'),

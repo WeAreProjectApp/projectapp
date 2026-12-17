@@ -3,6 +3,7 @@ import { computed, nextTick, ref, toRef, watch } from 'vue';
 import { useApprovalReturnFocus } from '~/composables/useApprovalReturnFocus';
 import { useLocalePath } from '#imports';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
+import RequirementMergePreview from '~/components/requirements/RequirementMergePreview.vue';
 import PanelDownloadLink from '~/components/panel/PanelDownloadLink.vue';
 import ClientFormFields from '~/components/clients/ClientFormFields.vue';
 import { emptyClientForm, clientFormPayload } from '~/utils/billingCode';
@@ -38,6 +39,8 @@ const useContracts = ref(true);
 const documents = ref([]);
 const optionalIds = ref([]);
 const requestId = ref('');
+const categoryMerge = ref(null);
+const mergeAccepted = ref(false);
 const errorElement = ref(null);
 let generation = 0;
 const linked = computed(() => !!preview.value?.linked_project);
@@ -86,6 +89,8 @@ function addFiles(event) {
 async function focusError() { await nextTick(); errorElement.value?.focus(); }
 async function load(reset = false) {
   const ticket = ++generation;
+  categoryMerge.value = null;
+  mergeAccepted.value = false;
   loading.value = true;
   error.value = '';
   const [result, projectResult] = await Promise.all([store.fetchApproval(props.proposal.id), get_request('projects/?scope=all').catch(() => null), states.states.length ? Promise.resolve() : states.fetchCatalog()]);
@@ -114,7 +119,7 @@ watch(() => [props.visible, props.proposal.id], () => {
 }, { immediate: true });
 watch(clientId, () => { if (!linked.value) projectId.value = ''; });
 async function submit(action) {
-  if (saving.value || loading.value) return;
+  if (saving.value || loading.value || (action === 'confirm' && categoryMerge.value && !mergeAccepted.value)) return;
   error.value = ''; errors.value = {};
   if (action === 'confirm') {
     if (!linked.value && (createClient.value ? !client.value.name.trim() : !clientId.value)) errors.value.client_profile_id = text.value.requiredClient;
@@ -133,11 +138,17 @@ async function submit(action) {
     if (!useContracts.value) payload.custom_documents = documents.value.map(({title,document_type}) => ({title:title.trim(),document_type}));
   }
   if (action === 'retry') payload.request_id = requestId.value;
+  if (action === 'confirm' && categoryMerge.value && mergeAccepted.value) {
+    const { source_etag, target_etag, strategy, preview_hash } = categoryMerge.value;
+    payload.category_merge = { source_etag, target_etag, strategy, preview_hash, confirm: true };
+  }
   saving.value = true;
   const result = await store.submitApproval(props.proposal.id, payload, action === 'confirm' && !useContracts.value ? documents.value.map((item) => item.file) : [], isRevision.value);
   saving.value = false;
   if (result.success) { emit('completed', result.data); emit('close'); return; }
   errors.value = result.errors || {};
+  categoryMerge.value = errors.value.category_merge || null;
+  mergeAccepted.value = false;
   error.value = result.status === 409 ? result.errors?.detail || text.value.stale : result.message || result.errors?.detail || text.value.saveError;
   await focusError();
 }
@@ -149,6 +160,7 @@ function close() { if (!saving.value) emit('close'); }
     <div class="space-y-5 px-6 py-6" data-testid="proposal-approval-modal">
       <h2 class="break-words text-lg font-bold text-text-default">{{ text.title }}</h2>
       <p v-if="loading" role="status" class="text-text-muted">{{ text.loading }}</p>
+      <RequirementMergePreview v-if="categoryMerge" v-model="mergeAccepted" :preview="categoryMerge" :disabled="saving" />
       <div v-if="error" ref="errorElement" tabindex="-1" role="alert" data-testid="approval-review-error" class="rounded-lg bg-danger-soft p-3 text-sm text-danger-strong">
         <p>{{ error }}</p>
         <p v-for="(value,key) in errors" :key="key">{{ messageFor(value) }}</p>
@@ -224,7 +236,7 @@ function close() { if (!saving.value) emit('close'); }
 
       <BaseButton v-if="!linked && !isRevision && !confirmed" type="button" variant="secondary" :disabled="saving || loading || !preview" :disabled-reason="saving ? text.processing : loading ? text.loading : text.loadError" data-testid="approval-defer" @click="submit('defer')">{{ acceptProposal && proposal.status !== 'accepted' ? text.defer : text.later }}</BaseButton>
       <BaseButton v-if="confirmed" type="button" variant="primary" :loading="saving" :disabled="loading || !preview || retained" :disabled-reason="retained ? text.retainedProject : loading ? text.loading : text.loadError" data-testid="approval-retry" @click="submit('retry')">{{ text.retry }}</BaseButton>
-      <BaseButton v-else type="button" variant="primary" :loading="saving" :disabled="loading || !preview || retained" :disabled-reason="retained ? text.retainedProject : loading ? text.loading : text.loadError" data-testid="approval-confirm" @click="submit('confirm')">{{ isRevision ? text.confirmRevision : acceptProposal ? text.confirm : text.link }}</BaseButton>
+      <BaseButton v-else type="button" variant="primary" :loading="saving" :disabled="loading || !preview || retained || Boolean(categoryMerge && !mergeAccepted)" :disabled-reason="retained ? text.retainedProject : loading ? text.loading : text.loadError" data-testid="approval-confirm" @click="submit('confirm')">{{ isRevision ? text.confirmRevision : acceptProposal ? text.confirm : text.link }}</BaseButton>
     </BaseModalActions></template>
   </BaseModal>
 </template>

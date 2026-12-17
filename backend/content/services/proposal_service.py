@@ -4340,7 +4340,7 @@ class ProposalService:
 # ---------------------------------------------------------------------------
 
 @transaction.atomic
-def build_proposal_from_json(validated_data):
+def build_proposal_from_json(validated_data, *, actor=None):
     """Create a BusinessProposal + its sections from validated from-JSON data.
 
     Runs atomically: the proposal, its client profile snapshot and all
@@ -4555,7 +4555,7 @@ def build_proposal_from_json(validated_data):
     from content.services import proposal_requirements_discovery as discovery
 
     if discovery.JSON_KEY in sections_data:
-        discovery.save(proposal, sections_data[discovery.JSON_KEY], creating_proposal=True)
+        discovery.save(proposal, sections_data[discovery.JSON_KEY], creating_proposal=True, actor=actor)
     known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt', discovery.JSON_KEY}
     provided_keys = set(sections_data.keys())
     unmapped_keys = sorted(provided_keys - known_keys)
@@ -4603,7 +4603,7 @@ def _retained_section_formats(formats, content_json):
 
 
 @transaction.atomic
-def apply_proposal_json_update(proposal, validated_data):
+def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     """Update an existing proposal + its sections from validated from-JSON data.
 
     Runs atomically: metadata, change logs and section updates are committed
@@ -4805,7 +4805,7 @@ def apply_proposal_json_update(proposal, validated_data):
     from content.services import proposal_requirements_discovery as discovery
 
     if discovery.JSON_KEY in sections_data:
-        discovery.save(proposal, sections_data[discovery.JSON_KEY])
+        discovery.save(proposal, sections_data[discovery.JSON_KEY], actor=actor)
     known_keys = set(SECTION_KEY_MAP.keys()) | {'_meta', '_seller_prompt', discovery.JSON_KEY}
     provided_keys = set(sections_data.keys())
     unmapped_keys = sorted(provided_keys - known_keys)

@@ -124,6 +124,7 @@ _decide(exempt('Decisiones y búsquedas personales del equipo: se conservan en s
 # Children owned only by their project: the one way they drift is retention.
 _decide(covered('PJ2'), '''
     accounts.ProjectAdminAccess.project accounts.ProjectAccessNote.project accounts.DeliveryWorkspace.project
+    accounts.RequirementCatalog.project
     accounts.ProjectContract.project accounts.DeliveryMessage.project accounts.DeliveryOperation.project
     accounts.ChangeRequest.project accounts.BugReport.project accounts.ProjectDataModelEntity.project
     accounts.Notification.project accounts.HostingSubscription.project accounts.IssueContext.project
@@ -170,6 +171,12 @@ _decide(gap('Proyecto, entregable, propuesta y cliente coinciden (delivery_contr
 
 _decide(covered('PR3', 'PR4', 'PR5'), 'accounts.ProjectPhase.business_proposal')
 _decide(covered('PR7'), 'content.ProposalSection.proposal')
+_decide(exempt('Catálogo propio de propuesta sin proyecto. La vinculación exige una fusión confirmada.'),
+        'accounts.RequirementCatalog.proposal')
+_decide(exempt('El identificador de origen se conserva al trasladar las etiquetas por fusión autorizada.'),
+        'accounts.RequirementAssignment.proposal')
+_decide(exempt('Cita de la revisión capturada al importar. El vínculo protege la propuesta de origen.'),
+        'accounts.DiscoveryReference.proposal')
 _decide(exempt('Hijo en cascada sin copia de cliente ni proyecto.'), '''
     content.ProposalAlert.proposal content.ProposalDocument.proposal content.ProposalProjectStage.proposal
     content.ProposalShareLink.proposal content.VideoResource.proposal

@@ -1,0 +1,82 @@
+"""Category sidecar for cited delivery drafts. Never mutate approval payloads."""
+import re
+from accounts.models import DiscoveryReference, ProjectPhase
+from accounts.services import requirement_categories as cat
+from accounts.services.delivery_access import fail
+
+
+def discovery_source(context, item):
+    from accounts.services.delivery_authoring import _capture_source
+    from content.services.proposal_requirements_discovery import document
+    pk = item['discovery_proposal_id']
+    phase = context.project.phases.select_related('business_proposal').filter(business_proposal_id=pk).first()
+    current = document(phase.business_proposal) if phase else None
+    if not current or context.mode != 'guides' or item['role'] != 'reference':
+        fail('Selecciona un levantamiento del proyecto como referencia de guía.', 'discovery_source')
+    return _capture_source(
+        context, key=f'discovery-{pk}', origin='requirements_discovery', source_id=pk,
+        title=f'Levantamiento · {phase.business_proposal.title}'[:300], role='reference',
+        markdown=current['markdown'], snapshot={'revision': current['revision'], 'proposal_id': pk},
+        note=item['applicability_note'], version_kind='discovery_revision',
+    )
+
+
+def resolve_reference(project, context, phase, requirement):
+    from content.services.proposal_requirements_discovery import document, requirement_revisions
+    ref = requirement.get('discovery_ref')
+    if (not isinstance(ref, dict) or set(ref) != {'proposal_id', 'req_id'}
+            or type(ref['proposal_id']) is not int or not isinstance(ref['req_id'], str)):
+        fail('Usa proposal_id y req_id en discovery_ref.', 'discovery_ref')
+    source = next((s for s in context.sources.all() if s.origin == 'requirements_discovery'
+                   and s.source_id == str(ref['proposal_id'])), None)
+    commercial = ProjectPhase.objects.filter(project=project, business_proposal_id=ref['proposal_id'],
+                                              pk=phase.get('commercial_phase_id')).select_related('business_proposal').first()
+    current = document(commercial.business_proposal) if commercial else None
+    if not current or not source or source.snapshot.get('revision') != current['revision']:
+        fail('Cita el levantamiento vigente de la fase comercial.', 'discovery_source')
+    if ref['req_id'] not in requirement_revisions(current['markdown']) or not any(
+        r['source_key'] == source.source_key and re.search(r'\b' + re.escape(ref['req_id']) + r'\b', r['quote'])
+        for r in requirement['source_references']
+    ):
+        fail('Incluye una cita del REQ indicado.', 'discovery_citation')
+    return {**ref, 'revision': current['revision']}
+
+
+def extract(project, normalized, etag, *, apply):
+    """Remove sidecar data before validating the strict v1 draft shape."""
+    catalog = cat.catalog_for({'project_id': project.pk}, lock=apply)
+    items = cat.axes(catalog)
+    metadata = {}
+    for scope in normalized['scopes']:
+        for phase in scope.get('phases', []):
+            for stage in phase.get('stages', []):
+                for req in stage.get('requirements', []):
+                    if not {'categories', 'discovery_ref'}.intersection(req):
+                        continue
+                    reference = req.pop('discovery_ref', None)
+                    values = req.pop('categories', None)
+                    if values is None and reference:
+                        values = cat.tags(items, proposal_id=reference['proposal_id'])[reference['req_id']]
+                    cat.validate_keys(items, cat.pairs(values))
+                    metadata[id(req)] = (reference, values)
+    if metadata and apply:
+        cat.check(catalog, etag)
+    return catalog, metadata
+
+
+def attach(catalog, actor, node, metadata):
+    reference, values = metadata
+    if reference:
+        DiscoveryReference.objects.update_or_create(requirement=node, defaults=reference)
+    cat.change_tags(catalog, actor, [{
+        'delivery_requirement_id': node.pk, 'mode': 'replace', 'categories': values,
+    }], source='import')
+
+
+def check_required(project, requirements):
+    catalog = cat.catalog_for({'project_id': project.pk})
+    items = cat.axes(catalog)
+    assigned = cat.tags(items, delivery_requirement_id__in=[r.pk for r in requirements])
+    for req in requirements:
+        keys = cat.pairs(assigned[req.pk])
+        cat.validate_keys(items, keys, previous=keys, complete=True)
