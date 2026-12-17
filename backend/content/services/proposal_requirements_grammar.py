@@ -404,8 +404,8 @@ def interpreted(markdown, grammar):
         fields = _fields(item.rows, grammar, marker, aliases)
         lines = dict(item.rows)
         for field, number, raw, body in fields:
-            value = body[0].strip()
             if field == 'categories':
+                value = body[0].strip()
                 style, _ = _field_line(raw)
                 values = _BREAK.split('<br>'.join(body[:len(_BREAK.split(raw))])) if style == 'table' else re.split(r';{1,2}', value)
                 row['annotations'].append((number, raw, values if value else []))
@@ -418,13 +418,18 @@ def interpreted(markdown, grammar):
                         row['annotations'].append((n, lines[n], [bullet]))
                         n += 1
                 continue
+            # A v1 label may introduce a block. Names use the first actual
+            # value; actions and visibility include all their continuation rows.
+            parts = [_LIST_MARKER.sub('', line.strip()) for line in body
+                     if line.strip() and not _SECTION_MARKER.match(line.strip())]
+            value = parts[0] if parts else ''
             if field == 'module' and not _SECTION_MARKER.match(raw):
                 row['module_labels'] = [value]
             if field == 'role':
                 row['role_labels'].append(value)
                 row['roles'].append({'name': value, 'actions': '', 'visibility': ''})
             if field in ('actions', 'visibility') and row['roles']:
-                row['roles'][-1][field] = value
+                row['roles'][-1][field] = '\n'.join(parts)
             if field in ('description', 'expected_result'):
                 row[field] = '\n'.join(line for line in body if not _SECTION_MARKER.match(line)).strip()
         result.append(row)

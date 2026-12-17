@@ -281,3 +281,63 @@ class TestProposalProjectReassignment:
 
         assert error.value.detail['code'] == 'request_conflict'
         assert ProposalProjectReassignment.objects.filter(request_id='conflicting-reassignment-request').count() == 1
+
+
+@pytest.fixture
+def catalog_move(db):
+    from accounts.tests.requirement_category_helpers import classify, discovery, labels, markdown, send, setup
+    ctx = _context()
+    actor = ctx['actor']
+    for scope, name in [('source', 'Actores'), ('target', 'Perfiles')]:
+        project = {'project': ctx[scope]}
+        setup(actor, project)
+        send(actor, project, 'upsert', entries=[{'key': 'roles', 'name': name}])
+    proposal = ctx['proposal']
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown(10)}
+    proposal.save(update_fields=['requirements_discovery'])
+    other = discovery()
+    ProjectPhase.objects.create(project=ctx['source'], business_proposal=other, order=2)
+    for linked in (proposal, other):
+        classify(actor, {'proposal': linked}, 'REQ-009', labels(('roles', 'docente')))
+    report = preview_reassignment(proposal.pk, ctx['target'].pk)
+    merge = report['category_merge']
+    confirmation = {key: merge[key] for key in ('source_etag', 'target_etag', 'strategy', 'preview_hash')}
+    return ctx, other, report, {**confirmation, 'confirm': True}
+
+
+# La huella genérica del traslado no puede autorizar la fusión del catálogo.
+@pytest.mark.parametrize('acceptance', [None, {'confirm': False}, {'strategy': 'overwrite'}])
+def test_catalog_transfer_requires_consent(catalog_move, acceptance):
+    from accounts.services.delivery_access import DeliveryConflict
+    from accounts.tests.requirement_category_helpers import current
+    ctx, _, impact, confirmation = catalog_move
+    payload = _payload(impact)
+    if acceptance:
+        payload['category_merge'] = {**confirmation, **acceptance}
+    with pytest.raises(DeliveryConflict):
+        reassign_proposal(ctx['proposal'].pk, payload, actor=ctx['actor'])
+    assert current({'proposal': ctx['proposal']}) == current({'project': ctx['source']})
+    assert not ProposalProjectReassignment.objects.exists()
+
+
+# La aceptación sólo traslada etiquetas de la propuesta indicada al destino revisado.
+def test_catalog_transfer_preserves_neighbor(catalog_move):
+    from accounts.services.requirement_categories import Assignment
+    ctx, other, impact, confirmation = catalog_move
+    assert impact['category_merge']['collisions'] == [
+        {'key': 'roles', 'incoming': 'Actores', 'existing': 'Perfiles', 'subcategories': ['docente']},
+    ]
+    payload = {**_payload(impact), 'category_merge': confirmation}
+    reassign_proposal(ctx['proposal'].pk, payload, actor=ctx['actor'])
+    assert Assignment.objects.get(proposal=ctx['proposal']).subcategory.category.name == 'Perfiles'
+    assert Assignment.objects.get(proposal=other).subcategory.category.name == 'Actores'
+
+
+# Una modificación posterior de las etiquetas invalida el impacto aceptado.
+def test_catalog_transfer_rejects_outdated_impact(catalog_move):
+    from accounts.tests.requirement_category_helpers import send
+    ctx, _, impact, confirmation = catalog_move
+    send(ctx['actor'], {'project': ctx['target']}, 'upsert', entries=[{'key': 'roles', 'name': 'Cambio'}])
+    with pytest.raises(ApprovalConflict) as exc:
+        reassign_proposal(ctx['proposal'].pk, {**_payload(impact), 'category_merge': confirmation}, actor=ctx['actor'])
+    assert exc.value.detail['code'] == 'stale_impact'

@@ -73,11 +73,7 @@
             <p class="mt-3 text-sm font-medium text-text-default">Total: ${{ totalAmount }}</p>
           </section>
 
-          <div v-if="merge" role="status" class="space-y-2 rounded-lg border border-border-default p-3 text-sm">
-            <p>Se conservarán las reglas y los nombres del proyecto al fusionar las claves coincidentes.</p>
-            <p v-for="item in merge.collisions" :key="item.key">{{ item.incoming }} → {{ item.existing }} · {{ item.subcategories.join(', ') }}</p>
-            <label><input v-model="accepted" type="checkbox"> Confirmo la fusión de {{ merge.incoming.length }} categorías</label>
-          </div>
+          <RequirementMergePreview v-if="merge" v-model="accepted" :preview="merge" :disabled="busy" />
           <p v-if="step === 3 && error" role="alert">{{ error }}</p>
           <!-- Footer -->
           <div class="mt-6 flex justify-between">
@@ -93,7 +89,7 @@
               v-else
               variant="primary"
               :loading="busy"
-              :disabled="!selectedProposals.length"
+              :disabled="!selectedProposals.length || Boolean(merge && !accepted)"
               @click="submit"
             >{{ mode === 'create' ? 'Crear proyecto' : 'Agregar fases' }}</BaseButton>
           </div>
@@ -105,6 +101,7 @@
 
 <script setup>
 import { computed, ref, toRef, useId, watch } from 'vue'
+import RequirementMergePreview from '~/components/requirements/RequirementMergePreview.vue'
 import { useFocusTrap } from '~/composables/useFocusTrap'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 

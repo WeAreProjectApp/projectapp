@@ -2,6 +2,7 @@
 from content.mcp.operation_builder import _op
 from content.mcp.proposal_schemas import check_known_fields, guarded_arguments, writable_schema
 from content.mcp.protocol import ToolError
+from content.mcp.requirement_category_schemas import LINK
 from rest_framework.exceptions import ValidationError
 from content.serializers.proposal_project_reassignment import ProposalProjectReassignmentSerializer
 
@@ -21,10 +22,12 @@ PREVIEW['input_schema']['properties']['query'].update(properties={
     'target_project_id': {'type': 'integer', 'minimum': 1}, **HOSTING_OPTIONS,
 }, additionalProperties=False)
 
+REASSIGN_SCHEMA = writable_schema(ProposalProjectReassignmentSerializer)
+REASSIGN_SCHEMA['properties']['category_merge'] = LINK
 REASSIGN = _op('reassign_proposal_project',
                'Corrige el proyecto conservando fases, recursos, archivos aprobados e historial (desde un proyecto eliminado, con los mismos ids); requiere impacto vigente, motivo y request_id estable.',
                'proposal-project-reassignment', 'POST', ('proposal_id',), 'sensitive', True,
-               payload_schema=writable_schema(ProposalProjectReassignmentSerializer))
+               payload_schema=REASSIGN_SCHEMA)
 
 
 def _prepare(arguments):
@@ -64,6 +67,11 @@ def _impact(arguments):
         raise ToolError('Las relaciones cambiaron. Revisa otra vez el impacto.', code='STALE_VERSION')
     if impact['blockers']:
         raise ToolError('Resuelve las dependencias antes de reasignar.', code='CONFLICT', details={'blockers': impact['blockers']})
+    merge = impact.get('category_merge')
+    if merge:
+        expected = {key: merge[key] for key in ('source_etag', 'target_etag', 'preview_hash', 'strategy')}
+        if args.get('category_merge') != {**expected, 'confirm': True}:
+            raise ToolError('Revisa y confirma la fusión del catálogo.', code='CONFLICT', details={'category_merge': merge})
     return {**impact, 'reason': args['reason'], 'financial_effect': 'none'}
 
 

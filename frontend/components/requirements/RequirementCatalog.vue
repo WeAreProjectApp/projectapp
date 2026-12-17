@@ -90,7 +90,7 @@ defineExpose({ edit })
           <span class="cursor-grab" aria-hidden="true">⠿</span>
           <span class="min-w-0 flex-1 break-words">{{ item.name }} · {{ item.count }} {{ item.archived ? '· Archivada' : '' }} {{ item.client_visible === false ? '· Interna' : '' }}</span>
           <button v-for="step in [-1, 1]" :key="step" type="button" :aria-label="(step < 0 ? 'Subir ' : 'Bajar ') + item.name" @click="reorder(level, level ? offset : index, (level ? offset : index) + step)">{{ step < 0 ? '↑' : '↓' }}</button>
-          <button type="button" @click="edit(item, level)">Editar</button>
+          <button type="button" :aria-label="'Editar ' + item.name" @click="edit(item, level)">Editar</button>
           <button v-if="!level || !level.archived" type="button" @click="emit('save', { action: 'upsert', entries: [{ key: item.key, ...(level ? { category: level.key } : {}), archived: !item.archived }] })">{{ item.archived ? 'Restaurar' : 'Archivar' }}</button>
           <button v-if="!level && !item.archived" type="button" @click="edit(null, axis)">+ Subcategoría</button>
           <button v-if="level && !item.archived && !level.archived" type="button" @click="startMerge(level, item)">Fusionar</button>

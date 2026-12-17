@@ -83,7 +83,7 @@ it('debounces server search for a quarter second', async () => {
 })
 
 // Una asignación no debe invocar la edición del cuerpo.
-it('submits a batch of independent metadata', async () => {
+it('assigns categories independently of the discovery text', async () => {
   await render({ admin: true, discovery: true })
   await wrapper.get('[aria-label="Clasificar REQ-009"]').setValue(true)
   const picker = label => wrapper.findAllComponents(RequirementPicker).find(p => p.props('label') === label)
@@ -97,11 +97,21 @@ it('submits a batch of independent metadata', async () => {
   }))
 })
 
+// El botón accesible identifica la etiqueta y sólo retira esa asignación.
+it('removes a single label from the named requirement', async () => {
+  await render({ admin: true })
+  await wrapper.get('[aria-label="Quitar Roles › Docente de REQ-009"]').trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledWith('assign', expect.objectContaining({
+    assignments: [{ delivery_requirement_id: 9, mode: 'remove', categories: [teacher] }],
+  }))
+  expect(wrapper.text()).toContain('Clasificación guardada.')
+})
+
 // Al editar un alias se debe usar la clave estable del padre.
 it('updates aliases without copying counters into the patch', async () => {
   wrapper = mount(RequirementCatalog, { props: { catalog }, global: { stubs } })
-  wrapper.vm.edit(option, axis)
-  await nextTick()
+  await wrapper.get('[aria-label="Editar Docente"]').trigger('click')
   await wrapper.findAll('form label').find(l => l.text().startsWith('Alias')).get('input').setValue('Profesor, Tutor')
   await wrapper.get('form').trigger('submit')
   expect(wrapper.emitted('save')[0][0].entries).toEqual([{

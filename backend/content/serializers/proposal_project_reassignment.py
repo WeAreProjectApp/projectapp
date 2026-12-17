@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 class ProposalProjectReassignmentSerializer(serializers.Serializer):
     target_project_id = serializers.IntegerField(min_value=1)
+    category_merge = serializers.DictField(required=False)
     reason = serializers.CharField(max_length=2000, trim_whitespace=True)
     expected_impact_hash = serializers.RegexField(r'^[0-9a-f]{64}$')
     request_id = serializers.CharField(max_length=100, trim_whitespace=True)

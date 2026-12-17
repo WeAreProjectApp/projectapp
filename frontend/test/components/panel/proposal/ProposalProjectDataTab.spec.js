@@ -68,6 +68,57 @@ describe('ProposalProjectDataTab', () => {
     });
   });
 
+  async function previewCatalogMove() {
+    const project = { id: 15, name: 'Destino', status: 'active', client: { profile_id: 61 } };
+    const approval = { source_etag: 'a', target_etag: 'b', preview_hash: 'preview', strategy: 'keep_target' };
+    const impact = {
+      source_project: { name: 'Origen' }, target_project: project, deliverable_ids: [], phase_ids: [31],
+      approval_file_ids: [], impact_hash: 'a'.repeat(64), blockers: [],
+      category_merge: {
+        ...approval, requires_confirmation: true, incoming: [{ key: 'roles', name: 'Actores' }],
+        collisions: [{ key: 'roles', incoming: 'Actores', existing: 'Perfiles', subcategories: ['docente'] }],
+      },
+    };
+    mockGetRequest.mockResolvedValueOnce({ data: { results: [project] } }).mockResolvedValue({ data: impact });
+    const wrapper = mountTab();
+    await flushPromises();
+    const field = name => wrapper.get('[data-testid="proposal-reassignment-' + name + '"]');
+    await field('project').setValue('15');
+    await field('reason').setValue('Corregir asociación');
+    await field('preview').trigger('click');
+    await flushPromises();
+    return { wrapper, field, approval };
+  }
+
+  // El administrador debe conocer las coincidencias antes de autorizar la fusión.
+  it('requires separate approval for the catalog collision', async () => {
+    const { wrapper, field, approval } = await previewCatalogMove();
+    expect(field('impact').text()).toContain('Actores → Perfiles');
+    expect(field('impact').text()).toContain('docente');
+    expect(field('confirm').element.disabled).toBe(true);
+    await field('confirm').trigger('click');
+    expect(mockCreateRequest.mock.calls).toEqual([]);
+    await field('impact').get('input[type="checkbox"]').setValue(true);
+    mockCreateRequest.mockResolvedValueOnce({ data: { proposal: linkedProposal } });
+    await field('confirm').trigger('click');
+    await flushPromises();
+    expect(mockCreateRequest).toHaveBeenCalledWith('proposals/117/project-reassignment/', expect.objectContaining({
+      category_merge: { ...approval, confirm: true }, expected_impact_hash: 'a'.repeat(64),
+    }));
+    wrapper.unmount();
+  });
+
+  // Una revisión posterior requiere volver a aceptar las coincidencias mostradas.
+  it('clears merge approval when previewing another impact', async () => {
+    const { wrapper, field } = await previewCatalogMove();
+    await field('impact').get('input[type="checkbox"]').setValue(true);
+    await field('preview').trigger('click');
+    await flushPromises();
+    expect(field('confirm').element.disabled).toBe(true);
+    expect(field('impact').get('input[type="checkbox"]').element.checked).toBe(false);
+    wrapper.unmount();
+  });
+
   // Falla si el selector permite cambiar el propietario de un proyecto vinculado.
   it('locks the linked project owner and requests only that client projects', async () => {
     const wrapper = mountTab();

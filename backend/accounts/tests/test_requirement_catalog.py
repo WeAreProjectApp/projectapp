@@ -130,3 +130,37 @@ def test_retained_staff_flags_cannot_expose_internal_categories(c):
     result = mcp(c)
     assert result['count'] == 0
     assert 'roles' not in {o['key'] for o in result['facets']['categories']}
+
+
+# Al conservar una fase, las asignaciones siguen disponibles con sus autores hasta la reasignación.
+def test_catalog_retained_for_commercial_reassignment(c):
+    from accounts.models import Project, ProjectPhase
+    from content.services.project_force_deletion import forced_deletion_preview, force_delete_project
+    from content.services.proposal_project_reassignment import preview_reassignment, reassign_proposal
+    source = Project.objects.create(name='Origen', client=c.client)
+    linked_proposal(c)
+    c.proposal.deliverable.project = source
+    c.proposal.deliverable.save()
+    report = preview(c.proposal, source)
+    add_phase(source, c.proposal, actor=c.admin, category_merge={**report, 'confirm': True})
+    target = {'proposal': c.proposal}
+    classify(c.admin, target, 'REQ-009', labels(('roles', 'docente')))
+    c.admin.is_staff = c.admin.is_superuser = True
+    impact = forced_deletion_preview(source, actor=c.admin)
+    assert not impact['blockers']
+    force_delete_project(source.pk, actor=c.admin, confirmation='DELETE', impact_token=impact['impact_token'], delete_keys=[])
+    archived = current(target)
+    assert archived.retention_context_id and not archived.project_id
+    assert archived.events.filter(action='add', author=c.admin).exists()
+    with pytest.raises(ValidationError):
+        classify(c.admin, target, 'REQ-009', [])
+    move = preview_reassignment(c.proposal.pk, c.project.pk)
+    merge = move['category_merge']
+    assert merge['requires_confirmation'] and not move['blockers']
+    reassign_proposal(c.proposal.pk, {
+        'target_project_id': c.project.pk, 'reason': 'Trasladar la fase', 'request_id': 'retained-classification',
+        'expected_impact_hash': move['impact_hash'], 'category_merge': {**merge, 'confirm': True},
+    }, actor=c.admin)
+    assert ProjectPhase.objects.get(business_proposal=c.proposal).project_id == c.project.pk
+    item = cat.Assignment.objects.get(proposal=c.proposal, req_id='REQ-009')
+    assert (item.subcategory.category.catalog_id, item.author_id) == (current(c.target).pk, c.admin.pk)

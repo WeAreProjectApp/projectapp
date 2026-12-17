@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { readRequirementFilters, requirementUrl, stateLabels } from '~/utils/requirementFilters'
+import BaseActionButton from '~/components/base/BaseActionButton.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import RequirementCatalog from './RequirementCatalog.vue'
 import RequirementHighlight from './RequirementHighlight.vue'
@@ -285,7 +286,7 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
                 <span v-if="!row.categories.length" class="text-text-muted">Sin categoría</span>
                 <span v-for="tag in row.categories" :key="tag.category + '.' + tag.subcategory" class="break-words rounded-full bg-surface-raised px-2 py-1">
                   {{ label(tag) }}
-                  <button v-if="editing" type="button" :aria-label="'Quitar ' + label(tag) + ' de ' + row.key" @click="save({ action: 'assign', assignments: [{ [field]: row.id, mode: 'remove', categories: [tag] }] })">×</button>
+                  <BaseActionButton v-if="editing" action="remove" size="sm" :label="'Quitar ' + label(tag) + ' de ' + row.key" @click="save({ action: 'assign', assignments: [{ [field]: row.id, mode: 'remove', categories: [tag] }] })" />
                 </span>
               </div>
               <p v-if="other(row, node).length" class="text-xs text-text-muted">También en {{ other(row, node).map(label).join(', ') }}</p>

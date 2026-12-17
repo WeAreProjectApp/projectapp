@@ -11,6 +11,12 @@ accounts.projectphase|Fases comerciales|Commercial phases
 accounts.appiconversation|Conversaciones privadas de Appi|Private Appi conversations
 accounts.appiturn|Consultas privadas de Appi|Private Appi queries
 accounts.deliveryworkspace|Organización de las entregas|Delivery workspace
+accounts.requirementcatalog|Catálogo de requerimientos|Requirement catalog
+accounts.requirementcategory|Categorías de requerimientos|Requirement categories
+accounts.requirementsubcategory|Subcategorías de requerimientos|Requirement subcategories
+accounts.requirementassignment|Etiquetas de requerimientos|Requirement labels
+accounts.requirementcategoryevent|Historial de clasificación|Classification history
+accounts.discoveryreference|Referencias al levantamiento|Discovery references
 accounts.projectcontract|Contratos del proyecto|Project contracts
 accounts.contractamendment|Otrosíes de contratos|Contract amendments
 accounts.contractsignatureevidence|Firmas de contratos|Contract signatures
@@ -162,3 +168,12 @@ CATEGORIES['accounts.billingcontextevent'].update(
     description='Se conserva siempre, con el cliente y el proyecto de origen. No se puede eliminar.',
     description_en='Always retained with its client and original project. It cannot be deleted.',
 )
+
+# Keep the catalog graph together. Individual requirements can still be removed
+# with their own assignment and source rows through an explicit selection.
+for _key in ('requirementcatalog', 'requirementcategory', 'requirementsubcategory', 'requirementcategoryevent'):
+    CATEGORIES[f'accounts.{_key}'].update(
+        selectable=False,
+        description='Se conserva con el historial de clasificación del proyecto.',
+        description_en='Retained with the project classification history.',
+    )

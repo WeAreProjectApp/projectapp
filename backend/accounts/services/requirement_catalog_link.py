@@ -5,13 +5,22 @@ from accounts.services import requirement_categories as cat
 from accounts.services.delivery_access import DeliveryConflict, fail, require_admin
 
 
-def preview(proposal, project=None, *, source=None, lock=False):
-    origin = cat.catalog_for({'project_id': source.pk} if source else {'proposal_id': proposal.pk}, lock=lock)
+def _origin(proposal, source, context, lock):
+    scope = {'proposal_id': proposal.pk}
+    if source:
+        scope = {'project_id': source.pk}
+    elif context:
+        scope = {'retention_context_id': context.pk}
+    return cat.catalog_for(scope, lock=lock)
+
+
+def preview(proposal, project=None, *, source=None, context=None, lock=False):
+    origin = _origin(proposal, source, context, lock)
     if not origin.pk or (source is not None and source == project):
         return None
     target = cat.catalog_for({'project_id': project.pk if project else None}, lock=lock) if project else cat.Catalog()
     incoming, existing = cat.axes(origin), cat.axes(target)
-    if source:
+    if source or context:
         used = set(cat.Assignment.objects.filter(proposal=proposal).values_list('subcategory_id', flat=True))
         incoming = [{**a, 'subcategories': [s for s in a['subcategories'] if s['id'] in used]} for a in incoming]
         incoming = [a for a in incoming if a['subcategories']]
@@ -32,8 +41,8 @@ def preview(proposal, project=None, *, source=None, lock=False):
     return {**result, 'preview_hash': cat.digest(result), 'requires_confirmation': True}
 
 
-def verify(proposal, project, confirmation, *, source=None):
-    report = preview(proposal, project, source=source, lock=True)
+def verify(proposal, project, confirmation, *, source=None, context=None):
+    report = preview(proposal, project, source=source, context=context, lock=True)
     if not report and not confirmation:
         return
     if not isinstance(confirmation, dict) or confirmation.get('confirm') is not True:
@@ -46,15 +55,15 @@ def verify(proposal, project, confirmation, *, source=None):
 
 
 @transaction.atomic
-def link(proposal, project, confirmation, actor, *, source=None, new_project=False):
-    if not confirmation and not cat.Catalog.objects.filter(proposal=proposal).exists() and not source:
+def link(proposal, project, confirmation, actor, *, source=None, context=None, new_project=False):
+    if not confirmation and not cat.Catalog.objects.filter(proposal=proposal).exists() and not source and not context:
         return
     if actor is None:
         fail('Falta autorización para fusionar.')
     require_admin(actor)
     Project.objects.select_for_update().get(pk=project.pk)
     cat.BusinessProposal.objects.select_for_update().get(pk=proposal.pk)
-    report = verify(proposal, None if new_project else project, confirmation, source=source)
+    report = verify(proposal, None if new_project else project, confirmation, source=source, context=context)
     if not report:
         return
     if ProjectPhase.objects.filter(business_proposal=proposal, project__isnull=False).exclude(
@@ -66,7 +75,7 @@ def link(proposal, project, confirmation, actor, *, source=None, new_project=Fal
         raise DeliveryConflict()
     if not target.pk:
         target.save()
-    origin = cat.catalog_for({'project_id': source.pk} if source else {'proposal_id': proposal.pk}, lock=True)
+    origin = _origin(proposal, source, context, True)
     mapping = {}
     for incoming in report['incoming']:
         axis, _ = target.categories.get_or_create(key=incoming['key'], defaults={k: incoming[k] for k in cat.AXIS})
@@ -85,10 +94,10 @@ def link(proposal, project, confirmation, actor, *, source=None, new_project=Fal
         assignment.save(update_fields=['subcategory'])
         cat.event(target, actor, 'add', proposal_id=proposal.pk, req_id=assignment.req_id,
                   subcategory_id=assignment.subcategory_id)
-    if not source:
+    if source:
+        cat.bump(origin)
+    elif not context:
         origin.events.update(catalog=target)
         origin.delete()
-    else:
-        cat.bump(origin)
     cat.event(target, actor, 'link', proposal_id=proposal.pk, preview_hash=report['preview_hash'])
     cat.bump(target)

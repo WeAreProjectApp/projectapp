@@ -152,3 +152,31 @@ def test_deleted_requirement_receipt(target, admin_user, mixed):
     assert {e.detail['subcategory'] for e in events} == {'docente', 'encuestas'}
     assert not cat.Assignment.objects.filter(req_id='REQ-009').exists()
     assert cat.etag(current(target)) != value['categories_etag']
+
+
+# El levantamiento v1 admite el valor del rol y el módulo debajo del rótulo.
+@pytest.mark.parametrize('prefix', [' ', '\n', '\n- '])
+@pytest.mark.parametrize('english', [False, True])
+def test_discovery_continuation_fields(target, admin_user, prefix, english):
+    proposal = target['proposal']
+    fields = [
+        ('Módulo', 'Module', 'Venta del curso'),
+        ('Descripción', 'Description', 'Mostrar curso'),
+        ('Rol', 'Role', 'Profesor'),
+        ('Qué puede hacer', 'What they can do', 'Consultar curso\n- Editar tarea'),
+        ('Qué puede ver', 'What they can see', 'Su calendario\n+ Su perfil'),
+        ('Resultado esperado', 'Expected result', 'Curso visible'),
+    ]
+    body = '### REQ-009 — Consultar curso\n' + ''.join(
+        f'**{en if english else es}:**{prefix}{value}\n' for es, en, value in fields
+    )
+    assert service.validate_markdown(body, proposal)['valid']
+    service.save(proposal, {**service.document(proposal), 'markdown': body}, actor=admin_user)
+    row = service.payload(proposal)['requirements'][0]
+    assert row['roles'] == [{'name': 'Profesor', 'actions': 'Consultar curso\nEditar tarea',
+                             'visibility': 'Su calendario\nSu perfil'}]
+    assert row['module_labels'] == ['Venta del curso']
+    suggested = query.read(admin_user, {'action': 'suggest'}, **target)['assignments']
+    assert cat.pairs(suggested[0]['categories']) == {('roles', 'docente'), ('modulos', 'venta')}
+    assert not cat.Assignment.objects.exists()
+    assert service.document(proposal)['markdown'] == body

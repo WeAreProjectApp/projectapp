@@ -3,15 +3,21 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from accounts.retention import RetainedProjectModel
 
-class RequirementCatalog(models.Model):
-    project = models.OneToOneField('accounts.Project', on_delete=models.CASCADE, null=True)
+
+class RequirementCatalog(RetainedProjectModel):
+    project = models.OneToOneField('accounts.Project', on_delete=models.PROTECT, null=True)
     proposal = models.OneToOneField('content.BusinessProposal', on_delete=models.CASCADE, null=True)
     revision = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [models.CheckConstraint(
-            condition=Q(project__isnull=False, proposal__isnull=True) | Q(project__isnull=True, proposal__isnull=False),
+            condition=(
+                Q(project__isnull=False, proposal__isnull=True, retention_context__isnull=True)
+                | Q(project__isnull=True, proposal__isnull=False, retention_context__isnull=True)
+                | Q(project__isnull=True, proposal__isnull=True, retention_context__isnull=False)
+            ),
             name='req_catalog_one_owner',
         )]
 

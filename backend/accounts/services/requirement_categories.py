@@ -44,6 +44,15 @@ def owner(proposal=None, project=None, *, lock=False):
         if len(projects) > 1:
             fail('La propuesta pertenece a varios proyectos. Revisa la vinculación.', 'ambiguous_project')
         if not projects:
+            # An archived commercial phase retains its project catalog. A
+            # proposal must not create a second catalog on top of its tags.
+            retained = Assignment.objects.filter(
+                proposal=proposal, subcategory__category__catalog__retention_context__isnull=False,
+            ).values_list('subcategory__category__catalog_id', flat=True).first()
+            if retained:
+                if lock:
+                    fail('Reasigna la propuesta antes de cambiar el catálogo conservado.', 'retained_catalog')
+                return {'pk': retained}
             return {'proposal_id': proposal.pk}
         project_id = projects.pop()
     else:
