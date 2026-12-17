@@ -20,7 +20,7 @@ from content.models import BusinessProposal
 
 DEFAULT_AXES = ('Roles', 'Módulos', 'Funcionalidades', 'Integraciones', 'Componentes', 'Vistas')
 DERIVATIONS = {'roles': 'role_labels', 'modulos': 'module_labels'}
-ENTRY = ('key', 'name', 'aliases', 'order', 'archived')
+ENTRY = ('key', 'name', 'name_es', 'name_en', 'description', 'aliases', 'order', 'archived')
 AXIS = (*ENTRY, 'selection', 'required', 'client_visible', 'derive_from')
 
 
@@ -148,17 +148,18 @@ def validate_keys(items, keys, *, previous=(), complete=False):
             fail(f"Completa {axis['name']}.", 'category_required')
 
 
-def tags(items, **filters):
-    result = defaultdict(list)
+def tags(items, *, group_by_proposal=False, **filters):
+    result = defaultdict(lambda: defaultdict(list)) if group_by_proposal else defaultdict(list)
     visible = {s['id']: (a, b) for (a, b), s in option_map(items).items()}
     if visible:
-        for did, rid, sid in Assignment.objects.filter(
+        for proposal_id, did, rid, sid in Assignment.objects.filter(
             subcategory_id__in=visible, **filters,
         ).order_by('subcategory__category__order', 'subcategory__order', 'subcategory_id').values_list(
-            'delivery_requirement_id', 'req_id', 'subcategory_id',
+            'proposal_id', 'delivery_requirement_id', 'req_id', 'subcategory_id',
         ):
             a, b = visible[sid]
-            result[did or rid].append({'category': a, 'subcategory': b})
+            target = result[proposal_id] if group_by_proposal else result
+            target[did or rid].append({'category': a, 'subcategory': b})
     return result
 
 
@@ -235,7 +236,9 @@ def _entry(catalog, data):
             if type(value) is not type(getattr(item, field)):
                 fail(f'Valor no válido para {field}.')
             setattr(item, field, value)
-    labels = [item.name, *item.aliases]
+    if not item.name:
+        item.name = item.name_es or item.name_en
+    labels = [item.name, *(name for name in (item.name_es, item.name_en) if name), *item.aliases]
     if any(not isinstance(v, str) or not v.strip() or len(v) > 120 or re.search(r'[;›<>|\r\n]', v) for v in labels):
         fail('Revisa el nombre y los alias.')
     if not is_sub and item.pk and item.selection == 'single':
@@ -252,6 +255,32 @@ def _entry(catalog, data):
         return False
     item.save()
     return True
+
+
+def _archive_preview(catalog, entries):
+    archived = []
+    for entry_data in entries:
+        key = entry_data.get('key')
+        parent_key = entry_data.get('category')
+        if entry_data.get('archived') is not True or not isinstance(key, str):
+            continue
+        if parent_key is None:
+            count = Assignment.objects.filter(
+                subcategory__category__catalog=catalog, subcategory__category__key=key,
+                subcategory__category__archived=False,
+            ).count()
+        elif isinstance(parent_key, str):
+            count = Assignment.objects.filter(
+                subcategory__category__catalog=catalog, subcategory__category__key=parent_key,
+                subcategory__key=key, subcategory__archived=False,
+            ).count()
+        else:
+            continue
+        if count:
+            archived.append({'category': parent_key, 'key': key, 'assignments': count})
+    if archived:
+        return {'archive': archived, 'categories_etag': etag(catalog)}
+    return None
 
 
 def merge_options(catalog, actor, data):
@@ -292,7 +321,14 @@ def confirmed_suggestions(items, rows, assignments, discovery):
 
 
 def matches(items, value):
-    return [i for i in items if normalized(value) in {normalized(v) for v in (i['name'], i['key'], *i['aliases'])}]
+    token = normalized(value)
+    if not token:
+        return []
+    return [item for item in items if token in {
+        normalized(label) for label in (
+            item['name'], item['key'], item.get('name_es'), item.get('name_en'), *item['aliases'],
+        ) if label
+    }]
 
 
 def suggestions(items, rows, discovery=True):
@@ -314,7 +350,7 @@ def suggestions(items, rows, discovery=True):
 
 
 @transaction.atomic
-def write(actor, data, *, proposal=None, project=None):
+def write(actor, data, *, proposal=None, project=None, require_workspace_version=True):
     """REST and MCP resolve permissions before entering this transaction."""
     scope = owner(proposal, project, lock=True)
     if proposal:
@@ -330,7 +366,7 @@ def write(actor, data, *, proposal=None, project=None):
             raise DeliveryConflict()
         return previous.result
     check(catalog, data.get('if_match'))
-    if project:
+    if project and (require_workspace_version or 'expected_version' in data):
         from accounts.services.delivery_workflow import _workspace_version
         if data.get('expected_version') != _workspace_version(project):
             raise DeliveryConflict()
@@ -353,6 +389,15 @@ def write(actor, data, *, proposal=None, project=None):
         entries = data.get('entries')
         if not isinstance(entries, list) or not entries or not all(isinstance(x, dict) for x in entries):
             fail('Indica las entradas del catálogo.')
+        archive_preview = _archive_preview(catalog, entries) if catalog.pk else None
+        if archive_preview:
+            if data.get('confirm') is not True:
+                return {
+                    'requires_confirmation': True, 'preview': archive_preview,
+                    'preview_hash': digest(archive_preview),
+                }
+            if data.get('preview_hash') != digest(archive_preview):
+                raise DeliveryConflict('Revisa la vista previa de archivo actualizada.')
         if not catalog.pk:
             catalog.save()
         changes = [_entry(catalog, item) for item in entries]

@@ -776,6 +776,8 @@ urlpatterns = [
     path('proposals/<int:proposal_id>/export-json/', export_proposal_json, name='export-proposal-json'),
     *[path(f'proposals/<int:proposal_id>/requirements-discovery/categories/{op}/', proposal_categories,
            {'operation': op}, name=f'proposal-categories-{op}') for op in ('catalog', 'assign', 'query', 'suggest', 'manage', 'preview')],
+    *[path(f'projects/<int:project_id>/requirements-discovery/categories/{op}/', proposal_categories,
+           {'operation': op}, name=f'project-discovery-categories-{op}') for op in ('catalog', 'query', 'manage')],
     path('proposals/<int:proposal_id>/requirements-discovery/', proposal_requirements_discovery, name='proposal-requirements-discovery'),
     path('proposals/requirements-discovery/guide/', proposal_requirements_discovery_guide, name='proposal-requirements-discovery-guide'),
     path('proposals/<int:proposal_id>/requirements-discovery/validate/', validate_proposal_requirements_discovery, name='proposal-requirements-discovery-validate'),

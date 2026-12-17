@@ -1,12 +1,12 @@
-## PA-400 · CLASIFICACIÓN DEL LEVANTAMIENTO
+## PA-400 Y PA-401 · CLASIFICACIÓN DEL LEVANTAMIENTO
 
-**16 DIC, 2026** · La migración `accounts.0096_requirement_categories` sólo crea esquema. Para ejecutarla en datos reales se requiere autorización expresa. No siembra catálogos ni modifica documentos.
+**16 DIC, 2026** · Las migraciones `accounts.0096_requirement_categories` y `accounts.0097_requirement_catalog_metadata` sólo amplían el esquema. Para ejecutarla en datos reales se requiere autorización expresa. No siembra catálogos ni modifica documentos.
 
 ### COMERCIAL
 
-Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.12.0 y se mantienen en `proposals` 6.7.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.13.0 y se mantienen en `proposals` 6.8.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
 
-Todas las operaciones de Comercial reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
+`get_proposal_requirement_catalog`, `manage_proposal_requirement_catalog` y `query_requirement_discovery` admiten exactamente uno de `proposal_id` o `project_id`. Las operaciones sobre el texto y las sugerencias reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
 | OPERACIÓN | CONTRATO |
 |---|---|
@@ -18,14 +18,24 @@ Todas las operaciones de Comercial reciben `proposal_id`. Una fase comercial ide
 | `suggest_requirement_discovery_categories` | Devuelve operaciones `add` sugeridas sin escribir. Resuelve nombres, alias o claves de roles y módulos. |
 | `set_requirement_discovery_categories` | Envía `if_match`, `request_id` y un lote `assignments`. Cada objeto lleva `req_id`, `mode` entre `add`, `remove` y `replace`, y `categories` con pares de claves `category` y `subcategory`. Con `complete=true` valida obligatorias. Para aplicar una sugerencia incluye `accept_suggestions=true` y `confirm=true`. |
 
-Para sembrar, revisa `action=seed`, `template=default`, y después confirma explícitamente con `confirm=true`. Para editar, `entries` contiene objetos con `key` estable, `name`, `aliases`, `order` y `archived`. Una subcategoría incluye la clave padre en `category`. En ejes se admiten `selection` (`single` o `multiple`), `required`, `client_visible` y `derive_from` (vacío, `role_labels` o `module_labels`). Para fusionar dos opciones del mismo eje, usa `action=merge`, `category`, `from` e `into`. Revisa cuántas etiquetas se moverán. Confirma con la misma selección, `preview_hash` y `confirm=true`. Se conserva el destino, se elimina la duplicidad y se archiva el origen.
+Para sembrar, revisa `action=seed`, `template=default`, y después confirma explícitamente con `confirm=true`. Para editar, `entries` contiene objetos con `key` estable, `name`, `name_es`, `name_en`, `description`, `aliases`, `order` y `archived`. Una subcategoría incluye la clave padre en `category`. En ejes se admiten `selection` (`single` o `multiple`), `required`, `client_visible` y `derive_from` (vacío, `role_labels` , `module_labels` o `scope_items`). `scope_items` propone asignaciones desde las referencias que el levantamiento declara en Alcance. Para archivar una entrada con asignaciones revisa `preview.archive` y conserva el `preview_hash` al confirmar. Las asignaciones existentes siguen visibles. Para fusionar dos opciones del mismo eje, usa `action=merge`, `category`, `from` e `into`. Revisa cuántas etiquetas se moverán. Confirma con la misma selección, `preview_hash` y `confirm=true`. Se conserva el destino, se elimina la duplicidad y se archiva el origen.
 
 Al usar `add_project_commercial_phase`, `review_proposal_approval` o su alias `launch_proposal_to_platform`, si hay catálogo de origen se requiere `category_merge` con `source_etag`, `target_etag`, `preview_hash`, `strategy=keep_target` y `confirm=true`. Revisa los choques primero. Las reglas del destino prevalecen. Se rechazan las colisiones que vuelvan pública una categoría privada o excedan una selección única. Repite la previa ante cambios de cualquier catálogo. Para trasladar una propuesta, lee también `category_merge` en `preview_proposal_project_reassignment`. Cuando existe, muestra las coincidencias y pide aceptación explícita. Envía a `reassign_proposal_project` esos cinco campos dentro de `category_merge`, además de `expected_impact_hash`, motivo, destino y `request_id`. Si la vista previa carece de catálogo, omite `category_merge`.
+
+Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. `row_key` distingue el mismo REQ en propuestas diferentes. Una propuesta suelta tiene `phase_id` y `phase` nulos. `stage_id` es nulo en cualquier levantamiento.
+
+`text_locked` se activa al registrar un anexo legal en el expediente de la propuesta o de su aprobación, o por un documento firmado o evidencia de firma asociados. Usa la clasificación independiente para un texto bloqueado.
+
+### PLATAFORMA
+
+`projects` 7.2.0 devuelve `categories` por requerimiento en `get_delivery_overview` y `get_delivery_requirement`. El equipo consulta también `discovery_ref` y `categories_etag`. Para asignar con `create_delivery_requirement` o `update_delivery_requirement`, envía `categories` como pares de claves, `categories_etag`, `expected_version` y `request_id`. Una `discovery_ref` incluye `proposal_id` y `req_id` de la fase comercial. Si la guía tiene un contexto de autoría, el origen también debe estar citado en ese contexto. La actualización exclusiva de categorías conserva la versión, la publicación y la aprobación.
+
+Los catálogos dependientes de credencial pueden conservar un registro histórico o limitar su alcance. Para comprobar la paridad, recorre `tools/list` hasta agotar `nextCursor` y compara nombres, esquemas y anotaciones con `describe_capabilities` usando la misma credencial. El servidor de ProjectApp responde en una sola página.
 
 ### GUÍA ES Y EN
 
 1. Consulta `get_requirements_discovery_guide` en ambos idiomas. El archivo [de publicación](../contracts/requirements-discovery-categories.json) contiene el prompt, la plantilla de cada idioma y el esquema de origen con la ampliación de `x-markdown-grammar`. El servidor deriva y verifica el esquema final.
-2. Revisa diferencias antes de invocar `update_requirements_discovery_guide` con el contenido, `if_match` y `change_note`. Verifica la previa y usa `confirm_action` con el `confirmation_id`. Consulta ambas versiones y los recursos `docs://requirements-discovery/prompt`, `schema` y `template`. Deben compartir ETag.
+2. Revisa diferencias antes de invocar `update_requirements_discovery_guide` con el contenido, `if_match` y `change_note`. Verifica la previa y usa `confirm_action` con el `confirmation_id`. Consulta ambas versiones y los recursos `docs://requirements-discovery/prompt`, `schema` y `template`. Las dos lecturas y los seis recursos deben compartir versión 3 y ETag en DEV, después de confirmar sobre la versión 2.
 3. `validate_requirements_discovery` devuelve REQ, línea, regla, ejemplo y sugerencias ante rutas inválidas, ambiguas, desconocidas, archivadas o selecciones incompatibles. Se aceptan `Categorías` y `Categories`, `›` y `>`, separadores `;` o `;;`, listas y tablas con `<br>`.
 4. `create_proposal_requirements_discovery` y `update_proposal_requirements_discovery` aceptan v1 o v2. Conserva la revisión de texto y usa `categories_etag` para indicar asignaciones. Omitir conserva. `Categorías: —` retira las del REQ. Los anexos y firmados admiten la herramienta independiente. El informe `document_review` registra metadatos sin requerir sincronización de Comercial o Técnico.
 

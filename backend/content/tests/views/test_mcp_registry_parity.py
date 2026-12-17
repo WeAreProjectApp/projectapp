@@ -127,3 +127,58 @@ def test_instructions_match_confirmation_contract(slug, rpc):
     assert initialized['instructions'] == discovered['instructions'] == spec.instructions
     assert (CONFIRMATION_NOTICE in initialized['instructions']) == requires_confirmation
     assert (direct_notice in initialized['instructions']) == spec.compatibility
+
+
+def _paged_tools(rpc, token=None):
+    arguments, cursors, seen = {}, [], {}
+    while True:
+        page = rpc('tools/list', arguments, modern=True, bearer=True, credential_token=token)
+        for tool in page['tools']:
+            assert tool['name'] not in seen
+            seen[tool['name']] = tool
+        cursor = page.get('nextCursor')
+        if cursor is None:
+            return seen, cursors
+        assert cursor and cursor not in cursors
+        cursors.append(cursor)
+        arguments = {'cursor': cursor}
+
+
+@pytest.mark.parametrize(('slug', 'category_tools', 'allowed_reads'), [
+    ('commercial', {
+        'get_proposal_requirement_catalog', 'manage_proposal_requirement_catalog',
+        'preview_requirement_catalog_merge', 'suggest_requirement_discovery_categories',
+        'set_requirement_discovery_categories', 'query_requirement_discovery',
+    }, {'get_proposal_requirements_discovery'}),
+    ('projects', {
+        'get_delivery_requirement_catalog', 'manage_delivery_requirement_catalog',
+        'query_delivery_requirements', 'suggest_delivery_categories', 'set_delivery_requirement_categories',
+    }, {'get_delivery_overview', 'get_delivery_requirement', 'query_delivery_requirements'}),
+])
+def test_requirement_category_rpc_discovery(slug, category_tools, allowed_reads, rpc, django_user_model):
+    def compare(token):
+        listed, cursors = _paged_tools(rpc, token)
+        described = rpc('tools/call', {'name': 'describe_capabilities', 'arguments': {}},
+                        modern=True, bearer=True, credential_token=token)
+        assert listed == _described_by_name(described)
+        assert cursors == []  # This server publishes a single page.
+        return set(listed)
+
+    assert category_tools <= compare(None)
+
+    client = django_user_model.objects.create_user(username='category-rpc-client')
+    scoped = McpCredential.objects.create(
+        connector=rpc.connector, label='Client reads', actor=client, allowed_tools=sorted(allowed_reads),
+    )
+    client_token = scoped.generate_token()
+    assert compare(client_token) == allowed_reads | CONTROL_TOOLS
+    denied = rpc('tools/call', {
+        'name': next(name for name in category_tools if name.startswith('manage_')),
+        'arguments': {},
+    }, modern=True, bearer=True, credential_token=client_token)
+    assert denied['isError']
+    assert denied['structuredContent']['error']['code'] == 'FORBIDDEN'
+
+    prior = McpCredential.objects.create(connector=rpc.connector, label='Pre-split', catalog='pre_split')
+    names = compare(prior.generate_token())
+    assert names.isdisjoint(category_tools)

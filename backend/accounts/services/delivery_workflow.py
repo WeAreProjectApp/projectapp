@@ -15,7 +15,7 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
 
 from accounts.models import (
-    ContractAmendment, ContractSignatureEvidence, DeliveryDocumentLink,
+    ContractAmendment, ContractSignatureEvidence, DeliveryDocumentLink, DiscoveryReference,
     DeliveryMessage, DeliveryOperation, DeliveryPhase, DeliveryPublication,
     DeliveryScope, DeliveryStage, DeliveryWorkspace, Notification, Project,
     ProjectContract, ProjectPhase, Requirement, RequirementReview, UserProfile,
@@ -82,7 +82,7 @@ def _workspace_version(project):
     return DeliveryWorkspace.objects.filter(project=project).values_list('version', flat=True).first() or 0
 
 
-def _perform(project_id, actor, operation, data, change, *, idempotent=False):
+def _perform(project_id, actor, operation, data, change, *, idempotent=False, content_change=True):
     """Serialize writes; retries check their receipt before checking the version."""
     fingerprint = hashlib.sha256(json.dumps(
         {'operation': operation, 'data': data}, sort_keys=True, default=str,
@@ -107,10 +107,11 @@ def _perform(project_id, actor, operation, data, change, *, idempotent=False):
             if isinstance(expected, bool) or not isinstance(expected, int) or expected != workspace.version:
                 raise DeliveryConflict()
             result = change(project)
-            from accounts.services.delivery_notifications import record_operation_notice
-            record_operation_notice(project, actor, operation, result, data)
-            workspace.version += 1
-            workspace.save(update_fields=['version'])
+            if content_change:
+                from accounts.services.delivery_notifications import record_operation_notice
+                record_operation_notice(project, actor, operation, result, data)
+                workspace.version += 1
+                workspace.save(update_fields=['version'])
             response = overview(project.pk, actor)
             if result:
                 response['result'] = result
@@ -257,9 +258,19 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
     values = _validate(VersionedSerializer if delete else NODE_SERIALIZERS[kind], data, partial=node_id is not None)
     if 'expected_version' not in values:
         fail('Se requiere la versión del seguimiento.')
+    metadata_fields = {'categories', 'discovery_ref', 'categories_etag'}
+    metadata = {key: val for key, val in values.items() if key in metadata_fields}
+    fields = {key: val for key, val in values.items() if key not in metadata_fields | {'expected_version', 'request_id'}}
+    if metadata and not {'categories', 'discovery_ref'}.intersection(metadata):
+        fail('Indica las categorías o el REQ de origen que vas a actualizar.')
+    metadata_only = bool(node_id and metadata and not fields and not delete)
 
     def change(project):
         node = _node(project, kind, node_id) if node_id else None
+        if metadata_only:
+            from accounts.services.requirement_import import update_metadata
+            update_metadata(project, actor, node, metadata)
+            return {'kind': kind, 'id': node.pk}
         if node:
             _editable(kind, node, delete=delete)
         if delete:
@@ -276,7 +287,6 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
             if stage:
                 _mark_draft(stage)
             return result
-        fields = {key: value for key, value in values.items() if key not in ('expected_version', 'request_id')}
         _validate_relations(project, kind, fields, node)
         if kind in ('contracts', 'amendments') and fields.get('approval_file_id') and (
                 node is None or node.approval_file_id != fields['approval_file_id']):
@@ -305,6 +315,9 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
         else:
             node = NODE_MODELS[kind].objects.create(**fields)
         if kind == 'requirements':
+            if metadata:
+                from accounts.services.requirement_import import update_metadata
+                update_metadata(project, actor, node, metadata)
             _mark_draft(node.stage)
         if kind in ('contracts', 'amendments') and node.document_id:
             DeliveryDocumentLink.objects.get_or_create(
@@ -318,7 +331,8 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
             DeliveryScope.objects.filter(contract=node.contract, is_current=True).exclude(pk=node.pk).update(is_current=False)
         return {'kind': kind, 'id': node.pk}
 
-    return _perform(project_id, actor, f'{kind}:{node_id}:{delete}', values, change)
+    return _perform(project_id, actor, f'{kind}:{node_id}:{delete}', values, change,
+                    idempotent=bool(metadata), content_change=not metadata_only)
 
 
 def signature_state(node):
@@ -706,6 +720,13 @@ def overview(project_id, actor):
     phases = list(DeliveryPhase.objects.filter(scope__contract__project=project))
     stages = list(DeliveryStage.objects.filter(phase__scope__contract__project=project))
     requirements = list(Requirement.objects.filter(stage__phase__scope__contract__project=project))
+    from accounts.services import requirement_categories as categories
+    catalog = categories.catalog_for({'project_id': project.pk})
+    requirement_ids = [req.pk for req in requirements]
+    tags = categories.tags(categories.axes(catalog, client=not admin), delivery_requirement_id__in=requirement_ids)
+    discovery_refs = {row.pop('requirement_id'): row for row in DiscoveryReference.objects.filter(
+        requirement_id__in=requirement_ids,
+    ).values('requirement_id', 'proposal_id', 'req_id', 'revision')} if admin else {}
     publications = list(DeliveryPublication.objects.filter(stage__phase__scope__contract__project=project).select_related('stage__phase__scope').order_by('stage_id', '-round'))
     latest = {}
     for publication in publications:
@@ -802,6 +823,8 @@ def overview(project_id, actor):
         all_stage_states[req.stage_id].append(req.review_status)
         if admin:
             result = _requirement_payload(req)
+            result['categories'] = tags[req.pk]
+            result['discovery_ref'] = discovery_refs.get(req.pk)
             result['stage_id'] = req.stage_id
             result['reviews'] = review_records[req.pk]
             requirement_map[req.stage_id].append(add_attachments(result, 'requirement', req.pk))
@@ -821,6 +844,7 @@ def overview(project_id, actor):
             for snapshot in result.get('requirements', []):
                 snapshot.pop('context_id', None)
                 snapshot.pop('source_references', None)
+                snapshot['categories'] = tags[snapshot['id']]
                 snapshot['review_status'] = ('approved' if snapshot.get('review_status') == 'approved' else review_states.get(
                     (snapshot['id'], snapshot['version'], publication.pk), 'in_review',
                 ))
@@ -861,6 +885,7 @@ def overview(project_id, actor):
         scope_results.append(add_attachments(result, 'scope', scope.pk))
     return {'project': add_attachments({'id': project.pk, 'name': project.name}, 'project', project.pk),
             'version': _workspace_version(project), 'is_admin': admin,
+            **({'categories_etag': categories.etag(catalog)} if admin else {}),
             'contracts': list(contract_map.values()), 'scopes': scope_results}
 
 

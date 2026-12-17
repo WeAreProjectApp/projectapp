@@ -1,6 +1,6 @@
 """Category sidecar for cited delivery drafts. Never mutate approval payloads."""
 import re
-from accounts.models import DiscoveryReference, ProjectPhase
+from accounts.models import DiscoveryReference, ProjectPhase, Requirement
 from accounts.services import requirement_categories as cat
 from accounts.services.delivery_access import fail
 
@@ -21,25 +21,35 @@ def discovery_source(context, item):
     )
 
 
-def resolve_reference(project, context, phase, requirement):
+def current_reference(project, commercial_phase_id, ref):
     from content.services.proposal_requirements_discovery import document, requirement_revisions
-    ref = requirement.get('discovery_ref')
+
     if (not isinstance(ref, dict) or set(ref) != {'proposal_id', 'req_id'}
             or type(ref['proposal_id']) is not int or not isinstance(ref['req_id'], str)):
         fail('Usa proposal_id y req_id en discovery_ref.', 'discovery_ref')
+    commercial = ProjectPhase.objects.filter(
+        project=project, business_proposal_id=ref['proposal_id'], pk=commercial_phase_id,
+    ).select_related('business_proposal').first()
+    current = document(commercial.business_proposal) if commercial else None
+    if not current:
+        fail('Cita el levantamiento vigente de la fase comercial.', 'discovery_source')
+    if ref['req_id'] not in requirement_revisions(current['markdown']):
+        fail('El REQ indicado no pertenece al levantamiento.', 'discovery_citation')
+    return {**ref, 'revision': current['revision']}
+
+
+def resolve_reference(project, context, phase, requirement):
+    ref = current_reference(project, phase.get('commercial_phase_id'), requirement.get('discovery_ref'))
     source = next((s for s in context.sources.all() if s.origin == 'requirements_discovery'
                    and s.source_id == str(ref['proposal_id'])), None)
-    commercial = ProjectPhase.objects.filter(project=project, business_proposal_id=ref['proposal_id'],
-                                              pk=phase.get('commercial_phase_id')).select_related('business_proposal').first()
-    current = document(commercial.business_proposal) if commercial else None
-    if not current or not source or source.snapshot.get('revision') != current['revision']:
+    if not source or source.snapshot.get('revision') != ref['revision']:
         fail('Cita el levantamiento vigente de la fase comercial.', 'discovery_source')
-    if ref['req_id'] not in requirement_revisions(current['markdown']) or not any(
+    if not any(
         r['source_key'] == source.source_key and re.search(r'\b' + re.escape(ref['req_id']) + r'\b', r['quote'])
         for r in requirement['source_references']
     ):
         fail('Incluye una cita del REQ indicado.', 'discovery_citation')
-    return {**ref, 'revision': current['revision']}
+    return ref
 
 
 def extract(project, normalized, etag, *, apply):
@@ -71,6 +81,38 @@ def attach(catalog, actor, node, metadata):
     cat.change_tags(catalog, actor, [{
         'delivery_requirement_id': node.pk, 'mode': 'replace', 'categories': values,
     }], source='import')
+
+
+def update_metadata(project, actor, node, values):
+    catalog = cat.catalog_for({'project_id': project.pk}, lock=True)
+    cat.check(catalog, values.get('categories_etag'))
+    original_revision = catalog.revision
+    if 'categories' in values:
+        cat.change_tags(catalog, actor, [{
+            'delivery_requirement_id': node.pk, 'mode': 'replace', 'categories': values['categories'],
+        }])
+    if 'discovery_ref' not in values:
+        return
+
+    requested = values['discovery_ref']
+    phase = node.stage.phase
+    if node.context_id:
+        reference = resolve_reference(project, node.context, {'commercial_phase_id': phase.commercial_phase_id}, {
+            'discovery_ref': requested,
+            'source_references': node.source_references,
+        })
+    else:
+        reference = current_reference(project, phase.commercial_phase_id, requested)
+    old = DiscoveryReference.objects.filter(requirement=node).values(*reference).first()
+    if old == reference:
+        return
+    if node.review_status == Requirement.ReviewStatus.APPROVED:
+        fail('La referencia de una guía aprobada forma parte de su trazabilidad.', 'approved_frozen')
+    DiscoveryReference.objects.update_or_create(requirement=node, defaults=reference)
+    if not catalog.pk:
+        catalog.save()
+    if catalog.revision == original_revision:
+        cat.bump(catalog)
 
 
 def check_required(project, requirements):

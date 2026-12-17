@@ -91,7 +91,10 @@ def extract(markdown, config, catalog, report, proposal):
             report['valid_count'] -= 1
     report['valid'] = not report['diagnostics']
     report['aliases'] = aliases
-    clean = ''.join(line for n, line in enumerate(markdown.splitlines(keepends=True), 1) if n not in annotations)
+    clean = ''.join(
+        grammar.without_categories(line, config) if n in annotations else line
+        for n, line in enumerate(markdown.splitlines(keepends=True), 1)
+    )
     return clean, changes
 
 

@@ -689,15 +689,76 @@ def test_mcp_reports_metadata_only(api_client, commercial_token, proposal, staff
 # La misma publicación debe alimentar las dos guías con un ETag común.
 def test_bilingual_guide_accepts_optional_category_pairs(api_client, commercial_token):
     from pathlib import Path
-    guide = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {})
-    content = json.loads((Path(__file__).resolve().parents[4] / 'contracts/requirements-discovery-categories.json').read_text())
-    preview = _call(api_client, commercial_token, 'update_requirements_discovery_guide', {
-        'if_match': guide['etag'], 'change_note': 'Clasificación ES y EN', **content,
+    token = commercial_token
+    previous = {}
+    for lang in ('es', 'en'):
+        current = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': lang})
+        previous[lang] = current['prompt'] + '\\nVersión de referencia de la prueba.'
+    fixture = _call(api_client, token, 'update_requirements_discovery_guide', {
+        'if_match': current['etag'], 'change_note': 'Fixture de guía v2', 'prompt': previous,
     })
-    _call(api_client, commercial_token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
-    es = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {'lang': 'es'})
-    en = _call(api_client, commercial_token, 'get_requirements_discovery_guide', {'lang': 'en'})
-    assert es['etag'] == en['etag']
-    assert es['schema']['properties']['schema_version']['enum'] == [1, 2]
-    assert 'Categorías:' in es['template']
-    assert 'Categories:' in en['template']
+    _call(api_client, token, 'confirm_action', {'confirmation_id': fixture['confirmation_id']})
+    v2 = _call(api_client, token, 'get_requirements_discovery_guide', {})
+    assert v2['version'] == 2 and v2['schema_version'] == 1
+
+    content = json.loads((Path(__file__).resolve().parents[4] / 'contracts/requirements-discovery-categories.json').read_text())
+    preview = _call(api_client, token, 'update_requirements_discovery_guide', {
+        'if_match': v2['etag'], 'change_note': 'Clasificación ES y EN', **content,
+    })
+    assert _call(api_client, token, 'get_requirements_discovery_guide', {})['etag'] == v2['etag']
+    _call(api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
+
+    uris = {r['uri'] for r in _rpc(api_client, token, 'resources/list')['resources']}
+    es = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': 'es'})
+    assert es['etag'] != v2['etag']
+    for lang, suffix, label in [('es', '', 'Categorías'), ('en', '?lang=en', 'Categories')]:
+        revision = _call(api_client, token, 'get_requirements_discovery_guide', {'lang': lang})
+        assert revision['version'] == 3 and revision['schema_version'] == 2 and revision['etag'] == es['etag']
+        assert 'get_proposal_requirement_catalog' in revision['prompt']
+        assert 'get_delivery_requirement_catalog' in revision['prompt']
+        assert f'{label}:' in revision['template']
+        assert label in revision['grammar']['labels']['categories']
+        schema = revision['schema']['properties']
+        assert schema['schema_version']['enum'] == [1, 2]
+        item = schema['requirements']['items']
+        assert 'categories' in item['properties'] and 'categories' not in item['required']
+        for part in ('prompt', 'schema', 'template'):
+            uri = f'docs://requirements-discovery/{part}{suffix}'
+            assert uri in uris
+            resource, = _rpc(api_client, token, 'resources/read', {'uri': uri})['contents']
+            actual = json.loads(resource['text']) if part == 'schema' else resource['text']
+            assert actual == revision[part] and resource['_meta']['etag'] == revision['etag']
+
+
+@pytest.mark.parametrize(('total', 'suffix_heading'), [
+    (39, '## FUENTES'),
+    (25, '## FUENTES'),
+    (37, '## VERIFICACIÓN DE LA FASE'),
+    (35, '## VERIFICACIÓN DE LA FASE'),
+    (12, '## MÓDULO 8 · RESUMEN'),
+])
+def test_compound_fields_and_req_boundary(api_client, commercial_token, proposal, total, suffix_heading):
+    from accounts.tests.requirement_category_helpers import markdown
+
+    source = markdown(total).replace(
+        '**Qué puede hacer:** Ver avances',
+        '**Módulo:** Cursos y oferta · **Prioridad:** Alta · **Alcance:** Trámites; Cursos · **Verificación:** Lista visible\r\n'
+        '**Qué puede hacer:** Ver avances',
+    ) + f'{suffix_heading}\r\nResumen independiente.\r\n'
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': source}
+    proposal.save()
+    report = _call(api_client, commercial_token, 'validate_requirements_discovery', {
+        'proposal_id': proposal.pk, 'markdown': source,
+    })
+    assert report['valid']
+    assert report['valid_count'] == total
+    result = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', {
+        'proposal_id': proposal.pk, 'include_categories': False,
+    })
+    assert result['document']['markdown'] == source
+    rows = result['requirements']
+    assert len(rows) == total
+    assert rows[-1]['expected_result'] == f'Aparece el avance {total}.'
+    assert all(row['module_labels'] == ['Cursos y oferta'] and row['priority'] == 'Alta'
+               and row['scope_refs'] == ['Trámites', 'Cursos'] and row['verification'] == 'Lista visible'
+               for row in rows)

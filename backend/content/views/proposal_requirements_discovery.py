@@ -108,9 +108,15 @@ def validate_proposal_requirements_discovery(request, proposal_id):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
-def proposal_categories(request, proposal_id, operation):
+def proposal_categories(request, operation, proposal_id=None, project_id=None):
     from accounts.services import requirement_categories, requirement_query
-    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    from accounts.services.delivery_access import project_for_actor, require_admin
+
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id) if proposal_id else None
+    project = None
+    if project_id is not None:
+        require_admin(request.user)
+        project = project_for_actor(project_id, request.user)
     if operation == 'preview':
         from accounts.models import Project
         from accounts.services.requirement_catalog_link import preview
@@ -119,7 +125,8 @@ def proposal_categories(request, proposal_id, operation):
         return Response({'category_merge': preview(proposal, target)})
     if operation in ('catalog', 'query', 'suggest'):
         data = {**request.data, 'action': operation}
-        return Response(requirement_query.read(request.user, data, proposal=proposal))
+        return Response(requirement_query.read(request.user, data, proposal=proposal, project=project,
+                                               discovery=project is not None))
     data = dict(request.data)
     if request.headers.get('If-Match'):
         data['if_match'] = request.headers['If-Match'].strip('"')
@@ -127,4 +134,5 @@ def proposal_categories(request, proposal_id, operation):
         data['action'] = 'assign'
     elif operation != 'manage' or data.get('action') not in ('upsert', 'seed', 'merge'):
         raise ValidationError('Acción no disponible.')
-    return Response(requirement_categories.write(request.user, data, proposal=proposal))
+    return Response(requirement_categories.write(request.user, data, proposal=proposal, project=project,
+                                                 require_workspace_version=False))

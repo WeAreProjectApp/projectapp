@@ -117,9 +117,16 @@ NODE_FIELDS = {
         'guide': GUIDE_SCHEMA, 'order': {'type': 'integer', 'minimum': 0},
         'context_id': {**CONTEXT_ID, 'type': ['string', 'null']},
         'source_references': SOURCE_REFERENCES,
+        'categories': category_schemas.many('Subcategorías del catálogo del proyecto.', category_schemas.PAIR),
+        'categories_etag': category_schemas.string('ETag de clasificación obtenido en get_delivery_overview.'),
+        'discovery_ref': category_schemas.obj({
+            'proposal_id': category_schemas.number('Propuesta de la fase comercial.'),
+            'req_id': category_schemas.string('Identificador REQ del levantamiento.'),
+        }, 'proposal_id', 'req_id'),
     },
 }
 ARGUMENT_DESCRIPTIONS = {
+    'discovery_ref': 'Propuesta y REQ del levantamiento de la fase comercial.',
     'project_id': 'Identificador positivo del proyecto autorizado de Platform.',
     'node_id': 'Identificador positivo del elemento de entrega dentro del proyecto.',
     'key': 'Clave del elemento: letras, números, guiones o guiones bajos; máximo 100 caracteres.',
@@ -252,8 +259,11 @@ def _nodes(value, kind):
 
 
 def _read_node(arguments, actor, kind):
-    for node in _nodes(_overview(arguments, actor), kind):
+    overview = _overview(arguments, actor)
+    for node in _nodes(overview, kind):
         if node['id'] == arguments['node_id']:
+            if kind == 'requirements' and 'categories_etag' in overview:
+                return {'node': node, 'categories_etag': overview['categories_etag']}
             return {'node': node}
     raise ToolError('El elemento no pertenece a este proyecto.', code='NOT_FOUND')
 

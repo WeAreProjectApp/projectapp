@@ -105,6 +105,16 @@ class StageSerializer(NodeSerializer):
     order = serializers.IntegerField(min_value=0, required=False)
 
 
+class CategoryPairSerializer(StrictSerializer):
+    category = serializers.SlugField(max_length=80)
+    subcategory = serializers.SlugField(max_length=80)
+
+
+class DiscoveryReferenceSerializer(StrictSerializer):
+    proposal_id = serializers.IntegerField(min_value=1)
+    req_id = serializers.RegexField(r'^REQ-\d{3,}$', max_length=100)
+
+
 class RequirementSerializer(NodeSerializer):
     stage_id = serializers.IntegerField(min_value=1)
     description = serializers.CharField(required=False, allow_blank=True, max_length=20000)
@@ -112,6 +122,9 @@ class RequirementSerializer(NodeSerializer):
     order = serializers.IntegerField(min_value=0, required=False)
     context_id = serializers.UUIDField(required=False, allow_null=True)
     source_references = SourceReferenceSerializer(many=True, required=False)
+    categories = CategoryPairSerializer(many=True, required=False)
+    discovery_ref = DiscoveryReferenceSerializer(required=False)
+    categories_etag = serializers.CharField(max_length=128, required=False)
 
 
 class PublishSerializer(VersionedSerializer):

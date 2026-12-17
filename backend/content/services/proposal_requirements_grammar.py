@@ -30,7 +30,14 @@ _REQ_PREFIX = re.compile(r'^ {0,3}#{1,6}[ \t]+REQ-', re.IGNORECASE)
 _FENCE = re.compile(r'^ {0,3}(\x60{3,}|~{3,})')
 _STEP = re.compile(r'^\s*\d+[.)]\s+\S')
 _LIST_MARKER = re.compile(r'^[-+*]\s+')
-_SECTION_MARKER = re.compile(r'^#{1,6}\s+')
+_SECTION_MARKER = re.compile(r'^ {0,3}(#{1,6})[ \t]+')
+_COMPOUND_SEPARATOR = re.compile(r'[ \t]+·[ \t]+')
+_EXTRA_LABELS = {
+    'module': ['Módulo', 'Module', 'Modulo'],
+    'priority': ['Prioridad', 'Priority'],
+    'scope_refs': ['Alcance', 'Scope'],
+    'verification': ['Verificación', 'Verification'],
+}
 _BREAK = re.compile(r'<br\s*/?>', re.IGNORECASE)
 
 
@@ -73,6 +80,12 @@ def schema_for(grammar):
                 'properties': {'category': text, 'subcategory': text},
             },
         }
+        requirement['properties'].update({
+            'module_labels': {'type': 'array', 'items': text},
+            'priority': text,
+            'scope_refs': {'type': 'array', 'items': text},
+            'verification': text,
+        })
     return deepcopy({
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
         'type': 'object',
@@ -163,7 +176,11 @@ def _scan(markdown):
             current = Requirement(number, line, identifier[0].upper() if identifier else '', [])
             requirements.append(current)
         elif current is not None:
-            current.rows.append((number, line))
+            section = _SECTION_MARKER.match(line)
+            if section and len(section[1]) <= current.level:
+                current = None
+            else:
+                current.rows.append((number, line))
     return requirements
 
 
@@ -192,17 +209,34 @@ def _field_line(line):
     return 'inline', text.lstrip('*_')
 
 
+def _compound_fields(line, marker):
+    """Split only when the dot introduces another known Markdown field."""
+    parts, start, separator = [], 0, ''
+    for boundary in _COMPOUND_SEPARATOR.finditer(line):
+        following = line[boundary.end():].lstrip('*_')
+        match = marker.match(following)
+        if match and following[match.end():].lstrip(' *_\t').startswith(':'):
+            parts.append((separator, line[start:boundary.start()]))
+            start, separator = boundary.end(), boundary[0]
+    parts.append((separator, line[start:]))
+    return parts
+
+
 def _fields(rows, grammar, marker, aliases):
     fields, body = [], None
     for number, row in rows:
         style, line = _field_line(row)
-        match = marker.match(line) if style in grammar['field_formats'] else None
-        name = aliases.get(match[1].casefold()) if match else None
-        if name:
-            body = _BREAK.split(line[match.end():].strip(' \t:*_.'))
+        if style not in grammar['field_formats'] or not marker.match(line):
+            if body is not None:
+                body.append(row)
+            continue
+        for _, field in _compound_fields(line, marker):
+            field = field.lstrip('*_')
+            match = marker.match(field)
+            name = aliases[match[1].casefold()]
+            value = field[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
+            body = _BREAK.split(value)
             fields.append((name, number, row, body))
-        elif body is not None:
-            body.append(row)
     return fields
 
 
@@ -327,6 +361,7 @@ def template_examples(markdown, grammar):
 def diagnose(markdown, grammar, *, lang='es'):
     """Return field-level issues while reading each requirement only once."""
     examples = _examples(grammar, lang)
+    grammar = _interpretation_grammar(grammar)
     marker, aliases = _marker_for(grammar)
     report = {'valid': True, 'valid_count': 0, 'invalid_count': 0, 'requirements': [], 'diagnostics': []}
     requirements, seen = _scan(markdown), set()
@@ -389,10 +424,50 @@ def category_grammar(grammar):
     return result
 
 
+def _interpretation_grammar(grammar):
+    result = category_grammar(grammar)
+    declared = {label.casefold() for labels in result['labels'].values() for label in labels}
+    for field, labels in _EXTRA_LABELS.items():
+        result['labels'][field] = [label for label in labels if label.casefold() not in declared]
+    return result
+
+
+def without_categories(raw, grammar):
+    """Remove a category annotation while retaining neighboring fields on its row."""
+    line = raw.rstrip('\r\n')
+    ending = raw[len(line):]
+    marker, aliases = _marker_for(_interpretation_grammar(grammar))
+    parts = _compound_fields(line, marker)
+    if len(parts) == 1:
+        return ''
+
+    kept = []
+    for index, (separator, part) in enumerate(parts):
+        if index == 0 and part.lstrip().startswith('|'):
+            match = marker.match(part.lstrip(' |*_\t'))
+        else:
+            match = marker.match(_field_line(part)[1])
+        if not match or aliases[match[1].casefold()] != 'categories':
+            kept.append((index, separator, part))
+    if not kept:
+        return ''
+    index, _, first = kept[0]
+    rest = ''.join(separator + part for _, separator, part in kept[1:])
+    if index != 0 and line.lstrip().startswith('|'):
+        label = marker.match(first.lstrip('*_'))
+        value = first.lstrip('*_')[label.end():].lstrip(' *_:\t')
+        first = f'| {label[1]} | {value}'
+    elif index != 0:
+        first = re.match(r'^([ \t]*(?:[-+*][ \t]+)?)', line)[1] + first
+    result = first + rest
+    if line.lstrip().startswith('|') and not result.rstrip().endswith('|'):
+        result += ' |'
+    return result + ending
+
+
 def interpreted(markdown, grammar):
     """Return REQs and exact category spans. Markers in code fences are ignored."""
-    grammar = category_grammar(grammar)
-    grammar['labels']['module'] = ['Módulo', 'Module', 'Modulo']
+    grammar = _interpretation_grammar(grammar)
     marker, aliases = _marker_for(grammar)
     result = []
     for item in _scan(markdown):
@@ -425,6 +500,14 @@ def interpreted(markdown, grammar):
             value = parts[0] if parts else ''
             if field == 'module' and not _SECTION_MARKER.match(raw):
                 row['module_labels'] = [value]
+            if field == 'scope_refs' and parts:
+                row.setdefault('scope_refs', []).extend(
+                    ref.strip() for part in parts for ref in part.split(';') if ref.strip()
+                )
+            if field == 'priority' and value:
+                row['priority'] = value
+            if field == 'verification' and parts:
+                row['verification'] = '\n'.join(parts)
             if field == 'role':
                 row['role_labels'].append(value)
                 row['roles'].append({'name': value, 'actions': '', 'visibility': ''})

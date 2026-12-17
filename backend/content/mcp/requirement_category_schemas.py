@@ -46,14 +46,17 @@ MANAGE = {
     'template': string('default si el catálogo está vacío.'),
     'category': string('Clave de la categoría en una fusión.'),
     'from': string('Clave de origen.'), 'into': string('Clave de destino.'),
-    'preview_hash': string('Huella de la fusión revisada.'),
+    'preview_hash': string('Huella de la vista previa de fusión o archivo.'),
     'entries': many('Categorías o subcategorías ordenadas.', obj({
         'key': string('Clave estable.'), 'category': string('Clave del padre si es una subcategoría.'),
-        'name': string('Etiqueta.'), 'aliases': many('Sinónimos.', string('Alias.')),
+        'name': string('Etiqueta de respaldo.'),
+        'name_es': string('Nombre en español.'), 'name_en': string('Nombre en inglés.'),
+        'description': string('Descripción de la categoría o subcategoría.'),
+        'aliases': many('Sinónimos.', string('Alias.')),
         'order': {'type': 'integer', 'minimum': 0}, 'archived': flag('Archivar o restaurar.'),
         'client_visible': flag('Visible para el cliente.'), 'required': flag('Exigir al publicar.'),
         'selection': {**string('Cardinalidad.'), 'enum': ['single', 'multiple']},
-        'derive_from': {**string('Sugerencias.'), 'enum': ['', 'role_labels', 'module_labels']},
+        'derive_from': {**string('Sugerencias.'), 'enum': ['', 'role_labels', 'module_labels', 'scope_items']},
     }, 'key')),
 }
 

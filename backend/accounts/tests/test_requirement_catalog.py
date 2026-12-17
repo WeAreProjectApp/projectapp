@@ -70,7 +70,11 @@ def test_archived_subcategory_retains_existing_membership(c):
     setup(c.admin, c.target)
     classify(c.admin, c.target, c.first.pk, labels(('roles', 'docente')))
     data = {'category': 'roles', 'key': 'docente', 'name': 'Tutor'}
-    send(c.admin, c.target, 'upsert', entries=[{**data, 'archived': True}])
+    entries = [{**data, 'archived': True}]
+    preview = send(c.admin, c.target, 'upsert', entries=entries)
+    assert preview['preview']['archive'] == [{'category': 'roles', 'key': 'docente', 'assignments': 1}]
+    assert not cat.Subcategory.objects.get(key='docente').archived
+    send(c.admin, c.target, 'upsert', entries=entries, confirm=True, preview_hash=preview['preview_hash'])
     publish(c)
     before = requirement_query.read(c.client, {'group_by': 'roles'}, **c.target)
     assert before['tree'][0]['children'][0]['name'] == 'Tutor'
