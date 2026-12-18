@@ -23,8 +23,9 @@ from dev_ready_environment import (
     install_frontend, ports_for_launch, prepare_backend, prepare_copy, prepare_version, qualified_cold_schema,
     manage, minimal_env, proc_stat, qualify_dependencies, release_services, restore_sqlite,
 )
+from dev_ready_handoff import check_delivery_receipt, configuration, publication, verified_configuration
 from dev_ready_records import (
-    QaError, clock_difference, event, interval, private_directory, private_json, register_attempt, report, state_root,
+    OBJECTIVE, QaError, clock_difference, event, events_at, interval, private_directory, private_json, register_attempt, report, state_root,
     target_status, update_state, utc_text, write_json,
 )
 
@@ -67,6 +68,196 @@ class SandboxTest(unittest.TestCase):
         self.addCleanup(self.area.cleanup)
         self.root = state_root(Path(self.area.name).resolve(), launcher.REPO)
         self.packet = dispatch()
+
+
+class HandoffTests(SandboxTest):
+    def setUp(self):
+        super().setUp()
+        self.packet.update(topology="django", ports={}, return_custodian="bitacora",
+                           assigned_at_utc=utc_text(time.time_ns() - 100_000_000))
+        self.packet["contexts"] = [
+            {"id": context, "actor": "anonymous", "mode": "public", "route": "/api/qa-role-context/",
+             "permissions": {"panel_login": False}, "capabilities": []}
+            for context in ("public-a", "public-b")
+        ]
+        self.args = SimpleNamespace(cold=False, frontend_port=None, api_port=None, https_port=None)
+
+    def prepare(self):
+        assignment, attempt, _ = register_attempt(self.root, self.packet, "try-one")
+        config = configuration(self.packet, attempt, self.args)
+        return assignment, attempt, config
+
+    def test_rejects_inherited_case_before_creating_resources(self):
+        assignment, attempt, _ = register_attempt(self.root, self.packet, "try-one")
+        with patch.dict(os.environ, {"PROJECTAPP_QA_CASE_ID": "other-case"}):
+            with self.assertRaisesRegex(QaError, "PROJECTAPP_QA_CASE_ID"):
+                configuration(self.packet, attempt, self.args)
+        self.assertFalse((attempt / "configuration.json").exists())
+        self.assertFalse((attempt / "data").exists())
+        self.assertEqual(report(assignment)["assigned_at_utc"], self.packet["assigned_at_utc"])
+        cfg = configuration(self.packet, attempt, self.args)
+        self.assertEqual(cfg["ports"], {})
+        self.assertEqual(cfg["destinations"]["email"], str(attempt / "data/mail"))
+
+    def test_checks_effective_topology_port_and_cold_selection(self):
+        packet = self.packet
+        packet.update(topology="hosting_https", ports={"https": 14385}, migration_criterion=True)
+        packet["contexts"] = [{
+            **packet["contexts"][0], "route": "/hosting-fixture/deep", "browser_ref": "hosting-titular",
+        }]
+        _, attempt, _ = register_attempt(self.root, packet, "hosting-one")
+        with self.assertRaisesRegex(QaError, "puerto indicado"):
+            configuration(packet, attempt, SimpleNamespace(**{**vars(self.args), "https_port": 14386}))
+        config = configuration(packet, attempt, self.args)
+        self.assertTrue(config["cold"])
+        self.assertEqual(config["origin"], "https://127.0.0.1:14385")
+        self.assertEqual(config["ports"], {"https": 14385})
+        write_json(attempt / "configuration.json", {**config, "case_id": "alien"})
+        with self.assertRaisesRegex(QaError, "manifiesto"):
+            verified_configuration(attempt)
+
+    def test_delivery_reuses_the_event_and_creates_a_new_id_on_retry(self):
+        assignment, attempt, _ = self.prepare()
+        first = publication(attempt, self.packet, "copy-one")
+        self.assertEqual(publication(attempt, self.packet), first)
+        self.assertEqual(sum(row["phase"] == "delivery" for row in events_at(attempt)), 1)
+        with self.assertRaisesRegex(QaError, "manifiesto o la copia"):
+            publication(attempt, self.packet, "other-copy")
+        update_state(self.root, assignment, attempt.name, "retryable")
+        _, second, _ = register_attempt(self.root, self.packet, "try-two", "try-one", "verified-release")
+        configuration(self.packet, second, self.args)
+        newer = publication(second, self.packet, "copy-two")
+        self.assertNotEqual(first["delivery_id"], newer["delivery_id"])
+        self.assertEqual(newer["assigned_at_utc"], first["assigned_at_utc"])
+        with self.assertRaisesRegex(QaError, "otra entrega"):
+            check_delivery_receipt({**first, "observed_at_utc": utc_text()}, newer)
+        with self.assertRaisesRegex(QaError, "anterior"):
+            check_delivery_receipt({**newer, "observed_at_utc": first["published_at_utc"]}, newer)
+
+    def test_django_admission_publishes_once_after_both_client_probes(self):
+        assignment, attempt, _ = self.prepare()
+        write_json(attempt / "runtime.json", {"topology": "django", "origin": "", "api_origin": ""})
+        publication(attempt, self.packet, "copy-one")
+        update_state(self.root, assignment, attempt.name, "available")
+
+        def client_receipt(*args):
+            return {
+                "context": args[2], "copy": {"id": "copy-one", "sha": BASE_SHA}, "status": 200,
+                "path": "/api/qa-role-context/", "actor": "anonymous", "permissions": {"panel_login": False},
+            }
+
+        with (
+            patch.object(launcher, "observe_services", return_value={"django": {"copy_id": "copy-one", "sha": BASE_SHA}}),
+            patch.object(launcher, "backend_probe", side_effect=client_receipt) as client_probe,
+        ):
+            args = SimpleNamespace(id=assignment.name, attempt=attempt.name, receipt=None, context="public-a")
+            pending = launcher.admit(self.root, args)
+            self.assertEqual(pending["contexts_pending"], ["public-b"])
+            self.assertIsNone(report(assignment)["first_valid_dev_ready"])
+            args.context = "public-b"
+            with patch.object(launcher, "update_state", side_effect=RuntimeError("after-ready-event")):
+                with self.assertRaisesRegex(RuntimeError, "after-ready-event"):
+                    launcher.admit(self.root, args)
+            self.assertEqual(report(assignment)["state"]["status"], "available")
+            first_l = report(assignment)["first_valid_dev_ready"]
+            ready = launcher.admit(self.root, args)
+            self.assertEqual(ready, first_l)
+            self.assertEqual(report(assignment)["state"]["status"], "dev_ready")
+            previous = private_json(attempt / "admitted-public-b.json")
+            self.assertEqual(launcher.admit(self.root, args), ready)
+            self.assertEqual(client_probe.call_count, 2)
+            self.assertEqual(private_json(attempt / "admitted-public-b.json"), previous)
+            supplied = attempt / "other-receipt.json"
+            write_json(supplied, {**previous, "observed_at_utc": utc_text()})
+            args.receipt = supplied
+            with self.assertRaisesRegex(QaError, "otro recibo"):
+                launcher.admit(self.root, args)
+            self.assertEqual(client_probe.call_count, 2)
+        self.assertEqual(ready["phase"], "dev_ready")
+        self.assertEqual(sum(row["phase"] == "preflight" for row in events_at(attempt)), 2)
+        self.assertEqual(sum(row["phase"] == "dev_ready" for row in events_at(attempt)), 1)
+
+    def test_return_rejects_retention_and_resumes_after_windows_releases_its_listener(self):
+        assignment, attempt, _ = self.prepare()
+        delivery = publication(attempt, self.packet, "copy-one")
+        update_state(self.root, assignment, attempt.name, "available")
+        receipt = {
+            **delivery, "observed_at_utc": utc_text(), "effects_reconciled": True,
+            "evidence_ref": "qa-evidence.json", "custody_ref": "accepted-by-binnacle.json",
+            "evidence_sha256": "0" * 64, "custody_sha256": "0" * 64, "retained": [],
+        }
+        path = attempt / "return-request.json"
+        args = SimpleNamespace(id=assignment.name, attempt=attempt.name, receipt=path, for_retry=False,
+                               source="qa-return-event", verdict_ref="verdict")
+        release = {"applicable": True, "listeners": []}
+        with (
+            patch.object(launcher, "release_services", return_value={}) as release_wsgi,
+            patch.object(launcher, "windows_listener_inventory", side_effect=[
+                {"applicable": True, "listeners": [{"LocalPort": 14385}]}, release,
+            ]) as observe_win,
+        ):
+            for invalid, message in [
+                ({"qa_owner": "other"}, "titular"),
+                ({"effects_reconciled": False}, "conciliación"),
+                ({"contexts": ["public-a"]}, "contexto"),
+                ({"retained": ["owned-window"]}, "retención"),
+            ]:
+                write_json(path, {**receipt, **invalid})
+                with self.assertRaisesRegex(QaError, message):
+                    launcher.return_assignment(self.root, args)
+            release_wsgi.assert_not_called()
+            write_json(path, receipt)
+            with self.assertRaisesRegex(QaError, "no está disponible"):
+                launcher.return_assignment(self.root, args)
+            release_wsgi.assert_not_called()
+            evidence = attempt / "return-evidence" / receipt["evidence_ref"]
+            custody = attempt / "return-evidence" / receipt["custody_ref"]
+            write_json(evidence, {**delivery, "observed_at_utc": utc_text(), "kind": "qa_release", "preflights": {}})
+            receipt["evidence_sha256"] = digest_file(evidence)
+            acceptance = {
+                **delivery, "observed_at_utc": utc_text(), "kind": "custody_acceptance",
+                "qa_evidence_sha256": receipt["evidence_sha256"], "accepted": True, "custodian": "bitacora",
+                "effects_reconciled": True, "retained": [],
+            }
+            write_json(custody, acceptance)
+            receipt["custody_sha256"] = digest_file(custody)
+            receipt["observed_at_utc"] = utc_text()
+            write_json(path, receipt)
+            write_json(custody, {**acceptance, "retained": ["browser-a"]})
+            with self.assertRaisesRegex(QaError, "huella"):
+                launcher.return_assignment(self.root, args)
+            receipt["custody_sha256"] = digest_file(custody)
+            write_json(path, receipt)
+            with self.assertRaisesRegex(QaError, "retenciones"):
+                launcher.return_assignment(self.root, args)
+            release_wsgi.assert_not_called()
+            write_json(custody, acceptance)
+            receipt["custody_sha256"] = digest_file(custody)
+            write_json(path, receipt)
+            with self.assertRaisesRegex(QaError, "Windows conserva"):
+                launcher.return_assignment(self.root, args)
+            self.assertEqual(report(assignment)["state"]["status"], "interrupted")
+            with patch.object(launcher, "update_state", side_effect=RuntimeError("after-return-event")):
+                with self.assertRaisesRegex(RuntimeError, "after-return-event"):
+                    launcher.return_assignment(self.root, args)
+            pending = report(assignment)
+            self.assertEqual(pending["state"]["status"], "interrupted")
+            first_d = [entry for entry in events_at(attempt) if entry["phase"] == "return"][0]
+            result = launcher.return_assignment(self.root, args)
+            self.assertEqual(result["state"]["returned_at_utc"], first_d["at_utc"])
+            self.assertEqual(launcher.return_assignment(self.root, args), result)
+            self.assertEqual(observe_win.call_count, 2)
+            self.assertEqual(release_wsgi.call_count, 2)
+        returns = [row for row in events_at(attempt) if row["phase"] == "return"]
+        self.assertEqual(len(returns), 1)
+        self.assertEqual(returns[0]["return_id"], delivery["delivery_id"])
+        self.assertEqual(returns[0]["windows"], release)
+
+    def test_operational_threshold_and_precision(self):
+        self.assertEqual(target_status("359.999000000", threshold=OBJECTIVE), "cumple")
+        self.assertEqual(target_status("360.000000000", threshold=OBJECTIVE), "fuera_de_meta")
+        self.assertEqual(target_status("359.999000000", 1_000_000, threshold=OBJECTIVE), "N/D")
+        self.assertEqual(target_status("359.999000000"), "fuera_de_meta")
 
 
 class DispatchTests(SandboxTest):
@@ -299,7 +490,12 @@ sys.stdin.read(1)
         modules.mkdir(parents=True)
         lock = modules / ".package-lock.json"
         lock.write_text("{}")
-        manifest = {"cold_checkout": str(source), "installed_node_lock_sha256": digest_file(lock), "schema": "test"}
+        template = self.root / "schema.sqlite3"
+        template.write_bytes(b"verified test schema")
+        manifest = {
+            "cold_checkout": str(source), "installed_node_lock_sha256": digest_file(lock),
+            "schema": "test", "sqlite_sha256": digest_file(template),
+        }
 
         def restore(template, database):
             database.touch()

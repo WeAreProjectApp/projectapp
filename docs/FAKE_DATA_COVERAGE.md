@@ -612,6 +612,52 @@ Las pruebas automatizadas se ejecutan en CI sobre el SHA de la entrega.
 
 `create_fake_procurement` integra oportunidades ficticias, cuatro estados de seguimiento, una búsqueda y una alerta inactiva en la actualización general. Sin red ni envíos. Comparte `FAKE_DATA_ALLOWED` y reloj reproducible; `delete_fake_data --confirm` limpia su grafo antes de retirar dueños, preservando configuración y conector.
 
+## Arranque y devolución por evento · PA-391
+
+El paquete de `start` deriva `configuration.json` de la R original y sella
+las rutas, SQLite, receta, actores, destinos ficticios y puertos. Después restaura
+la plantilla verificada en un archivo nuevo y coteja los selectores del corpus
+antes de iniciar los servicios. El criterio `migration_criterion: true`
+activa el camino frío. `prepare-version --topology django` prepara la plantilla
+de Python y SQLite que también usa Hosting. `prepare-version --topology
+nuxt_django` prepara además las dependencias de Node.
+
+| TOPOLOGÍA | RESERVA Y CLIENTE |
+|---|---|
+| `django` | `"ports": {}`. Cada contexto usa una ruta interna `/api/`, su actor ficticio o `anonymous` y el estado HTTP esperado. `admit` sin archivo de recibo ejecuta el cliente Django de la copia, comprueba autenticación y respuesta y registra su evidencia. |
+| `nuxt_django` | `ports.frontend` y `ports.api` distintos. Usa el vínculo y el recibo del navegador titular. Incluye `delivery_id` y `delivery_sha256` en el recibo de `admit`. |
+| `hosting_https` | `ports.https` reserva un listener loopback. La entrega identifica la CA privada del ensayo y la huella de su certificado de servidor. Prepara la confianza en el perfil de QA de ese ensayo. Usa un contexto público con ruta `/hosting-fixture/deep`, `/hosting-fixture/other` o `/panel/hosting-fixture`. `bind` identifica la pestaña y devuelve el reto. Carga el documento HTTPS con `qa_context` y `qa_challenge`, lee `X-QA-Browser-Receipt` y coteja la identidad neutra y `/__hosting/state` en el mismo origen. Remite estos datos en el recibo de `admit`. |
+
+`start` publica `delivery.json` una vez después de comprobar datos, contextos y
+servicio. Reentregar el mismo intento conserva el identificador y su huella.
+El intento siguiente usa otro identificador y la misma R. `admit` emite una
+sola L al acreditar todos los contextos. Reenviar un preflight conserva la
+respuesta ya registrada. Un recibo distinto para el mismo contexto necesita
+la retoma que corresponda al reparto vigente. `report` compara el intervalo con
+`<360 s` y la referencia histórica `<300 s`. Informa `N/D` si la incertidumbre
+cruza el límite.
+
+`return --receipt` procesa la entrega de uso que emiten QA y Bitácora al
+conciliar los efectos y la custodia. El evento incluye reparto, intento, SHA,
+copia, entrega, titular, lista de contextos, hora, referencias de evidencia y
+custodia, conciliación de efectos y retenciones. El reparto fija el titular
+QA en `owner` y el custodio de Bitácora en `return_custodian`. QA deposita su recibo
+`qa_release` en `return-evidence/` dentro del intento. Aporta los contextos y
+`preflights`, con su huella JSON canónica por contexto admitido. Bitácora
+deposita después `custody_acceptance` con `custodian`, `accepted`,
+`qa_evidence_sha256`, `effects_reconciled` y `retained`. Ambos llevan las
+identidades y huellas de la entrega con sus horas UTC. El evento de devolución
+referencia sus nombres y SHA-256 mediante `evidence_ref`, `evidence_sha256`,
+`custody_ref` y `custody_sha256`. Usa archivos propios en `0600` generados
+con el escritor privado.
+
+El lanzador verifica esas pruebas antes de parar. Registra los grupos propios
+y puertos libres en WSL y consulta los puertos en Windows. Un recurso retenido u
+ocupado conserva el intento y permite reintentar la devolución. Si se corta la
+operación después de registrar L o D, el reenvío reaplica el estado conservando
+el primer evento y su hora. Los recibos se conservan en la raíz privada tras
+la devolución.
+
 ## Lanzador de DEV LISTO por reparto · PA-382
 
 Usa WSL, Git, Python 3.12, Node 22 y una raíz privada (`mktemp -d /var/tmp/projectapp-qa-ready.XXXXXX`). Sirve únicamente una copia del SHA completo, en puertos loopback reservados, con Django en `projectapp.settings_fake_data`. Se conserva el SQLite, correo, almacenamiento y material de autenticación de la copia de cada intento. La instalación QA conserva las huellas del lock de Python y del lock de Node. Para el backend SQLite excluye la línea bloqueada de `mysqlclient` de una copia privada del archivo, y comprueba el resto con `--require-hashes`. La plantilla incluye migraciones acreditadas y carece de usuarios, sesiones y claves.

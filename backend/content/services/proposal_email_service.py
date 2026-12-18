@@ -1,12 +1,15 @@
 import logging
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 
 from accounts.models import UserProfile
 from content.services.client_email_inventory import CLIENT_EMAIL_CHANNELS
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import (
     DeliveryClassification,
     EmailDeliveryGateway,
@@ -281,25 +284,23 @@ class ProposalEmailService:
         return config.is_active
 
     @classmethod
-    def _check_cooldown(cls, proposal, cooldown_hours=24):
-        """
-        Check if enough time has passed since the last automated email.
-        If cooldown has passed, update last_automated_email_at and return True.
-        Otherwise return False (email should be skipped).
-        """
-        from datetime import timedelta
+    def _check_cooldown(cls, proposal, cooldown_hours=24, *, sent_at_field=None):
+        """Reserve one automated send against the proposal's current database state."""
+        from content.models import BusinessProposal
+
         now = timezone.now()
-        if (
-            proposal.last_automated_email_at
-            and (now - proposal.last_automated_email_at) < timedelta(hours=cooldown_hours)
-        ):
-            logger.info(
-                'Skipping automated email for %s: cooldown active (last sent %s)',
-                proposal.uuid, proposal.last_automated_email_at,
-            )
+        eligible = BusinessProposal.objects.filter(pk=proposal.pk).filter(
+            Q(last_automated_email_at__isnull=True)
+            | Q(last_automated_email_at__lte=now - timedelta(hours=cooldown_hours)),
+        )
+        if sent_at_field is not None:
+            eligible = eligible.filter(**{f'{sent_at_field}__isnull': True})
+
+        if eligible.update(last_automated_email_at=now) != 1:
+            logger.info('Skipping automated email for %s: send reservation unavailable', proposal.uuid)
             return False
+
         proposal.last_automated_email_at = now
-        proposal.save(update_fields=['last_automated_email_at'])
         return True
 
     @classmethod
@@ -715,7 +716,7 @@ class ProposalEmailService:
             logger.info('Skipping proposal_reminder: template disabled')
             return False
 
-        if not cls._check_cooldown(proposal):
+        if not cls._check_cooldown(proposal, sent_at_field='reminder_sent_at'):
             return False
 
         context = {
@@ -755,9 +756,14 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(
-                email, template_key='proposal_reminder',
-            )
+            if not EmailDeliveryGateway.send(email, template_key='proposal_reminder'):
+                cls._log_email(
+                    'proposal_reminder', proposal.client_email,
+                    subject=subject, proposal=proposal, status='failed',
+                    error_message=email_diagnostic_message('email_backend_rejected'),
+                    html_body=html_content, text_body=text_content,
+                )
+                return False
 
             proposal.reminder_sent_at = timezone.now()
             proposal.save(update_fields=['reminder_sent_at'])
@@ -822,7 +828,7 @@ class ProposalEmailService:
             logger.info('Skipping %s: template disabled', template_key)
             return False
 
-        if not force and not cls._check_cooldown(proposal):
+        if not force and not cls._check_cooldown(proposal, sent_at_field='urgency_email_sent_at'):
             return False
 
         context = {
@@ -868,7 +874,14 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                cls._log_email(
+                    template_key, proposal.client_email,
+                    subject=subject, proposal=proposal, status='failed',
+                    error_message=email_diagnostic_message('email_backend_rejected'),
+                    html_body=html_content, text_body=text_content,
+                )
+                return False
 
             proposal.urgency_email_sent_at = timezone.now()
             proposal.save(update_fields=['urgency_email_sent_at'])
