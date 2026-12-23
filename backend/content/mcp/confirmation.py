@@ -159,6 +159,8 @@ def confirm_action(arguments, tools):
                         'message': 'Confirmación consumida. Consulta el resultado de la operación antes de volver a ejecutarla.',
                         'proposal_id': intent.arguments.get('proposal_id'),
                         'preparation_id': intent.arguments.get('preparation_id'),
+                        **{key: intent.arguments[key] for key in ('record_id', 'doc_id', 'income_record_id')
+                           if key in intent.arguments},
                     }
                 else:
                     with bypass_confirmation():

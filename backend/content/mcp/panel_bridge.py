@@ -235,9 +235,8 @@ def _request_for(method, url, *, query, data, files, if_match):
     )
 
 
-@pdf_bridge_artifacts
-@transaction.atomic
-def _execute(operation, arguments):
+def _call_panel(operation, arguments):
+    """Run the Panel endpoint behind a tool; the caller owns the transaction."""
     if operation['name'] == 'update_pdf_document':
         from content.models import Document
         if not Document.objects.filter(pk=arguments.get('document_id'), content_format='pdf').exists():
@@ -357,6 +356,12 @@ def _execute(operation, arguments):
     return payload
 
 
+@pdf_bridge_artifacts
+@transaction.atomic
+def _execute(operation, arguments):
+    return _call_panel(operation, arguments)
+
+
 def panel_operation(
     name,
     description,
@@ -371,7 +376,12 @@ def panel_operation(
     payload_schema=None,
     query_schema=None,
     envelope_aliases=True,
+    durable=False,
 ):
+    # A durable tool spends its confirmation first and then runs outside any
+    # transaction, for endpoints that save before they send something out.
+    if durable and (not requires_confirmation or asset_fields):
+        raise ValueError('Durable operations need a confirmation and take no uploads.')
     if len(description.strip()) < 40:
         description = (
             f'{description.rstrip(".")} usando las validaciones vigentes del Panel.'
@@ -465,4 +475,7 @@ def panel_operation(
         }
     if requires_confirmation:
         tool['impact_builder'] = lambda arguments: _impact_for(operation, arguments)
+    if durable:
+        tool['handler'] = lambda arguments: _call_panel(operation, arguments)
+        tool['durable_execution'] = True
     return tool

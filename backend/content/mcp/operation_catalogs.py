@@ -435,9 +435,11 @@ FORECAST_CONFIRMATION_SCHEMA['properties']['version']['description'] = 'Versión
 FORECAST_CONFIRMATION_SCHEMA['properties']['reference_income_id']['description'] = 'Ingreso del período de referencia.'
 
 BILLING_PARITY_TOOLS = [
+    # The three tools that email a collection account are durable: the client must
+    # never receive one that a later failure leaves unsaved.
     _op('send_hosting_collection_account', 'Emite y envía el período revisado del servicio o documenta un pago acreditado.',
         'send-hosting-collection-account', 'POST', ('record_id',), 'sensitive', True,
-        payload_schema=writable_schema(HostingAccountEmissionSerializer)),
+        payload_schema=writable_schema(HostingAccountEmissionSerializer), durable=True),
     _op('get_hosting_receipt_options', 'Consulta los períodos, asientos y ciclos del hosting antes de acreditar un pago.',
         'hosting-cycle-receipt', path=('record_id',), query_schema=closed_object({}), envelope_aliases=False),
     _op('record_hosting_receipt', 'Revisa el comprobante con preview=1. Confirma con el preview_hash obtenido.',
@@ -461,8 +463,8 @@ BILLING_PARITY_TOOLS = [
     _op('download_collection_account_pdf', 'Conserva el PDF inmutable como asset temporal.', 'collection-account-pdf', path=('doc_id',)),
     _op('get_collection_account_next_number', 'Obtiene el siguiente consecutivo disponible.', 'collection-account-next-number'),
     _op('preview_collection_account', 'Valida y previsualiza una cuenta sin emitirla.', 'preview-collection-account', 'POST', payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA),
-    _op('create_collection_account', 'Emite una cuenta de cobro y conserva su PDF inmutable.', 'create-collection-account', 'POST', risk='sensitive', confirm=True, payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA),
-    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True),
+    _op('create_collection_account', 'Emite una cuenta de cobro y conserva su PDF inmutable.', 'create-collection-account', 'POST', risk='sensitive', confirm=True, payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA, durable=True),
+    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True, durable=True),
     _op('mark_collection_account_paid', 'Marca una cuenta emitida como pagada.', 'mark-collection-account-paid', 'POST', ('doc_id',), 'sensitive', True),
     _op('cancel_collection_account', 'Anula una cuenta de cobro.', 'cancel-collection-account', 'POST', ('doc_id',), 'sensitive', True),
     _op('delete_collection_account_draft', 'Elimina una cuenta que aún sea borrador.', 'delete-collection-account', 'DELETE', ('doc_id',), 'sensitive', True),

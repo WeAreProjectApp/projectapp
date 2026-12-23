@@ -3291,6 +3291,13 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - La lectura pública conserva las cuentas propias emitidas con documento pendiente y su estado público `pending`, sin exponer la marca ni su autoría. El filtro público `nature=pending` incluye también los históricos sin asociación; los filtros administrativos de documento pendiente siguen contando sólo decisiones explícitas. Se conservan los bloqueos de borradores y de relaciones incoherentes entre cliente, proyecto e ingreso.
 - Verificar: creación sin marca rechaza vacíos; con marca crea/emite/envía; list/read distinguen históricos; campos de auditoría falsificados y vínculos parciales son rechazados; completar con versión antigua falla; completar correctamente retira el filtro y el radar. Pruebas focales: `accounts/tests/billing/test_pending_document_mcp.py`.
 
+## Contabilidad — cuentas de cobro enviadas por correo (2026-12-23)
+
+- `create_collection_account`, `send_hosting_collection_account` y `resend_collection_account` consumen la confirmación antes de ejecutar, y el correo sale con la cuenta ya guardada, como en el panel.
+- Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, consultar la cuenta con `list_collection_accounts` y su correo con `list_accounting_email_logs` antes de pedir otra vista previa.
+- Un rechazo también la consume: corregir el motivo y pedir una vista previa nueva. Un reenvío que falla queda registrado como intento fallido.
+- Verificar: crear una cuenta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_collection_account_delivery.py`.
+
 ## Contratación estatal — procurement
 
 Validar listado/filtros/exportación, búsquedas con owner_id, alertas con destinatarios y frecuencias, vista previa sin correo, configuración sensible con confirmación, sincronización única, seguimiento con motivo e historial, detalle de entrega y reintento. Rechazar campos desconocidos, owner no-staff y mutaciones sensibles sin confirmar. Una credencial de staff sin superusuario no puede leer ni cambiar búsquedas de otro dueño ni escribir sus clasificaciones; confirmar una acción tampoco amplía ese permiso. No se exponen source_data ni claves de buzones. El análisis externo se registra en notes. Operación y evidencia de validación: `docs/PROCUREMENT.md`.
