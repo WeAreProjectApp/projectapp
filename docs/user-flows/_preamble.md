@@ -1859,6 +1859,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch A — Overdue] Tasks with a past `due_date` render the date in red.
   - [Branch B — Empty column] Columns with no tasks show a ghost-style drop target.
   - [Branch C — Reorder] Dragging a task within the same column calls `PATCH tasks/<id>/reorder/` to renumber positions.
+  - [Branch D — Another board] Choosing another "Tablero" in the form takes the task off the board it was on.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-tasks-kanban.spec.js`
 

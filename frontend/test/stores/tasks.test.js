@@ -132,6 +132,24 @@ describe('useTaskStore', () => {
     expect(store.boardTasks.standard.done.map((t) => t.id)).toEqual([5])
   })
 
+  // Falla si una tarea que cambia de tablero queda también en el de antes: al
+  // abrirla se tomaría la copia vieja, y guardar la devolvería.
+  it('updateTask takes the task out of the board it left', async () => {
+    const task = { id: 5, title: 'A', status: 'todo', board_type: 'standard' }
+    const moved = { ...task, board_type: 'weekly' }
+    store.boardTasks.standard.todo = [task]
+    patch_request.mockResolvedValueOnce({ data: moved })
+    get_request
+      .mockResolvedValueOnce({ data: { todo: [moved], in_progress: [], blocked: [], done: [] } })
+      .mockResolvedValueOnce({ data: { todo: [], in_progress: [], blocked: [], done: [] } })
+
+    await store.updateTask(5, { board_type: 'weekly' })
+
+    expect(get_request.mock.calls).toEqual([['tasks/?board=weekly'], ['tasks/?board=standard']])
+    expect(store.boardTasks.standard.todo).toEqual([])
+    expect(store.getTaskById(5)).toEqual(moved)
+  })
+
   it('deleteTask refetches the board after deletion', async () => {
     store.boardTasks.standard.todo = [{ id: 1, board_type: 'standard' }, { id: 2, board_type: 'standard' }]
     store.boardTasks.standard.done = [{ id: 3, board_type: 'standard' }]
