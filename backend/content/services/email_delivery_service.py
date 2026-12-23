@@ -451,6 +451,7 @@ class EmailDeliveryGateway:
         classification,
         html_body=None,
         fail_silently=False,
+        connection=None,
     ):
         """Construct and deliver a text email, optionally with HTML."""
         message = EmailMultiAlternatives(
@@ -458,6 +459,7 @@ class EmailDeliveryGateway:
             body=body,
             from_email=from_email,
             to=list(recipients),
+            connection=connection,
         )
         if html_body:
             message.attach_alternative(html_body, 'text/html')

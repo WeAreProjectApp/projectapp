@@ -3253,7 +3253,7 @@ Two transitions that were previously bundled into other flows now have their own
   6. On success, the form locks further submissions and opens `/contact-success` in the active locale.
 - **Branches:**
   - [Branch A — Validation error] Form shows inline validation errors, user corrects and resubmits.
-  - [Branch B — API error] The localized `contact-submit-error` message renders below the submit button and the form remains editable.
+  - [Branch B — API error] The localized `contact-submit-error` message renders below the submit button and the form remains editable. Over the hourly limit of the visitor (429) it asks to try again in an hour or to write to the company email.
   - [Branch C — Navigation failure] A successful submission stays locked if the router rejects the destination. The user action produces one POST.
   - [Branch D — Locale display] The form and confirmation use the active locale in the visible copy and document language.
 - **Coverage:** `success`, `error`, `failure`, `display` in the browser spec.

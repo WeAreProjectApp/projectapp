@@ -83,6 +83,8 @@
             {{ messages?.contactForm?.whatsappLabel || 'WhatsApp' }}
           </a>
         </div>
+
+        <ContactSubmitError :error="submitError" class="text-base text-danger-strong" />
       </form>
     </div>
 
@@ -165,6 +167,7 @@ import { useMessages } from '~/composables/useMessages'
 import { useLanguageStore } from '~/stores/language'
 import { useContactsStore } from '~/stores/contacts'
 import { useGtagConversions } from '~/composables/useGtagConversions'
+import ContactSubmitError from '~/components/ContactSubmitError.vue'
 import { Swiper, SwiperSlide } from 'swiper/vue'
 import { Pagination } from 'swiper/modules'
 import gsap from 'gsap'
@@ -178,7 +181,8 @@ const languageStore = useLanguageStore()
 const { currentLocale } = storeToRefs(languageStore)
 
 const contactsStore = useContactsStore()
-const { isSubmitting, submitSuccess, submitError } = storeToRefs(contactsStore)
+const { isSubmitting, submitSuccess } = storeToRefs(contactsStore)
+const submitError = ref(null)
 const { trackFormSubmission } = useGtagConversions()
 
 // Ref for wave emoji animation
@@ -194,7 +198,9 @@ const form = ref({
 
 // Handle form submission
 const handleSubmit = async () => {
+  submitError.value = null
   const result = await contactsStore.sendContact(form.value)
+  submitError.value = result.success ? null : result.error
   console.log('Contact form result:', result)
   
   if (result.success) {

@@ -128,6 +128,7 @@
         <div
           class="border-t border-t-zinc-400 flex items-center justify-end p-4"
         >
+          <ContactSubmitError :error="submitError" class="flex-1 mr-4 text-sm text-white" />
           <button
             id="form-submit-btn"
             :disabled="!isFormValid"
@@ -156,6 +157,7 @@ import { useGlobalMessages } from '~/composables/useMessages';
 import { useLanguageStore } from '~/stores/language';
 import { useContactsStore } from '~/stores/contacts';
 import { useGtagConversions } from '~/composables/useGtagConversions';
+import ContactSubmitError from '~/components/ContactSubmitError.vue';
 
 const { globalMessages } = useGlobalMessages('email_contact');
 const router = useRouter();
@@ -163,6 +165,7 @@ const languageStore = useLanguageStore();
 const { currentLocale } = storeToRefs(languageStore);
 const contactsStore = useContactsStore();
 const { isSubmitting } = storeToRefs(contactsStore);
+const submitError = ref(null);
 const { trackFormSubmission } = useGtagConversions();
 
 // Props passed to the component
@@ -233,7 +236,9 @@ const handleSubmit = async () => {
       document.activeElement.blur();
     }
     
+    submitError.value = null;
     const result = await contactsStore.sendContact(form.value);
+    submitError.value = result.success ? null : result.error;
     
     if (result.success) {
       trackFormSubmission();
@@ -257,6 +262,7 @@ watch(
   () => props.visible,
   async (newVal) => {
     if (newVal) {
+      submitError.value = null;
       await nextTick();
       document.body.style.overflow = 'hidden';
       animateModalIn();

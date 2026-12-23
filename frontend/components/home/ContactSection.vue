@@ -79,7 +79,11 @@
             <span v-else>{{ messages?.form?.sending || 'Sending...' }}</span>
           </button>
         </div>
-        
+
+        <ContactSubmitError
+          :error="submitError"
+          class="text-xl lg:text-2xl font-light text-danger-strong"
+        />
       </form>
     </div>
   </section>
@@ -91,6 +95,7 @@ import { storeToRefs } from 'pinia'
 import { useLanguageStore } from '~/stores/language'
 import { useContactsStore } from '~/stores/contacts'
 import { useGtagConversions } from '~/composables/useGtagConversions'
+import ContactSubmitError from '~/components/ContactSubmitError.vue'
 import gsap from 'gsap'
 
 import { useMessages } from '~/composables/useMessages'
@@ -103,7 +108,8 @@ const messages = computed(() => homeMessages.value?.contact_section || {})
 
 const { currentLocale } = storeToRefs(useLanguageStore())
 const contactsStore = useContactsStore()
-const { isSubmitting, submitSuccess, submitError } = storeToRefs(contactsStore)
+const { isSubmitting, submitSuccess } = storeToRefs(contactsStore)
+const submitError = ref(null)
 const { trackFormSubmission } = useGtagConversions()
 
 const titleRef = ref(null)
@@ -139,7 +145,9 @@ const selectBudget = (option) => {
 }
 
 const handleSubmit = async () => {
+  submitError.value = null
   const result = await contactsStore.sendContact(form.value)
+  submitError.value = result.success ? null : result.error
   console.log('Contact form result:', result)
   
   if (result.success) {
