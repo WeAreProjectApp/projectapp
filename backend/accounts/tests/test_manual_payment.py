@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import (
     HostingSubscription,
+    Notification,
     Payment,
     PaymentHistory,
     Project,
@@ -179,12 +180,16 @@ def open_charge(project):
     )
 
 
-def register(client, charge, *, start='2026-04-01', frequency='quarterly', amount='600000'):
-    return client.post(
-        MANUAL_URL.format(charge.subscription.project_id),
-        {'frequency': frequency, 'amount': amount, 'billing_period_start': start},
-        format='json',
-    )
+def register(
+    client, charge, *, start='2026-04-01', frequency='quarterly', amount='600000', on='2026-04-01',
+):
+    """Register a manual payment on a given day: whether a period is overdue depends on it."""
+    with freeze_time(f'{on} 12:00:00'):
+        return client.post(
+            MANUAL_URL.format(charge.subscription.project_id),
+            {'frequency': frequency, 'amount': amount, 'billing_period_start': start},
+            format='json',
+        )
 
 
 def next_charge(charge):
@@ -569,6 +574,80 @@ def test_settling_a_prorated_charge_reactivates_the_subscription_it_suspended(
     prorated_charge.subscription.refresh_from_db()
     assert prorated_charge.subscription.status == HostingSubscription.STATUS_ACTIVE
     assert next_charge(prorated_charge).billing_period_start == date(2026, 7, 1)
+
+
+def suspend_for(charge):
+    """Leave the subscription as the daily task does when a charge is declined 3 times."""
+    HostingSubscription.objects.filter(pk=charge.subscription_id).update(
+        status=HostingSubscription.STATUS_SUSPENDED,
+    )
+    Payment.objects.filter(pk=charge.pk).update(status=Payment.STATUS_FAILED, charge_attempts=3)
+
+
+def test_periods_overdue_during_a_suspension_are_never_charged(admin_client, open_charge, monkeypatch):
+    """Fails if paying the old debt by hand makes the stored card pay the periods that followed."""
+    provider = Mock()
+    monkeypatch.setattr('accounts.services.wompi.charge_with_payment_source', provider)
+    suspend_for(open_charge)
+
+    register(admin_client, open_charge, on='2027-02-15')
+
+    with freeze_time('2027-02-16 12:00:00'):
+        result = auto_charge_due_subscriptions.call_local()
+    assert result == {'charged': 0, 'failed': 0}
+    provider.assert_not_called()
+    assert next_charge(open_charge).billing_period_start == date(2027, 4, 1)
+    subscription = HostingSubscription.objects.get(pk=open_charge.subscription_id)
+    assert subscription.status == HostingSubscription.STATUS_ACTIVE
+    assert subscription.next_billing_date == date(2027, 4, 1)
+
+
+def test_team_is_told_which_periods_were_not_charged(
+    admin_client, admin_user, open_charge, django_capture_on_commit_callbacks,
+):
+    """Fails if the periods left to the team go by without anybody knowing."""
+    suspend_for(open_charge)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        register(admin_client, open_charge, on='2027-02-15')
+
+    notice = Notification.objects.get(user=admin_user)
+    assert '2026-07-01 al 2027-03-31' in notice.message
+    assert 'El próximo cobro es el 2027-04-01' in notice.message
+
+
+def test_open_renewal_overdue_during_a_suspension_is_not_charged(admin_client, prorated_charge):
+    """Fails if a renewal that nobody tried to charge while suspended waits for the stored card."""
+    suspend_for(prorated_charge)
+
+    register(admin_client, prorated_charge, start='2026-03-01', on='2026-09-15')
+
+    renewal = Payment.objects.get(
+        subscription_id=prorated_charge.subscription_id, billing_period_start=date(2026, 7, 1),
+    )
+    assert (renewal.status, renewal.is_archived) == (Payment.STATUS_VOIDED, True)
+    assert next_charge(prorated_charge).billing_period_start == date(2027, 1, 1)
+
+
+def test_old_periods_registered_in_any_order_leave_nothing_overdue(admin_client, open_charge):
+    """Fails if registering a later period first brings the daily charges back."""
+    suspend_for(open_charge)
+    register(admin_client, open_charge, start='2026-07-01', on='2027-02-15')
+
+    register(admin_client, open_charge, on='2027-02-15')
+
+    assert next_charge(open_charge).billing_period_start == date(2027, 4, 1)
+
+
+def test_client_without_a_stored_card_still_owes_the_overdue_period(admin_client, open_charge):
+    """Fails if a client who pays late by transfer stops owing the period that followed."""
+    HostingSubscription.objects.filter(pk=open_charge.subscription_id).update(
+        wompi_payment_source_id='',
+    )
+
+    register(admin_client, open_charge, on='2026-08-10')
+
+    assert next_charge(open_charge).billing_period_start == date(2026, 7, 1)
 
 
 @pytest.mark.parametrize('charge_updates,start,code', [

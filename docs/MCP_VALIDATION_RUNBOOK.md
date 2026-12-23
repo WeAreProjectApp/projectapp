@@ -648,7 +648,12 @@ despliegue ni asignación de una versión nueva.
     (`payment_in_flight`), si el pago cubre sólo una parte y no empieza con él
     (`open_charge_period_mismatch`) o si el monto no alcanza o no es el exacto
     (`open_charge_amount_mismatch`). Saldar un periodo anterior no retrocede la
-    fecha del próximo cobro. La tarjeta guardada se revalida bajo lock antes de
+    fecha del próximo cobro. Si esa fecha ya pasó y la suscripción estaba
+    suspendida o tiene tarjeta guardada, el próximo cobro es el del primer
+    periodo que todavía no empezó: los vencidos no se programan, uno abierto que
+    nunca se intentó cobrar queda anulado y archivado, y los administradores
+    reciben un aviso con las fechas, para registrarlos a mano si corresponde.
+    La tarjeta guardada se revalida bajo lock antes de
     Wompi y `_onboard_due_phases` relee sus estados bajo lock.
     PATCH `status` de la suscripción devuelve 400
     `subscription_lifecycle_required`. Registrar el

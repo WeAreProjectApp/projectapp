@@ -2917,6 +2917,75 @@ def _manual_payment_conflict(open_charges, period_start, period_end, amount, *, 
     return None
 
 
+def _void_by_hand(charge, metadata):
+    """Take a charge out of the list, and keep in its history what replaced it."""
+    from accounts.services.payment_history import record_payment_status_change
+
+    old_status = charge.status
+    charge.status = Payment.STATUS_VOIDED
+    archive_record(charge, extra_update_fields=('status',))
+    record_payment_status_change(
+        charge, old_status, charge.status, PaymentHistory.SOURCE_MANUAL, metadata,
+    )
+
+
+def _leave_overdue_periods_to_the_team(subscription, payment):
+    """
+    Resume the renewal with the first period that has not started yet.
+
+    A manual payment can put back in motion a subscription that went several
+    periods without being billed. The daily task would charge the stored card for
+    one of them each morning until it caught up: the team decides about them
+    instead. Return the first day left out and the day the renewal resumes, or
+    None if there is nothing to decide.
+    """
+    from dateutil.relativedelta import relativedelta
+
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES
+
+    today = timezone.now().date()
+    first = subscription.next_billing_date
+    if not first or first >= today:
+        return None
+
+    renewals = list(Payment.objects.select_for_update().filter(
+        subscription=subscription, status__in=OPEN_STATUSES, is_archived=False,
+        billing_period_end__gte=first,
+    ))
+    if any(
+        charge.charge_attempts or charge.status == Payment.STATUS_PROCESSING
+        or charge.billing_period_start >= today
+        for charge in renewals
+    ):
+        # It was already being collected, or it is still ahead.
+        return None
+    for charge in renewals:
+        _void_by_hand(charge, {'left_to_the_team_by_payment_id': payment.pk})
+
+    months = elapsed = subscription.billing_months
+    while first + relativedelta(months=elapsed) < today:
+        elapsed += months
+    subscription.next_billing_date = first + relativedelta(months=elapsed)
+    subscription.save(update_fields=['next_billing_date'])
+    return first, subscription.next_billing_date
+
+
+def _notify_overdue_periods(project, payment, first, resumes):
+    """Tell the team which periods a manual payment left for it to decide."""
+    from dateutil.relativedelta import relativedelta
+
+    notify_project_admins(
+        project, Notification.TYPE_GENERAL,
+        f'Periodos sin cobrar: {project.name}',
+        message=(
+            f'Se registró a mano un pago del hosting de "{project.name}". Los periodos del '
+            f'{first} al {resumes - relativedelta(days=1)} ya habían vencido y no se cobran '
+            f'solos: si corresponde, regístralos a mano. El próximo cobro es el {resumes}.'
+        ),
+        related_object_type='payment', related_object_id=payment.pk,
+    )
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 @transaction.atomic
@@ -2925,6 +2994,7 @@ def register_manual_payment_view(request, project_id):
     Admin registers a manual (off-platform) hosting payment for a project. The
     payment settles its whole period: an open charge for it is voided, so the
     stored card is not charged too, and the renewal continues after the period.
+    It never leaves the stored card an overdue period to pay.
     """
     from decimal import Decimal
 
@@ -2932,7 +3002,6 @@ def register_manual_payment_view(request, project_id):
     from django.utils import timezone
 
     from accounts.serializers import ManualPaymentSerializer as _ManualSer
-    from accounts.services.payment_history import record_payment_status_change
 
     proj, err = _get_project_or_403(request, project_id)
     if err:
@@ -2956,6 +3025,7 @@ def register_manual_payment_view(request, project_id):
     open_charges = []
     try:
         sub = HostingSubscription.objects.select_for_update().get(project=proj)
+        was_suspended = sub.status == HostingSubscription.STATUS_SUSPENDED
         from accounts.services.hosting_subscription_lifecycle import is_manually_paused
         payments = list(
             Payment.objects.select_for_update().filter(subscription=sub)
@@ -3019,14 +3089,14 @@ def register_manual_payment_view(request, project_id):
     )
 
     for charge in open_charges:
-        old_status = charge.status
-        charge.status = Payment.STATUS_VOIDED
-        archive_record(charge, extra_update_fields=('status',))
-        record_payment_status_change(
-            charge, old_status, charge.status, PaymentHistory.SOURCE_MANUAL,
-            {'settled_by_payment_id': payment.pk},
-        )
+        _void_by_hand(charge, {'settled_by_payment_id': payment.pk})
     if open_charges:
+        if renews and (was_suspended or sub.wompi_payment_source_id):
+            overdue = _leave_overdue_periods_to_the_team(sub, payment)
+            if overdue:
+                transaction.on_commit(
+                    lambda: _notify_overdue_periods(proj, payment, *overdue), robust=True,
+                )
         # A charge schedules the next one only when it is approved, so the
         # renewal would stop at the one that was just voided.
         _generate_next_payment(sub)
