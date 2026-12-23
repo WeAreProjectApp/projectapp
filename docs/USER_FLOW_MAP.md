@@ -966,10 +966,11 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   1. Admin loads `/panel/documents` and opens the actions sheet of a document.
   2. Admin clicks "Enviar por correo" → `SendDocumentEmailModal` opens with the document preselected.
   3. Admin fills recipient, subject and section content; optionally attaches more documents.
-  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient.
+  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient. Each document is attached as the panel downloads it, including uploaded PDFs, approved revisions and archived versions.
 - **Branches:**
   - [Branch A — Rate limited] Backend responds 429 → rate-limited message shown.
   - [Branch B — Send error] Other failures render an inline error and keep the modal open.
+  - [Branch C — Document that cannot be attached] Backend responds 400 → no email is sent and the inline error names the document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-send-email.spec.js` (happy path + 429 rate-limited + generic error; added 2026-07-22)
 
