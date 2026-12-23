@@ -8,8 +8,8 @@
     </p>
     <draggable
       v-else
-      :model-value="phases"
-      :disabled="!authStore.isAdmin"
+      v-model="shown"
+      :disabled="!authStore.isAdmin || saving"
       handle=".drag-handle"
       item-key="id"
       class="mt-4 space-y-2"
@@ -27,11 +27,13 @@
         </div>
       </template>
     </draggable>
+    <p v-if="failure" role="alert" class="mt-3 text-sm text-danger-strong">{{ failure }}</p>
     <BaseButton variant="secondary" size="md" class="mt-4" v-if="authStore.isAdmin" @click="$emit('add-phase')">+ Agregar fase desde propuesta del cliente</BaseButton>
   </div>
 </template>
 
 <script setup>
+import { ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
@@ -46,16 +48,39 @@ const { t } = useI18n()
 const authStore = usePlatformAuthStore()
 const store = usePlatformProjectsStore()
 
-async function onReorderEnd() {
-  const items = props.phases.map((p, idx) => ({ id: p.id, order: idx + 1 }))
-  const r = await store.reorderPhases(props.projectId, items)
-  if (r.success) emit('changed')
+// A drop rewrites this copy, never the prop: the order on screen is ours until the server keeps it.
+const shown = ref([])
+const saving = ref(false)
+const failure = ref('')
+watch(() => props.phases, (phases) => { shown.value = [...phases] }, { immediate: true })
+
+/** The store lets both requests throw, so a refusal is said here. */
+async function save(request, message) {
+  saving.value = true
+  failure.value = ''
+  try {
+    await request()
+    emit('changed')
+  } catch {
+    failure.value = message
+    shown.value = [...props.phases]
+  } finally {
+    saving.value = false
+  }
 }
 
-async function onRemove(phaseId) {
+function onReorderEnd() {
+  const ids = shown.value.map(phase => phase.id)
+  if (ids.join() === props.phases.map(phase => phase.id).join()) return
+  return save(
+    () => store.reorderPhases(props.projectId, ids.map((id, index) => ({ id, order: index + 1 }))),
+    'No se pudo guardar el orden de las fases. Inténtalo de nuevo.',
+  )
+}
+
+function onRemove(phaseId) {
   if (!window.confirm('¿Quitar esta fase del proyecto?')) return
-  const r = await store.removePhase(props.projectId, phaseId)
-  if (r.success) emit('changed')
+  return save(() => store.removePhase(props.projectId, phaseId), 'No se pudo quitar la fase. Inténtalo de nuevo.')
 }
 
 function onEditProposal(proposalId) {
