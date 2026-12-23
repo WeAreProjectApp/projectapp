@@ -643,9 +643,28 @@ despliegue ni asignación de una versión nueva.
     generar otro ciclo. Simular al proveedor; no intentar un cobro real.
 14. **Hosting — automatismos y rechecks.** El pago manual conserva cancelación
     o pausa; `_generate_next_payment` omite archivados y no genera para esas
-    suscripciones. La tarjeta guardada se revalida bajo lock antes de Wompi y
-    `_onboard_due_phases` relee sus estados bajo lock. PATCH `status` de la
-    suscripción devuelve 400 `subscription_lifecycle_required`. Registrar el
+    suscripciones. Registrarlo anula y archiva el cobro abierto de ese periodo,
+    con el pago que lo saldó en su historial, y programa el cobro siguiente.
+    Sin cobro abierto no programa ninguno. El monto de un cobro que empieza ese
+    día salda sólo ese cobro. Con otro monto, la duración elegida cuenta
+    únicamente contra un solo cobro del ciclo en curso; un cobro anterior a la
+    próxima fecha, varios juntos o una suscripción cancelada o en pausa exigen
+    el valor exacto. Cuando el valor es exacto, el periodo del pago sale de los
+    cobros. Responde 409 sin escribir si un cobro sigue en proceso en Wompi
+    (`payment_in_flight`), si el pago cubre sólo una parte y no empieza con él
+    (`open_charge_period_mismatch`) o si el monto no alcanza o no es el exacto
+    (`open_charge_amount_mismatch`). Saldar un periodo anterior no retrocede la
+    fecha del próximo cobro. Si esa fecha ya pasó y la suscripción estaba
+    suspendida o tiene tarjeta guardada, el próximo cobro es el del primer
+    periodo que todavía no empezó: los vencidos no se programan, uno abierto que
+    nunca se intentó cobrar, o que la suspensión dejó a medio reintentar, queda
+    anulado y archivado, y los administradores reciben un aviso con las fechas y
+    cuánto suman, para registrarlos a mano si corresponde. Con los 3 intentos
+    hechos, o con reintentos en curso en una suscripción activa, el cobro abierto
+    queda como está. La tarjeta guardada se revalida bajo lock antes de
+    Wompi y `_onboard_due_phases` relee sus estados bajo lock.
+    PATCH `status` de la suscripción devuelve 400
+    `subscription_lifecycle_required`. Registrar el
     trade-off: los locks siguen durante la llamada externa y su polling;
     **claim-then-call** es seguimiento pendiente.
 15. **UI y E2E.** En Cambiar cliente, un preview bloqueado muestra los motivos
