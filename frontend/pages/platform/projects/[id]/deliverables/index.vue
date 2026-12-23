@@ -141,7 +141,7 @@
     <!-- Create modal -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="isCreateOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="isCreateOpen = false">
+        <div v-if="isCreateOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="w-full max-w-md rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <h2 class="mb-5 text-lg font-bold text-text-default">Subir recurso</h2>
@@ -354,6 +354,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
+import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import { usePlatformDeliverablesStore } from '~/stores/platform-deliverables'
@@ -423,6 +424,7 @@ const versionAcceptedExtension = computed(() => categoryAcceptInfo(detailItem.va
 const versionAcceptedExtensionLabel = computed(() => categoryAcceptInfo(detailItem.value?.category).label)
 
 const isCreateOpen = ref(false)
+const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
 const createForm = reactive({ title: '', description: '', category: 'other' })
 const selectedFile = ref(null)
 const createError = ref('')

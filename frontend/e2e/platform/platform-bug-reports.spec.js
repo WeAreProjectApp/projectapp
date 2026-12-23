@@ -97,6 +97,27 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByText('Error 500 al buscar')).toBeVisible();
   });
 
+  test('a click outside keeps the report that is being written', {
+    // Bug this catches: missing a button by a few pixels threw the report away,
+    // because the form opens empty every time.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, { user: mockPlatformClient });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: /reporte de bugs/i }).waitFor({ state: 'visible', timeout: 30000 });
+    await page.getByRole('button', { name: /reportar bug/i }).click();
+    const title = page.getByPlaceholder('¿Qué está fallando?');
+    await title.fill('El buscador no responde');
+
+    await page.mouse.click(5, 5);
+    // A dialog on its way out is still in the page for a moment.
+    await expect(page.locator('.modal-overlay-leave-active')).toHaveCount(0);
+
+    await expect(title).toHaveValue('El buscador no responde');
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await expect(title).toHaveCount(0);
+  });
+
   test('client can create a new bug report', {
     tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
   }, async ({ page }) => {

@@ -192,7 +192,7 @@
     <!-- Create modal (client only) -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="isCreateOpen = false">
+        <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <h2 class="mb-5 text-lg font-bold text-text-default">Reportar bug</h2>
@@ -350,7 +350,7 @@
     <!-- Detail modal -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="detailBug" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="detailBug = null">
+        <div v-if="detailBug" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="detailBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="detailBug" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <!-- Header -->
@@ -555,6 +555,7 @@ const environmentOptions = [{"value": "production", "label": "Producción"}, {"v
 const severityOptions = [{"value": "low", "label": "Baja"}, {"value": "medium", "label": "Media"}, {"value": "high", "label": "Alta"}, {"value": "critical", "label": "Crítica"}];
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
+import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
@@ -631,6 +632,7 @@ const importError = ref('')
 const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
+const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
 const createForm = reactive({
   title: '', description: '', severity: 'medium', environment: 'production',
   device_browser: '', is_recurring: false, steps_to_reproduce: [''],
@@ -641,6 +643,7 @@ const screenshotFile = ref(null)
 const screenshotPreview = ref(null)
 
 const detailBug = ref(null)
+const detailBackdrop = useDialogBackdrop(() => { detailBug.value = null })
 const newComment = ref('')
 const commentInternal = ref(false)
 const showEvaluateForm = ref(false)
