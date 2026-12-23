@@ -1719,9 +1719,9 @@ real y su historial, pero no renueva hosting ni crea nuevos avisos o cargos.
    `project_reassignment_required = true`; `review_proposal_approval` (salvo
    `action=defer`) responde `RETAINED_PROJECT` antes de crear una confirmación.
 5. Un `PermissionDenied` de un servicio llamado por una herramienta nativa
-   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR` y el log
-   técnico guarda sólo el tipo de excepción y los frames `archivo:línea:función`,
-   nunca su mensaje.
+   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR`, deshace
+   lo que la herramienta alcanzó a guardar y el log técnico guarda sólo el tipo
+   de excepción y los frames `archivo:línea:función`, nunca su mensaje.
 
 ### Proyectos: traslado auditado de datos conservados
 
