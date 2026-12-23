@@ -100,7 +100,7 @@ test('saving just the title sends no investment write', {
  * server, the whole proposal has one version and a save must bring the current one.
  */
 async function saveInvestmentWith(page, percent, { changedMeanwhile = false } = {}) {
-  await page.clock.setFixedTime(new Date('2026-11-20T13:37:19Z'));
+  await page.clock.install({ time: new Date('2026-11-20T13:37:19Z') });
   await setAuthLocalStorage(page, { token: 'e2e-admin-token', userAuth: { id: 226, role: 'admin', is_staff: true } });
   const section = {
     id: 1104, section_type: 'investment', title: 'Inversión', order: 0, is_enabled: true,
