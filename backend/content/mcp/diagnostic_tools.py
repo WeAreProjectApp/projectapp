@@ -205,9 +205,8 @@ def _send(diagnostic, kind):
     except Exception:
         email_ok = False
     if email_ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente (vía MCP).',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )
@@ -439,12 +438,14 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT y envía el documento inicial al cliente por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_initial,
+        'durable_execution': True,
     },
     {
         'name': 'send_final',
         'description': 'Transiciona a SENT (final, con pricing) y envía el documento final por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_final,
+        'durable_execution': True,
     },
     {
         'name': 'mark_in_analysis',
