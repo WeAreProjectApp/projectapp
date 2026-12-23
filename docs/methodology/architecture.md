@@ -1264,6 +1264,9 @@ webhook, cobros con tarjeta y tareas comparten esta comprobación. El webhook
 mantiene la firma y consulta la transacción canónica del proveedor antes de
 resolver el pago. Una discrepancia conserva el pago y su historial; el alta de
 una tarjeta ya verificada conserva sus datos aunque falle el cobro posterior.
+Cada intento de pago se informa por separado: un pago pagado sólo cambia por la
+transacción que lo pagó. Ni el cobro diario ni el alta de una tarjeta cobran un
+pago que ya tiene fecha de pago.
 
 | Service | Footprint | Responsibilities |
 |---------|-----------|-----------------|

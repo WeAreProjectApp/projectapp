@@ -2422,6 +2422,36 @@ def _handle_payment_approved(payment, payment_history_source=''):
     payment.refresh_from_db()
 
 
+def _handle_payment_not_approved(payment, transaction_status, payment_history_source=''):
+    """
+    Common logic when a transaction did not approve the payment (verify, webhook,
+    daily re-check). Each attempt is reported on its own, so a paid payment only
+    follows the transaction that paid it: any other outcome leaves it as is.
+    """
+    from accounts.services.payment_history import record_payment_status_change
+
+    attempt_id = payment.wompi_transaction_id
+    with transaction.atomic():
+        # The payment may have been settled after the caller loaded it. Only a
+        # locking read sees that commit from inside the request transaction.
+        payment.refresh_from_db(from_queryset=Payment.objects.select_for_update())
+        if payment.status == Payment.STATUS_PAID and payment.wompi_transaction_id != attempt_id:
+            logger.info(
+                'PAID_PAYMENT_KEPT payment_id=%s attempt_status=%s source=%s',
+                payment.pk, transaction_status, payment_history_source,
+            )
+            return
+
+        old_status = payment.status
+        payment.wompi_transaction_id = attempt_id
+        if transaction_status in ('DECLINED', 'ERROR', 'VOIDED'):
+            payment.status = Payment.STATUS_FAILED
+        payment.save(update_fields=['wompi_transaction_id', 'status'])
+        record_payment_status_change(
+            payment, old_status, payment.status, payment_history_source, defer_email=True,
+        )
+
+
 def _notify_payment_approved(payment, sub):
     """Best-effort payment notices after the financial transaction commits."""
     try:
@@ -3202,22 +3232,14 @@ def payment_verify_transaction_view(request, project_id, payment_id):
         )
 
     from accounts.models import PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
 
     txn_status = txn_data.get('status', '')
     payment.wompi_transaction_id = str(transaction_id)
 
     if txn_status == 'APPROVED':
         _handle_payment_approved(payment, PaymentHistory.SOURCE_WOMPI_VERIFY)
-    elif txn_status in ('DECLINED', 'ERROR', 'VOIDED'):
-        old_status = payment.status
-        payment.status = Payment.STATUS_FAILED
-        payment.save(update_fields=['wompi_transaction_id', 'status'])
-        record_payment_status_change(
-            payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WOMPI_VERIFY,
-        )
     else:
-        payment.save(update_fields=['wompi_transaction_id'])
+        _handle_payment_not_approved(payment, txn_status, PaymentHistory.SOURCE_WOMPI_VERIFY)
 
     logger.info('Payment %s verified — Wompi status: %s', payment.id, txn_status)
 
@@ -3377,11 +3399,13 @@ def card_setup_confirm_view(request, project_id, payment_source_id):
     # Only charge a payment that is actually due. With the free-month gift the
     # first payment is dated to the 1st of a future month; it must NOT be charged
     # at card registration — the billing cron charges it once its due date arrives.
+    # Like the cron, it skips a payment that already has a paid date.
     from datetime import date as _date
     payment = Payment.objects.filter(
         subscription=sub,
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        paid_at__isnull=True,
         due_date__lte=_date.today(),
     ).order_by('due_date').first()
 
@@ -3609,21 +3633,13 @@ def wompi_webhook_view(request):
     transaction_status = transaction.get('status', '')
 
     from accounts.models import PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
 
     payment.wompi_transaction_id = str(transaction_id)
 
     if transaction_status == 'APPROVED':
         _handle_payment_approved(payment, PaymentHistory.SOURCE_WEBHOOK)
-    elif transaction_status in ('DECLINED', 'ERROR', 'VOIDED'):
-        old_status = payment.status
-        payment.status = Payment.STATUS_FAILED
-        payment.save(update_fields=['wompi_transaction_id', 'status'])
-        record_payment_status_change(
-            payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WEBHOOK,
-        )
     else:
-        payment.save(update_fields=['wompi_transaction_id'])
+        _handle_payment_not_approved(payment, transaction_status, PaymentHistory.SOURCE_WEBHOOK)
 
     return Response({'status': 'ok'})
 

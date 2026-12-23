@@ -98,6 +98,8 @@ def auto_charge_due_subscriptions():
     due = Payment.objects.select_related('subscription__project__client').filter(
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        # A payment with a recorded paid date is never charged again on its own.
+        paid_at__isnull=True,
         due_date__lte=today,
         charge_attempts__lt=MAX_CHARGE_ATTEMPTS,
         # ACTIVE for recurring cycles; PENDING covers the first charge after a
@@ -383,13 +385,12 @@ def _reverify_processing_payments():
     webhook never arrived (always the case on localhost).
     """
     from accounts.models import Payment, PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
     from accounts.services.wompi import verify_transaction
     from accounts.services.wompi_payment_binding import (
         WompiPaymentBindingError,
         validate_transaction_binding,
     )
-    from accounts.views import _handle_payment_approved
+    from accounts.views import _handle_payment_approved, _handle_payment_not_approved
 
     stuck = (
         Payment.objects.select_related('subscription__project__client')
@@ -416,12 +417,7 @@ def _reverify_processing_payments():
             _handle_payment_approved(payment, PaymentHistory.SOURCE_WOMPI_VERIFY)
             resolved += 1
         elif txn_status in ('DECLINED', 'ERROR', 'VOIDED'):
-            old_status = payment.status
-            payment.status = Payment.STATUS_FAILED
-            payment.save(update_fields=['status'])
-            record_payment_status_change(
-                payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WOMPI_VERIFY,
-            )
+            _handle_payment_not_approved(payment, txn_status, PaymentHistory.SOURCE_WOMPI_VERIFY)
             resolved += 1
 
     if resolved:
