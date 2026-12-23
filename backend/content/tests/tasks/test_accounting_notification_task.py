@@ -117,9 +117,10 @@ class TestSendAccountingChangeEmail:
 
 @pytest.mark.django_db
 class TestEndToEndFromService:
-    def test_create_record_enqueues_the_notification_task(
-        self, superuser, accounting_settings,
+    def test_create_record_enqueues_the_notification_task_once_committed(
+        self, superuser, accounting_settings, django_capture_on_commit_callbacks,
     ):
+        """Fails if a worker can look for a change that is not saved yet and drop its email."""
         serializer = IncomeRecordCreateUpdateSerializer(data={
             'concept': 'Tendalux - Diseño 30%',
             'kind': 'expected',
@@ -128,10 +129,14 @@ class TestEndToEndFromService:
             'origin': 'development',
         })
         assert serializer.is_valid(), serializer.errors
-        with patch('content.tasks.send_accounting_change_email') as task:
+        with (
+            patch('content.tasks.send_accounting_change_email') as task,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
             income = accounting_service.create_record(
                 EntityType.INCOME, serializer, superuser,
             )
+            task.assert_not_called()
         log = AccountingChangeLog.objects.get(
             entity_type=EntityType.INCOME, object_id=income.pk,
         )
