@@ -294,6 +294,16 @@ describe('communications store', () => {
     expect(store.error).toBeNull();
   });
 
+  it('says to try again when a failure brings no reason', async () => {
+    // Bug caught: the notice of the panel ended with an internal code.
+    get_request.mockRejectedValueOnce({ response: { status: 502, data: null } });
+    const store = useCommunicationsStore();
+
+    await store.fetchThread(3);
+
+    expect(store.threadError).toBe('Intenta de nuevo.');
+  });
+
   it('loads the reverse communication usage of a document', async () => {
     get_request.mockResolvedValueOnce({
       data: { count: 1, results: [{ thread: { id: 3, title: 'Aprobación' } }] },
