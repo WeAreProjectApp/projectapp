@@ -9679,7 +9679,8 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 | error | Enviar sin título o reabrir sin explicación. | Validación visible; el estado no cambia. |
 | error | Usar un documento, contrato o requerimiento de otro contexto. | Rechazo sin guardar respuesta, adjunto ni cambio de estado. |
 | error | Guardar sin revisión humana o con conversación/versiones antiguas. | No se crea respuesta ni cambia el estado; preparar un contexto actualizado. |
-| failure | Responder con una versión antigua o fallar la API/descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
+| failure | Responder, evaluar o reabrir cuando otra persona ya escribió en el ticket. | Rechazo visible; el ticket se actualiza solo y el texto queda para volver a enviarlo. |
+| failure | Fallar la API o la descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
 
 El administrador puede evaluar, comentar y archivar. El cliente sólo opera sus
 proyectos y no recibe notas ni adjuntos internos. Un PDF se descarga mediante JWT
@@ -9714,7 +9715,8 @@ la pestaña Solicitudes y el ticket mediante la interfaz.
 | error | Crear sin título/requerimiento o convertir una solicitud ya vinculada. | Validación; no se duplica ninguna guía. |
 | error | Seleccionar etapa de otro contrato o documento de otro contexto. | Rechazo sin cambiar el ticket ni la entrega. |
 | error | Reutilizar preparación ajena o con conversación/versiones antiguas. | No se crea respuesta ni modifica el ticket; preparar evidencia actualizada. |
-| failure | API, descarga o conflicto de versión. | Error visible y estado anterior conservado; recargar antes de continuar. |
+| failure | Responder o evaluar cuando otra persona ya escribió en la solicitud. | Rechazo visible; la solicitud se actualiza sola y el texto queda para volver a enviarlo. |
+| failure | API, descarga, o conflicto de versión al convertir. | Error visible y estado anterior conservado; recargar antes de continuar. |
 
 El cliente sólo consulta solicitudes de sus proyectos. Los comentarios no amplían
 el alcance. La aprobación de una solicitud no constituye aceptación de una guía;
