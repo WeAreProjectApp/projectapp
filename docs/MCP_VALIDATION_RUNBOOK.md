@@ -603,7 +603,9 @@ despliegue ni asignación de una versión nueva.
    `planned.detach`, `financial_history` e `impact_hash` independiente del modo.
    `proposals` nombra las propuestas del cliente actual: con `move` pasan al
    nuevo (`records.proposals_move`) y con `detach` conservan su cliente
-   (`records.proposals_keep`). `mode_question` trae la pregunta del panel con sus 2
+   (`records.proposals_keep`). `resources` cuenta los recursos y sus archivos por
+   tipo: con `move` siguen en el proyecto y con `detach` quedan archivados
+   (`records.resources_archive`). `mode_question` trae la pregunta del panel con sus 2
    respuestas: `change_project_client` sin `mode` no crea un intent.
    Comparar con el evaluador compartido y las tres guardas. Un proyecto con
    historia, incluida una suscripción cancelada, no crea un intent al llamar

@@ -79,6 +79,24 @@
               </li>
             </ul>
           </section>
+          <section
+            v-if="resources.count && !isBlocked"
+            class="px-3 py-2"
+            data-testid="project-change-client-resources"
+          >
+            <p class="text-xs font-semibold text-text-default mb-1">
+              Recursos del proyecto ({{ resources.count }}): siguen en él o
+              quedan archivados, según lo que elijas.
+            </p>
+            <ul class="text-xs text-text-muted space-y-0.5">
+              <li v-for="row in resources.files" :key="`r-${row.label}`" class="break-words">
+                {{ row.label }}: {{ row.count }} {{ row.count === 1 ? 'archivo' : 'archivos' }}
+              </li>
+              <li v-if="!resources.files.length">
+                Sin archivos.
+              </li>
+            </ul>
+          </section>
           <section v-if="movable.length" class="px-3 py-2">
             <p class="text-xs font-semibold uppercase tracking-wide text-text-subtle mb-1">
               Registros del proyecto ({{ movable.length }})
@@ -258,12 +276,12 @@ const MODE_OPTIONS = [
   {
     value: 'move',
     label: 'El cliente estaba mal puesto',
-    detail: 'Los registros y la propuesta se van con el proyecto al nuevo cliente.',
+    detail: 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.',
   },
   {
     value: 'detach',
     label: 'El proyecto pasa a otro cliente',
-    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. El nuevo no ve la propuesta.',
+    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
   },
 ];
 
@@ -286,6 +304,7 @@ const needsNewProject = computed(() => blockers.value.some(
 ));
 
 const proposals = computed(() => preview.value?.proposals || []);
+const resources = computed(() => preview.value?.resources || { count: 0, files: [] });
 
 const movable = computed(() => {
   if (!preview.value) return [];
@@ -362,6 +381,7 @@ async function confirmChange() {
     const detachedTotal = detached.hostings + detached.incomes + detached.draft_accounts;
     if (movedTotal) parts.push(`${movedTotal} movidos al nuevo cliente`);
     if (detachedTotal) parts.push(`${detachedTotal} desvinculados`);
+    if (result.data.archived_resources) parts.push(`${result.data.archived_resources} recursos archivados`);
     if (result.data.detached_communications) {
       parts.push(`${result.data.detached_communications} comunicaciones preservadas`);
     }

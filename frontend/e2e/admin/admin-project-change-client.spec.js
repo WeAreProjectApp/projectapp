@@ -2,8 +2,8 @@
  * E2E tests for the guided change-client cascade on /panel/projects.
  *
  * FLOWS: admin-project-change-client
- * Catches a reason being preselected before reviewing the impact, a proposal
- * missing from that impact, a reason sending the other one's mode, a permitted
+ * Catches a reason being preselected before reviewing the impact, a proposal or
+ * the project's files missing from that impact, a reason sending the other one's mode, a permitted
  * transfer omitting the preview's impact hash, or a blocked preview hiding
  * its reasons/new-project guidance or sending a change-client request.
  */
@@ -30,9 +30,10 @@ const EMPTY_CHANGE_PLAN = {
   moved: { hostings: 0, incomes: 0, draft_accounts: 0, project_folders: 0, proposals: 0 },
   detached: { hostings: 0, incomes: 0, draft_accounts: 0 },
   detached_communications: 0,
+  archived_resources: 0,
   skipped: { issued_accounts: 0, clientless: 0, other_documents: 0, proposals: 0 },
   records: {
-    proposals_move: [], proposals_keep: [],
+    proposals_move: [], proposals_keep: [], resources_archive: [],
     hostings_move: [], hostings_detach: [],
     incomes_move: [], incomes_detach: [],
     draft_accounts_move: [], draft_accounts_detach: [],
@@ -64,8 +65,11 @@ const PREVIEW = {
     detach: {
       ...EMPTY_CHANGE_PLAN,
       detached: { ...EMPTY_CHANGE_PLAN.detached, incomes: 1 },
+      archived_resources: 2,
       skipped: { ...EMPTY_CHANGE_PLAN.skipped, proposals: 1 },
-      records: { ...EMPTY_CHANGE_PLAN.records, incomes_detach: [31], proposals_keep: [12] },
+      records: {
+        ...EMPTY_CHANGE_PLAN.records, incomes_detach: [31], proposals_keep: [12], resources_archive: [51, 52],
+      },
     },
   },
   financial_history: {
@@ -74,6 +78,7 @@ const PREVIEW = {
   },
   impact_hash: 'a'.repeat(64),
   proposals: [{ id: 12, title: 'Sitio web de Vastago' }],
+  resources: { count: 2, files: [{ label: 'Contrato', count: 1 }, { label: 'Diseños', count: 3 }] },
   hostings_move: [],
   incomes_move: [{
     id: 31, label: 'Vastago - Fase 1',
@@ -89,7 +94,7 @@ const PREVIEW = {
   income_ids: [31],
   communication_thread_ids: [],
   totals: {
-    move: 1, blocked: 0, clientless: 0, drafts: 0, issued: 0, communications: 0, proposals: 1,
+    move: 1, blocked: 0, clientless: 0, drafts: 0, issued: 0, communications: 0, proposals: 1, resources: 2,
   },
 };
 
@@ -268,7 +273,7 @@ test.describe('Admin Projects — guided change-client cascade', () => {
     });
   });
 
-  test('a permitted preview names the proposal and requires choosing the reason', {
+  test('a permitted preview names the proposal and the files, and requires choosing the reason', {
     tag: [...ADMIN_PROJECT_CHANGE_CLIENT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
     // quality: allow-deep-link (sidebar entry into /panel/projects is covered by admin-panel-projects; this pins the cascade preview)
@@ -279,6 +284,8 @@ test.describe('Admin Projects — guided change-client cascade', () => {
       .toContainText('Vastago - Fase 1 · Esperado · Julio 2026');
     await expect(page.getByTestId('project-change-client-proposals'))
       .toContainText('Sitio web de Vastago');
+    await expect(page.getByTestId('project-change-client-resources').getByRole('listitem'))
+      .toHaveText(['Contrato: 1 archivo', 'Diseños: 3 archivos']);
     // No preselected reason: the decision is taken on every cascade.
     await expect(page.getByRole('radio', { name: 'El cliente estaba mal puesto' })).not.toBeChecked();
     await expect(page.getByRole('radio', { name: 'El proyecto pasa a otro cliente' })).not.toBeChecked();

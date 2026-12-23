@@ -148,6 +148,15 @@ async function pickReason(wrapper, label) {
   await flushPromises();
 }
 
+// changeClient refetches the projects listing after applying.
+function answerWith(preview) {
+  get_request.mockImplementation((url) => (
+    url.startsWith('projects/?')
+      ? Promise.resolve({ data: { results: [], meta: {} } })
+      : Promise.resolve(preview)
+  ));
+}
+
 describe('ProjectChangeClientModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -206,21 +215,65 @@ describe('ProjectChangeClientModal', () => {
     expect(wrapper.get('[data-testid="project-change-client-proposals"]').text())
       .toContain('Sitio web de Vastago');
     expect(reasons(wrapper).text())
-      .toContain('Los registros y la propuesta se van con el proyecto al nuevo cliente.');
+      .toContain('Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.');
     expect(reasons(wrapper).text())
-      .toContain('los registros dejan de estar en el proyecto. El nuevo no ve la propuesta.');
+      .toContain('Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.');
     expect(reasons(wrapper).findAll('input').map((input) => input.element.checked))
       .toEqual([false, false]);
     expect(confirmButton(wrapper).attributes('disabled')).toBe('');
   });
 
-  it('leaves the proposal line out when the project has none', async () => {
+  it('leaves the proposal and resource lines out when the project has none', async () => {
     const wrapper = mountModal();
 
     await openAndPickClient(wrapper);
 
     expect(wrapper.get('[data-testid="project-change-client-preview"]').text()).toContain('Fase 1');
     expect(wrapper.find('[data-testid="project-change-client-proposals"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="project-change-client-resources"]').exists()).toBe(false);
+  });
+
+  it.each([
+    [
+      'by type and count',
+      { count: 4, files: [{ label: 'Contrato', count: 2 }, { label: 'Diseños', count: 1 }] },
+      ['Contrato: 2 archivos', 'Diseños: 1 archivo'],
+    ],
+    ['as empty when nothing was uploaded', { count: 4, files: [] }, ['Sin archivos.']],
+  ])('names the files of the project %s', async (_label, resources, lines) => {
+    get_request.mockResolvedValue({ data: { ...PREVIEW.data, resources } });
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    const section = wrapper.get('[data-testid="project-change-client-resources"]');
+    expect(section.get('p').text()).toContain('Recursos del proyecto (4)');
+    expect(section.findAll('li').map((line) => line.text())).toEqual(lines);
+  });
+
+  it('counts the archived resources after passing the project to someone else', async () => {
+    create_request.mockResolvedValue({
+      data: {
+        project: { id: 1 },
+        moved: { hostings: 0, incomes: 0, draft_accounts: 0, proposals: 0 },
+        detached: { hostings: 0, incomes: 1, draft_accounts: 0 },
+        detached_communications: 0,
+        archived_resources: 4,
+        skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
+      },
+    });
+    answerWith(PREVIEW);
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+    await pickReason(wrapper, 'El proyecto pasa a otro cliente');
+    await confirmButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(mockNotifySuccess).toHaveBeenCalledWith({
+      title: '"Vastago" ahora es de Juanito',
+      detail: '1 desvinculados · 4 recursos archivados',
+    });
   });
 
   it.each([
@@ -236,12 +289,7 @@ describe('ProjectChangeClientModal', () => {
         skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
       },
     });
-    // changeClient refetches the projects listing after applying.
-    get_request.mockImplementation((url) => (
-      url.startsWith('projects/?')
-        ? Promise.resolve({ data: { results: [], meta: {} } })
-        : Promise.resolve(preview)
-    ));
+    answerWith(preview);
     const wrapper = mountModal();
 
     await openAndPickClient(wrapper);

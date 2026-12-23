@@ -9,7 +9,17 @@ folders, and liquid children through the established audited flow.
 from decimal import Decimal
 
 import pytest
-from accounts.models import Deliverable, Project, ProjectPhase
+from accounts.models import (
+    Deliverable,
+    DeliverableClientUpload,
+    DeliverableFile,
+    DeliverableVersion,
+    Project,
+    ProjectPhase,
+)
+from accounts.services import archive
+from django.core.files.base import ContentFile
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from content.models import (
@@ -94,6 +104,33 @@ def make_proposal(profile, project, actor, *, link='phase', title='Sitio web'):
             project=project, title='Módulo', uploaded_by=actor, source_proposal=proposal, source_epic_key='modulo',
         )
     return proposal
+
+
+def pdf():
+    return ContentFile(b'%PDF-resource', name='recurso.pdf')
+
+
+def make_resource(project, actor, title='Contrato firmado', category=Deliverable.CATEGORY_CONTRACT):
+    """A file somebody shared by hand. The platform stores it as the first version too."""
+    resource = Deliverable.objects.create(
+        project=project, title=title, category=category, uploaded_by=actor, file=pdf(),
+    )
+    DeliverableVersion.objects.create(deliverable=resource, version_number=1, uploaded_by=actor, file=pdf())
+    return resource
+
+
+def add_file(resource, kind, actor):
+    """One more file for the client to open, of one of the kinds a project holds."""
+    if kind == 'resource':
+        make_resource(resource.project, actor, title='Diseños', category=Deliverable.CATEGORY_DESIGNS)
+    elif kind == 'version':
+        DeliverableVersion.objects.create(deliverable=resource, version_number=2, uploaded_by=actor, file=pdf())
+    elif kind == 'attachment':
+        DeliverableFile.objects.create(
+            deliverable=resource, category=Deliverable.CATEGORY_AMENDMENT, uploaded_by=actor, file=pdf(),
+        )
+    else:
+        DeliverableClientUpload.objects.create(deliverable=resource, uploaded_by=resource.project.client, file=pdf())
 
 
 def audit_rows(entity_type, object_id):
@@ -190,6 +227,46 @@ class TestPreview:
         project = make_project(old)
         before = project_service.change_client_preview(project, new)
         make_proposal(old, project, superuser)
+
+        after = project_service.change_client_preview(project, new)
+
+        assert after['impact_hash'] != before['impact_hash']
+
+    def test_names_the_files_of_the_project_by_type_and_count(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si quien decide no lee cuántos archivos hay de cada tipo, o si uno se cuenta 2 veces."""
+        old = make_client_profile()
+        project = make_project(old)
+        contract = make_resource(project, superuser)
+        add_file(contract, 'version', superuser)
+        add_file(contract, 'attachment', superuser)
+        add_file(contract, 'client_upload', superuser)
+        # An old upload without its version row, and a module that never had a file.
+        Deliverable.objects.create(
+            project=project, title='Logo', category=Deliverable.CATEGORY_DESIGNS, uploaded_by=superuser, file=pdf(),
+        )
+        make_proposal(old, project, superuser, link='module')
+
+        preview = project_service.change_client_preview(project, make_client_profile())
+
+        assert preview['resources'] == {'count': 3, 'files': [
+            {'label': 'Contrato', 'count': 2}, {'label': 'Diseños', 'count': 1},
+            {'label': 'Otrosí', 'count': 1}, {'label': 'Subidos por el cliente', 'count': 1},
+        ]}
+        assert preview['planned']['detach']['archived_resources'] == 3
+        assert preview['planned']['move']['archived_resources'] == 0
+
+    @pytest.mark.parametrize('kind', ['resource', 'version', 'attachment', 'client_upload'])
+    def test_a_file_added_after_the_preview_changes_the_hash(
+        self, superuser, make_client_profile, kind,
+    ):
+        """Falla si se puede confirmar un cambio con un archivo que nadie vio en la vista previa."""
+        new = make_client_profile()
+        project = make_project(make_client_profile())
+        resource = make_resource(project, superuser)
+        before = project_service.change_client_preview(project, new)
+        add_file(resource, kind, superuser)
 
         after = project_service.change_client_preview(project, new)
 
@@ -465,6 +542,93 @@ class TestApplyProposals:
         assert proposal.client_id == third.pk
         assert proposal.client_email == 'anterior@example.com'
         assert (result['moved']['proposals'], result['skipped']['proposals']) == (0, 0)
+
+
+class TestApplyResources:
+    def test_detach_archives_all_but_the_resource_that_carries_the_proposal(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si, al pasar el proyecto a otro, un recurso del anterior sigue sin archivar."""
+        old = make_client_profile()
+        project = make_project(old)
+        carrier = make_proposal(old, project, superuser, link='deliverable').deliverable
+        make_proposal(old, project, superuser, link='module')
+        make_resource(project, superuser)
+
+        result = project_service.change_client_apply(
+            project, make_client_profile(), project_service.MODE_DETACH, superuser,
+        )
+
+        archived = Deliverable.objects.filter(project=project, is_archived=True, archived_at__isnull=False)
+        assert set(archived.values_list('title', flat=True)) == {'Módulo', 'Contrato firmado'}
+        assert list(Deliverable.objects.filter(project=project, is_archived=False)) == [carrier]
+        assert result['archived_resources'] == 2
+
+    def test_move_leaves_the_resources_in_the_project(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si corregir un cliente mal puesto le quita al correcto los recursos de su proyecto."""
+        project = make_project(make_client_profile())
+        resource = make_resource(project, superuser)
+
+        result = project_service.change_client_apply(
+            project, make_client_profile(), project_service.MODE_MOVE, superuser,
+        )
+
+        resource.refresh_from_db()
+        assert (resource.project_id, resource.is_archived) == (project.pk, False)
+        assert result['archived_resources'] == 0
+        assert audit_rows(EntityType.PROJECT, project.pk).count() == 1
+
+    def test_a_resource_that_cannot_be_archived_stops_the_whole_change(
+        self, superuser, make_client_profile, monkeypatch,
+    ):
+        """Falla si un archivado a medias deja el proyecto con otro cliente, o algo escrito a medias."""
+        old = make_client_profile()
+        project = make_project(old)
+        first = make_resource(project, superuser)
+        second = make_resource(project, superuser, title='Anexo')
+        archive_record = archive.archive_record
+
+        def fail_on_the_second(resource, **options):
+            if resource.pk == second.pk:
+                raise OSError('No se pudo guardar.')
+            archive_record(resource, **options)
+
+        monkeypatch.setattr(archive, 'archive_record', fail_on_the_second)
+
+        with pytest.raises(OSError, match='No se pudo guardar'):
+            project_service.change_client_apply(
+                project, make_client_profile(), project_service.MODE_DETACH, superuser,
+            )
+
+        project.refresh_from_db()
+        first.refresh_from_db()
+        assert project.client_id == old.user_id
+        assert first.is_archived is False
+        assert project.communication_threads.count() == 1
+        assert not audit_rows(EntityType.PROJECT, project.pk).exists()
+
+    def test_the_project_keeps_who_archived_which_resources_and_when(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si no queda escrito quién archivó qué recursos, y cuándo."""
+        project = make_project(make_client_profile())
+        contract = make_resource(project, superuser)
+        designs = make_resource(project, superuser, title='Diseños', category=Deliverable.CATEGORY_DESIGNS)
+        before = timezone.now()
+
+        project_service.change_client_apply(
+            project, make_client_profile(), project_service.MODE_DETACH, superuser,
+        )
+
+        logged = audit_rows(EntityType.PROJECT, project.pk).order_by('pk').first()
+        assert logged.actor == superuser
+        assert logged.created_at >= before
+        assert [(change['field'], change['label'], change['new']) for change in logged.changes] == [
+            (f'resource_{contract.pk}', 'Recurso «Contrato firmado»', 'Archivado'),
+            (f'resource_{designs.pk}', 'Recurso «Diseños»', 'Archivado'),
+        ]
 
 
 class TestDeletionBlockers:

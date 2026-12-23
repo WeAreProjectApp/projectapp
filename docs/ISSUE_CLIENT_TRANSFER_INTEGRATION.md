@@ -63,6 +63,7 @@ compara al cliente en el momento de mostrar y de entregar:
 | Qué | Regla | Dónde |
 | --- | --- | --- |
 | Entrega con propuesta, y la de cada módulo de su detalle técnico | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, modelo de datos, adjuntos y descargas. | `accounts/services/archive.py` |
+| Los demás recursos: lo que subieron el equipo o el cliente, y los módulos | Cuando el proyecto pasa a otro cliente quedan archivados con todos sus archivos, y sólo los abre el equipo. | `_archive_resources` |
 | Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
 | Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
@@ -91,6 +92,22 @@ confirmados, no llega hasta acá: frena los 2 modos, su cliente conserva el proy
 motivo dice las 2 salidas. Son fusionar las fichas, si es la misma persona, o crear un
 proyecto nuevo y volver a aprobar, si son 2.
 
+## Los recursos al cambiar de cliente (2026-12-23)
+
+Con `move` los recursos siguen en el proyecto. Con `detach` se archiva todo recurso
+que no lleva una propuesta, también los módulos del detalle técnico y los que no
+tienen archivo. El que lleva la propuesta se queda con ella y no se archiva.
+
+- El archivado va en la misma transacción: si uno falla, no cambia nada.
+- La vista previa dice cuántos recursos hay y cuántos archivos de cada tipo. La
+  huella incluye cada recurso, versión, adjunto y archivo del cliente: si aparece
+  uno más, hay que revisar de nuevo.
+- La bitácora del proyecto guarda quién hizo el cambio, cuándo y qué recursos archivó.
+  Esa lista sirve para restaurarlos uno por uno con `restore_project_resource`. Un
+  recurso sin propuesta que se restaura lo ve el cliente que el proyecto tenga entonces.
+
+## La vista previa
+
 El asistente recibe la misma pregunta en la vista previa (`mode_question`), que tiene
 que leer porque el cambio exige su huella. Sin `mode` no se prepara nada.
 
@@ -101,7 +118,8 @@ que leer porque el cambio exige su huella. Sin `mode` no se prepara nada.
 | --- | --- |
 | `can_apply`, `blockers`, `blocker_counts` | Permiso efectivo y motivos de los mismos guards que ejecuta el cambio. |
 | `proposals` | Las propuestas que el cambio mueve o deja con su cliente, según el modo. |
-| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados o conservados. |
+| `resources` | Los recursos que el cambio deja en el proyecto o archiva, según el modo: cuántos son y cuántos archivos hay de cada tipo. |
+| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados, archivados o conservados. |
 | `financial_history` | Suscripciones con pagos y sus estados/vencimientos, hosting y cuentas con sus contextos. |
 | `impact_hash` | Huella del dueño actual, destino, conjuntos ligados completos, historia financiera, bloqueos y planes de ambos modos. No depende del modo elegido. |
 

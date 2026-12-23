@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from accounts.models import (
     BugReport,
+    Deliverable,
     DeliveryMessage,
     HostingSubscription,
     Payment,
@@ -13,6 +14,7 @@ from accounts.models import (
     ProjectHosting,
     ProjectPhase,
 )
+from django.core.files.base import ContentFile
 
 from content.mcp.principal import service_actor_for_connector
 from content.mcp.protocol import ToolError
@@ -213,7 +215,7 @@ def test_preview_asks_the_same_question_as_the_panel(transfer_case):
     assert [(answer['mode'], answer['reason']) for answer in asked['answers']] == [
         ('move', 'El cliente estaba mal puesto'), ('detach', 'El proyecto pasa a otro cliente'),
     ]
-    assert asked['answers'][1]['effect'].endswith('El nuevo no ve la propuesta.')
+    assert asked['answers'][1]['effect'].endswith('El nuevo no ve la propuesta ni los recursos.')
 
 
 def test_a_change_without_the_answer_is_never_prepared(transfer_case):
@@ -243,6 +245,24 @@ def test_the_confirmed_answer_decides_whose_proposal_it_is(transfer_case, mode, 
     proposal.refresh_from_db()
     assert preview['proposals'] == [{'id': proposal.pk, 'title': 'Sitio web'}]
     assert proposal.client_id == getattr(case, keeper).pk
+
+
+@pytest.mark.parametrize(('mode', 'archived'), [('move', False), ('detach', True)])
+def test_the_confirmed_answer_decides_whether_the_files_are_archived(transfer_case, mode, archived):
+    """Falla si, por el asistente, un recurso del proyecto no sigue la respuesta que se confirmó."""
+    case = transfer_case
+    resource = Deliverable.objects.create(
+        project=case.project, title='Contrato firmado', category='contract', uploaded_by=case.owner.user,
+        file=ContentFile(b'%PDF-contract', name='contrato.pdf'),
+    )
+    preview = call(case, 'preview_project_client_change', preview_args(case))
+
+    result = transfer(case, preview_args(case), preview, mode)
+
+    resource.refresh_from_db()
+    assert preview['resources'] == {'count': 1, 'files': [{'label': 'Contrato', 'count': 1}]}
+    assert resource.is_archived is archived
+    assert result['archived_resources'] == int(archived)
 
 
 def test_stale_hash_prevents_creating_an_intent(transfer_case):

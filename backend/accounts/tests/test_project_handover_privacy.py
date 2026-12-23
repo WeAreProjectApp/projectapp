@@ -6,13 +6,16 @@ import pytest
 from content.models import BusinessProposal, Document, ProposalDocument
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.test import APIClient
 
 from accounts.models import (
     ContractAmendment,
     Deliverable,
+    DeliverableClientUpload,
     DeliverableFile,
+    DeliverableVersion,
     DeliveryDocumentLink,
     HostingSubscription,
     Project,
@@ -25,6 +28,7 @@ from accounts.services import delivery_documents as documents
 from accounts.services import delivery_workflow as delivery
 from accounts.tests.delivery_authoring_helpers import pdf_bytes
 from accounts.tests.delivery_helpers import build_delivery_context, publish
+from accounts.tests.platform_media_helpers import KINDS
 from accounts.tests.test_delivery_approval_sources import confirmed_file
 from accounts.tests.test_delivery_documents import guide_document
 
@@ -387,6 +391,88 @@ def test_a_project_passed_to_someone_else_leaves_the_proposal_behind(started, st
     assert APIClient().get(f'/api/proposals/{started.proposal.uuid}/').json()['client_name'] == 'Primer cliente'
     started.proposal.refresh_from_db()
     assert started.proposal.client_id == started.first.profile.pk
+
+
+@pytest.fixture
+def shared(started, staff):
+    """A resource shared by hand with the first client, holding the 4 kinds of file the platform hands out."""
+    def pdf(kind):
+        return ContentFile(f'%PDF-{kind}'.encode(), name=f'{kind}.pdf')
+
+    resource = Deliverable.objects.create(
+        project=Project.objects.get(client=started.first), title='Contrato firmado', category='contract',
+        uploaded_by=staff, file=pdf('current'),
+    )
+    files = {
+        'version': DeliverableVersion.objects.create(
+            deliverable=resource, version_number=1, uploaded_by=staff, file=pdf('version')),
+        'attachment': DeliverableFile.objects.create(deliverable=resource, uploaded_by=staff, file=pdf('attachment')),
+        'client_upload': DeliverableClientUpload.objects.create(
+            deliverable=resource, uploaded_by=started.first, file=pdf('client_upload')),
+    }
+    base = f'{started.project_url}deliverables/{resource.pk}/files'
+    return {'current': f'{base}/current/', **{kind: f'{base}/{kind}/?file_id={row.pk}' for kind, row in files.items()}}
+
+
+@pytest.mark.parametrize('kind', KINDS)
+def test_the_receiver_opens_none_of_the_files_shared_with_the_previous_client(started, staff, shared, kind):
+    """Falla si quien recibe el proyecto encuentra un archivo del anterior, o si el equipo deja de abrirlo."""
+    receiver = other_client('next-owner')
+
+    changed = change_client(staff, started, receiver, 'detach')
+
+    assert changed.json()['archived_resources'] == 1
+    assert read(receiver, shared[kind]).status_code == 404
+    assert read(receiver, '/api/accounts/deliverables/').json() == []
+    assert read(staff, shared[kind]).status_code == 200
+
+
+@pytest.mark.parametrize('kind', KINDS)
+def test_the_right_client_keeps_the_files_of_the_project(started, staff, shared, kind):
+    """Falla si corregir un cliente mal puesto le quita al correcto un archivo de su proyecto."""
+    right = other_client('right-owner')
+
+    changed = change_client(staff, started, right, 'move')
+
+    assert changed.json()['archived_resources'] == 0
+    assert read(right, shared[kind]).status_code == 200
+
+
+def test_a_file_the_client_left_inside_the_proposal_stays_with_it(started, staff):
+    """Falla si quien recibe el proyecto baja lo que el anterior subió dentro de su propuesta."""
+    upload = DeliverableClientUpload.objects.create(
+        deliverable=started.proposal.deliverable, uploaded_by=started.first,
+        file=ContentFile(b'%PDF-client', name='notas.pdf'),
+    )
+    url = (f'{started.project_url}deliverables/{started.proposal.deliverable_id}'
+           f'/files/client_upload/?file_id={upload.pk}')
+    receiver = other_client('next-owner')
+
+    change_client(staff, started, receiver, 'detach')
+
+    assert read(receiver, url).status_code == 404
+    assert read(staff, url).status_code == 200
+
+
+def test_a_file_uploaded_after_the_review_has_to_be_reviewed(started, staff):
+    """Falla si el proyecto pasa a otro con un archivo que el equipo no vio en la vista previa."""
+    target = other_client('next-owner').profile.pk
+    reviewed = read(staff, f'{started.change_url}preview/?client_profile_id={target}').json()
+    portal = APIClient()
+    portal.force_authenticate(started.first)
+    uploaded = portal.post(f'{started.project_url}deliverables/', {
+        'title': 'Notas', 'category': 'other',
+        'file': SimpleUploadedFile('notas.pdf', b'%PDF-1.4', content_type='application/pdf'),
+    }, format='multipart')
+
+    changed = send(staff, started.change_url, {
+        'client_profile_id': target, 'mode': 'detach', 'expected_impact_hash': reviewed['impact_hash'],
+    })
+
+    assert uploaded.status_code == 201
+    assert (changed.status_code, changed.json()['code']) == (409, 'records_changed')
+    assert Project.objects.filter(client=started.first).exists()
+    assert Deliverable.objects.filter(title='Notas', is_archived=False).exists()
 
 
 def shown_project(user, started, screen):
