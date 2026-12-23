@@ -56,9 +56,13 @@ describe('PlatformSecureLinkDetail', () => {
     expect(store.reactivate).toHaveBeenCalledWith(expect.objectContaining({ id: 7, updated_at: '2026-10-01T12:00:00Z' }), 3)
   })
 
-  it('shows when each event happened in Colombia time', async () => {
+  it.each([
+    ['es-co', 'Jue, 1 oct 2026, 22:30'],
+    ['en-us', 'Thu, Oct 1, 2026, 22:30'],
+  ])('shows when each event happened in Colombia time (%s)', async (language, expected) => {
     // Fails if the client reads the date as the server stores it: at 22:30 on October 1, it already says October 2.
     wrapper.unmount()
+    global.useI18n = () => ({ t: (key) => key, locale: ref(language) })
     store.events.mockResolvedValue({ success: true, data: {
       results: [{ id: 3, kind: 'created', actor_kind: 'team', created_at: '2026-10-02T03:30:00Z' }], page: 1, count: 1,
     } })
@@ -66,7 +70,7 @@ describe('PlatformSecureLinkDetail', () => {
     await flushPromises()
 
     const history = wrapper.get('[data-testid="platform-secure-history"]').text()
-    expect(history).toContain('Jue, 1 oct 2026, 22:30')
+    expect(history).toContain(expected)
     expect(history).not.toContain('2026-10-02')
   })
 })
