@@ -27,7 +27,8 @@ def proposal_with(status, **fields):
 @patch(f'{EMAILS}.send_scheduled_followup')
 def test_the_followup_stops_when_the_client_is_already_back(send, status, emails):
     # Bug caught: a client who already signed is asked whether it is a good time to resume the project.
-    proposal = proposal_with(status, followup_scheduled_at=timezone.now())
+    # The answer of a client pauses the automations, so every real follow-up runs with them paused.
+    proposal = proposal_with(status, followup_scheduled_at=timezone.now(), automations_paused=True)
 
     tasks.send_scheduled_followup.call_local(proposal.id)
 
