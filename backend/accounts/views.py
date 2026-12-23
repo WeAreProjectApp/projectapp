@@ -56,6 +56,7 @@ from accounts.services.project_phases import (
     PhaseError,
     add_phase,
     list_phases,
+    list_phases_of_own_client,
     remove_phase,
     reorder_phases,
 )
@@ -67,6 +68,7 @@ from accounts.services.wompi_payment_binding import (
     validate_transaction_binding,
 )
 from accounts.services.archive import (
+    OWN_CLIENT_PHASE,
     archive_record,
     bug_visible_for_request,
     change_request_visible_for_request,
@@ -801,9 +803,12 @@ from accounts.serializers import (  # noqa: E402
 )
 
 
-def _project_list_projects(queryset):
-    """Keep each aggregate independent and load only the selected proposals."""
-    from django.db.models import Count, DecimalField, OuterRef, Subquery, Sum, Value
+def _project_list_projects(queryset, *, for_client=False):
+    """Keep each aggregate independent and load only the selected proposals.
+
+    For a client, a proposal that stayed with a previous one does not count.
+    """
+    from django.db.models import Count, DecimalField, F, OuterRef, Q, Subquery, Sum, Value
     from django.db.models.functions import Coalesce
     from accounts.models import BugReport, ChangeRequest, ProjectPhase
     from content.models import BusinessProposal
@@ -819,13 +824,17 @@ def _project_list_projects(queryset):
         project_id=OuterRef('pk'), status=ChangeRequest.STATUS_PENDING,
     ).order_by().values('project_id').annotate(total=Count('pk')).values('total')
     phases = ProjectPhase.objects.filter(project_id=OuterRef('pk'))
+    legacy_proposals = BusinessProposal.objects.filter(deliverable__project_id=OuterRef('pk'))
+    if for_client:
+        phases = phases.filter(OWN_CLIENT_PHASE)
+        legacy_proposals = legacy_proposals.filter(
+            Q(client__isnull=True) | Q(client__user=F('deliverable__project__client')),
+        )
     phase_totals = phases.order_by().values('project_id').annotate(
         total=Sum('business_proposal__total_investment'),
     ).values('total')
     first_phase_proposal = phases.order_by('order').values('business_proposal_id')[:1]
-    legacy_proposal = BusinessProposal.objects.filter(
-        deliverable__project_id=OuterRef('pk'),
-    ).order_by('deliverable_id').values('pk')[:1]
+    legacy_proposal = legacy_proposals.order_by('deliverable_id').values('pk')[:1]
     projects = list(queryset.select_related(
         'client', 'client__profile', 'current_state', 'hosting_subscription',
     ).only(
@@ -892,6 +901,7 @@ def _project_detail_queryset(queryset):
         _list_changes_pending_count=Coalesce(Subquery(pending_changes), Value(0)),
         _detail_legacy_proposal_id=Subquery(legacy_proposals.values('pk')[:1]),
         _detail_legacy_proposal_title=Subquery(legacy_proposals.values('title')[:1]),
+        _detail_legacy_proposal_owner_id=Subquery(legacy_proposals.values('client__user_id')[:1]),
         _detail_has_admin_access=Exists(admin_accesses),
     )
 
@@ -907,7 +917,8 @@ def project_list_view(request):
     profile = getattr(request.user, 'profile', None)
 
     if request.method == 'GET':
-        if profile and profile.is_admin:
+        is_admin = bool(profile and profile.is_admin)
+        if is_admin:
             qs = Project.objects.select_related(
                 'client', 'client__profile', 'current_state',
             ).all()
@@ -922,7 +933,7 @@ def project_list_view(request):
                 'client', 'client__profile', 'current_state',
             ).filter(client=request.user)
         serializer = ProjectListSerializer(
-            _project_list_projects(qs), many=True, context={'request': request},
+            _project_list_projects(qs, for_client=not is_admin), many=True, context={'request': request},
         )
         return Response(serializer.data)
 
@@ -950,6 +961,13 @@ def project_list_view(request):
     if proposal_id:
         from content.models import BusinessProposal
         proposal = BusinessProposal.objects.filter(id=proposal_id).first()
+        if proposal and proposal.client_id and proposal.client.user_id != data['client_id']:
+            # The proposal is only shown to its own client, so this one would never see it.
+            return Response(
+                {'detail': 'Esa propuesta es de otro cliente. Elige la suya, o cambia primero el cliente de la propuesta.',
+                 'code': 'proposal_of_another_client'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     # Extract proposal data before creating the project
     payment_milestones = []
@@ -2230,6 +2248,7 @@ def _create_subscription_multi_phase(project, plan):
     phases at the given plan. A phase counts as started when its
     hosting_start_date is unset or already reached; future-dated phases are
     left for the billing cron to onboard (prorated) when their date arrives.
+    Only the phases its client sees are billed, so the charge is the one shown.
     Returns None when no phase has started yet.
     """
     # Identity creation shares the same project-first boundary as accounts.
@@ -2244,7 +2263,7 @@ def _create_subscription_multi_phase(project, plan):
     )
 
     today = date.today()
-    phases = list(project.phases.select_related('business_proposal').all())
+    phases = list(list_phases_of_own_client(project))
     started = [p for p in phases if p.hosting_start_date is None or p.hosting_start_date <= today]
     if not started:
         return None
@@ -2666,7 +2685,7 @@ def project_subscription_view(request, project_id):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not proj.phases.exists():
+        if not list_phases_of_own_client(proj).exists():
             return Response(
                 {'detail': 'El proyecto no tiene fases para calcular el hosting.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -3697,10 +3716,12 @@ def project_phases_view(request, project_id):
     project = _get_project_or_404(project_id, request.user)
     if project is None:
         return Response({'detail': 'project_not_found'}, status=404)
-    if request.method == 'GET':
-        return Response(ProjectPhaseSerializer(list_phases(project), many=True).data)
     profile = getattr(request.user, 'profile', None)
-    if not (profile and profile.is_admin):
+    is_admin = bool(profile and profile.is_admin)
+    if request.method == 'GET':
+        phases = list_phases(project) if is_admin else list_phases_of_own_client(project)
+        return Response(ProjectPhaseSerializer(phases, many=True).data)
+    if not is_admin:
         return Response({'detail': 'forbidden'}, status=403)
     if not isinstance(request.data, dict) or set(request.data) - {'proposal_id', 'order', 'category_merge'}:
         return Response({'detail': 'La fase sólo admite propuesta y posición.'}, status=400)
