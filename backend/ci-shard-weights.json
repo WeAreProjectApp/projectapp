@@ -198,7 +198,6 @@
  "content/tests/services/test_pdf_utils_gaps2.py": 0.14,
  "content/tests/services/test_pdf_utils_gaps3.py": 0.04,
  "content/tests/services/test_pdf_watermark.py": 0.01,
- "content/tests/services/test_platform_onboarding_pdf.py": 0.18,
  "content/tests/services/test_project_communication_service.py": 6.16,
  "content/tests/services/test_project_document_folder_service.py": 4.3,
  "content/tests/services/test_project_service.py": 4.64,

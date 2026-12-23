@@ -168,7 +168,7 @@ class TestRespondToProposalPendingReview:
         assert resp.status_code == 400
         viewed_proposal.refresh_from_db()
         assert viewed_proposal.status == 'viewed'
-        mock_email_svc.send_acceptance_confirmation.assert_not_called()
+        assert mock_email_svc.mock_calls == []
         mock_task.assert_not_called()
         assert viewed_proposal.deliverable_id is None
         assert viewed_proposal.responded_at is None

@@ -391,55 +391,6 @@ EMAIL_TEMPLATE_REGISTRY = {
         },
     },
 
-    'proposal_accepted_client': {
-        'name': 'Confirmación de Aceptación',
-        'description': 'Se envía al cliente cuando acepta la propuesta.',
-        'category': 'client',
-        'html_template': 'emails/proposal_accepted_client.html',
-        'txt_template': 'emails/proposal_accepted_client.txt',
-        'editable_fields': [
-            {
-                'key': 'subject',
-                'label': 'Asunto del correo',
-                'type': 'text',
-                'default': '\u2705 {client_name}, tu propuesta ha sido aceptada — Project App',
-            },
-            {
-                'key': 'greeting',
-                'label': 'Saludo',
-                'type': 'text',
-                'default': '\u00a1Excelente, {client_name}! \U0001f389',
-            },
-            {
-                'key': 'body',
-                'label': 'Cuerpo del mensaje',
-                'type': 'textarea',
-                'default': (
-                    'Hemos recibido tu confirmación para la propuesta {title}. '
-                    'Estamos emocionados de comenzar este proyecto contigo. '
-                    'Encontrarás enlaces y PDFs adjuntos: propuesta comercial, detalle técnico (si aplica) '
-                    'y una guía para usar la plataforma de seguimiento.'
-                ),
-            },
-            {
-                'key': 'cta_text',
-                'label': 'Texto del botón',
-                'type': 'text',
-                'default': '\U0001f4c4 Ver mi propuesta',
-            },
-        ],
-        'available_variables': [
-            'client_name', 'title', 'total_investment', 'currency',
-            'platform_login_url', 'project_name', 'deliverable_title',
-        ],
-        'sample_context': {
-            **_client_sample(),
-            'platform_login_url': 'https://projectapp.co/platform/login',
-            'project_name': 'Proyecto demo',
-            'deliverable_title': 'Propuesta comercial',
-        },
-    },
-
     'proposal_finished_client': {
         'name': 'Cierre de Proyecto',
         'description': 'Se envía al cliente cuando su proyecto se marca como finalizado.',

@@ -266,7 +266,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Trigger:** A `BusinessProposal` transitions to `accepted` — client response (`respond_to_proposal`) or admin inline (`update_proposal_status`).
 - **Description:** Async onboarding provisions the client's platform project so it reflects the accepted proposal. Idempotent (runs once, guarded by `platform_onboarding_completed_at`); the manual "Lanzar a Plataforma" button remains as a re-sync/fallback.
 - **Steps (backend):**
-  1. Acceptance enqueues `run_platform_onboarding` (with the task's acceptance email suppressed; the view owns the client email).
+  1. Acceptance enqueues `run_platform_onboarding`. No confirmation email goes out to the client.
   2. `handle_proposal_accepted_for_platform` ensures the client `User`, `Project`, root `Deliverable`, and (via the sync) a `ProjectPhase`.
   3. La sincronización conserva las referencias comerciales, recursos y el modelo de datos.
   4. Las etapas y guías para el cliente se redactan y publican explícitamente en Entregas; no se crean a partir del detalle técnico.

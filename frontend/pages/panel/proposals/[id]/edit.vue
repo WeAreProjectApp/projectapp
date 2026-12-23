@@ -840,7 +840,6 @@ const PREVIEWABLE_EMAIL_TEMPLATES = [
   { key: 'proposal_reminder', label: 'Recordatorio' },
   { key: 'proposal_urgency', label: 'Urgencia con descuento' },
   { key: 'proposal_urgency_no_discount', label: 'Urgencia sin descuento' },
-  { key: 'proposal_accepted_client', label: 'Aceptación' },
   { key: 'proposal_finished_client', label: 'Finalización' },
   { key: 'proposal_rejected_client', label: 'Rechazo (agradecimiento)' },
   { key: 'proposal_negotiation_confirmation', label: 'Negociación' },
