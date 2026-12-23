@@ -44,6 +44,25 @@ def test_a_single_send_never_takes_a_proposal_back_to_sent(mailoutbox, send, sta
     assert mailoutbox == []
 
 
+def send_with_a_draft(proposal):
+    return ProposalService.send_multi_proposals([proposal, make('App', 'draft')])
+
+
+@pytest.mark.parametrize('send', [ProposalService.send_proposal, ProposalService.resend_proposal, send_with_a_draft])
+def test_a_proposal_closed_after_it_was_read_is_not_sent(mailoutbox, send):
+    # Bug caught: the client rejects it while the seller sends, and the older reading sends it as still open.
+    proposal = make('Portal', 'viewed')
+    BusinessProposal.objects.filter(pk=proposal.pk).update(status='rejected')
+
+    with pytest.raises(ProposalActionError, match='ya no se envía al cliente'):
+        send(proposal)
+
+    proposal.refresh_from_db()
+    assert proposal.status == 'rejected'
+    assert not Document.objects.filter(source_proposal=proposal).exists()
+    assert mailoutbox == []
+
+
 @pytest.mark.parametrize('status', ['accepted', 'rejected', 'finished'])
 def test_a_joint_send_is_rejected_whole_when_one_proposal_is_closed(mailoutbox, status):
     # Bug caught: started from an accepted proposal past its date, the joint send takes it back to "viewed".

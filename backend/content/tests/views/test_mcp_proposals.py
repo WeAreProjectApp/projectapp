@@ -344,6 +344,7 @@ class TestProposalsMcpHandlers:
 
         assert response.data['result']['isError'] is True
         assert 'Inicio de sesión' in response.data['result']['content'][0]['text']
+        assert 'linked_item_ids' in response.data['result']['content'][0]['text']
         proposal.refresh_from_db()
         technical_section.refresh_from_db()
         assert proposal.title == 'Original MCP title'

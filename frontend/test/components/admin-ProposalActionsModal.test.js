@@ -125,9 +125,9 @@ describe('ProposalActionsModal', () => {
     expect(wrapper.find('[data-testid="proposal-action-discount-offer"]').exists()).toBe(false);
   });
 
-  // Bug caught: hiding it for the closed ones also takes it away from a negotiation, which the server accepts.
-  it('keeps the joint send for a proposal in negotiation', () => {
-    const wrapper = mountModal({ status: 'negotiating', client_email: 'a@b.com' });
+  // Bug caught: hiding it for the closed ones also takes it away from one that the server still sends.
+  it.each(['draft', 'sent', 'viewed', 'negotiating', 'expired'])('keeps the joint send when it is %s', (status) => {
+    const wrapper = mountModal({ status, client_email: 'a@b.com' });
 
     expect(wrapper.get('[data-testid="proposal-action-send-multi"]').text()).toContain('Enviar varias propuestas');
   });

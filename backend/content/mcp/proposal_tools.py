@@ -58,6 +58,12 @@ def _get_proposal_or_error(proposal_id):
         raise ToolError(f'No existe una propuesta con id={proposal_id}.')
 
 
+def _action_error(exc):
+    """Carry a service rejection to the model with its hint: what to do instead."""
+    hint = getattr(exc, 'hint', None)
+    return ToolError(f'{exc} {hint}' if hint else str(exc))
+
+
 def _detail(proposal):
     return ProposalDetailSerializer(proposal, context={'is_admin': True}).data
 
@@ -146,7 +152,7 @@ def update_proposal(arguments):
             proposal, serializer.validated_data,
         )
     except ValueError as exc:  # includes ProposalActionError
-        raise ToolError(str(exc))
+        raise _action_error(exc)
     payload = _detail(proposal)
     if unmapped_keys:
         payload['warnings'] = [f'Claves de sección ignoradas: {", ".join(unmapped_keys)}.']
@@ -161,7 +167,7 @@ def update_proposal_status(arguments):
             source='vía MCP', acting_user_id=None,
         )
     except ValueError as exc:  # includes ProposalActionError
-        raise ToolError(str(exc))
+        raise _action_error(exc)
     return _sent_detail(proposal, delivery)
 
 
@@ -170,7 +176,7 @@ def send_proposal(arguments):
     try:
         delivery = ProposalService.send_proposal(proposal)
     except ValueError as exc:
-        raise ToolError(str(exc))
+        raise _action_error(exc)
     ProposalChangeLog.objects.create(
         proposal=proposal, change_type='sent', actor_type='seller',
         description=f'Proposal sent to {proposal.client_email} (vía MCP).',
@@ -185,7 +191,7 @@ def resend_proposal(arguments):
             proposal, email_intro=arguments.get('email_intro'),
         )
     except ValueError as exc:
-        raise ToolError(str(exc))
+        raise _action_error(exc)
     ProposalChangeLog.objects.create(
         proposal=proposal, change_type='resent', actor_type='seller',
         description=f'Proposal re-sent to {proposal.client_email} (vía MCP).',
@@ -381,7 +387,7 @@ PROPOSAL_TOOLS = close_root_schemas([
     {
         'name': 'resend_proposal',
         'description': (
-            'Reenvía al cliente una propuesta que ya salió de borrador, usando '
+            'Reenvía al cliente una propuesta enviada, vista o vencida, usando '
             'el mismo servicio de correo y validaciones del panel. Puede recibir '
             'email_intro para editar y guardar el mensaje antes del reenvío; si '
             'se omite, conserva el mensaje guardado.'

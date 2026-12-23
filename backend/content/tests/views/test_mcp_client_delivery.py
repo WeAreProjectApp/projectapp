@@ -123,6 +123,24 @@ def test_the_assistant_learns_that_the_proposal_email_did_not_leave(call, propos
     assert (delivery['ok'], delivery['reason']) == (False, 'send_failed')
 
 
+@pytest.mark.parametrize(('tool', 'extra', 'hint'), [
+    ('send_proposal', {}, 'Para escribirle sin cambiar su estado, usa un correo de la propuesta.'),
+    ('resend_proposal', {}, 'Para escribirle sin cambiar su estado, usa un correo de la propuesta.'),
+    ('update_proposal_status', {'status': 'accepted'}, 'Usa review_proposal_approval.'),
+])
+def test_a_rejection_tells_the_assistant_what_to_do_instead(call, proposal, mailoutbox, tool, extra, hint):
+    # Bug caught: it only reads that the proposal is not sent, so it moves the status by hand and sends it anyway.
+    proposal.status = 'rejected'
+    proposal.save(update_fields=['status'])
+
+    rejected = call('confirm_action', confirmation_of(call, tool, {'proposal_id': proposal.pk, **extra}))
+
+    proposal.refresh_from_db()
+    assert rejected['error']['message'].endswith(hint)
+    assert proposal.status == 'rejected'
+    assert mailoutbox == []
+
+
 def test_a_resend_from_the_assistant_stays_in_the_activity(call, proposal):
     # Bug caught: the activity of the proposal shows no trace of a resend made by the assistant.
     proposal.status = 'viewed'
