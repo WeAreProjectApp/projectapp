@@ -5,8 +5,9 @@ bank account of a contract and the prices. The tools listed at the end also edit
 harmless fields, so each call is compared with what is stored: it waits for a
 confirmation only when one of the four would really change.
 
-Every comparison validates with the serializer of the tool itself. A call that the
-tool would reject brings no changes here, and the tool answers its own error.
+Every comparison validates with the serializer of the tool itself. A call whose data
+is not valid brings no changes here, and the tool answers its own error. What only the
+write can refuse, like an email that another user has, is refused when it is confirmed.
 """
 from copy import copy, deepcopy
 from decimal import Decimal, InvalidOperation
@@ -37,7 +38,7 @@ from content.serializers.proposal import (
     ProposalSettingsUpdateSerializer,
 )
 from content.services import contract_variants
-from content.services.proposal_service import preserve_manual_hour_rate_keys
+from content.services.proposal_service import merge_value_added_legal_terms, preserve_manual_hour_rate_keys
 from content.services.proposal_totals_service import editable_payment_options
 from content.services.requirement_package_service import normalize_section, priced_package
 
@@ -82,13 +83,14 @@ SECTION_BLOCKS = {'hostingPlan': 'Plan de hosting', 'conditions': 'Módulos de v
 # A custom contract carries its account inside the text.
 ACCOUNT_WORD = re.compile(r'cuenta|banc|ahorros|corriente|nequi|daviplata|swift|iban', re.IGNORECASE)
 ACCOUNT_NUMBER = re.compile(r'\d(?:[ .-]?\d){5,}|\{bank_')
+AMOUNT = re.compile(r'\$\s?\d[\d.,]*')
 
 
 # ── Shared pieces ────────────────────────────────────────────────────────────
 
 def _shown(value):
     """Text for whoever reviews the change; an empty value says so."""
-    if value in (None, '', []):
+    if value in (None, '', [], {}):
         return 'Sin valor'
     if isinstance(value, Decimal):
         return format(value, 'f')
@@ -205,13 +207,26 @@ def copy_changes(tool, arguments):
 
 # ── Bank account of a contract ───────────────────────────────────────────────
 
+def _account_lines(text):
+    """The lines of a custom text that carry an account.
+
+    A list spreads the account over several lines, so a number counts when the words of
+    an account are in its line or in the 3 before or after it.
+    """
+    lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
+    kept = set()
+    for index, line in enumerate(lines):
+        if ACCOUNT_NUMBER.search(AMOUNT.sub('', line)):
+            around = range(max(index - 3, 0), min(index + 4, len(lines)))
+            words = [near for near in around if ACCOUNT_WORD.search(lines[near])]
+            kept.update([index, *words] if words else [])
+    return [lines[index] for index in sorted(kept)]
+
+
 def _bank_account(params, spec):
     """The account a contract prints: its own fields, or the lines of a custom text that carry it."""
     if params.get(spec.source_key) == 'custom':
-        lines = (params.get(spec.custom_key) or '').splitlines()
-        return ' / '.join(
-            line.strip() for line in lines if ACCOUNT_WORD.search(line) and ACCOUNT_NUMBER.search(line)
-        )
+        return ' / '.join(_account_lines(params.get(spec.custom_key)))
     bank, number = params.get('bank_name') or '', params.get('bank_account_number') or ''
     return f"{bank} · {params.get('bank_account_type') or 'Ahorros'} · {number}" if bank or number else ''
 
@@ -301,6 +316,9 @@ def proposal_json_changes(tool, arguments):
         if content is None:
             continue
         stored = section.content_json or {}
+        # What the import keeps from the stored section is not a change.
+        if section.section_type == ProposalSection.SectionType.VALUE_ADDED_MODULES:
+            content = merge_value_added_legal_terms(content, stored)
         if section.section_type == ProposalSection.SectionType.COMMERCIAL_CONDITIONS:
             content = normalize_section(preserve_manual_hour_rate_keys(content, stored), edited, stored)
         changes += _section_changes(stored, content, f'{section.title} · {label}')

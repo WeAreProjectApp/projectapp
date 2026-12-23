@@ -68,11 +68,15 @@ def data(db):
     diagnostic = diagnostic_service.create_diagnostic(client=client, title='Revisión')
     diagnostic.investment_amount = Decimal('500000')
     diagnostic.save(update_fields=['investment_amount'])
+    added = ProposalSection.objects.create(
+        proposal=proposal, section_type='value_added_modules', title='Valor agregado', order=1,
+        content_json={'intro': 'Hola', 'module_ids': ['chat'], 'conditions': {'chat': {'min_price_cop': 6000000}}},
+    )
     prices = HourPackageSettings.load()
     prices.xs_price_cop = Decimal('50000')
     prices.save(update_fields=['xs_price_cop'])
     return SimpleNamespace(
-        client=client, proposal=proposal, diagnostic=diagnostic, prices=prices,
+        client=client, proposal=proposal, diagnostic=diagnostic, prices=prices, added=added,
         section=ProposalSection.objects.create(
             proposal=proposal, section_type='investment', title='Inversión',
             content_json=_investment(modules=[*INVESTMENT['modules'], {'name': 'Blog', 'price': None}]),
@@ -208,6 +212,14 @@ HARMLESS = {
         'commercial', 'update_proposal', lambda d: _json(d, title='Otro'),
         lambda d: _fresh(d.proposal, 'title'), 'Otro',
     ),
+    'proposal-json-keeps-the-minimums-it-leaves-out': (
+        'commercial', 'update_proposal',
+        lambda d: _json(d, sections={
+            'general': {'clientName': 'Ana Ruiz'}, 'valueAddedModules': {'intro': 'Otra', 'module_ids': ['chat']},
+        }),
+        lambda d: _fresh(d.added, 'content_json'),
+        {'intro': 'Otra', 'module_ids': ['chat'], 'conditions': {'chat': {'min_price_cop': 6000000}}},
+    ),
     'section-text': (
         'commercial', 'update_proposal_section',
         lambda d: {'section_id': d.section.pk, 'content_json': _investment(introText='Otra', modules=[
@@ -290,9 +302,13 @@ def test_an_amount_that_is_not_a_number_answers_its_error_without_a_preview(call
     assert _total(data) == Decimal('1000000')
 
 
-def test_the_account_written_in_a_custom_contract_is_shown(call, data):
+@pytest.mark.parametrize('clause, shown', [
+    ('Los pagos van a la cuenta Bancolombia Ahorros No. {}.', 'Los pagos van a la cuenta Bancolombia Ahorros No. {}.'),
+    ('- Banco: Bancolombia\n- Tipo: Ahorros\n- Número: {}', '- Banco: Bancolombia / - Tipo: Ahorros / - Número: {}'),
+], ids=['sentence', 'list'])
+def test_the_account_written_in_a_custom_contract_is_shown(call, data, clause, shown):
     # Bug caught: a contract with its own text changes the account without touching the bank fields.
-    text = 'Los pagos van a la cuenta Bancolombia Ahorros No. {}.\n\nEl plazo es de {} meses.'
+    text = f'{clause}\n\nSe pagan $1.500.000 en {{}} meses.'
     data.proposal.contract_params = {
         **CONTRACT, 'contract_source': 'custom', 'custom_contract_markdown': text.format('123456789', 3),
     }
@@ -305,8 +321,7 @@ def test_the_account_written_in_a_custom_contract_is_shown(call, data):
 
     assert 'confirmation_required' not in edit('123456789', 6)
     change, = edit('987654321', 6)['impact']['changes']
-    assert change['before'] == 'Los pagos van a la cuenta Bancolombia Ahorros No. 123456789.'
-    assert change['after'] == 'Los pagos van a la cuenta Bancolombia Ahorros No. 987654321.'
+    assert (change['before'], change['after']) == (shown.format('123456789'), shown.format('987654321'))
 
 
 def test_the_confirmation_of_a_negotiation_shows_its_new_account(call, data):
