@@ -7,6 +7,8 @@ import { oneOf } from './propValidators'
  * Money input that live-formats es-CO thousands separators while typing
  * (1234567 -> "1.234.567") and emits the numeric value (null when empty).
  * With decimals > 0 a single comma is accepted as decimal separator.
+ * An amount pasted over the whole field keeps its cents, or drops them when
+ * the field has none, whatever marks it was copied with (see `readPasted`).
  * With `allowNegative` a leading minus survives sanitising, so refunds and
  * chargebacks keep their sign instead of being silently flipped positive.
  * With `suggestion` an empty field shows the amount as its placeholder and
@@ -30,13 +32,27 @@ const emit = defineEmits(['update:modelValue'])
 
 const display = ref('')
 
-function sanitize(raw) {
+/**
+ * Digits of a pasted amount, with a comma before its cents. Banks and
+ * spreadsheets write "1.250.000,00", "1,250,000.00" or "100.50": if the last
+ * mark is followed by one or two digits, those are the cents, and every other
+ * mark groups thousands. Typing cannot follow this rule, because deleting a
+ * digit from "1.250" leaves "1.25".
+ */
+function readPasted(text) {
+  const amount = text.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '')
+  const cents = amount.match(/[.,](\d{1,2})$/)?.[1] ?? ''
+  const units = amount.slice(0, amount.length - cents.length).replace(/[.,]/g, '')
+  return cents ? `${units},${cents}` : units
+}
+
+function sanitize(raw, { pasted = false } = {}) {
   const text = String(raw ?? '')
   // Only a minus in the first position counts — "1-2" is a typo, not a sign.
   const negative = props.allowNegative && text.trimStart().startsWith('-')
-  let clean = text.replace(/[^\d,]/g, '')
+  let clean = pasted ? readPasted(text) : text.replace(/[^\d,]/g, '')
   if (props.decimals === 0) {
-    clean = clean.replace(/,/g, '')
+    clean = pasted ? clean.split(',')[0] : clean.replace(/,/g, '')
   } else {
     const firstComma = clean.indexOf(',')
     if (firstComma !== -1) {
@@ -92,11 +108,19 @@ function restoreCaret(el, previousValue, previousCaret) {
   el.setSelectionRange(position, position)
 }
 
+// True from a paste that replaces the whole field until the input it causes.
+let replacedByPaste = false
+
+function onPaste({ target }) {
+  replacedByPaste = target.selectionStart === 0 && target.selectionEnd === target.value.length
+}
+
 function onInput(event) {
   const el = event.target
   const previousValue = el.value
   const previousCaret = el.selectionStart ?? previousValue.length
-  const clean = sanitize(previousValue)
+  const clean = sanitize(previousValue, { pasted: replacedByPaste })
+  replacedByPaste = false
   display.value = formatDisplay(clean)
   el.value = display.value
   restoreCaret(el, previousValue, previousCaret)
@@ -151,6 +175,7 @@ watch(
     :disabled="disabled"
     :title="disabled && disabledReason ? disabledReason : undefined"
     :class="[INPUT_FIELD_BASE, INPUT_FIELD_SIZE[size] || INPUT_FIELD_SIZE.md, error ? INPUT_FIELD_ERROR : '']"
+    @paste="onPaste"
     @input="onInput"
     @focus="onFocus"
     @mouseup="onMouseup"
