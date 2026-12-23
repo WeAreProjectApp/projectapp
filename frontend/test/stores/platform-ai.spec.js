@@ -27,6 +27,21 @@ describe('usePlatformAIStore', () => {
     expect(store.capabilities).toEqual({ voice_reporting: { available: false } })
   })
 
+  it('keeps the voice note usable through a dropped connection', async () => {
+    // Falla si un corte de red a mitad de un reporte dice que el dictado está deshabilitado.
+    api.get
+      .mockResolvedValueOnce({ data: { voice_reporting: { available: true } } })
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce({ response: { status: 403 } })
+
+    await store.refreshCapabilities()
+    await store.refreshCapabilities()
+    expect(store.voiceAvailable).toBe(true)
+
+    await store.refreshCapabilities()
+    expect(store.voiceAvailable).toBe(false)
+  })
+
   it('sends the voice note as a webm transcription request', async () => {
     // Falla si una nota pierde su proyecto, propósito o clave de idempotencia antes de llegar al servidor.
     const note = new Blob(['reported issue'], { type: 'audio/webm;codecs=opus' })
