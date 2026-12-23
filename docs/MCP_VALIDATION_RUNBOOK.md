@@ -3333,6 +3333,7 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo. Un correo de documentos o de oferta que falla queda en Emails como intento fallido.
 - Si el correo de una propuesta no sale, la propuesta igual queda enviada y la respuesta trae `email_delivery.ok: false` con el motivo, como en el panel: corregirlo y usar `resend_proposal`. En un reenvío masivo, `affected` cuenta sólo las que salieron y `not_sent` nombra las demás con su motivo. Cada reenvío queda en la actividad de la propuesta.
 - 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza. Si iba en un envío conjunto, se rechaza entero y dice cuál se acaba de enviar.
+- `send_initial` y `send_final` rechazan un diagnóstico incompleto en la vista previa, y otra vez al confirmar. Piden lo mismo que el panel: correo y nombre del cliente, inversión, 1 sección habilitada y, si su sección lo está, la radiografía. La respuesta dice qué falta: se completa con `update_diagnostic` o `update_diagnostic_section`.
 - Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
 
 ## Correos escritos desde el asistente, con archivos (2026-12-23)
