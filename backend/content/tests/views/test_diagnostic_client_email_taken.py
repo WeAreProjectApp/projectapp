@@ -4,6 +4,7 @@ import pytest
 from accounts.services import proposal_client_service
 from content.models import McpConnector
 from content.services import diagnostic_service
+from content.tests.mcp_confirmation_helpers import call_confirmed
 
 pytestmark = pytest.mark.django_db
 
@@ -47,15 +48,20 @@ def test_the_panel_keeps_the_taken_email_in_the_diagnostic_alone(admin_client, d
     assert diagnostic_to_edit.client.user.email == 'uno@cliente.com'
 
 
+def _rpc(method, params):
+    return {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}
+
+
 def test_the_assistant_names_the_taken_email_and_saves_nothing(api_client, diagnostic_to_edit):
     connector, _ = McpConnector.objects.get_or_create(slug='diagnostics', defaults={'name': 'Gestor de Diagnósticos'})
     connector.is_active = True
     connector.save(update_fields=['is_active'])
 
-    response = api_client.post(f'/api/mcp/diagnostics/{connector.generate_token()}/', {
-        'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-        'params': {'name': 'update_diagnostic', 'arguments': {'diagnostic_id': diagnostic_to_edit.id, **CHANGES}},
-    }, format='json')
+    # Refused at once, or after the confirmation if the tool asks for one.
+    response = call_confirmed(
+        api_client, f'/api/mcp/diagnostics/{connector.generate_token()}/', _rpc,
+        'update_diagnostic', {'diagnostic_id': diagnostic_to_edit.id, **CHANGES},
+    )
 
     error = response.data['result']['structuredContent']['error']
     assert error['code'] == 'VALIDATION_ERROR'
