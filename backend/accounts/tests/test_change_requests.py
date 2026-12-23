@@ -401,11 +401,9 @@ class TestChangeRequestCreate:
 
         assert resp.status_code == 201
         data = resp.json()
-        assert data['screenshot_url'] is not None
-        assert data['screenshot_url'].endswith('.jpg')
-
         cr = ChangeRequest.objects.get(id=data['id'])
-        assert cr.screenshot is not None
+        assert data['screenshot_url'] == f'/api/accounts/projects/{project.id}/issue-reports/change/{cr.pk}/screenshot/'
+        assert cr.screenshot.name.endswith('.jpg')
 
     def test_create_with_large_screenshot_resizes_below_max_dimension(
         self, api_client, client_headers, project, source_requirement,

@@ -781,6 +781,13 @@ class ChangeRequestCommentSerializer(IssueCommentReadFields, serializers.ModelSe
         return f'{u.first_name} {u.last_name}'.strip() or u.email
 
 
+def _screenshot_route(ticket, kind):
+    """Route that shows the screenshot to whoever can read the ticket."""
+    if not ticket.screenshot:
+        return None
+    return reverse('platform-issue-screenshot', args=[ticket.project_id, kind, ticket.pk])
+
+
 class ChangeRequestListSerializer(_SourceRequirementVisibilityMixin, IssueReadFields, serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     created_by_email = serializers.EmailField(source='created_by.email', read_only=True)
@@ -811,13 +818,7 @@ class ChangeRequestListSerializer(_SourceRequirementVisibilityMixin, IssueReadFi
         return obj.comments.count()
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'change')
 
 
 class ChangeRequestDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFields, serializers.ModelSerializer):
@@ -859,13 +860,7 @@ class ChangeRequestDetailSerializer(_SourceRequirementVisibilityMixin, IssueDeta
         return ChangeRequestCommentSerializer(qs, many=True).data
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'change')
 
 
 class CreateChangeRequestSerializer(IssueCreateFields):
@@ -963,13 +958,7 @@ class BugReportListSerializer(_SourceRequirementVisibilityMixin, IssueReadFields
         return obj.comments.count()
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'bug')
 
 
 class BugReportDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFields, serializers.ModelSerializer):
@@ -1012,13 +1001,7 @@ class BugReportDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFi
         return BugCommentSerializer(qs, many=True).data
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'bug')
 
 
 class CreateBugReportSerializer(IssueCreateFields):

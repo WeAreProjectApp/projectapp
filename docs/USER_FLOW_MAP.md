@@ -9673,7 +9673,9 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 
 El administrador puede evaluar, comentar y archivar. El cliente sólo opera sus
 proyectos y no recibe notas ni adjuntos internos. Un PDF se descarga mediante JWT
-y conserva los bytes adjuntos aunque el documento fuente cambie después.
+y conserva los bytes adjuntos aunque el documento fuente cambie después. El
+pantallazo también se pide con la sesión: lo ve quien puede leer el ticket, y si
+no carga, el detalle lo dice.
 
 La revisión contractual usa el motor de P3. Sin contrato o fuentes suficientes,
 el resultado sigue indeterminado; preparar no modifica estados. El cliente no
@@ -9709,6 +9711,9 @@ el alcance. La aprobación de una solicitud no constituye aceptación de una gu�
 la conversión no publica ni aprueba el nuevo requerimiento. El motor de P3 exige
 contrato, fuentes suficientes y revisión humana para concluir dentro/fuera del
 alcance; los demás casos permanecen indeterminados. `/platform/changes` redirige a proyectos.
+
+La captura se pide con la sesión: la ve quien puede leer la solicitud, y si no
+carga, el detalle lo dice.
 
 Código: `frontend/pages/platform/projects/[id]/changes.vue`, componentes
 `frontend/components/platform/issues/`, servicios `backend/accounts/services/issue_*.py`.

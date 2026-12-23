@@ -25,5 +25,8 @@ la conversión no publica ni aprueba el nuevo requerimiento. El motor de P3 exig
 contrato, fuentes suficientes y revisión humana para concluir dentro/fuera del
 alcance; los demás casos permanecen indeterminados. `/platform/changes` redirige a proyectos.
 
+La captura se pide con la sesión: la ve quien puede leer la solicitud, y si no
+carga, el detalle lo dice.
+
 Código: `frontend/pages/platform/projects/[id]/changes.vue`, componentes
 `frontend/components/platform/issues/`, servicios `backend/accounts/services/issue_*.py`.
