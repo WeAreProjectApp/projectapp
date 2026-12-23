@@ -123,7 +123,7 @@ describe('ProposalGeneralTab expiry', () => {
 describe('ProposalGeneralTab registered client details', () => {
   const stored = { id: 17, name: 'Cliente A', email: 'a@example.com', phone: '+573001234567', company: 'Empresa A' };
 
-  function mountClient(proposalOverrides = {}) {
+  function mountClient(proposalOverrides = {}, stubs = {}) {
     const form = createForm({ client_email: 'snapshot@example.com' });
     return mount(ProposalGeneralTab, {
       props: {
@@ -138,6 +138,7 @@ describe('ProposalGeneralTab registered client details', () => {
           TabSplitLayout: { template: '<div><slot name="main" /></div>' },
           BaseTooltip: true,
           ClientAutocomplete: true,
+          ...stubs,
         },
       },
     });
@@ -177,8 +178,13 @@ describe('ProposalGeneralTab registered client details', () => {
     ['a sent proposal moved back to draft', { status: 'draft', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
     ['a sent proposal that expired', { status: 'expired', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
   ])('offers the public link of %s', (_label, state, identifier) => {
+    // The links live in the side column, which the shared stub leaves out.
     const wrapper = mountClient({
       uuid: '4f1c2a9e-0000-4000-8000-000000000226', slug: 'cliente-a', ...state,
+    }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
     });
 
     const links = wrapper.findAll('a[href^="/proposal/"]').map((link) => link.attributes('href').split('?')[0]);
