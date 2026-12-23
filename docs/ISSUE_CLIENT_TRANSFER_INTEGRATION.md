@@ -68,7 +68,24 @@ compara al cliente en el momento de mostrar y de entregar:
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
 
 El equipo sigue viendo todo. Una propuesta sin cliente vinculado cuenta como del
-proyecto: crear un proyecto desde una propuesta no completa ese campo.
+proyecto: crear un proyecto desde una propuesta no completa ese campo. Crear un
+proyecto con la propuesta de otro cliente se rechaza
+(`proposal_of_another_client`), porque el suyo no podría verla.
+
+## La propuesta al cambiar de cliente (2026-12-23)
+
+La ventana pregunta por qué cambia de cliente, sin ninguna respuesta marcada de
+antes. La respuesta decide el modo:
+
+| Respuesta en la ventana | Modo | Qué pasa con la propuesta del cliente actual |
+| --- | --- | --- |
+| El cliente estaba mal puesto | `move` | Pasa al nuevo cliente con el proyecto. Se actualizan su nombre, su teléfono y su correo de contacto; si el nuevo cliente todavía no tiene correo, queda vacío. |
+| El proyecto pasa a otro cliente | `detach` | Se queda con el cliente actual, y el nuevo no la ve. Si no tenía cliente vinculado, se le escribe el actual. |
+
+Cuenta toda propuesta unida al proyecto por su entregable, por una fase o por un
+módulo de su detalle técnico. La de un tercero no se toca en ningún modo. Cada
+cambio queda en la historia de la propuesta. Una propuesta con archivos
+confirmados no llega hasta acá: frena el cambio.
 
 `content.services.project_service.change_client_preview` y la herramienta
 `preview_project_client_change` devuelven:
@@ -76,6 +93,7 @@ proyecto: crear un proyecto desde una propuesta no completa ese campo.
 | Campo | Significado |
 | --- | --- |
 | `can_apply`, `blockers`, `blocker_counts` | Permiso efectivo y motivos de los mismos guards que ejecuta el cambio. |
+| `proposals` | Las propuestas que el cambio mueve o deja con su cliente, según el modo. |
 | `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados o conservados. |
 | `financial_history` | Suscripciones con pagos y sus estados/vencimientos, hosting y cuentas con sus contextos. |
 | `impact_hash` | Huella del dueño actual, destino, conjuntos ligados completos, historia financiera, bloqueos y planes de ambos modos. No depende del modo elegido. |
@@ -100,9 +118,9 @@ El endpoint del Panel acepta el hash y lo recalcula bajo lock del proyecto;
 conserva la compatibilidad con las listas de IDs anteriores y responde 409
 `records_changed` si cambió el impacto. Proyecto terminal, mismo cliente y
 cliente inexistente siguen siendo errores 400. El modal muestra los motivos de
-un preview bloqueado, orienta a crear un proyecto nuevo, oculta Mover/Desvincular
-y deshabilita Confirmar sin enviar POST. El camino permitido exige elegir modo
-y envía `expected_impact_hash` junto con las listas anteriores.
+un preview bloqueado, orienta a crear un proyecto nuevo, oculta las 2 respuestas
+y deshabilita Confirmar sin enviar POST. El camino permitido exige elegir por qué
+cambia de cliente y envía `expected_impact_hash` junto con las listas anteriores.
 
 ## Integración y evidencia
 

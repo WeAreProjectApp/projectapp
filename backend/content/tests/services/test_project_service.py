@@ -9,11 +9,12 @@ folders, and liquid children through the established audited flow.
 from decimal import Decimal
 
 import pytest
-from accounts.models import Project
+from accounts.models import Deliverable, Project, ProjectPhase
 from rest_framework.exceptions import ValidationError
 
 from content.models import (
     AccountingChangeLog,
+    BusinessProposal,
     CommunicationThread,
     Document,
     DocumentCollectionAccount,
@@ -75,6 +76,24 @@ def make_cuenta(project, *, status, income=None, title='CC Vastago'):
         document=document, customer_name='Cliente Viejo',
     )
     return document
+
+
+def make_proposal(profile, project, actor, *, link='phase', title='Sitio web'):
+    """A proposal joined to the project by one of its three real links."""
+    proposal = BusinessProposal.objects.create(
+        title=title, client=profile, status='sent', client_name='Contacto anterior',
+        client_phone='111', client_email='anterior@example.com',
+    )
+    if link == 'phase':
+        ProjectPhase.objects.create(project=project, business_proposal=proposal, order=1)
+    elif link == 'deliverable':
+        proposal.deliverable = Deliverable.objects.create(project=project, title=title, uploaded_by=actor)
+        proposal.save(update_fields=['deliverable'])
+    else:
+        Deliverable.objects.create(
+            project=project, title='Módulo', uploaded_by=actor, source_proposal=proposal, source_epic_key='modulo',
+        )
+    return proposal
 
 
 def audit_rows(entity_type, object_id):
@@ -143,6 +162,38 @@ class TestPreview:
 
         assert [row['id'] for row in preview['incomes_move']] == [income.pk]
         assert preview['incomes_blocked'] == []
+
+    @pytest.mark.parametrize('link', ['phase', 'deliverable', 'module'])
+    def test_names_the_current_clients_proposals_and_their_fate(
+        self, superuser, make_client_profile, link,
+    ):
+        """Falla si la vista previa calla una propuesta del cliente actual, o promete mover la de un tercero."""
+        old = make_client_profile()
+        project = make_project(old)
+        own = make_proposal(old, project, superuser, link=link)
+        make_proposal(make_client_profile(), project, superuser, link=link, title='De un tercero')
+
+        preview = project_service.change_client_preview(project, make_client_profile())
+
+        assert preview['proposals'] == [{'id': own.pk, 'title': 'Sitio web'}]
+        assert preview['planned']['move']['records']['proposals_move'] == [own.pk]
+        assert preview['planned']['move']['records']['proposals_keep'] == []
+        assert preview['planned']['detach']['records']['proposals_move'] == []
+        assert preview['planned']['detach']['records']['proposals_keep'] == [own.pk]
+
+    def test_a_proposal_linked_after_the_preview_changes_the_hash(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si se puede confirmar un cambio sin haber visto una propuesta recién unida."""
+        old = make_client_profile()
+        new = make_client_profile()
+        project = make_project(old)
+        before = project_service.change_client_preview(project, new)
+        make_proposal(old, project, superuser)
+
+        after = project_service.change_client_preview(project, new)
+
+        assert after['impact_hash'] != before['impact_hash']
 
 
 class TestApplyMove:
@@ -336,6 +387,84 @@ class TestApplyDetach:
             .order_by('id')
             .values_list('project_id', 'client_user_id')
         ) == [(project.id, new.user_id)] * len(folder_ids)
+
+
+class TestApplyProposals:
+    def test_move_takes_the_proposal_and_its_contact_to_the_new_client(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si, al corregir el cliente, la propuesta o su contacto se quedan con el anterior."""
+        old = make_client_profile()
+        new = make_client_profile(
+            first_name='Juana', last_name='Pérez', email='juana@example.com', phone='3001234567',
+        )
+        project = make_project(old)
+        proposal = make_proposal(old, project, superuser)
+
+        result = project_service.change_client_apply(
+            project, new, project_service.MODE_MOVE, superuser,
+        )
+
+        proposal.refresh_from_db()
+        assert proposal.client_id == new.pk
+        assert (proposal.client_name, proposal.client_phone, proposal.client_email) == (
+            'Juana Pérez', '3001234567', 'juana@example.com',
+        )
+        assert (result['moved']['proposals'], result['skipped']['proposals']) == (1, 0)
+        [logged] = proposal.change_logs.all()
+        assert (logged.field_name, logged.old_value, logged.new_value) == (
+            'client', 'Contacto anterior', 'Juana Pérez',
+        )
+
+    def test_move_to_a_client_without_an_address_drops_the_old_one(
+        self, superuser, make_client_profile,
+    ):
+        """Falla si los avisos de la propuesta siguen saliendo al correo del cliente anterior."""
+        old = make_client_profile()
+        project = make_project(old)
+        proposal = make_proposal(old, project, superuser)
+
+        project_service.change_client_apply(
+            project, make_client_profile(email='pendiente@temp.example.com'),
+            project_service.MODE_MOVE, superuser,
+        )
+
+        proposal.refresh_from_db()
+        assert proposal.client_email == ''
+
+    @pytest.mark.parametrize('linked', [True, False])
+    def test_detach_leaves_the_proposal_with_the_previous_client(
+        self, superuser, make_client_profile, linked,
+    ):
+        """Falla si, al pasar el proyecto a otro, la propuesta deja de ser del anterior, tenga o no su ficha puesta."""
+        old = make_client_profile()
+        project = make_project(old)
+        proposal = make_proposal(old if linked else None, project, superuser)
+
+        result = project_service.change_client_apply(
+            project, make_client_profile(), project_service.MODE_DETACH, superuser,
+        )
+
+        proposal.refresh_from_db()
+        assert proposal.client_id == old.pk
+        assert (proposal.client_name, proposal.client_email) == ('Contacto anterior', 'anterior@example.com')
+        assert (result['moved']['proposals'], result['skipped']['proposals']) == (0, 1)
+
+    @pytest.mark.parametrize('mode', project_service.MODES)
+    def test_a_proposal_of_someone_else_is_left_alone(
+        self, superuser, make_client_profile, mode,
+    ):
+        """Falla si el cambio toca una propuesta que no es del cliente que se va."""
+        project = make_project(make_client_profile())
+        third = make_client_profile()
+        proposal = make_proposal(third, project, superuser)
+
+        result = project_service.change_client_apply(project, make_client_profile(), mode, superuser)
+
+        proposal.refresh_from_db()
+        assert proposal.client_id == third.pk
+        assert proposal.client_email == 'anterior@example.com'
+        assert (result['moved']['proposals'], result['skipped']['proposals']) == (0, 0)
 
 
 class TestDeletionBlockers:

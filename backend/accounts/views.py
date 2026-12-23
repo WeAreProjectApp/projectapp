@@ -944,6 +944,13 @@ def project_list_view(request):
     if proposal_id:
         from content.models import BusinessProposal
         proposal = BusinessProposal.objects.filter(id=proposal_id).first()
+        if proposal and proposal.client_id and proposal.client.user_id != data['client_id']:
+            # The proposal is only shown to its own client, so this one would never see it.
+            return Response(
+                {'detail': 'Esa propuesta es de otro cliente. Elige la suya, o cambia primero el cliente de la propuesta.',
+                 'code': 'proposal_of_another_client'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     # Extract proposal data before creating the project
     payment_milestones = []

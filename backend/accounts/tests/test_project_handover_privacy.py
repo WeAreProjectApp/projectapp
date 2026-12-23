@@ -308,3 +308,75 @@ def test_assistant_does_not_list_the_previous_clients_proposal(context, package)
     )
 
     assert result['candidates'] == []
+
+
+def send(user, url, data):
+    client = APIClient()
+    client.force_authenticate(user)
+    return client.post(url, data, format='json')
+
+
+@pytest.fixture
+def staff():
+    """A team member who works in the platform and in the panel."""
+    user = User.objects.create_user('panel-admin', 'panel@example.test', 'test-password', is_staff=True)
+    UserProfile.objects.create(user=user, role='admin', is_onboarded=True, email_verified=True)
+    return user
+
+
+@pytest.fixture
+def started(staff):
+    """A project the team started for its first client, from a proposal nobody approved yet."""
+    first = other_client('first-owner')
+    proposal = BusinessProposal.objects.create(
+        title='Sitio web', client=first.profile, client_name='Primer cliente', client_email=first.email, status='sent',
+    )
+    project_id = send(staff, '/api/accounts/projects/', {
+        'name': 'Sitio web', 'client_id': first.pk, 'proposal_id': proposal.pk,
+    }).json()['id']
+    proposal.refresh_from_db()
+    return SimpleNamespace(
+        first=first, proposal=proposal, change_url=f'/api/projects/{project_id}/change-client/',
+        pdf_url=f'/api/accounts/projects/{project_id}/deliverables/{proposal.deliverable_id}'
+                '/download/commercial-proposal-pdf/',
+    )
+
+
+def change_client(staff, started, new_client, mode):
+    """The two steps of the panel: read the impact, then confirm it."""
+    target = new_client.profile.pk
+    impact = read(staff, f'{started.change_url}preview/?client_profile_id={target}').json()
+    return send(staff, started.change_url, {
+        'client_profile_id': target, 'mode': mode, 'expected_impact_hash': impact['impact_hash'],
+    })
+
+
+def test_a_wrong_client_is_corrected_together_with_the_proposal(started, staff, pdf_engines):
+    """Falla si, al corregir un cliente mal puesto, el correcto no ve su propuesta o el anterior la conserva."""
+    right = other_client('right-owner')
+
+    changed = change_client(staff, started, right, 'move')
+
+    assert changed.status_code == 200
+    assert read(right, started.pdf_url).content == b'%PDF-commercial'
+    assert [row['id'] for row in read(right, '/api/accounts/deliverables/').json()] == [started.proposal.deliverable_id]
+    assert read(started.first, started.pdf_url).status_code == 403
+    assert read(started.first, '/api/accounts/deliverables/').json() == []
+    started.proposal.refresh_from_db()
+    assert started.proposal.client_id == right.profile.pk
+
+
+@pytest.mark.parametrize('linked', [True, False])
+def test_a_project_passed_to_someone_else_leaves_the_proposal_behind(started, staff, pdf_engines, linked):
+    """Falla si quien recibe el proyecto ve la propuesta del anterior, o si el anterior la pierde."""
+    BusinessProposal.objects.filter(pk=started.proposal.pk).update(client=started.first.profile if linked else None)
+    receiver = other_client('next-owner')
+
+    changed = change_client(staff, started, receiver, 'detach')
+
+    assert changed.status_code == 200
+    assert read(receiver, started.pdf_url).status_code == 404
+    assert read(receiver, '/api/accounts/deliverables/').json() == []
+    assert APIClient().get(f'/api/proposals/{started.proposal.uuid}/').json()['client_name'] == 'Primer cliente'
+    started.proposal.refresh_from_db()
+    assert started.proposal.client_id == started.first.profile.pk

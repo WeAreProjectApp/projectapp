@@ -601,6 +601,9 @@ despliegue ni asignación de una versión nueva.
    `preview_project_client_change` con `project_id` y `client_profile_id`
    devuelve `can_apply`, `blockers`, `blocker_counts`, `planned.move`,
    `planned.detach`, `financial_history` e `impact_hash` independiente del modo.
+   `proposals` nombra las propuestas del cliente actual: con `move` pasan al
+   nuevo (`records.proposals_move`) y con `detach` conservan su cliente
+   (`records.proposals_keep`).
    Comparar con el evaluador compartido y las tres guardas. Un proyecto con
    historia, incluida una suscripción cancelada, no crea un intent al llamar
    `change_project_client` con el hash vigente: devuelve
