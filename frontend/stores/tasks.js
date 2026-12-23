@@ -114,10 +114,10 @@ export const useTaskStore = defineStore('tasks', {
         const response = await patch_request(`tasks/${id}/update/`, patch);
         const updated = response.data;
         const board = updated.board_type || 'standard';
-        await this.refetchBoard(board);
-        // The board it left still shows the old copy. It goes second, so the
-        // task is never missing from both while its form is open.
-        if (previousBoard && previousBoard !== board) await this.refetchBoard(previousBoard);
+        const { success: moved } = await this.refetchBoard(board);
+        // The board it left still shows the old copy. It goes second, and only
+        // if the new one loaded, so the task is never missing from both.
+        if (moved && previousBoard && previousBoard !== board) await this.refetchBoard(previousBoard);
         return { success: true, data: updated };
       } catch (error) {
         this.error = 'update_failed';

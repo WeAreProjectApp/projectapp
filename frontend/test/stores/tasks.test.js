@@ -150,6 +150,19 @@ describe('useTaskStore', () => {
     expect(store.getTaskById(5)).toEqual(moved)
   })
 
+  // Falla si la tarea desaparece de los 2 tableros porque el nuevo no cargó.
+  it('updateTask leaves the old copy when the new board does not load', async () => {
+    const task = { id: 5, title: 'A', status: 'todo', board_type: 'standard' }
+    store.boardTasks.standard.todo = [task]
+    patch_request.mockResolvedValueOnce({ data: { ...task, board_type: 'weekly' } })
+    get_request.mockRejectedValueOnce(new Error('offline'))
+
+    await store.updateTask(5, { board_type: 'weekly' })
+
+    expect(get_request.mock.calls).toEqual([['tasks/?board=weekly']])
+    expect(store.getTaskById(5)).toEqual(task)
+  })
+
   it('deleteTask refetches the board after deletion', async () => {
     store.boardTasks.standard.todo = [{ id: 1, board_type: 'standard' }, { id: 2, board_type: 'standard' }]
     store.boardTasks.standard.done = [{ id: 3, board_type: 'standard' }]
