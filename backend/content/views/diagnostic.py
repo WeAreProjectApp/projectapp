@@ -1131,12 +1131,24 @@ def _resolve_diagnostic_doc_refs(diagnostic, doc_refs):
         source = ref.get('source')
 
         if source == 'nda_final':
-            pdf_bytes = generate_confidentiality_pdf(diagnostic)
-            if not pdf_bytes:
+            # The agreement the team reviewed and downloads, never a new rendering.
+            agreement = diagnostic.attachments.filter(
+                document_type=DiagnosticAttachment.DOC_TYPE_CONFIDENTIALITY,
+                is_generated=True,
+            ).first()
+            if agreement is None or not agreement.file:
                 raise DocRefError(
-                    'No se pudo generar el acuerdo de confidencialidad. '
+                    'El acuerdo de confidencialidad aún no ha sido generado. '
                     'Completa los parámetros en la pestaña Documentos.',
                 )
+            try:
+                with agreement.file.open('rb') as fh:
+                    pdf_bytes = fh.read()
+            except OSError as exc:
+                raise DocRefError(
+                    'No se puede leer el acuerdo de confidencialidad guardado. '
+                    'Vuelve a generarlo en la pestaña Documentos.',
+                ) from exc
             out.append((
                 _confidentiality_filename(diagnostic, 'Acuerdo_Confidencialidad'),
                 pdf_bytes,

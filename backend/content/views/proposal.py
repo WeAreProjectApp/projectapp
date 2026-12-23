@@ -3609,6 +3609,9 @@ def send_documents_to_client(request, proposal_id):
     client_title = proposal.client_name or proposal.title
 
     attachments = []
+    # All of the chosen documents or no email: leaving one out would report as
+    # delivered a document the client never received.
+    missing = []
 
     if 'draft_contract' in doc_keys:
         from content.services.contract_pdf_service import generate_contract_pdf
@@ -3622,6 +3625,8 @@ def send_documents_to_client(request, proposal_id):
                     draft_bytes,
                     'application/pdf',
                 ))
+            else:
+                missing.append(f'el borrador de «{contract_variants.VARIANTS[variant].label}»')
 
     if 'commercial' in doc_keys:
         from content.services.proposal_pdf_service import ProposalPdfService
@@ -3632,6 +3637,8 @@ def send_documents_to_client(request, proposal_id):
                 pdf_bytes,
                 'application/pdf',
             ))
+        else:
+            missing.append('la propuesta comercial')
 
     if 'technical' in doc_keys:
         from content.services.technical_document_pdf import (
@@ -3644,13 +3651,19 @@ def send_documents_to_client(request, proposal_id):
                 tech_bytes,
                 'application/pdf',
             ))
+        else:
+            missing.append('el detalle técnico')
 
     if additional_ids:
         import mimetypes
+
+        from content.services.proposal_shared_documents import resolved_source_document
         extra_docs = ProposalDocument.objects.filter(
             proposal=proposal, pk__in=additional_ids,
         )
-        for doc in extra_docs:
+        if len(extra_docs) != len(set(additional_ids)):
+            missing.append('un documento que ya no existe')
+        for doc in map(resolved_source_document, extra_docs):
             if doc.file:
                 ext = doc.file.name.rsplit('.', 1)[-1] if '.' in doc.file.name else 'pdf'
                 mime = mimetypes.guess_type(doc.file.name)[0] or 'application/octet-stream'
@@ -3664,10 +3677,12 @@ def send_documents_to_client(request, proposal_id):
                     file_data,
                     mime,
                 ))
+            else:
+                missing.append(f'«{doc.title}»')
 
-    if not attachments:
+    if missing:
         return Response(
-            {'error': 'No se pudieron generar los documentos seleccionados.'},
+            {'error': f'No se pudo adjuntar {", ".join(missing)}. El correo no se envió.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -3761,19 +3776,26 @@ def _resolve_proposal_doc_refs(proposal, doc_refs):
     Resolve a list of doc_refs into email attachment tuples.
 
     Each ref is ``{'source': str, 'id'?: int, 'variant'?: str}``. Supported sources:
-      - ``contract_pdf``    → generated contract (final PDF); ``variant``
-        names the product or service document of a split closing
+      - ``contract_pdf``    → stored contract (final PDF), the one the panel
+        downloads; ``variant`` names the product or service document of a split closing
       - ``contract_draft``  → freshly generated draft with watermark (same ``variant``)
       - ``commercial_pdf``  → commercial proposal PDF (ProposalPdfService)
       - ``technical_pdf``   → technical document PDF
-      - ``proposal_document`` (with ``id``) → uploaded ProposalDocument file
+      - ``proposal_document`` (with ``id``) → uploaded ProposalDocument file, or
+        the one that replaced it
     """
     import mimetypes
 
     from content.models import ProposalDocument
     from content.services.contract_pdf_service import generate_contract_pdf
+    from content.services.formalization_content import FormalizationError
     from content.services.pdf_utils import add_watermark_to_pdf, safe_pdf_filename
+    from content.services.proposal_formalization_service import (
+        contract_attachments,
+        read_document,
+    )
     from content.services.proposal_pdf_service import ProposalPdfService
+    from content.services.proposal_shared_documents import resolved_source_document
     from content.services.technical_document_pdf import generate_technical_document_pdf
     from content.views._doc_refs import DocRefError
 
@@ -3793,24 +3815,30 @@ def _resolve_proposal_doc_refs(proposal, doc_refs):
             raise DocRefError('Cada doc_ref debe ser un objeto.')
         source = ref.get('source')
 
-        if source in ('contract_pdf', 'contract_draft'):
+        if source == 'contract_pdf':
+            # The contract the team reviewed, never a new rendering of it: the
+            # same document, under the same conditions, as the formal closing.
             variant = _doc_ref_variant(proposal, ref)
-            draft = source == 'contract_draft'
-            pdf_bytes = generate_contract_pdf(proposal, draft=draft, variant=variant)
-            if not pdf_bytes:
-                raise DocRefError(
-                    'No se pudo generar el borrador del contrato.' if draft
-                    else 'El contrato aún no ha sido generado.'
-                )
-            if draft:
-                name, pdf_bytes = _draft_prefix(variant), add_watermark_to_pdf(pdf_bytes)
-            else:
-                name = 'Contrato' if variant == contract_variants.COMBINED else (
-                    contract_variants.VARIANTS[variant].file_prefix
-                )
+            spec = contract_variants.VARIANTS[variant]
+            try:
+                _key, contract = contract_attachments(proposal, [spec.doc_type])[0]
+                pdf_bytes = read_document(contract)
+            except FormalizationError as exc:
+                raise DocRefError(str(exc)) from exc
+            name = 'Contrato' if variant == contract_variants.COMBINED else spec.file_prefix
             out.append((
                 safe_pdf_filename(name, client_title, date_str),
                 pdf_bytes,
+                'application/pdf',
+            ))
+        elif source == 'contract_draft':
+            variant = _doc_ref_variant(proposal, ref)
+            pdf_bytes = generate_contract_pdf(proposal, draft=True, variant=variant)
+            if not pdf_bytes:
+                raise DocRefError('No se pudo generar el borrador del contrato.')
+            out.append((
+                safe_pdf_filename(_draft_prefix(variant), client_title, date_str),
+                add_watermark_to_pdf(pdf_bytes),
                 'application/pdf',
             ))
         elif source == 'commercial_pdf':
@@ -3836,6 +3864,7 @@ def _resolve_proposal_doc_refs(proposal, doc_refs):
             doc = docs_by_id.get(doc_id)
             if doc is None:
                 raise DocRefError(f'Documento {doc_id} no existe.')
+            doc = resolved_source_document(doc)
             if not doc.file:
                 raise DocRefError(f'Documento "{doc.title}" no tiene archivo.')
             with doc.file.open('rb') as fh:
