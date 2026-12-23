@@ -228,8 +228,8 @@ function onPreviewSub(payload) {
 const form = reactive(buildFormFromJson(resolveEditorialContent(props.section.content_json, props.section.text_formats, '/content_json'), props.section.section_type));
 
 watch([() => props.section, () => props.draftRefreshCount], ([s, refreshCount], [, previousRefreshCount]) => {
-  // Saving one section can refresh derived data for another. Only a proposal
-  // fetch, including a confirmed discard, resets an open section's draft.
+  // Saving one section, or uploading a document in another tab, can refresh
+  // derived data here. Only a confirmed discard resets an open section's draft.
   if (refreshCount !== null && refreshCount === previousRefreshCount && isDirty.value) return;
 
   sectionTitle.value = s.title;
