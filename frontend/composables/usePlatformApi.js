@@ -202,6 +202,7 @@ function getPlatformApiInstance() {
           }
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
+          dropErrorPage(refreshError)
           clearPlatformSession()
           redirectToPlatformLogin()
           throw refreshError

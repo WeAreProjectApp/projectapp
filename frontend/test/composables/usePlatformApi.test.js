@@ -625,7 +625,9 @@ describe('usePlatformApi interceptors', () => {
         __esModule: true,
         default: {
           create: jest.fn(() => inst),
-          post: jest.fn().mockRejectedValue(new Error('refresh failed')),
+          post: jest.fn().mockRejectedValue(Object.assign(new Error('refresh failed'), {
+            response: { status: 502, data: '<html><title>502 Bad Gateway</title></html>' },
+          })),
         },
       }))
 
@@ -637,7 +639,10 @@ describe('usePlatformApi interceptors', () => {
         response: { status: 401 },
       }
 
-      await expect(responseErrorInterceptor(error3)).rejects.toThrow('refresh failed')
+      await expect(responseErrorInterceptor(error3)).rejects.toMatchObject({
+        message: 'refresh failed',
+        response: { status: 502, data: null },
+      })
 
       expect(localStorage.getItem('platform_access_token')).toBeNull()
       expect(localStorage.getItem('platform_refresh_token')).toBeNull()
