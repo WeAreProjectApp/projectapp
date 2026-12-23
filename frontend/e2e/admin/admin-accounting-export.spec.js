@@ -131,4 +131,29 @@ test.describe('Admin Accounting Export', () => {
     expect(exportCalls[0].params.file_format).toBe('csv');
     expect(exportCalls[0].params.kind).toBe('liquid');
   });
+
+  // Fails if a file exported with a project filter carries the rows of every project.
+  test('exports the incomes CSV with the project filter as a param', {
+    tag: [...ADMIN_ACCOUNTING_EXPORT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const exportCalls = [];
+    await mockApi(page, buildHandler({ exportCalls }));
+    // The "Sin proyecto" tab is the project filter with its `none` value.
+    await page.goto(
+      '/panel/accounting/incomes?accounting_incomeTab=no-project',
+      { waitUntil: 'domcontentloaded' },
+    );
+    await expect(
+      page.getByRole('heading', { name: 'Ingresos', exact: true }),
+    ).toBeVisible({ timeout: 25_000 });
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByTestId('accounting-export-button').click();
+    await page.getByRole('menuitem', { name: 'CSV' }).click();
+    await downloadPromise;
+
+    expect(exportCalls).toHaveLength(1);
+    expect(exportCalls[0].params.section).toBe('income');
+    expect(exportCalls[0].params.project).toBe('none');
+  });
 });
