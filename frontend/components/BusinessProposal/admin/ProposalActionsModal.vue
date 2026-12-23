@@ -87,6 +87,8 @@ const emit = defineEmits([
   'discount-offer', 'change-status', 'close',
 ]);
 
+const CLOSED_STATUSES = ['accepted', 'rejected', 'finished'];
+
 const suggestedKey = computed(() => getProposalNextAction(props.proposal)?.key || null);
 
 const actions = computed(() => {
@@ -94,6 +96,8 @@ const actions = computed(() => {
   const status = p.status;
   const transitions = p.available_transitions || [];
   const hasEmail = Boolean(p.client_email);
+  // The server sends a closed proposal nothing that treats it as still open.
+  const isOpen = !CLOSED_STATUSES.includes(status);
   const list = [];
 
   if (status === 'draft' && hasEmail) {
@@ -114,7 +118,7 @@ const actions = computed(() => {
       dotClass: 'bg-info-strong',
     });
   }
-  if (hasEmail) {
+  if (hasEmail && isOpen) {
     list.push({
       key: 'send-multi',
       action: 'send',
@@ -150,7 +154,7 @@ const actions = computed(() => {
       dotClass: 'bg-primary',
     });
   }
-  if (Number(p.discount_percent) > 0 && hasEmail) {
+  if (Number(p.discount_percent) > 0 && hasEmail && isOpen) {
     list.push({
       key: 'discount-offer',
       action: 'discount-offer',
