@@ -156,6 +156,33 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByText('Me pasa en Chrome', { exact: true })).toBeVisible();
     expect(sentVersions).toEqual([1, 2]);
   });
+
+  test('a document marked in one ticket is not marked in the next one', {
+    // Bug this catches: a document marked for an answer that was never sent
+    // leaving with the answer to another ticket.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath }) => {
+        if (apiPath === 'accounts/projects/1/issue-reports/context-options/') {
+          return { status: 200, data: { requirements: [], contracts: [], documents: [{ id: 31, title: 'Acta de entrega' }] } };
+        }
+        const ticket = mockBugReports.find(({ id }) => apiPath === `accounts/projects/1/bug-reports/${id}/`);
+        return ticket ? { status: 200, data: { ...ticket, comments: [] } } : null;
+      },
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const evidence = page.getByRole('checkbox', { name: 'Acta de entrega' });
+    await page.getByRole('button', { name: 'Botón no responde en móvil' }).click();
+    await evidence.check();
+    await page.getByRole('button', { name: 'Cerrar detalle' }).click();
+
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Error 500 al buscar' })).toBeVisible();
+    await expect(evidence).not.toBeChecked();
+  });
 });
 
 test.describe('Platform Bug Reports — Admin', () => {

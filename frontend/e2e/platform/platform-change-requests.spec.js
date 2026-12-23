@@ -184,6 +184,33 @@ test.describe('Platform Change Requests — Client', () => {
     await expect(page.getByText('Sólo el catálogo', { exact: true })).toBeVisible();
     expect(sentVersions).toEqual([1, 2]);
   });
+
+  test('a document marked in one request is not marked in the next one', {
+    // Bug this catches: a document marked for an answer that was never sent
+    // leaving with the answer to another request.
+    tag: [...PLATFORM_CHANGE_REQUESTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath }) => {
+        if (apiPath === 'accounts/projects/1/issue-reports/context-options/') {
+          return { status: 200, data: { requirements: [], contracts: [], documents: [{ id: 31, title: 'Acta de entrega' }] } };
+        }
+        const ticket = mockChangeRequests.find(({ id }) => apiPath === `accounts/projects/1/change-requests/${id}/`);
+        return ticket ? { status: 200, data: { ...ticket, comments: [] } } : null;
+      },
+    });
+    await page.goto('/platform/projects/1/changes', { waitUntil: 'domcontentloaded' });
+    const evidence = page.getByRole('checkbox', { name: 'Acta de entrega' });
+    await page.getByRole('button', { name: 'Agregar filtro de precio' }).click();
+    await evidence.check();
+    await page.getByRole('button', { name: 'Cerrar detalle' }).click();
+
+    await page.getByRole('button', { name: 'Cambiar color del botón' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Cambiar color del botón' })).toBeVisible();
+    await expect(evidence).not.toBeChecked();
+  });
 });
 
 test.describe('Platform Change Requests — Admin', () => {

@@ -785,6 +785,7 @@ async function openDetailModal(cr) {
   detailCR.value = cr
   newComment.value = ''
   commentInternal.value = false
+  commentEvidence.value = { document_ids: [] }
   showEvaluateForm.value = false
   const result = await crStore.fetchChangeRequest(projectId.value, cr.id)
   if (result.success) detailCR.value = result.data

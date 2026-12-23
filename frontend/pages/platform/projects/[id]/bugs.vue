@@ -774,6 +774,7 @@ async function handleCreate() {
 
 async function openDetailModal(bug) {
   detailBug.value = bug; newComment.value = ''; commentInternal.value = false; showEvaluateForm.value = false
+  commentEvidence.value = { document_ids: [] }
   const result = await bugStore.fetchBugReport(projectId.value, bug.id)
   if (result.success) detailBug.value = result.data
 }
