@@ -677,6 +677,8 @@ async function submitInlineAction() {
   const completedKind = actionState.kind;
   // Nothing is left to save of a draft that was being edited and is now deleted.
   if (completedKind === 'delete' && editingMessageId.value === actionState.message.id) resetMessageForm();
+  // The server takes no reply to a voided message: what was written stays, without the link.
+  if (completedKind === 'void' && messageForm.reply_to === actionState.message.id) messageForm.reply_to = null;
   cancelAction();
   emit('changed');
   notify.success({
