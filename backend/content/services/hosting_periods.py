@@ -178,7 +178,7 @@ class HostingPeriods:
         document_income_ids = set(Document.objects.filter(
             billing_context__hosting=self.hosting, income_record_id__isnull=False,
         ).values_list('income_record_id', flat=True))
-        sole_service = self.record and not self.hosting.accounting_sources.exclude(hosting_record=self.record).exists()
+        self.sole_service = self.record and not self.hosting.accounting_sources.exclude(hosting_record=self.record).exists()
         # The settlement writer reduces the original income when it creates a
         # follow-up. Its committed distribution preserves the original contract value.
         followups = IncomeRecord.objects.filter(project_id=self.hosting.project_id, origin='hosting', kind='expected',
@@ -203,7 +203,7 @@ class HostingPeriods:
                     self.unassigned_cash = True
                 continue
             key = income.period_start, income.period_end
-            if not link and income.pk not in document_income_ids and not (sole_service and key in self.windows):
+            if not link and income.pk not in document_income_ids and not (self.sole_service and key in self.windows):
                 self.unlinked_incomes.append(income)
                 continue
             window = self._window(*key)
@@ -361,6 +361,23 @@ class HostingPeriods:
         if not window or window.conflict:
             raise PeriodConflict(window.conflict if window else EMPTY_PERIOD)
         return window
+
+    def was_written_off(self, start, end):
+        """Whether the team gave up on a period that already began, in a service without a subscription.
+
+        A subscription keeps its own calendar of payments, and a charge lost before its
+        period begins leaves those dates free for another one.
+        """
+        if self.hosting.subscription_id or start > today_bogota():
+            return False
+        lost = IncomeRecord.objects.filter(
+            project_id=self.hosting.project_id, client_id=self.client_id, origin='hosting', ledger='company',
+            kind=IncomeRecord.Kind.LOST, period_start=start, period_end=end,
+        )
+        if not self.sole_service:
+            # With several services only an explicit link says whose period was lost.
+            lost = lost.filter(hosting_period__hosting=self.hosting)
+        return lost.exists()
 
 
 def claim_window(hosting_id, income, start, end):
