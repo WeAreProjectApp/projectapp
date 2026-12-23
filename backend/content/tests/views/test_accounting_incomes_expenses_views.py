@@ -928,10 +928,15 @@ class TestExpenseDeductionSurface:
     """The Gastos list can isolate and totalize deductions by type."""
 
     def _seed(self, make_income, make_expense):
+        from content.utils import today_bogota
+
+        # The list totals the current year, so the rows have to belong to it.
+        today = today_bogota()
         income = make_income(concept='Hosting Jimmy Junio')
-        make_expense(concept='Hosting mensual')
+        make_expense(concept='Hosting mensual', period_date=today)
         make_expense(
             concept='Comisión — Hosting Jimmy Junio',
+            period_date=today,
             deduction_type='gateway_fee',
             source_income=income,
             total_amount=Decimal('4854.00'),
@@ -940,6 +945,7 @@ class TestExpenseDeductionSurface:
         )
         make_expense(
             concept='Retención — Kore',
+            period_date=today,
             deduction_type='withholding',
             total_amount=Decimal('70000.00'),
             gustavo_amount=Decimal('35000.00'),
