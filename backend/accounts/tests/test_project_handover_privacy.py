@@ -380,3 +380,20 @@ def test_a_project_passed_to_someone_else_leaves_the_proposal_behind(started, st
     assert APIClient().get(f'/api/proposals/{started.proposal.uuid}/').json()['client_name'] == 'Primer cliente'
     started.proposal.refresh_from_db()
     assert started.proposal.client_id == started.first.profile.pk
+
+
+@pytest.mark.parametrize('mode', ['move', 'detach'])
+def test_an_approved_proposal_holds_the_project_with_its_client(started, staff, mode):
+    """Falla si un proyecto con propuesta aprobada cambia de cliente, o si el suyo deja de bajar lo aprobado."""
+    project = Project.objects.get(client=started.first)
+    approved = confirmed_file(SimpleNamespace(admin=staff, client=started.first, project=project))
+    file_url = f'/api/accounts/projects/{project.pk}/approval-files/{approved.pk}/'
+    other = other_client('other-owner')
+
+    changed = change_client(staff, started, other, mode)
+
+    assert changed.status_code == 400
+    assert 'fusiónalas' in changed.json()['detail']
+    assert 'vuelve a aprobar la propuesta' in changed.json()['detail']
+    assert read(started.first, file_url).status_code == 200
+    assert read(other, file_url).status_code == 403

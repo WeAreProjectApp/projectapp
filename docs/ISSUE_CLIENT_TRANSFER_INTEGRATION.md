@@ -84,8 +84,13 @@ antes. La respuesta decide el modo:
 
 Cuenta toda propuesta unida al proyecto por su entregable, por una fase o por un
 módulo de su detalle técnico. La de un tercero no se toca en ningún modo. Cada
-cambio queda en la historia de la propuesta. Una propuesta con archivos
-confirmados no llega hasta acá: frena el cambio.
+cambio queda en la historia de la propuesta. Una propuesta aprobada, con sus archivos
+confirmados, no llega hasta acá: frena los 2 modos, su cliente conserva el proyecto y el
+motivo dice las 2 salidas. Son fusionar las fichas, si es la misma persona, o crear un
+proyecto nuevo y volver a aprobar, si son 2.
+
+El asistente recibe la misma pregunta en la vista previa (`mode_question`), que tiene
+que leer porque el cambio exige su huella. Sin `mode` no se prepara nada.
 
 `content.services.project_service.change_client_preview` y la herramienta
 `preview_project_client_change` devuelven:

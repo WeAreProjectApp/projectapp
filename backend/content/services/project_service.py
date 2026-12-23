@@ -49,6 +49,18 @@ Action = AccountingChangeLog.Action
 MODE_MOVE = 'move'
 MODE_DETACH = 'detach'
 MODES = (MODE_MOVE, MODE_DETACH)
+# The question of the panel's dialog, word for word. It travels in the preview
+# because the assistant has to read that one: the change needs its hash.
+MODE_QUESTION = {
+    'question': '¿Por qué cambia de cliente?',
+    'note': 'Responde quien pide el cambio. Ninguna respuesta viene por defecto.',
+    'answers': [
+        {'mode': MODE_MOVE, 'reason': 'El cliente estaba mal puesto',
+         'effect': 'Los registros y la propuesta se van con el proyecto al nuevo cliente.'},
+        {'mode': MODE_DETACH, 'reason': 'El proyecto pasa a otro cliente',
+         'effect': 'Los registros y la propuesta se quedan con el cliente actual. El nuevo no ve la propuesta.'},
+    ],
+}
 
 
 def _profile_payload(profile):
@@ -314,6 +326,7 @@ def change_client_preview(project, new_profile, *, lock=False):
         'project': {'id': project.pk, 'name': project.name},
         'current_client': _profile_payload(current_profile),
         'new_client': _profile_payload(new_profile),
+        'mode_question': MODE_QUESTION,
         'proposals': [{'id': row.pk, 'title': row.title} for row in sets['proposals']],
         'hostings_move': hostings_move,
         'incomes_move': incomes_move,

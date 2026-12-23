@@ -322,7 +322,7 @@ test.describe('Admin Projects — guided change-client cascade', () => {
 
     const blockers = page.getByTestId('project-change-client-blockers');
     await expect(blockers.getByRole('listitem'))
-      .toHaveText(BLOCKED_PREVIEW.blockers.map((blocker) => blocker.message));
+      .toHaveText([BLOCKED_PREVIEW.blockers[0].message, BLOCKED_PREVIEW.blockers[2].message]);
     await expect(page.getByTestId('project-change-client-resolution')).toBeVisible();
     await expect(page.getByTestId('project-change-client-resolution'))
       .toHaveText('La historia financiera o de entregas queda con el cliente actual. Crea un proyecto nuevo para el cliente destino.');

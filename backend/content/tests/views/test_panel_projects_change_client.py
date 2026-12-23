@@ -173,6 +173,21 @@ class TestApplyEndpoint:
         assert response.status_code == 400
         assert response.data['code'] == 'invalid_mode'
 
+    def test_a_change_without_the_answer_writes_nothing(
+        self, admin_client, make_client_profile,
+    ):
+        """Falla si un proyecto cambia de cliente sin que nadie haya dicho por qué."""
+        owner = make_client_profile()
+        project = make_project(owner)
+
+        response = admin_client.post(apply_url(project.pk), {
+            'client_profile_id': make_client_profile().pk,
+        }, format='json')
+
+        assert response.status_code == 400
+        assert response.data['mode'][0].code == 'required'
+        assert Project.objects.get(pk=project.pk).client_id == owner.user_id
+
     def test_a_vanished_plan_row_answers_409_and_writes_nothing(
         self, admin_client, make_client_profile,
     ):

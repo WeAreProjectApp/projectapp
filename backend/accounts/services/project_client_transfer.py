@@ -37,6 +37,11 @@ SHOWN_MESSAGE = (
     'El cliente actual ya ve un contrato o un documento de este proyecto. '
     'Deja de mostrárselo antes de cambiar de cliente.'
 )
+APPROVED_MESSAGE = (
+    'El proyecto tiene una propuesta aprobada, con su contrato y sus archivos. '
+    'Si es la misma persona con 2 fichas, fusiónalas. '
+    'Si son 2 personas, crea un proyecto nuevo y vuelve a aprobar la propuesta.'
+)
 APPROVAL_FILE = 'proposal_approval_file'
 SHOWN_CONTRACT = 'shown_contract'
 SHOWN_DOCUMENT = 'shown_document'
@@ -63,7 +68,7 @@ def transfer_history_querysets(project, *, lock=False):
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'project_contract', ProjectContract.objects.filter(project=project, document__signed_at__isnull=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'contract_amendment', ContractAmendment.objects.filter(contract__project=project, document__signed_at__isnull=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'delivery_message', DeliveryMessage.objects.filter(project=project, is_internal=False)),
-        (DELIVERY_CODE, DELIVERY_MESSAGE, APPROVAL_FILE, ProposalApprovalFile.objects.filter(project=project)),
+        (DELIVERY_CODE, APPROVED_MESSAGE, APPROVAL_FILE, ProposalApprovalFile.objects.filter(project=project)),
         (DELIVERY_CODE, SHOWN_MESSAGE, SHOWN_CONTRACT, ProjectContract.objects.filter(
             project=project, client_visible=True,
         ).exclude(document__signed_at__isnull=False)),

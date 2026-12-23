@@ -132,8 +132,14 @@ SHOWN_MESSAGE = (
     'El cliente actual ya ve un contrato o un documento de este proyecto. '
     'Deja de mostrárselo antes de cambiar de cliente.'
 )
+APPROVED_MESSAGE = (
+    'El proyecto tiene una propuesta aprobada, con su contrato y sus archivos. '
+    'Si es la misma persona con 2 fichas, fusiónalas. '
+    'Si son 2 personas, crea un proyecto nuevo y vuelve a aprobar la propuesta.'
+)
 BILLING_CASE = (validate_project_billing_reassignment, ValidationError, 400, 'client_change_financial_history', BILLING_MESSAGE, None)
 DELIVERY_CASE = (assert_delivery_client_transfer_safe, ValidationError, 400, 'delivery_client_history_frozen', DELIVERY_MESSAGE, 'delivery_client_history_frozen')
+APPROVED_CASE = (assert_delivery_client_transfer_safe, ValidationError, 400, 'delivery_client_history_frozen', APPROVED_MESSAGE, 'delivery_client_history_frozen')
 ISSUE_CASE = (assert_issue_client_transfer_safe, DeliveryConflict, 409, 'issue_client_transfer_history', ISSUE_MESSAGE, 'issue_client_transfer_history')
 
 
@@ -154,7 +160,7 @@ def resource_identity(resource):
     (signed_contract, 'project_contract', DELIVERY_CASE),
     (signed_amendment, 'contract_amendment', DELIVERY_CASE),
     (create_message, 'delivery_message', DELIVERY_CASE),
-    (confirmed_file, 'proposal_approval_file', DELIVERY_CASE),
+    (confirmed_file, 'proposal_approval_file', APPROVED_CASE),
     (bug_report, 'bug_report', ISSUE_CASE),
     (change_request, 'change_request', ISSUE_CASE),
 ], ids=lambda value: value if isinstance(value, str) else None)

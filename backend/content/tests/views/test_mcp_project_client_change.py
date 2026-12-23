@@ -11,11 +11,13 @@ from accounts.models import (
     Payment,
     Project,
     ProjectHosting,
+    ProjectPhase,
 )
 
 from content.mcp.principal import service_actor_for_connector
 from content.mcp.protocol import ToolError
 from content.models import (
+    BusinessProposal,
     CommunicationThread,
     Document,
     DocumentFolder,
@@ -201,6 +203,46 @@ def test_confirmed_transfer_matches_the_selected_plan(transfer_case, mode):
     intent = McpActionIntent.objects.get()
     assert intent.status == McpActionIntent.STATUS_EXECUTED
     assert intent.resource_etags == {'project_client_change': preview['impact_hash']}
+
+
+def test_preview_asks_the_same_question_as_the_panel(transfer_case):
+    """Falla si el asistente puede cambiar un cliente sin leer la pregunta y sus 2 respuestas."""
+    asked = call(transfer_case, 'preview_project_client_change', preview_args(transfer_case))['mode_question']
+
+    assert asked['question'] == '¿Por qué cambia de cliente?'
+    assert [(answer['mode'], answer['reason']) for answer in asked['answers']] == [
+        ('move', 'El cliente estaba mal puesto'), ('detach', 'El proyecto pasa a otro cliente'),
+    ]
+    assert asked['answers'][1]['effect'].endswith('El nuevo no ve la propuesta.')
+
+
+def test_a_change_without_the_answer_is_never_prepared(transfer_case):
+    """Falla si el asistente prepara el cambio sin haber dicho cuál de los 2 casos es."""
+    case = transfer_case
+    preview = call(case, 'preview_project_client_change', preview_args(case))
+
+    with pytest.raises(ToolError) as caught:
+        assert_no_writes(call, case, 'change_project_client', {
+            **preview_args(case), 'expected_impact_hash': preview['impact_hash'],
+        })
+
+    assert [(row['field'], row['code']) for row in caught.value.details['errors']] == [('mode', 'required')]
+    assert not McpActionIntent.objects.exists()
+
+
+@pytest.mark.parametrize(('mode', 'keeper'), [('move', 'target'), ('detach', 'owner')])
+def test_the_confirmed_answer_decides_whose_proposal_it_is(transfer_case, mode, keeper):
+    """Falla si, por el asistente, la propuesta no sigue la respuesta que se confirmó."""
+    case = transfer_case
+    proposal = BusinessProposal.objects.create(title='Sitio web', client=case.owner, client_name='Contacto', status='sent')
+    ProjectPhase.objects.create(project=case.project, business_proposal=proposal, order=1)
+    preview = call(case, 'preview_project_client_change', preview_args(case))
+
+    transfer(case, preview_args(case), preview, mode)
+
+    proposal.refresh_from_db()
+    assert preview['proposals'] == [{'id': proposal.pk, 'title': 'Sitio web'}]
+    assert proposal.client_id == getattr(case, keeper).pk
 
 
 def test_stale_hash_prevents_creating_an_intent(transfer_case):

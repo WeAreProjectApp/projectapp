@@ -46,11 +46,8 @@
           No se puede cambiar el cliente de este proyecto
         </h4>
         <ul class="list-disc pl-4 space-y-1">
-          <li
-            v-for="blocker in blockers"
-            :key="`${blocker.code}-${blocker.resource_type}-${blocker.resource_id}`"
-          >
-            {{ blocker.message }}
+          <li v-for="message in blockerMessages" :key="message">
+            {{ message }}
           </li>
         </ul>
         <p v-if="needsNewProject" class="mt-2" data-testid="project-change-client-resolution">
@@ -282,6 +279,8 @@ const errorMessage = ref('');
 
 const isBlocked = computed(() => preview.value?.can_apply === false);
 const blockers = computed(() => preview.value?.blockers || []);
+// One package has several files, and each one blocks: say its reason once.
+const blockerMessages = computed(() => [...new Set(blockers.value.map((blocker) => blocker.message))]);
 const needsNewProject = computed(() => blockers.value.some(
   (blocker) => blocker.resolution === 'create_new_project',
 ));
