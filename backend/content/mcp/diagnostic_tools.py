@@ -36,7 +36,7 @@ from content.serializers.diagnostic import (
     DiagnosticUpdateSerializer,
 )
 from content.services import diagnostic_service
-from content.views.diagnostic import _admin_qs
+from content.views.diagnostic import _admin_qs, _list_qs
 from content.views.diagnostic_template import TEMPLATES, TEMPLATES_DIR, _stat
 
 
@@ -60,7 +60,7 @@ def _detail(diagnostic):
 # ── Handlers ─────────────────────────────────────────────────────────────────
 
 def list_diagnostics(arguments):
-    qs = _admin_qs()
+    qs = _list_qs()
     if arguments.get('status'):
         qs = qs.filter(status=arguments['status'])
     if arguments.get('client'):

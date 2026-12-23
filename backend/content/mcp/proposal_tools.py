@@ -35,6 +35,7 @@ from content.models import (
     ProposalShareLink,
 )
 from content.serializers.proposal import (
+    PROPOSAL_LIST_RELATED,
     SECTION_TYPE_TO_KEY,
     ProposalDetailSerializer,
     ProposalFromJSONSerializer,
@@ -98,7 +99,7 @@ def get_proposal_template(arguments):
 
 
 def list_proposals(arguments):
-    qs = BusinessProposal.objects.select_related('client__user').all()
+    qs = BusinessProposal.objects.select_related(*PROPOSAL_LIST_RELATED)
     if arguments.get('status'):
         qs = qs.filter(status=arguments['status'])
     if arguments.get('client_id'):
