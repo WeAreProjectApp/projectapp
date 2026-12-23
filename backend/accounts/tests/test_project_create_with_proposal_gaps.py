@@ -117,6 +117,45 @@ class TestProjectCreateWithProposal:
         unlinked_proposal.refresh_from_db()
         assert unlinked_proposal.deliverable_id is not None
 
+    def test_a_client_starts_a_project_with_their_own_proposal(
+        self, api_client, admin_headers, client_user, unlinked_proposal,
+    ):
+        """Falla si comparar el cliente impide crear el proyecto con la propuesta de ese mismo cliente."""
+        unlinked_proposal.client = client_user.profile
+        unlinked_proposal.save(update_fields=['client'])
+
+        resp = api_client.post('/api/accounts/projects/', {
+            'name': 'Own Proposal Project',
+            'client_id': client_user.id,
+            'proposal_id': unlinked_proposal.id,
+        }, format='json', **admin_headers)
+
+        assert resp.status_code == 201
+        unlinked_proposal.refresh_from_db()
+        assert unlinked_proposal.deliverable.project_id == resp.json()['id']
+
+    def test_a_proposal_of_another_client_is_rejected_before_writing(
+        self, api_client, admin_headers, client_user, unlinked_proposal,
+    ):
+        """Falla si un proyecto nace con la propuesta de otro cliente, que el suyo no podría ver."""
+        other = User.objects.create_user(
+            username='other@projcreate.com', email='other@projcreate.com', password='clientpass1',
+        )
+        unlinked_proposal.client = UserProfile.objects.create(user=other, role=UserProfile.ROLE_CLIENT)
+        unlinked_proposal.save(update_fields=['client'])
+
+        resp = api_client.post('/api/accounts/projects/', {
+            'name': 'Foreign Proposal Project',
+            'client_id': client_user.id,
+            'proposal_id': unlinked_proposal.id,
+        }, format='json', **admin_headers)
+
+        assert resp.status_code == 400
+        assert resp.json()['code'] == 'proposal_of_another_client'
+        unlinked_proposal.refresh_from_db()
+        assert unlinked_proposal.deliverable_id is None
+        assert not Project.objects.filter(client=client_user).exists()
+
     def test_project_created_with_proposal_has_hosting_tiers(
         self, api_client, admin_headers, client_user, proposal_with_investment_section,
     ):

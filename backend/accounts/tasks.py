@@ -228,7 +228,8 @@ def _onboard_due_phases():
     project's active subscription. A phase joining mid-cycle is charged a
     prorated amount for the remaining days of the current billing cycle; the
     recurring billing_amount and the next-cycle pending payment are updated to
-    include the new phase from the following cycle onward.
+    include the new phase from the following cycle onward. A phase whose
+    proposal stayed with a previous client is not billed to the current one.
     """
     from datetime import date
     from decimal import Decimal
@@ -237,6 +238,7 @@ def _onboard_due_phases():
     from django.db import transaction
 
     from accounts.models import HostingSubscription, Payment, Project, ProjectHosting, ProjectPhase
+    from accounts.services.archive import OWN_CLIENT_PHASE
     from accounts.services.hosting_billing import prorated_amount, project_billing_amount
     from content.services.project_state_service import project_allows_billing
 
@@ -244,6 +246,7 @@ def _onboard_due_phases():
     due_phases = ProjectPhase.objects.filter(project__isnull=False, retention_context__isnull=True).select_related(
         'project', 'business_proposal', 'project__hosting_subscription',
     ).filter(
+        OWN_CLIENT_PHASE,
         hosting_start_date__lte=today,
         hosting_activated_at__isnull=True,
         project__hosting_subscription__status=HostingSubscription.STATUS_ACTIVE,
