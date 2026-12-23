@@ -3,14 +3,33 @@ import { get_request, create_request, put_request, patch_request, delete_request
 import { normalizeApiError } from './services/normalize_api_error';
 import { isUuid } from '~/utils/slugify';
 
-function sourcePayload(payload, snapshot) {
-  const hash = payload?.source_hash || snapshot?.proposal_source_hash;
-  if (!hash) return payload;
-  if (typeof FormData !== 'undefined' && payload instanceof FormData) {
-    if (!payload.has('source_hash')) payload.append('source_hash', hash);
-    return payload;
+/**
+ * Send a change along with the version of the proposal it was made on.
+ *
+ * The server keeps one version for the whole proposal, so each of our own saves
+ * moves it for everything else open on the page. `savedVersions` remembers what
+ * each version became, and the change goes with the latest one. A version that
+ * is not there was changed by somebody else, and the server rejects the save.
+ */
+async function saveVersioned(store, request, url, payload, snapshot = null) {
+  const isForm = typeof FormData !== 'undefined' && payload instanceof FormData;
+  let version = (isForm ? payload.get('source_hash') : payload?.source_hash)
+    || snapshot?.proposal_source_hash
+    || store.currentProposal?.proposal_source_hash;
+  if (!version) return request(url, payload);
+
+  const { savedVersions } = store;
+  while (savedVersions[version]) version = savedVersions[version];
+  if (isForm) payload.set('source_hash', version);
+  const response = await request(url, isForm ? payload : { ...payload, source_hash: version });
+
+  const left = response?.headers?.['x-proposal-version'];
+  if (left && left !== version) {
+    // The one the proposal is left at has nothing after it, even if it was here before.
+    delete savedVersions[left];
+    savedVersions[version] = left;
   }
-  return { ...payload, source_hash: hash };
+  return response;
 }
 
 function normalizeProposalJsonError(error) {
@@ -32,6 +51,7 @@ export const useProposalStore = defineStore('proposals', {
    * - isLoading (Boolean): Whether a fetch operation is in progress.
    * - isUpdating (Boolean): Whether a mutation operation is in progress.
    * - error (String|null): Last error message.
+   * - savedVersions (Object): What each version of a proposal became after a save of ours.
    */
   state: () => ({
     proposals: [],
@@ -40,6 +60,7 @@ export const useProposalStore = defineStore('proposals', {
     isLoading: false,
     isUpdating: false,
     error: null,
+    savedVersions: {},
   }),
 
   getters: {
@@ -180,6 +201,8 @@ export const useProposalStore = defineStore('proposals', {
       try {
         const response = await get_request(`proposals/${id}/detail/`);
         this.currentProposal = response.data;
+        // This is the current version, even if it is one we had moved on from.
+        delete this.savedVersions[response.data?.proposal_source_hash];
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'fetch_failed';
@@ -267,7 +290,7 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await put_request(`proposals/${id}/update-from-json/`, sourcePayload(jsonData, this.currentProposal));
+        const response = await saveVersioned(this, put_request, `proposals/${id}/update-from-json/`, jsonData);
         this.currentProposal = response.data;
         return { success: true, data: response.data };
       } catch (error) {
@@ -289,7 +312,7 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await patch_request(`proposals/${id}/update/`, sourcePayload(payload, this.currentProposal));
+        const response = await saveVersioned(this, patch_request, `proposals/${id}/update/`, payload);
         this.currentProposal = response.data;
         return { success: true, data: response.data };
       } catch (error) {
@@ -696,9 +719,12 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await patch_request(
+        const response = await saveVersioned(
+          this,
+          patch_request,
           `proposals/sections/${sectionId}/update/`,
-          sourcePayload(payload, this.currentProposal?.sections?.find(item => item.id === sectionId) || this.currentProposal),
+          payload,
+          this.currentProposal?.sections?.find(item => item.id === sectionId),
         );
         const { section, proposal_totals, investment_section } = response.data || {};
         if (section && response.headers?.['x-proposal-version']) section.proposal_source_hash = response.headers['x-proposal-version'];
@@ -754,9 +780,11 @@ export const useProposalStore = defineStore('proposals', {
     async applySync(sectionId, contentJson, sourceHash = null) {
       this.isUpdating = true;
       try {
-        const response = await create_request(
+        const response = await saveVersioned(
+          this,
+          create_request,
           `proposals/sections/${sectionId}/apply-sync/`,
-          sourcePayload({ content_json: contentJson, ...(sourceHash ? { source_hash: sourceHash } : {}) }, this.currentProposal),
+          { content_json: contentJson, ...(sourceHash ? { source_hash: sourceHash } : {}) },
         );
         if (this.currentProposal?.sections && response.data.section) {
           const idx = this.currentProposal.sections.findIndex(
@@ -784,9 +812,11 @@ export const useProposalStore = defineStore('proposals', {
     async reorderSections(proposalId, sections) {
       this.isUpdating = true;
       try {
-        await create_request(
+        await saveVersioned(
+          this,
+          create_request,
           `proposals/${proposalId}/reorder-sections/`,
-          sourcePayload({ sections }, this.currentProposal),
+          { sections },
         );
         // Update local order
         if (this.currentProposal?.sections) {
@@ -817,9 +847,11 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await create_request(
+        const response = await saveVersioned(
+          this,
+          create_request,
           `proposals/${proposalId}/sections/create/`,
-          sourcePayload({ section_type: sectionType }, this.currentProposal),
+          { section_type: sectionType },
         );
         const { section, proposal_totals } = response.data || {};
         if (this.currentProposal && section) {
@@ -852,7 +884,7 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await delete_request(`proposals/sections/${sectionId}/delete/`, sourcePayload({}, this.currentProposal));
+        const response = await saveVersioned(this, delete_request, `proposals/sections/${sectionId}/delete/`, {});
         const proposal_totals = response.data?.proposal_totals;
         if (this.currentProposal?.sections) {
           this.currentProposal.sections = this.currentProposal.sections.filter(
@@ -1408,9 +1440,11 @@ export const useProposalStore = defineStore('proposals', {
       this.isUpdating = true;
       this.error = null;
       try {
-        const response = await create_request(
+        const response = await saveVersioned(
+          this,
+          create_request,
           `proposals/${proposalId}/contract/save-and-negotiate/`,
-          sourcePayload({ contract_params: contractParams }, this.currentProposal),
+          { contract_params: contractParams },
         );
         if (this.currentProposal?.id === proposalId) {
           this.currentProposal = response.data;
@@ -1444,9 +1478,11 @@ export const useProposalStore = defineStore('proposals', {
       try {
         const payload = { contract_params: contractParams };
         if (variant) payload.variant = variant;
-        const response = await patch_request(
+        const response = await saveVersioned(
+          this,
+          patch_request,
           `proposals/${proposalId}/contract/update/`,
-          sourcePayload(payload, this.currentProposal),
+          payload,
         );
         if (this.currentProposal?.id === proposalId) {
           this.currentProposal = response.data;
@@ -1520,9 +1556,11 @@ export const useProposalStore = defineStore('proposals', {
      */
     async uploadProposalDocument(proposalId, formData) {
       try {
-        const response = await create_request(
+        const response = await saveVersioned(
+          this,
+          create_request,
           `proposals/${proposalId}/documents/upload/`,
-          sourcePayload(formData, this.currentProposal),
+          formData,
         );
         if (this.currentProposal?.id === proposalId) {
           await this.fetchProposal(proposalId);
@@ -1572,7 +1610,7 @@ export const useProposalStore = defineStore('proposals', {
      */
     async deleteProposalDocument(proposalId, docId) {
       try {
-        await delete_request(`proposals/${proposalId}/documents/${docId}/delete/`, sourcePayload({}, this.currentProposal));
+        await saveVersioned(this, delete_request, `proposals/${proposalId}/documents/${docId}/delete/`, {});
         if (this.currentProposal?.id === proposalId) {
           await this.fetchProposal(proposalId);
         }
