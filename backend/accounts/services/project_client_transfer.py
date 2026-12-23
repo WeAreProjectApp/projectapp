@@ -10,6 +10,7 @@ from accounts.models import (
     CollectionAccountContext,
     ContractAmendment,
     ContractSignatureEvidence,
+    DeliveryDocumentLink,
     DeliveryMessage,
     DeliveryPromptContext,
     DeliveryPublication,
@@ -32,7 +33,15 @@ ISSUE_MESSAGE = (
     'El proyecto conserva bugs o solicitudes del cliente actual. '
     'Cambiar de cliente expondría esa historia.'
 )
+SHOWN_MESSAGE = (
+    'El cliente actual ya ve un contrato o un documento de este proyecto. '
+    'Deja de mostrárselo antes de cambiar de cliente.'
+)
 APPROVAL_FILE = 'proposal_approval_file'
+SHOWN_CONTRACT = 'shown_contract'
+SHOWN_DOCUMENT = 'shown_document'
+# Merging two profiles of one person moves these together with the project.
+SAME_PERSON_RESOURCES = {APPROVAL_FILE, SHOWN_CONTRACT, SHOWN_DOCUMENT}
 MAX_BLOCKERS_PER_RESOURCE = 100
 
 
@@ -55,6 +64,12 @@ def transfer_history_querysets(project, *, lock=False):
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'contract_amendment', ContractAmendment.objects.filter(contract__project=project, document__signed_at__isnull=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'delivery_message', DeliveryMessage.objects.filter(project=project, is_internal=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, APPROVAL_FILE, ProposalApprovalFile.objects.filter(project=project)),
+        (DELIVERY_CODE, SHOWN_MESSAGE, SHOWN_CONTRACT, ProjectContract.objects.filter(
+            project=project, client_visible=True,
+        ).exclude(document__signed_at__isnull=False)),
+        (DELIVERY_CODE, SHOWN_MESSAGE, SHOWN_DOCUMENT, DeliveryDocumentLink.objects.filter(
+            project=project, level='project', document__is_archived=False,
+        )),
         (ISSUE_CODE, ISSUE_MESSAGE, 'bug_report', BugReport.objects.filter(project=project)),
         (ISSUE_CODE, ISSUE_MESSAGE, 'change_request', ChangeRequest.objects.filter(project=project)),
     )
@@ -113,6 +128,6 @@ def client_transfer_blockers(project, new_client, *, lock=False):
         blockers.extend({
             'code': code, 'message': message, 'resource_type': kind,
             'resource_id': pk if isinstance(pk, int) else str(pk),
-            'resolution': 'create_new_project',
+            'resolution': 'hide_from_client' if message == SHOWN_MESSAGE else 'create_new_project',
         } for pk in ids)
     return {'blockers': blockers, 'blocker_counts': counts}

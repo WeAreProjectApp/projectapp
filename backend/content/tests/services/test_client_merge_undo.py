@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 
 import pytest
-from accounts.models import Deliverable, Project, UserProfile
+from accounts.models import Deliverable, Project, ProjectContract, UserProfile
 from accounts.models_project_client_access import ProjectClientAccessPolicy
 from rest_framework.exceptions import PermissionDenied
 
@@ -75,18 +75,21 @@ def approval_package_by_duplicate():
 
 @pytest.fixture
 def approved_project_by_duplicate(approval_package_by_duplicate):
-    """The duplicate's project, holding one file of that confirmed package."""
+    """The duplicate's project, already showing one file of that package as its contract."""
     survivor, duplicate, package = approval_package_by_duplicate
     project = make_client_project(duplicate)
     deliverable = Deliverable.objects.create(
         project=project, title='Cierre aprobado', uploaded_by=duplicate.user,
     )
     BusinessProposal.objects.filter(pk=package.proposal_id).update(deliverable=deliverable)
-    ProposalApprovalFile.objects.create(
+    source = ProposalApprovalFile.objects.create(
         proposal=package.proposal, project=project, deliverable=deliverable, package=package,
         source_key='contract', title='Contrato aprobado', document_type='contract',
         filename='contrato.pdf', file='proposal_approvals/contrato.pdf',
         sha256='c' * 64, size=1, created_by=duplicate.user,
+    )
+    ProjectContract.objects.create(
+        project=project, key='contrato', title='Contrato aprobado', approval_file=source, client_visible=True,
     )
     return survivor, duplicate, project
 

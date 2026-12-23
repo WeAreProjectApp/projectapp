@@ -7,6 +7,7 @@ from accounts.models import (
     BugReport,
     ChangeRequest,
     CollectionAccountContext,
+    DeliveryDocumentLink,
     HostingSubscription,
     Payment,
     Project,
@@ -44,6 +45,8 @@ def transfer_case(make_client_profile):
     context = build_delivery_context()
     context.document.signed_at = None
     context.document.save(update_fields=['signed_at'])
+    context.contract.client_visible = False
+    context.contract.save(update_fields=['client_visible'])
     return context, make_client_profile()
 
 
@@ -125,6 +128,10 @@ ISSUE_MESSAGE = (
     'El proyecto conserva bugs o solicitudes del cliente actual. '
     'Cambiar de cliente expondría esa historia.'
 )
+SHOWN_MESSAGE = (
+    'El cliente actual ya ve un contrato o un documento de este proyecto. '
+    'Deja de mostrárselo antes de cambiar de cliente.'
+)
 BILLING_CASE = (validate_project_billing_reassignment, ValidationError, 400, 'client_change_financial_history', BILLING_MESSAGE, None)
 DELIVERY_CASE = (assert_delivery_client_transfer_safe, ValidationError, 400, 'delivery_client_history_frozen', DELIVERY_MESSAGE, 'delivery_client_history_frozen')
 ISSUE_CASE = (assert_issue_client_transfer_safe, DeliveryConflict, 409, 'issue_client_transfer_history', ISSUE_MESSAGE, 'issue_client_transfer_history')
@@ -172,6 +179,38 @@ def test_resource_history_preserves_guard_contract(transfer_case, builder, resou
     assert str(caught.value.detail['detail']) == message
     assert caught.value.detail['blockers'] == evaluation['blockers']
     assert Project.objects.get(pk=context.project.pk).client_id == context.client.pk
+
+
+def shown_contract(context):
+    context.contract.client_visible = True
+    context.contract.save(update_fields=['client_visible'])
+    return context.contract
+
+
+def shown_document(context):
+    return DeliveryDocumentLink.objects.create(
+        project=context.project, document=context.document, level='project', created_by=context.admin,
+    )
+
+
+@pytest.mark.parametrize('builder,resource_type', [
+    (shown_contract, 'shown_contract'),
+    (shown_document, 'shown_document'),
+], ids=lambda value: value if isinstance(value, str) else None)
+def test_something_the_client_already_sees_holds_the_transfer(transfer_case, builder, resource_type):
+    """Falla si un contrato o un documento a la vista pasa al cliente nuevo sin que el equipo lo retire."""
+    context, target = transfer_case
+    resource = builder(context)
+
+    evaluation = client_transfer_blockers(context.project, target.user)
+    with pytest.raises(ValidationError) as caught:
+        assert_delivery_client_transfer_safe(context.project, target.user, actor=context.admin)
+
+    assert evaluation['blockers'] == [{
+        'code': 'delivery_client_history_frozen', 'message': SHOWN_MESSAGE, 'resource_type': resource_type,
+        'resource_id': resource.pk, 'resolution': 'hide_from_client',
+    }]
+    assert str(caught.value.detail['detail']) == SHOWN_MESSAGE
 
 
 def test_capped_ticket_history_keeps_exact_totals_after_other_categories(transfer_case):

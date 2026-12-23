@@ -1,0 +1,284 @@
+"""A project that changes hands does not take the previous client's papers with it."""
+from types import SimpleNamespace
+
+import pytest
+from content.models import BusinessProposal, Document, ProposalDocument
+from django.contrib.auth.models import User
+from django.core.files.base import ContentFile
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.test import APIClient
+
+from accounts.models import (
+    DeliverableFile,
+    DeliveryDocumentLink,
+    Project,
+    ProjectContract,
+    ProjectPhase,
+    UserProfile,
+)
+from accounts.services import appi_sources
+from accounts.services import delivery_documents as documents
+from accounts.services import delivery_workflow as delivery
+from accounts.tests.delivery_authoring_helpers import pdf_bytes
+from accounts.tests.delivery_helpers import build_delivery_context, publish
+from accounts.tests.test_delivery_approval_sources import confirmed_file
+from accounts.tests.test_delivery_documents import guide_document
+
+pytestmark = pytest.mark.django_db
+
+DOORS = ('detail', 'approved_file', 'commercial_pdf', 'technical_pdf', 'old_copy')
+CONTRACT_TEXT = 'El pago inicial del cliente anterior es de 1000.'
+
+
+@pytest.fixture
+def context():
+    """Build the isolated project with real delivery users and documents."""
+    return build_delivery_context()
+
+
+@pytest.fixture
+def package(context):
+    """The client's proposal: its confirmed file and a copy attached by the old flow."""
+    source = confirmed_file(context)
+    copy = DeliverableFile.objects.create(
+        deliverable=source.deliverable, title='Propuesta comercial', uploaded_by=context.admin,
+        file=ContentFile(b'%PDF-copy', name='Propuesta_Comercial.pdf'),
+    )
+    return SimpleNamespace(source=source, copy=copy, proposal=source.proposal)
+
+
+@pytest.fixture
+def pdf_engines(monkeypatch):
+    """Replace only the rendering; routes, access and records stay real."""
+    monkeypatch.setattr('content.services.proposal_pdf_service.ProposalPdfService.generate',
+                        lambda *args, **kwargs: b'%PDF-commercial')
+    monkeypatch.setattr('content.services.technical_document_pdf.generate_technical_document_pdf',
+                        lambda *args, **kwargs: b'%PDF-technical')
+
+
+def other_client(username='new-owner'):
+    user = User.objects.create_user(username, f'{username}@example.test', 'test-password')
+    UserProfile.objects.create(user=user, role='client', is_onboarded=True, email_verified=True)
+    return user
+
+
+def hand_over(context):
+    """Leave the project as a transfer made before today's guards left it."""
+    user = other_client()
+    Project.objects.filter(pk=context.project.pk).update(client=user)
+    return user
+
+
+def read(user, url):
+    client = APIClient()
+    client.force_authenticate(user)
+    return client.get(url)
+
+
+def door_url(package, door):
+    project = f'/api/accounts/projects/{package.source.project_id}'
+    deliverable = f'{project}/deliverables/{package.source.deliverable_id}'
+    return {
+        'detail': f'{deliverable}/',
+        'approved_file': f'{project}/approval-files/{package.source.pk}/',
+        'commercial_pdf': f'{deliverable}/download/commercial-proposal-pdf/',
+        'technical_pdf': f'{deliverable}/download/technical-document-pdf/',
+        'old_copy': f'{deliverable}/files/attachment/?file_id={package.copy.pk}',
+    }[door]
+
+
+@pytest.mark.parametrize('door', DOORS)
+def test_new_client_cannot_open_the_previous_clients_proposal(context, package, pdf_engines, door):
+    """Falla si el cliente nuevo de un proyecto ve o baja la propuesta del anterior."""
+    new_client = hand_over(context)
+
+    response = read(new_client, door_url(package, door))
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize('door', DOORS)
+def test_own_client_keeps_every_door(context, package, pdf_engines, door):
+    """Falla si la comparación le quita a un cliente su propia propuesta."""
+    response = read(context.client, door_url(package, door))
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize('door', DOORS)
+def test_team_keeps_every_door_after_the_handover(context, package, pdf_engines, door):
+    """Falla si el equipo deja de ver una propuesta porque su proyecto cambió de cliente."""
+    hand_over(context)
+
+    response = read(context.admin, door_url(package, door))
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize('scope', ['project', 'every_project'])
+def test_lists_omit_the_previous_clients_proposal(context, package, scope):
+    """Falla si la entrega con la propuesta del anterior aparece en una lista del cliente nuevo."""
+    url = {'project': f'/api/accounts/projects/{context.project.pk}/deliverables/',
+           'every_project': '/api/accounts/deliverables/'}[scope]
+    new_client = hand_over(context)
+
+    response = read(new_client, url)
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_proposal_without_a_linked_client_stays_readable(context, package, pdf_engines):
+    """Falla si un proyecto creado desde una propuesta sin cliente vinculado pierde sus documentos."""
+    BusinessProposal.objects.filter(pk=package.proposal.pk).update(client=None)
+
+    listed = read(context.client, f'/api/accounts/projects/{context.project.pk}/deliverables/')
+    download = read(context.client, door_url(package, 'commercial_pdf'))
+
+    assert [row['id'] for row in listed.json()] == [package.source.deliverable_id]
+    assert download.status_code == 200
+
+
+def contract_from_document(context):
+    return context.contract
+
+
+def contract_from_proposal_pdf(context):
+    proposal = BusinessProposal.objects.create(
+        title='Acuerdo comercial', client_name='Cliente', client=context.client.profile,
+    )
+    ProjectPhase.objects.create(project=context.project, business_proposal=proposal, order=1)
+    source = ProposalDocument.objects.create(
+        proposal=proposal, title='PDF comercial', document_type='contract',
+        file=ContentFile(pdf_bytes(CONTRACT_TEXT), name='commercial.pdf'),
+    )
+    return ProjectContract.objects.create(
+        project=context.project, key='comercial', title='Contrato comercial',
+        proposal_document=source, client_visible=True,
+    )
+
+
+def contract_from_approved_file(context):
+    return ProjectContract.objects.create(
+        project=context.project, key='aprobado', title='Contrato aprobado',
+        approval_file=confirmed_file(context), client_visible=True,
+    )
+
+
+@pytest.mark.parametrize('builder', [contract_from_document, contract_from_proposal_pdf])
+def test_new_client_cannot_read_the_previous_clients_contract(context, builder):
+    """Falla si un contrato visible entrega al cliente nuevo el documento del anterior."""
+    contract = builder(context)
+    new_client = hand_over(context)
+
+    with pytest.raises(NotFound):
+        documents.contract_pdf(context.project.pk, new_client, 'contracts', contract.pk)
+
+
+@pytest.mark.parametrize('builder', [contract_from_document, contract_from_proposal_pdf])
+def test_own_client_keeps_reading_an_unsigned_contract(context, builder):
+    """Falla si la comparación le quita a un cliente su propio contrato."""
+    contract = builder(context)
+
+    body, _title = documents.contract_pdf(context.project.pk, context.client, 'contracts', contract.pk)
+
+    assert body.startswith(b'%PDF-')
+
+
+def test_new_client_cannot_read_a_contract_from_the_approved_package(context):
+    """Falla si un contrato sacado del paquete aprobado se entrega sin comparar el cliente."""
+    contract = contract_from_approved_file(context)
+    new_client = hand_over(context)
+
+    with pytest.raises(ValidationError) as rejected:
+        documents.contract_pdf(context.project.pk, new_client, 'contracts', contract.pk)
+
+    assert rejected.value.detail['code'] == 'document_context'
+
+
+@pytest.mark.parametrize('builder', [
+    contract_from_document, contract_from_proposal_pdf, contract_from_approved_file,
+])
+def test_delivery_screen_offers_nothing_for_the_previous_clients_contract(context, builder):
+    """Falla si la pantalla de entregas ofrece bajar o firmar el contrato del cliente anterior."""
+    contract = builder(context)
+    new_client = hand_over(context)
+
+    workspace = delivery.overview(context.project.pk, new_client)
+
+    row = next(item for item in workspace['contracts'] if item['id'] == contract.pk)
+    assert (row['pdf_url'], row['source_download_url'], row['document_uuid']) == (None, None, None)
+
+
+@pytest.fixture
+def shared_document(context):
+    """A document of the current client, shown at the project level of the delivery."""
+    return DeliveryDocumentLink.objects.create(
+        project=context.project, document=guide_document(context), level='project', created_by=context.admin,
+    )
+
+
+def test_new_client_cannot_open_a_document_linked_for_the_previous_one(context, shared_document):
+    """Falla si un documento enganchado a la entrega pasa a la vista del cliente nuevo."""
+    new_client = hand_over(context)
+
+    listed = documents.list_documents(context.project.pk, new_client)
+    with pytest.raises(NotFound):
+        documents.document_pdf(context.project.pk, new_client, shared_document.pk)
+
+    assert listed == {'documents': []}
+
+
+@pytest.fixture
+def stage_document(context):
+    """A guide linked to a stage that is not published yet."""
+    return DeliveryDocumentLink.objects.create(
+        project=context.project, document=guide_document(context), level='stage',
+        stage=context.stage, created_by=context.admin,
+    )
+
+
+def test_published_document_stays_with_the_client_who_received_it(context, stage_document):
+    """Falla si pasar el documento a otra ficha le quita a su cliente una entrega ya publicada."""
+    publish(context)
+    Document.objects.filter(pk=stage_document.document_id).update(client_user=other_client())
+
+    body, title = documents.document_pdf(context.project.pk, context.client, stage_document.pk)
+
+    assert body.startswith(b'%PDF-')
+    assert title == 'Guía original'
+
+
+def test_publishing_refuses_a_document_of_another_client(context, stage_document):
+    """Falla si publicar una etapa le entrega a su cliente un documento que es de otro."""
+    Document.objects.filter(pk=stage_document.document_id).update(client_user=other_client())
+
+    with pytest.raises(ValidationError, match='es de otro cliente'):
+        publish(context)
+
+    assert not context.stage.publications.exists()
+
+
+def test_assistant_does_not_quote_the_previous_clients_contract(context):
+    """Falla si el asistente responde al cliente nuevo con el contrato de la propuesta del anterior."""
+    contract = contract_from_proposal_pdf(context)
+    new_client = hand_over(context)
+
+    result = appi_sources.snapshot(
+        new_client, context.project.pk,
+        {'scenario': 'contract_clause', 'topic': 'payments', 'entity_id': f'contract:{contract.pk}'}, 'es',
+    )
+
+    assert result['basis']['fragments'] == [{'id': f'contract:{contract.pk}', 'fingerprint': 'unavailable'}]
+    assert CONTRACT_TEXT not in '\n'.join(fact['text'] for fact in result['facts'])
+
+
+def test_assistant_does_not_list_the_previous_clients_proposal(context, package):
+    """Falla si el asistente le nombra al cliente nuevo la entrega con la propuesta del anterior."""
+    new_client = hand_over(context)
+
+    result = appi_sources.snapshot(
+        new_client, context.project.pk, {'scenario': 'deliverables', 'topic': 'general'}, 'es',
+    )
+
+    assert result['candidates'] == []

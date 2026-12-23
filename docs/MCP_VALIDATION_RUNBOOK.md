@@ -605,7 +605,7 @@ despliegue ni asignación de una versión nueva.
    historia, incluida una suscripción cancelada, no crea un intent al llamar
    `change_project_client` con el hash vigente: devuelve
    `PROJECT_CLIENT_CHANGE_BLOCKED` y `details.blockers[].resolution:
-   create_new_project`. Si el bloqueo aparece antes de `confirm_action`, el
+   create_new_project` (o `hide_from_client`). Si el bloqueo aparece antes de `confirm_action`, el
    rechazo añade `details.guard_code` y conserva dueño e historia.
 10. **Cambio de cliente — impacto obsoleto.** Con preview inicialmente
     permitido, cambiar el conjunto vinculado y enviar el hash anterior como

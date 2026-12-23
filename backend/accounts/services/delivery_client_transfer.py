@@ -5,9 +5,8 @@ from rest_framework.exceptions import ValidationError
 from accounts.models import Project
 from accounts.services.delivery_access import DeliveryConflict, require_admin
 from accounts.services.project_client_transfer import (
-    APPROVAL_FILE,
     DELIVERY_CODE,
-    DELIVERY_MESSAGE,
+    SAME_PERSON_RESOURCES,
     client_transfer_blockers,
 )
 
@@ -19,8 +18,8 @@ def assert_delivery_client_transfer_safe(project, new_client, *, actor=None, sam
     transaction. This nested transaction retains its lock until that ends.
     The optional actor lets an authenticated service enforce its admin boundary.
     ``same_person`` is only for merging (or splitting back) two profiles of one
-    client: the proposal moves with its approved package, so that package alone
-    does not hold the project.
+    client: the proposal and the documents move with the project, so an approved
+    package or something already shown does not hold it.
     """
     if actor is not None:
         require_admin(actor)
@@ -35,9 +34,11 @@ def assert_delivery_client_transfer_safe(project, new_client, *, actor=None, sam
             raise ValidationError({'detail': 'El proyecto conserva compras o solicitudes por tallas del cliente original. No se trasladan automáticamente.',
                                    'code': 'package_client_transfer_blocked'})
         evaluation = client_transfer_blockers(current, new_client, lock=True)
-        allowed = {APPROVAL_FILE} if same_person else set()
-        if any(row['code'] == DELIVERY_CODE and row['resource_type'] not in allowed for row in evaluation['blockers']):
-            error = ValidationError({'detail': DELIVERY_MESSAGE, 'code': DELIVERY_CODE})
+        allowed = SAME_PERSON_RESOURCES if same_person else ()
+        held = [row for row in evaluation['blockers']
+                if row['code'] == DELIVERY_CODE and row['resource_type'] not in allowed]
+        if held:
+            error = ValidationError({'detail': held[0]['message'], 'code': DELIVERY_CODE})
             error.detail.update(evaluation)
             raise error
         return current

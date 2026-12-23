@@ -34,7 +34,8 @@ excepciones, estados HTTP y mensajes, y añaden `blockers` y `blocker_counts` al
 detalle del rechazo. El guard de tickets sigue usando `DeliveryConflict` y 409.
 
 Cada blocker identifica `code`, `message`, `resource_type`, `resource_id` y
-`resolution: create_new_project`. Los conteos son exactos; las listas de
+`resolution`: `create_new_project`, o `hide_from_client` cuando alcanza con que el
+equipo deje de mostrar algo. Los conteos son exactos; las listas de
 entregas y tickets se limitan a 100 filas por tipo de recurso. La huella incluye
 también los IDs que no caben en esas listas.
 
@@ -43,9 +44,31 @@ o `HostingRecord`, sin filtrar por estado, y cuentas fuera de borrador o con
 `CollectionAccountContext`. Cancelar una suscripción o anular sus cobros no
 elimina este bloqueo. Las entregas incluyen publicaciones, fuentes congeladas,
 firmas, mensajes públicos y los archivos confirmados al aprobar una propuesta;
-los tickets incluyen todos los bugs y solicitudes, también archivados. Reunir
-dos fichas de un mismo cliente, o deshacerlo, no se frena por esos archivos
-confirmados: la propuesta se mueve junto con ellos.
+los tickets incluyen todos los bugs y solicitudes, también archivados.
+
+También frena lo que el cliente actual ya ve sin haber firmado: un contrato con
+`client_visible` (`shown_contract`) y un documento asociado al nivel del proyecto
+(`shown_document`). El equipo lo resuelve ocultando el contrato o quitando el
+documento. Un borrador que el cliente no ve no congela el proyecto.
+
+Reunir dos fichas de un mismo cliente, o deshacerlo, no se frena por los archivos
+confirmados ni por lo ya mostrado: la propuesta y los documentos se mueven junto
+con el proyecto.
+
+## Qué ve cada cliente después del cambio (2026-12-23)
+
+La propuesta y los documentos siguen a su cliente, no al proyecto. Cada lectura
+compara al cliente en el momento de mostrar y de entregar:
+
+| Qué | Regla | Dónde |
+| --- | --- | --- |
+| Entrega con propuesta | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, adjuntos y descargas. | `accounts/services/archive.py` |
+| Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
+| Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
+| Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
+
+El equipo sigue viendo todo. Una propuesta sin cliente vinculado cuenta como del
+proyecto: crear un proyecto desde una propuesta no completa ese campo.
 
 `content.services.project_service.change_client_preview` y la herramienta
 `preview_project_client_change` devuelven:
