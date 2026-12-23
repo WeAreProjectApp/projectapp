@@ -651,9 +651,11 @@ despliegue ni asignación de una versión nueva.
     fecha del próximo cobro. Si esa fecha ya pasó y la suscripción estaba
     suspendida o tiene tarjeta guardada, el próximo cobro es el del primer
     periodo que todavía no empezó: los vencidos no se programan, uno abierto que
-    nunca se intentó cobrar queda anulado y archivado, y los administradores
-    reciben un aviso con las fechas, para registrarlos a mano si corresponde.
-    La tarjeta guardada se revalida bajo lock antes de
+    nunca se intentó cobrar, o que la suspensión dejó a medio reintentar, queda
+    anulado y archivado, y los administradores reciben un aviso con las fechas y
+    cuánto suman, para registrarlos a mano si corresponde. Con los 3 intentos
+    hechos, o con reintentos en curso en una suscripción activa, el cobro abierto
+    queda como está. La tarjeta guardada se revalida bajo lock antes de
     Wompi y `_onboard_due_phases` relee sus estados bajo lock.
     PATCH `status` de la suscripción devuelve 400
     `subscription_lifecycle_required`. Registrar el

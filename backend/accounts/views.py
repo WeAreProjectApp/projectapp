@@ -2929,50 +2929,58 @@ def _void_by_hand(charge, metadata):
     )
 
 
-def _leave_overdue_periods_to_the_team(subscription, payment):
+def _leave_overdue_periods_to_the_team(subscription, payment, *, was_suspended):
     """
     Resume the renewal with the first period that has not started yet.
 
     A manual payment can put back in motion a subscription that went several
     periods without being billed. The daily task would charge the stored card for
     one of them each morning until it caught up: the team decides about them
-    instead. Return the first day left out and the day the renewal resumes, or
-    None if there is nothing to decide.
+    instead. Return the first day left out, the day the renewal resumes and what
+    the periods in between add up to, or None if there is nothing to decide.
     """
     from dateutil.relativedelta import relativedelta
 
     from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES
+    from accounts.tasks import MAX_CHARGE_ATTEMPTS
 
     today = timezone.now().date()
     first = subscription.next_billing_date
     if not first or first >= today:
         return None
 
+    # A suspension stops the retries halfway, and the daily task would take them
+    # up again. Without attempts left it no longer does: that charge stays open.
+    kept_from_attempt = MAX_CHARGE_ATTEMPTS if was_suspended else 1
     renewals = list(Payment.objects.select_for_update().filter(
         subscription=subscription, status__in=OPEN_STATUSES, is_archived=False,
         billing_period_end__gte=first,
     ))
     if any(
-        charge.charge_attempts or charge.status == Payment.STATUS_PROCESSING
+        charge.charge_attempts >= kept_from_attempt
+        or charge.status == Payment.STATUS_PROCESSING
         or charge.billing_period_start >= today
         for charge in renewals
     ):
-        # It was already being collected, or it is still ahead.
+        # It is being collected, it ran out of attempts, or it is still ahead.
         return None
     for charge in renewals:
         _void_by_hand(charge, {'left_to_the_team_by_payment_id': payment.pk})
 
-    months = elapsed = subscription.billing_months
-    while first + relativedelta(months=elapsed) < today:
-        elapsed += months
-    subscription.next_billing_date = first + relativedelta(months=elapsed)
+    months = subscription.billing_months
+    periods = 1
+    while first + relativedelta(months=months * periods) < today:
+        periods += 1
+    subscription.next_billing_date = first + relativedelta(months=months * periods)
     subscription.save(update_fields=['next_billing_date'])
-    return first, subscription.next_billing_date
+    return first, subscription.next_billing_date, subscription.billing_amount * periods
 
 
-def _notify_overdue_periods(project, payment, first, resumes):
-    """Tell the team which periods a manual payment left for it to decide."""
+def _notify_overdue_periods(project, payment, first, resumes, owed):
+    """Tell the team which periods a manual payment left for it to decide, and their value."""
     from dateutil.relativedelta import relativedelta
+
+    from content.utils import format_cop_email
 
     notify_project_admins(
         project, Notification.TYPE_GENERAL,
@@ -2980,7 +2988,8 @@ def _notify_overdue_periods(project, payment, first, resumes):
         message=(
             f'Se registró a mano un pago del hosting de "{project.name}". Los periodos del '
             f'{first} al {resumes - relativedelta(days=1)} ya habían vencido y no se cobran '
-            f'solos: si corresponde, regístralos a mano. El próximo cobro es el {resumes}.'
+            f'solos. Con el valor actual del plan suman ${format_cop_email(owed)} COP: si '
+            f'corresponde, regístralos a mano. El próximo cobro es el {resumes}.'
         ),
         related_object_type='payment', related_object_id=payment.pk,
     )
@@ -3092,7 +3101,7 @@ def register_manual_payment_view(request, project_id):
         _void_by_hand(charge, {'settled_by_payment_id': payment.pk})
     if open_charges:
         if renews and (was_suspended or sub.wompi_payment_source_id):
-            overdue = _leave_overdue_periods_to_the_team(sub, payment)
+            overdue = _leave_overdue_periods_to_the_team(sub, payment, was_suspended=was_suspended)
             if overdue:
                 transaction.on_commit(
                     lambda: _notify_overdue_periods(proj, payment, *overdue), robust=True,

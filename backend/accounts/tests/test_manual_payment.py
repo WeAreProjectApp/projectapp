@@ -613,20 +613,50 @@ def test_team_is_told_which_periods_were_not_charged(
 
     notice = Notification.objects.get(user=admin_user)
     assert '2026-07-01 al 2027-03-31' in notice.message
+    assert "suman $1'800.000 COP" in notice.message
     assert 'El próximo cobro es el 2027-04-01' in notice.message
 
 
-def test_open_renewal_overdue_during_a_suspension_is_not_charged(admin_client, prorated_charge):
-    """Fails if a renewal that nobody tried to charge while suspended waits for the stored card."""
+def tried_renewal(charge, status, attempts):
+    """Return the July renewal that is open next to the charge, after some declined attempts."""
+    renewal = Payment.objects.get(
+        subscription_id=charge.subscription_id, billing_period_start=date(2026, 7, 1),
+    )
+    Payment.objects.filter(pk=renewal.pk).update(status=status, charge_attempts=attempts)
+    return renewal
+
+
+@pytest.mark.parametrize('renewal_status,attempts', [('pending', 0), ('failed', 2)])
+def test_open_renewal_overdue_during_a_suspension_is_not_charged(
+    admin_client, prorated_charge, renewal_status, attempts,
+):
+    """Fails if a renewal that the suspension left with attempts to go waits for the stored card."""
     suspend_for(prorated_charge)
+    renewal = tried_renewal(prorated_charge, renewal_status, attempts)
 
     register(admin_client, prorated_charge, start='2026-03-01', on='2026-09-15')
 
-    renewal = Payment.objects.get(
-        subscription_id=prorated_charge.subscription_id, billing_period_start=date(2026, 7, 1),
-    )
+    renewal.refresh_from_db()
     assert (renewal.status, renewal.is_archived) == (Payment.STATUS_VOIDED, True)
     assert next_charge(prorated_charge).billing_period_start == date(2027, 1, 1)
+
+
+@pytest.mark.parametrize('subscription_status,attempts', [('active', 1), ('suspended', 3)])
+def test_renewal_being_collected_or_out_of_attempts_stays_open(
+    admin_client, prorated_charge, subscription_status, attempts,
+):
+    """Fails if paying another charge by hand voids a renewal that somebody still has to settle."""
+    HostingSubscription.objects.filter(pk=prorated_charge.subscription_id).update(
+        status=subscription_status,
+    )
+    renewal = tried_renewal(prorated_charge, 'failed', attempts)
+
+    register(admin_client, prorated_charge, start='2026-03-01', on='2026-07-04')
+
+    renewal.refresh_from_db()
+    assert (renewal.status, renewal.is_archived) == (Payment.STATUS_FAILED, False)
+    prorated_charge.subscription.refresh_from_db()
+    assert prorated_charge.subscription.next_billing_date == date(2026, 7, 1)
 
 
 def test_old_periods_registered_in_any_order_leave_nothing_overdue(admin_client, open_charge):
