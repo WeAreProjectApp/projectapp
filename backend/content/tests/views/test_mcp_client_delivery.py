@@ -68,7 +68,7 @@ def diagnostic(acme):
     """A draft with everything it needs to be sent."""
     draft = diagnostic_service.create_diagnostic(client=acme, title='Diagnóstico Acme')
     draft.investment_amount = 1_000_000
-    draft.radiography = {'stack': 'Django'}
+    draft.radiography = {'stack': {'backend': {'name': 'Django'}}}
     draft.save(update_fields=['investment_amount', 'radiography'])
     return draft
 
