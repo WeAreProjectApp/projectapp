@@ -56,6 +56,11 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
         # FINISHED, REJECTED, EXPIRED → terminal (no outgoing transitions)
     }
 
+    # Only a proposal still waiting for its answer runs out of time. Once it is in
+    # negotiation, accepted, rejected or finished, its date is history: opening it
+    # must not close it, and its client keeps what was agreed.
+    AWAITING_ANSWER_STATUSES = (Status.DRAFT, Status.SENT, Status.VIEWED)
+
     # Spanish, user-facing labels for statuses (the TextChoices labels are kept
     # in English for the Django admin). Used to build human error messages.
     STATUS_LABELS_ES = {
@@ -469,12 +474,12 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
 
     @property
     def is_expired(self):
-        """Check if the proposal has expired by status or date."""
+        """Check if the proposal has expired by status or, while unanswered, by date."""
         if self.status == self.Status.EXPIRED:
             return True
-        if self.expires_at and self.expires_at < timezone.now():
-            return True
-        return False
+        if self.status not in self.AWAITING_ANSWER_STATUSES:
+            return False
+        return bool(self.expires_at and self.expires_at < timezone.now())
 
     @property
     def days_remaining(self):

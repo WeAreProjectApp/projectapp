@@ -148,6 +148,24 @@ class TestRetrievePublicProposal:
         proposal.refresh_from_db()
         assert proposal.status == 'expired'
 
+    @pytest.mark.parametrize(('status', 'notice'), [
+        ('draft', True), ('negotiating', False), ('accepted', False),
+        ('rejected', False), ('finished', False),
+    ])
+    def test_opening_it_past_its_date_keeps_the_status(self, api_client, sent_proposal, status, notice):
+        """Fails if a visit after the deadline undoes an acceptance or a negotiation."""
+        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(
+            status=status, expires_at=timezone.now() - timedelta(days=30),
+        )
+
+        response = api_client.get(reverse(
+            'retrieve-public-proposal', kwargs={'proposal_uuid': sent_proposal.uuid},
+        ))
+
+        sent_proposal.refresh_from_db()
+        assert response.status_code == 200
+        assert (sent_proposal.status, 'expired_meta' in response.data) == (status, notice)
+
     def test_does_not_change_status_from_draft_to_viewed(self, api_client, proposal):
         url = reverse('retrieve-public-proposal', kwargs={'proposal_uuid': proposal.uuid})
         api_client.get(url)
