@@ -54,10 +54,10 @@
           <!-- Submit Button -->
           <button
             type="submit"
-            :disabled="isSubmitting"
+            :disabled="submitLocked"
             class="submit-button"
           >
-            {{ isSubmitting ? (messages?.contactForm?.sending || 'Sending...') : (messages?.contactForm?.submit || 'Submit') }}
+            {{ submitLocked ? (messages?.contactForm?.sending || 'Sending...') : (messages?.contactForm?.submit || 'Submit') }}
           </button>
 
           <!-- Book a Call Button (hidden when key is empty) -->
@@ -183,6 +183,9 @@ const { currentLocale } = storeToRefs(languageStore)
 const contactsStore = useContactsStore()
 const { isSubmitting, submitSuccess } = storeToRefs(contactsStore)
 const submitError = ref(null)
+// Stays locked after an accepted message, while the confirmation page opens.
+const hasSubmitted = ref(false)
+const submitLocked = computed(() => isSubmitting.value || hasSubmitted.value)
 const { trackFormSubmission } = useGtagConversions()
 
 // Ref for wave emoji animation
@@ -199,12 +202,15 @@ const form = ref({
 
 // Handle form submission
 const handleSubmit = async () => {
+  if (submitLocked.value) return
+
   submitError.value = null
   const result = await contactsStore.sendContact(form.value)
   submitError.value = result.success ? null : result.error
   console.log('Contact form result:', result)
   
   if (result.success) {
+    hasSubmitted.value = true
     trackFormSubmission()
     if (typeof window !== 'undefined' && window.fbq) {
       console.log('Facebook Pixel: Contact event tracked')

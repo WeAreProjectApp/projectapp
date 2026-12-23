@@ -131,16 +131,16 @@
           <ContactSubmitError :error="submitError" class="flex-1 mr-4 text-sm text-white" />
           <button
             id="form-submit-btn"
-            :disabled="!isFormValid"
+            :disabled="!canSubmit"
             :class="{
-              'bg-accent-soft text-text-brand': isFormValid,
-              'bg-zinc-400 text-white': !isFormValid,
+              'bg-accent-soft text-text-brand': canSubmit,
+              'bg-zinc-400 text-white': !canSubmit,
             }"
             type="submit"
             class="px-6 py-3 rounded-xl text-sm md:text-base md:px-8 md:py-3"
             aria-label="Send message to our web development team"
           >
-            {{ globalMessages.send_button }}
+            {{ submitLocked ? $t('contact.form.submitting') : globalMessages.send_button }}
             <span class="sr-only">Submit your contact information and message to our web design team</span>
           </button>
         </div>
@@ -166,6 +166,10 @@ const { currentLocale } = storeToRefs(languageStore);
 const contactsStore = useContactsStore();
 const { isSubmitting } = storeToRefs(contactsStore);
 const submitError = ref(null);
+// An accepted message keeps the button locked until the dialog opens again:
+// a second click while it closes would send the same message twice.
+const hasSubmitted = ref(false);
+const submitLocked = computed(() => isSubmitting.value || hasSubmitted.value);
 const { trackFormSubmission } = useGtagConversions();
 
 // Props passed to the component
@@ -180,13 +184,14 @@ const emit = defineEmits(["update:visible"]);
 const modalContent = ref(null);
 
 // Reactive form data
-const form = ref({
+const emptyForm = () => ({
   fullName: "",
   email: "",
   phone: "",
   project: "",
   budget: ""
 });
+const form = ref(emptyForm());
 
 const budgetOptions = ['500-5K', '5-10K', '10-20K', '20-30K', '>30K'];
 
@@ -205,6 +210,8 @@ const isFormValid = computed(() => {
     form.value.project
   );
 });
+
+const canSubmit = computed(() => Boolean(isFormValid.value) && !submitLocked.value);
 
 // Function to hide the modal with a GSAP animation
 const hideModal = () => {
@@ -230,7 +237,7 @@ const animateModalIn = () => {
 
 // Function to handle form submission
 const handleSubmit = async () => {
-  if (isFormValid.value) {
+  if (canSubmit.value) {
     // Cerrar el teclado virtual en dispositivos móviles
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -241,6 +248,7 @@ const handleSubmit = async () => {
     submitError.value = result.success ? null : result.error;
     
     if (result.success) {
+      hasSubmitted.value = true;
       trackFormSubmission();
       if (typeof window !== 'undefined' && window.fbq) {
         window.fbq('track', 'Contact');
@@ -263,6 +271,10 @@ watch(
   async (newVal) => {
     if (newVal) {
       submitError.value = null;
+      if (hasSubmitted.value) {
+        form.value = emptyForm();
+        hasSubmitted.value = false;
+      }
       await nextTick();
       document.body.style.overflow = 'hidden';
       animateModalIn();
