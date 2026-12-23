@@ -11,6 +11,7 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from accounts.models import BugReport, ChangeRequest, UserProfile
+from content.models import ProjectRetentionContext
 
 pytestmark = pytest.mark.django_db
 
@@ -32,6 +33,24 @@ def _ticket(kind, project, **changes):
 
 def _route(kind, ticket):
     return f'/api/accounts/projects/{ticket.project_id}/issue-reports/{kind}/{ticket.pk}/screenshot/'
+
+
+def test_a_bug_kept_from_a_deleted_project_does_not_break_the_team_list(
+    api_client, admin_headers, admin_user, project,
+):
+    """Fails if one kept bug with a screenshot leaves the team without its whole list of bugs."""
+    kept, current = _ticket('bug', project), _ticket('bug', project)
+    context = ProjectRetentionContext.objects.create(
+        client=project.client, original_project_id=901002, project_name='Borrado', created_by=admin_user,
+    )
+    BugReport.objects.filter(pk=kept.pk).update(project=None, retention_context=context)
+
+    response = api_client.get('/api/accounts/bug-reports/', **admin_headers)
+
+    assert response.status_code == 200
+    assert {row['id']: row['screenshot_url'] for row in response.data} == {
+        kept.pk: None, current.pk: _route('bug', current),
+    }
 
 
 @both_kinds
