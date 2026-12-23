@@ -129,4 +129,15 @@ describe('RequirementPackages RequestDetail decisions', () => {
       'El alcance incluye una pantalla adicional.',
     );
   });
+
+  // Falla si el cliente lee la fecha de una propuesta anterior como la guarda el servidor, en otra hora y con otro día.
+  it('shows when each earlier proposal was sent in Colombia time', async () => {
+    wrapper = mountDetail({ decide: jest.fn(), evaluate: jest.fn() });
+    const earlier = { id: 5, size: 'S', created_at: '2026-10-02T03:30:00Z', explanation: 'Primera versión.' };
+
+    await wrapper.setProps({ row: { ...requestRow(), proposals: [earlier] } });
+
+    expect(wrapper.text()).toContain('#5 · S · Jue, 1 oct 2026, 22:30');
+    expect(wrapper.text()).not.toContain('2026-10-02');
+  });
 });
