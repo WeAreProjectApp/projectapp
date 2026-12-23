@@ -1294,7 +1294,6 @@ pago que ya tiene fecha de pago.
 | **CollectionAccountSnapshotService** | Small | Owns immutable issue-time PDF storage, SHA-256/provenance, exact-byte reads, rollback compensation and email-first historical recovery. |
 | **TechnicalDocumentPdf** | Medium | PDF generation for technical documents |
 | **TechnicalDocumentFilter** | Small | Filtering logic for technical document modules |
-| **PlatformOnboardingPdf** | Small | PDF generation for platform onboarding documents |
 
 ---
 
