@@ -308,6 +308,7 @@ const draftRefreshCount = ref(0);
 
 proposalStore.$onAction(({ name, args, after }) => {
   if (name !== 'fetchProposal' || String(args[0]) !== String(props.proposal.id)) return;
+  if (!args[1]?.discardDrafts) return;
   after((result) => {
     if (result.success) draftRefreshCount.value += 1;
   });
