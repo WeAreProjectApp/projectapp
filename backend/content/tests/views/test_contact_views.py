@@ -6,7 +6,7 @@ and that the contact inbox is not exposed at GET /api/contacts/.
 from unittest.mock import patch
 
 import pytest
-from django.db import OperationalError
+from django.db import OperationalError, connection
 from django.urls import resolve, reverse
 from django.utils import timezone
 
@@ -194,3 +194,14 @@ class TestContactFormLimits:
         assert response.status_code == 201
         assert Contact.objects.count() == 1
         mailed.assert_called_once()
+
+    @pytest.mark.django_db(transaction=True)
+    def test_the_message_is_stored_before_its_email_leaves(self, mailed, api_client):
+        """Fails if a mail server that hangs can undo the message, or hold the counters of everybody."""
+        open_transactions = []
+        mailed.side_effect = lambda *message: open_transactions.append(connection.in_atomic_block)
+
+        response = _send(api_client, VISITOR)
+
+        assert response.status_code == 201
+        assert open_transactions == [False]

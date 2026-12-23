@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.conf import settings
+from django.db import transaction
 from django.urls import reverse
 from rest_framework.response import Response
 from rest_framework import status
@@ -29,6 +30,7 @@ Conviene mirar la lista otra vez después de esa hora.
     )
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 def new_contact(request):
     """
@@ -36,6 +38,9 @@ def new_contact(request):
 
     A visitor over the hourly limit is asked to wait. When the whole form is over
     its own, the message is saved and only its email is held (see contact_limits).
+
+    Outside the request transaction: the message is stored, and the counters are
+    free for other visitors, before its email leaves.
     """
     serializer = ContactSerializer(data=request.data, context={'request': request})
     if serializer.is_valid():
