@@ -11,13 +11,15 @@ from accounts.admin import ProjectAdmin
 from accounts.models import (
     BugReport,
     ChangeRequest,
+    Deliverable,
     DeliveryMessage,
     Project,
     ProjectContract,
+    ProjectPhase,
     UserProfile,
 )
 from content.admin import admin_site
-from content.models import AccountingChangeLog, Document, EntityHistory, EntityRevision
+from content.models import AccountingChangeLog, BusinessProposal, Document, EntityHistory, EntityRevision
 from content.services.document_type_utils import get_collection_account_document_type
 
 
@@ -240,3 +242,44 @@ def test_admin_post_displays_financial_conflict_before_other_history(
     assert response.status_code == 200
     assert 'historia financiera' in response.rendered_content
     assert Project.objects.get(pk=project.pk).client_id != destination_client.pk
+
+
+def shared_resource(project, actor, **changes):
+    return Deliverable.objects.create(
+        project=project, title='Contrato firmado', category=Deliverable.CATEGORY_CONTRACT, uploaded_by=actor, **changes,
+    )
+
+
+def proposal_phase(project, actor):
+    proposal = BusinessProposal.objects.create(
+        title='Propuesta del cliente actual', client=project.client.profile, client_name='Cliente actual',
+    )
+    return ProjectPhase.objects.create(project=project, business_proposal=proposal, order=1)
+
+
+@pytest.mark.parametrize('belonging_builder', [shared_resource, proposal_phase])
+def test_admin_post_leaves_a_project_with_papers_of_its_client_to_the_panel(
+    project, destination_client, administrator, belonging_builder,
+):
+    """Falla si el Admin pasa a otro cliente un proyecto con recursos o una propuesta del actual."""
+    belonging_builder(project, administrator)
+
+    response = ProjectAdmin(Project, admin_site).changeform_view(
+        admin_request(administrator, project, destination_client), str(project.pk),
+    )
+
+    assert response.status_code == 200
+    assert 'Cambia el cliente desde el panel' in response.rendered_content
+    assert Project.objects.get(pk=project.pk).client_id != destination_client.pk
+
+
+def test_admin_post_transfers_a_project_with_only_archived_resources(project, destination_client, administrator):
+    """Falla si un recurso archivado, que ya no ve ningún cliente, frena el cambio."""
+    shared_resource(project, administrator, is_archived=True)
+
+    response = ProjectAdmin(Project, admin_site).changeform_view(
+        admin_request(administrator, project, destination_client), str(project.pk),
+    )
+
+    assert response.status_code == 302
+    assert Project.objects.get(pk=project.pk).client_id == destination_client.pk
