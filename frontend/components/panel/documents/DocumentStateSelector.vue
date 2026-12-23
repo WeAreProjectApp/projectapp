@@ -3,6 +3,7 @@ import { useId, computed, onMounted, reactive, ref, watch } from 'vue';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { useDocumentStateStore } from '~/stores/document_states';
 import { formatStateDuration, stateBadgeVariant } from '~/utils/documentState';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 
 const props = defineProps({
   documentId: { type: [Number, String], required: true },
@@ -178,7 +179,8 @@ const modalFormId = useId();
       v-if="useExactTime"
       v-model="openedAt"
       type="datetime-local"
-      :max="new Date().toISOString().slice(0, 16)"
+      :max="toLocalDatetime(new Date())"
+      aria-label="Fecha y hora real de apertura"
       class="bg-input-bg w-full rounded-lg border border-input-border px-3 py-2 text-sm"
     />
 
