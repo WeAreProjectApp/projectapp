@@ -1344,7 +1344,14 @@ async function _applyImportJson() {
     const metaResult = await store.update(id.value, metaPayload);
     if (!metaResult.success) {
       const reasons = Object.entries(metaResult.fieldErrors || {}).map(([field, reason]) => `${field}: ${reason}`);
-      jsonImportMsg.value = { type: 'error', text: `No se aplicó nada. ${reasons.join(' ') || metaResult.error}` };
+      // Only a refusal says that nothing was saved: after a cut, the answer is what got lost.
+      const refused = metaResult.status >= 400 && metaResult.status < 500;
+      jsonImportMsg.value = {
+        type: 'error',
+        text: refused
+          ? `No se aplicó nada. ${reasons.join(' ') || metaResult.error}`
+          : 'No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó.',
+      };
       return;
     }
     metaApplied = true;

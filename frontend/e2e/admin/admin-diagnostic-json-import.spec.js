@@ -220,6 +220,29 @@ test.describe('Admin Diagnostic — JSON tab (import)', () => {
     expect(sectionsSent).toBe(false);
   });
 
+  test('a cut while saving the general data does not say that nothing was applied', {
+    tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        return { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'JSON' }).click();
+
+    await page.getByPlaceholder(/Pega aquí el JSON completo/i).fill(JSON.stringify(importPayload));
+    await page.getByRole('button', { name: /Aplicar JSON/i }).click();
+
+    await expect(page.getByText('No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó.')).toBeVisible({ timeout: 10000 });
+  });
+
   test('server error on bulk-update surfaces as inline error message', {
     tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:error'],
   }, async ({ page }) => {

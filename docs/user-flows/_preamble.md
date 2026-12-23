@@ -2194,6 +2194,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 - [Wrong root] Root is an array or lacks `sections` → red box: "`sections` debe ser un array." or "El JSON raíz debe ser un objeto con `metadata` y `sections`."
 - [JSON of another diagnostic] Some section is not from this one → red box: "JSON inválido: estas secciones no son de este diagnóstico: {títulos}. Usa como base el JSON de esta pestaña." Nothing is sent, not even the metadata.
 - [Metadata error] Metadata PATCH fails → red box "No se aplicó nada. {campo}: {motivo}", or the backend error when it names no field; sections bulk is skipped (no partial apply).
+- [Cut while saving the metadata] No answer, or a 5xx → red box "No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó."
 - [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}." The error names the section and why; the server saves all of them or none.
 - [Sections error — metadata already applied] Sections bulk fails after metadata succeeded → explicit partial-state red box: "Se aplicaron los datos generales, pero fallaron las secciones: {error}. Corrige el JSON y vuelve a aplicar — la metadata ya está actualizada." Admin knows exactly what persisted and what didn't.
 
