@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from content.models import Linktree, LinktreeButton
 from content.models.linktree import HANDLE_VALIDATOR, RESERVED_HANDLES
+from content.services.editorial_format import safe_href
 
 
 def normalize_handle(value):
@@ -149,6 +150,13 @@ class LinktreeCreateUpdateSerializer(serializers.ModelSerializer):
         return handle
 
     def validate_buttons(self, value):
+        for button in value:
+            if not safe_href(button.get('href', '')):
+                raise serializers.ValidationError(
+                    f'El destino de «{button["label"]}» debe ser una página web, '
+                    'un correo (mailto:) o un teléfono (tel:).'
+                )
+
         active = [b for b in value if b.get('is_active', True)]
         tiers = [b.get('tier', LinktreeButton.Tier.ROW) for b in active]
 
