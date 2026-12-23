@@ -514,6 +514,7 @@ def diagnostic_scorecard(request, diagnostic_id):
     return Response(diagnostic_service.build_scorecard(diagnostic))
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_initial(request, diagnostic_id):
@@ -547,6 +548,7 @@ def mark_in_analysis(request, diagnostic_id):
     return Response(DiagnosticDetailSerializer(diagnostic).data)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_final(request, diagnostic_id):
@@ -864,6 +866,7 @@ def _diagnostic_pdf_meta(diagnostic):
     return client_label, date_str
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_diagnostic_attachments(request, diagnostic_id):
@@ -1304,6 +1307,7 @@ def _parse_diagnostic_email(request, diagnostic):
     }, None
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_diagnostic_email(request, diagnostic_id):

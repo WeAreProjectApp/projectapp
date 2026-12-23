@@ -13,6 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -197,6 +198,7 @@ def _parse_standalone_email(request):
     }, None
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_standalone_email(request):
@@ -520,6 +522,7 @@ def list_standalone_emails(request):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def retry_standalone_email(request, log_id):
@@ -607,6 +610,7 @@ def standalone_email_attachment(request, log_id, attachment_id):
     return response
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def resend_standalone_email(request, log_id):

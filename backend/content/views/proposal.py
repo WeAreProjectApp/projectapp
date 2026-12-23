@@ -1147,6 +1147,7 @@ def delete_proposal(request, proposal_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def bulk_action(request):
@@ -1229,6 +1230,7 @@ def duplicate_proposal(request, proposal_id):
     return Response(detail.data, status=status.HTTP_201_CREATED)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_proposal(request, proposal_id):
@@ -1361,6 +1363,7 @@ def preview_proposal_email(request, proposal_id):
     return HttpResponse(html, content_type='text/html; charset=utf-8')
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_multi_proposal(request, proposal_id):
@@ -1472,6 +1475,7 @@ def toggle_proposal_active(request, proposal_id):
     return Response(detail.data, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['PATCH'])
 @permission_classes([IsAdminUser])
 def update_proposal_status(request, proposal_id):
@@ -1689,6 +1693,7 @@ def proposal_scorecard(request, proposal_id):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def resend_proposal(request, proposal_id):
@@ -3559,6 +3564,7 @@ def delete_proposal_document(request, proposal_id, doc_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_documents_to_client(request, proposal_id):
@@ -3699,6 +3705,7 @@ def send_documents_to_client(request, proposal_id):
     )
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_discount_offer(request, proposal_id):
@@ -4076,6 +4083,7 @@ def _list_emails_view(request, proposal_id, template_key):
 
 # ── Branded email endpoints ──
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_branded_email(request, proposal_id):
@@ -4100,6 +4108,7 @@ def list_branded_emails(request, proposal_id):
 
 # ── Proposal email endpoints (logged as activity) ──
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_proposal_email(request, proposal_id):

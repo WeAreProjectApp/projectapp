@@ -17,6 +17,8 @@ from content.services.entity_history_registry import (
 
 _operation = ContextVar('entity_history_operation', default=None)
 _disabled = ContextVar('entity_history_disabled', default=False)
+# Who is asking, while a view that saves in operations of its own is running.
+_requester = ContextVar('entity_history_requester', default=None)
 logger = logging.getLogger(__name__)
 
 
@@ -185,6 +187,8 @@ def history_operation(*, actor=None, source='system'):
     if _disabled.get() or _operation.get() is not None:
         yield
         return
+    if actor is None and _requester.get() is not None:
+        actor, source = _requester.get(), 'http'
     op = HistoryOperation(actor=actor, source=source)
     rollback = False
     try:
@@ -248,10 +252,20 @@ class EntityHistoryMiddleware:
             view = resolve(request.path_info, getattr(request, 'urlconf', None)).func
         except Resolver404:
             view = None
+
+        def requester():
+            # DRF/JWT sets the underlying request.user during dispatch.
+            return getattr(request, 'user', None)
+
         if DEFAULT_DB_ALIAS in getattr(view, '_non_atomic_requests', set()):
-            return self.get_response(request)
-        # DRF/JWT sets the underlying request.user during dispatch.
-        with history_operation(actor=lambda: getattr(request, 'user', None), source='http'):
+            # The view saves in operations of its own, before something leaves the
+            # server. The ones that name nobody keep the author of the request.
+            token = _requester.set(requester)
+            try:
+                return self.get_response(request)
+            finally:
+                _requester.reset(token)
+        with history_operation(actor=requester, source='http'):
             return self.get_response(request)
 
     def process_exception(self, request, exception):
