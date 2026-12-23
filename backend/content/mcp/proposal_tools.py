@@ -381,7 +381,7 @@ PROPOSAL_TOOLS = close_root_schemas([
     {
         'name': 'resend_proposal',
         'description': (
-            'Reenvía al cliente una propuesta enviada, vista o vencida, usando '
+            'Reenvía al cliente una propuesta que ya salió de borrador, usando '
             'el mismo servicio de correo y validaciones del panel. Puede recibir '
             'email_intro para editar y guardar el mensaje antes del reenvío; si '
             'se omite, conserva el mensaje guardado.'
