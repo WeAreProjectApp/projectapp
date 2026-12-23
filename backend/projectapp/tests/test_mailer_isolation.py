@@ -1,9 +1,23 @@
 """Test settings select a memory mailer without a per-test backend override."""
 import pytest
 from django.core import mail
+from django.core.mail import mailers
 
 from content.models import EmailDeliverySnapshot
 from content.services.email_delivery_service import EmailDeliveryGateway, EmailMultiAlternatives
+from projectapp import settings as base_settings
+
+
+def test_smtp_deliveries_have_a_time_limit(settings):
+    """Fails if a mail server that stops answering can hold the only background worker."""
+    settings.MAILERS = {'default': {
+        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'OPTIONS': base_settings.MAILERS['default']['OPTIONS'],
+    }}
+
+    connection = mailers.create_connection('default')
+
+    assert connection.timeout == 20
 
 
 @pytest.mark.django_db

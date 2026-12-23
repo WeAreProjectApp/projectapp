@@ -269,6 +269,10 @@ if _default_mailer_backend == 'django.core.mail.backends.smtp.EmailBackend':
         'use_ssl': config('EMAIL_USE_SSL', default=True, cast=bool),
         'username': config('EMAIL_HOST_USER', default=''),
         'password': config('EMAIL_HOST_PASSWORD', default=''),
+        # Seconds without an answer. With no limit, a mail server that hangs holds
+        # the request, or the only background worker, until somebody restarts it.
+        # Keep it under the 30 seconds that the web server gives to a request.
+        'timeout': config('EMAIL_TIMEOUT', default=20, cast=int),
     }
 
 MAILERS = {
