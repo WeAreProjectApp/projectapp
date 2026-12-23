@@ -3,8 +3,9 @@
 from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
-from content.models import WebAppDiagnostic
+from content.models import DiagnosticAttachment, WebAppDiagnostic
 
 # -- list_diagnostic_sections ------------------------------------------------
 
@@ -119,6 +120,22 @@ def test_download_confidentiality_pdf_returns_404_when_no_attachment(admin_clien
     response = admin_client.get(f'/api/diagnostics/{diagnostic.id}/confidentiality/pdf/')
     assert response.status_code == 404
     assert response.json()['error'] == 'El acuerdo aún no ha sido generado.'
+
+
+@pytest.mark.django_db
+def test_the_agreement_opens_in_the_panel_viewer(admin_client, diagnostic):
+    """Falla si la vista previa del acuerdo queda en blanco porque el navegador no la deja abrir en un marco."""
+    DiagnosticAttachment.objects.create(
+        diagnostic=diagnostic, title='Acuerdo', is_generated=True,
+        document_type=DiagnosticAttachment.DOC_TYPE_CONFIDENTIALITY,
+        file=SimpleUploadedFile('acuerdo.pdf', b'%PDF agreement'),
+    )
+
+    response = admin_client.get(f'/api/diagnostics/{diagnostic.id}/confidentiality/pdf/')
+
+    assert b''.join(response.streaming_content) == b'%PDF agreement'
+    assert response['Content-Disposition'].startswith('inline;')
+    assert response['X-Frame-Options'] == 'SAMEORIGIN'
 
 
 # -- generate_confidentiality_pdf_view error path ----------------------------
