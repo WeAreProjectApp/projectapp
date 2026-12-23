@@ -96,7 +96,8 @@ const localizedDetailModule = computed(() => (
 ))
 
 function humanError(errors, fallbackKey = 'additionalModules.saveError') {
-  if (!errors) return t(fallbackKey)
+  // 'request_failed' is how the store says that nothing explained the failure.
+  if (!errors || errors.detail === 'request_failed') return t(fallbackKey)
   if (typeof errors === 'string') return errors
   if (errors.detail) return Array.isArray(errors.detail) ? errors.detail[0] : errors.detail
   const value = Object.values(errors)[0]
@@ -212,7 +213,7 @@ async function submitSelection(payload) {
 
   const result = await store.downloadPdf(payload)
   if (!result.success) {
-    selectionError.value = humanError(result.errors)
+    selectionError.value = humanError(result.errors, 'additionalModules.pdfError')
     return
   }
   const objectUrl = URL.createObjectURL(new Blob([result.data], { type: 'application/pdf' }))
