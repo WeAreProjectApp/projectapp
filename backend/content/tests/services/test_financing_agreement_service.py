@@ -6,6 +6,7 @@ from decimal import Decimal
 from io import BytesIO
 
 import pytest
+from freezegun import freeze_time
 from pypdf import PdfReader
 
 from content.models import FinancingAgreement, FinancingAgreementTemplate
@@ -21,6 +22,7 @@ from content.services.financing_agreement_service import (
     calculate_financed_balance,
     create_agreement,
     create_second_cycle,
+    default_first_installment_date,
     mark_ready,
     normalize_installment_schedule,
     resolve_agreement_markdown,
@@ -168,6 +170,30 @@ def test_mark_ready_freezes_numbered_legal_snapshot(
     assert ready.resolved_contract_sha256 == hashlib.sha256(
         ready.resolved_contract_markdown.encode('utf-8'),
     ).hexdigest()
+
+
+@freeze_time('2027-01-01 02:30:00')
+def test_an_agreement_finished_at_night_keeps_the_date_of_bogota(
+    make_client_profile,
+    admin_user,
+    company_settings,
+):
+    """Fails if an agreement finished after 7 p.m. gets the date, or the year, of the next day."""
+    agreement = create_agreement(
+        _agreement_data(make_client_profile(nit='901234567-1'), _template()),
+        actor=admin_user,
+    )
+
+    ready = mark_ready(agreement, actor=admin_user)
+
+    assert ready.number.startswith('OFIN-2026-')
+    assert 'el 31 de diciembre de 2026.' in ready.resolved_contract_markdown
+
+
+@freeze_time('2026-04-01 02:00:00')
+def test_the_first_installment_counts_from_the_date_of_bogota():
+    """Fails if on the last night of a month the first installment moves one month further."""
+    assert default_first_installment_date() == date(2026, 4, 1)
 
 
 def test_second_cycle_requires_completed_first_cycle(
