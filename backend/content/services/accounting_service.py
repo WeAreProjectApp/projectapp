@@ -429,15 +429,24 @@ def log_entity_diff(entity_type, instance, old_values, user):
 
 
 def _notify(change_log):
-    """Enqueue the change email; failures never break the mutation."""
+    """Enqueue the change email once the change is committed.
+
+    A worker that starts earlier does not find the change: it gives up without
+    sending the email or recording that it is missing.
+    """
+    transaction.on_commit(lambda: _enqueue_change_email(change_log.id))
+
+
+def _enqueue_change_email(change_log_id):
+    """Failures never break the mutation."""
     try:
         from content.tasks import send_accounting_change_email
 
-        send_accounting_change_email(change_log.id)
+        send_accounting_change_email(change_log_id)
     except Exception:
         logger.warning(
             'Could not enqueue accounting notification (change_log=%s)',
-            change_log.id,
+            change_log_id,
             exc_info=True,
         )
 
