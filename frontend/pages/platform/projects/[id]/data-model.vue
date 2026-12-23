@@ -102,9 +102,9 @@
             <thead>
               <tr class="border-b border-border-default">
                 <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Entidad</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Descripcion</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Descripción</th>
                 <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Campos clave</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Relacion</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Relación</th>
               </tr>
             </thead>
             <tbody>
@@ -199,7 +199,7 @@ function parseJson() {
     }
     jsonParsed.value = parsed
   } catch (err) {
-    jsonError.value = `JSON invalido: ${err.message}`
+    jsonError.value = `JSON inválido: ${err.message}`
   }
 }
 
@@ -217,6 +217,7 @@ function handleFileUpload(event) {
 
 async function copyTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  uploadError.value = result.success ? '' : result.message
   if (result.success) {
     await navigator.clipboard.writeText(JSON.stringify(result.data, null, 2))
     templateCopied.value = true
@@ -226,6 +227,7 @@ async function copyTemplate() {
 
 async function downloadTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  uploadError.value = result.success ? '' : result.message
   if (result.success) {
     const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)

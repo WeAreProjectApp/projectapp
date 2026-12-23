@@ -1,5 +1,17 @@
 import { defineStore } from 'pinia'
 import { usePlatformApi } from '~/composables/usePlatformApi'
+import { normalizeApiError } from '~/stores/services/normalize_api_error'
+
+/** Why the server rejected an upload. A model can have dozens of entities, so it says which one. */
+function uploadMessage(error) {
+  const rejected = error.response?.data?.entities
+  const index = Array.isArray(rejected)
+    ? rejected.findIndex((entity) => typeof entity === 'object' && Object.keys(entity || {}).length)
+    : -1
+  if (index < 0) return normalizeApiError(error, 'No pudimos subir el modelo de datos.').message
+  const [field, reasons] = Object.entries(rejected[index])[0]
+  return `La entidad #${index + 1}, en "${field}": ${[].concat(reasons).join(' ')}`
+}
 
 export const usePlatformDataModelStore = defineStore('platformDataModel', {
   state: () => ({
@@ -22,30 +34,33 @@ export const usePlatformDataModelStore = defineStore('platformDataModel', {
       try {
         const { get } = usePlatformApi()
         const response = await get(`projects/${projectId}/data-model-entities/`)
+        // Another project was opened while this one loaded: its answer does not belong there.
+        if (this.projectId !== projectId) return { success: false, stale: true }
         this.entities = response.data
         return { success: true }
       } catch (error) {
+        if (this.projectId !== projectId) return { success: false, stale: true }
         const message = error.response?.data?.detail || 'No pudimos cargar el modelo de datos.'
         this.error = message
         return { success: false, message }
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false
+        if (this.projectId === projectId) this.isLoading = false
       }
     },
 
     async uploadEntities(projectId, payload) {
+      const openProject = this.projectId
       this.isUploading = true
       this.error = ''
       try {
         const { post } = usePlatformApi()
         const response = await post(`projects/${projectId}/data-model-entities/`, payload)
-        this.entities = response.data
+        if (this.projectId === openProject) this.entities = response.data
         return { success: true }
       } catch (error) {
-        const message = error.response?.data?.detail || 'No pudimos subir el modelo de datos.'
-        this.error = message
-        return { success: false, message, errors: error.response?.data }
+        // Not in `error`: that one replaces the whole page, with the model that was being uploaded.
+        return { success: false, message: uploadMessage(error), errors: error.response?.data }
       /* c8 ignore next 3 */
       } finally {
         this.isUploading = false

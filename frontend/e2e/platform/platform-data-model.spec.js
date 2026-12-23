@@ -116,7 +116,7 @@ test.describe('Platform Data Model — Admin', () => {
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await page.getByPlaceholder(/entities/i).fill('{not valid json}');
-    await expect(page.getByText(/JSON invalido/i)).toBeVisible();
+    await expect(page.getByText(/JSON inválido/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /subir modelo de datos/i })).toBeDisabled();
   });
 
@@ -225,8 +225,9 @@ test.describe('Platform Data Model — Admin', () => {
     await page.getByPlaceholder(/entities/i).fill(validJson);
     await page.getByRole('button', { name: /subir modelo de datos/i }).click();
 
-    // Error message from the server is surfaced in the UI
-    await expect(page.getByText(/Invalid entities data|No pudimos subir/i)).toBeVisible({ timeout: 10_000 });
+    // Bug caught: the error replaced the whole page, and the model that was written went out of sight.
+    await expect(page.getByText('Invalid entities data.', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder(/entities/i)).toHaveValue(validJson);
   });
 });
 
