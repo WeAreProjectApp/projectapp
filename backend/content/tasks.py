@@ -19,13 +19,22 @@ from content.services.proposal_email_service import _is_unsendable_client_email
 logger = logging.getLogger(__name__)
 
 
+def _was_sent_again(proposal, sent_at):
+    """Whether a later send, which has reminders of its own, replaced the one made at ``sent_at``.
+
+    A reminder queued before it carried that date has none, and goes out as it always did.
+    """
+    return sent_at is not None and proposal.sent_at != sent_at
+
+
 @task()
-def send_proposal_reminder(proposal_id):
+def send_proposal_reminder(proposal_id, sent_at=None):
     """
     Huey task: send reminder email N days after proposal was sent.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Proposal sent again after ``sent_at``, the send that scheduled this task
     - Status is not SENT or VIEWED
     - No client_email set
     - Reminder already sent (reminder_sent_at is not null)
@@ -34,9 +43,13 @@ def send_proposal_reminder(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
-        logger.warning('Proposal %s not found for reminder task.', proposal_id)
+        logger.warning('Proposal %s not found or deactivated for reminder task.', proposal_id)
+        return
+
+    if _was_sent_again(proposal, sent_at):
+        logger.info('Skipping reminder for proposal %s: it was sent again', proposal.uuid)
         return
 
     if proposal.automations_paused:
@@ -71,12 +84,13 @@ def send_proposal_reminder(proposal_id):
 
 
 @task()
-def send_urgency_reminder(proposal_id):
+def send_urgency_reminder(proposal_id, sent_at=None):
     """
     Huey task: send urgency/discount email at day 15 after proposal was sent.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Proposal sent again after ``sent_at``, the send that scheduled this task
     - Status is not SENT or VIEWED
     - No client_email set
     - Urgency email already sent (urgency_email_sent_at is not null)
@@ -85,9 +99,13 @@ def send_urgency_reminder(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
-        logger.warning('Proposal %s not found for urgency task.', proposal_id)
+        logger.warning('Proposal %s not found or deactivated for urgency task.', proposal_id)
+        return
+
+    if _was_sent_again(proposal, sent_at):
+        logger.info('Skipping urgency for proposal %s: it was sent again', proposal.uuid)
         return
 
     if proposal.automations_paused:
@@ -136,7 +154,7 @@ def send_rejection_reengagement(proposal_id):
     Huey task: send re-engagement email 48h after a budget-related rejection.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
     - Status is not REJECTED
     - No client_email set
     - Re-engagement email already sent (ProposalChangeLog entry exists)
@@ -145,10 +163,10 @@ def send_rejection_reengagement(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
         logger.warning(
-            'Proposal %s not found for re-engagement task.', proposal_id
+            'Proposal %s not found or deactivated for re-engagement task.', proposal_id
         )
         return
 
@@ -463,7 +481,8 @@ def send_scheduled_followup(proposal_id):
     rejected proposal (client asked to be reminded later).
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Status is not REJECTED or EXPIRED: the client is back, or has a newer send
     - No client_email set
     - No followup_scheduled_at set
     """
@@ -471,11 +490,18 @@ def send_scheduled_followup(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
         logger.warning(
-            'Proposal %s not found for scheduled followup task.',
+            'Proposal %s not found or deactivated for scheduled followup task.',
             proposal_id,
+        )
+        return
+
+    if proposal.status not in ('rejected', 'expired'):
+        logger.info(
+            'Skipping scheduled followup for proposal %s: status is %s',
+            proposal.uuid, proposal.status,
         )
         return
 
