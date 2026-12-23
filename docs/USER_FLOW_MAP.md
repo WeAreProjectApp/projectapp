@@ -4956,6 +4956,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   7. Email contact button links to team email.
 - **Branches:**
   - [Branch A — Post-rejection revisit] If the proposal was rejected and the client revisits, a `post_rejection_revisit` alert is also created.
+  - [Branch B — Answered proposal] One in negotiation, accepted, rejected or finished does not expire by date: it opens without the notice, keeps its status and still delivers its PDF.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-expired-graceful.spec.js` (410 fallback + 200 expired_meta banner)
 - **Known gaps:** When the full proposal still renders with the persistent expired banner (`pages/proposal/[uuid]/index.vue` `isExpired`), the top-left index toggle must drop below the banner (`ProposalIndex` `bannerActive` → `top-28 sm:top-20`) so the two don't overlap. No E2E asserts this no-overlap; only a unit test (`test/components/ProposalIndex.test.js`) covers the offset class.
