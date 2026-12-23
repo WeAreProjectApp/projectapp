@@ -21,6 +21,7 @@ from accounts.access_models import AccessEvent
 from accounts.services import access
 from accounts.services.tokens import get_tokens_for_user
 from accounts.serializers import UserProfileSerializer
+from content.utils import get_client_ip
 from projectapp.recaptcha import CaptchaError, verify_captcha
 
 
@@ -89,7 +90,7 @@ def authenticate_access(request, surface, operation):
         user = access.verify_code(challenge_id=data['challenge_id'], code=data['code'], surface=surface, browser=browser)
         return session_result(request, user, surface, 'code', data)
     if operation == 'google-challenge':
-        if not access.reserve_request(f'google:{browser}', access.client_ip(request)):
+        if not access.reserve_request(f'google:{browser}', get_client_ip(request)):
             return Response({'detail': 'Espera unos minutos para volver a intentarlo.'}, status=429)
         nonce = secrets.token_urlsafe(32)
         from django.utils import timezone

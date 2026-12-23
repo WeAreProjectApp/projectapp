@@ -3,7 +3,6 @@
 The counters live in the database, next to the sign-in ones: every worker shares
 them, and the form does not start depending on Redis.
 """
-import ipaddress
 import logging
 import math
 
@@ -12,6 +11,7 @@ from django.utils import timezone
 
 from accounts.models import AccessRateBucket
 from accounts.services.access import digest
+from content.utils import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -21,19 +21,6 @@ MESSAGES_PER_VISITOR = 10
 # Shared by everybody. Past it messages are still saved, only without their own
 # email: refusing them would let a single sender close the form for all.
 EMAILS_PER_HOUR = 30
-
-
-def visitor_address(request):
-    """Return the address our web server saw, or None when there is none.
-
-    nginx adds it at the end of X-Forwarded-For; whatever comes before it was
-    written by the sender of the request.
-    """
-    hops = request.META.get('HTTP_X_FORWARDED_FOR') or request.META.get('REMOTE_ADDR') or ''
-    try:
-        return str(ipaddress.ip_address(hops.split(',')[-1].strip()))
-    except ValueError:
-        return None
 
 
 def _take_place(key, maximum):
@@ -55,7 +42,7 @@ def _take_place(key, maximum):
 
 def visitor_wait(request):
     """Count a message of this visitor. Return 0, or the seconds to wait to send it."""
-    address = visitor_address(request)
+    address = get_client_ip(request)
     if address is None:
         return 0
     return _take_place(f'contact:ip:{digest(address)}', MESSAGES_PER_VISITOR)
