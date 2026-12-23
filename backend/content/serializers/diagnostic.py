@@ -247,6 +247,23 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
             value, WebAppDiagnostic, self.instance, conflict_phrase='otro diagnóstico',
         )
 
+    def validate_payment_terms(self, value):
+        """With another shape the page has no percentages to show, and nobody would know."""
+        if not diagnostic_service.readable_payment_terms(value):
+            raise serializers.ValidationError('Usa los porcentajes: {"initial_pct": 60, "final_pct": 40}.')
+        return value
+
+    def validate_radiography(self, value):
+        """The page reads the stack by its parts; every other key of the radiography stays free."""
+        stack = value.get('stack') if isinstance(value, dict) else value
+        parts = [stack, *(stack.get(side) for side in ('backend', 'frontend'))] if isinstance(stack, dict) else [stack]
+        if any(part and not isinstance(part, dict) for part in parts):
+            raise serializers.ValidationError(
+                'Usa un objeto: {"stack": {"backend": {"name": "", "version": ""}, '
+                '"frontend": {"name": "", "version": ""}}}, más las claves que necesites.'
+            )
+        return value
+
     def update(self, instance, validated_data):
         validated_data.pop('propagate_client_updates', None)
         new_client = validated_data.get('client')

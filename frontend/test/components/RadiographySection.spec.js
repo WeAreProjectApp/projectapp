@@ -85,6 +85,16 @@ describe('RadiographySection', () => {
     expect(wrapper.text()).toContain('Vue 3')
   })
 
+  it('shows the size next to a quantity, and a quantity in words without empty brackets', () => {
+    const wrapper = mountSection({}, {
+      stack_backend_name: 'Django 5',
+      entities_count: 12, entities_size: 'Pequeña',
+      routes_total: 'unas 40', routes_size: '',
+    })
+    const values = wrapper.findAll('dl > div').map((metric) => metric.find('dd').text())
+    expect(values).toEqual(['Django 5', '12 (Pequeña)', 'unas 40'])
+  })
+
   it('hides stack section when renderContext has neither stack name', () => {
     const wrapper = mountSection({}, {})
     expect(wrapper.text()).not.toContain('Tecnología del servidor')

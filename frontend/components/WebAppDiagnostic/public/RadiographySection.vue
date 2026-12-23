@@ -64,6 +64,9 @@ const props = defineProps({
   content: { type: Object, required: true },
   renderContext: { type: Object, default: () => ({}) },
 });
+// A quantity written in words («unas 12») has no size to show next to it.
+const withSize = (count, size) => (size ? `${count} (${size})` : count);
+
 const hasStack = computed(() => !!(props.renderContext?.stack_backend_name || props.renderContext?.stack_frontend_name));
 
 const stackMetrics = computed(() => {
@@ -86,35 +89,35 @@ const stackMetrics = computed(() => {
   if (rc.entities_count) {
     metrics.push({
       label: 'Tipos de información',
-      value: `${rc.entities_count} (${rc.entities_size})`,
+      value: withSize(rc.entities_count, rc.entities_size),
       explain: 'Las piezas de datos que tu aplicación gestiona: clientes, pedidos, productos…',
     });
   }
   if (rc.routes_total) {
     metrics.push({
       label: 'Operaciones internas',
-      value: `${rc.routes_total} (${rc.routes_size})`,
+      value: withSize(rc.routes_total, rc.routes_size),
       explain: 'Las acciones que el sistema puede ejecutar detrás de escena.',
     });
   }
   if (rc.frontend_routes_count) {
     metrics.push({
       label: 'Pantallas',
-      value: `${rc.frontend_routes_count} (${rc.frontend_routes_size})`,
+      value: withSize(rc.frontend_routes_count, rc.frontend_routes_size),
       explain: 'Las vistas por las que navegan tus usuarios.',
     });
   }
   if (rc.components_count) {
     metrics.push({
       label: 'Piezas de interfaz',
-      value: `${rc.components_count} (${rc.components_size})`,
+      value: withSize(rc.components_count, rc.components_size),
       explain: 'Bloques reutilizables con los que se arma cada pantalla.',
     });
   }
   if (rc.external_integrations) {
     metrics.push({
       label: 'Conexiones externas',
-      value: `${rc.external_integrations} (${rc.integrations_size})`,
+      value: withSize(rc.external_integrations, rc.integrations_size),
       explain: 'Servicios de terceros con los que tu aplicación se comunica (pagos, correos…).',
     });
   }

@@ -16,6 +16,7 @@ from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
+from content.services.diagnostic_service import readable_payment_terms
 from content.services.pdf_utils import (
     BONE,
     ESMERALD,
@@ -241,7 +242,7 @@ def _render_cost(c, y, data, diagnostic, ps):
         y = _draw_subtitle(c, y, 'Inversión', ps=ps)
         y = _draw_paragraphs(c, y, [f"{_format_cop(int(amount))} {currency}".strip()], ps=ps)
     terms = getattr(diagnostic, 'payment_terms', {}) or {}
-    pcts = [terms.get('initial_pct'), terms.get('final_pct')]
+    pcts = [terms.get('initial_pct'), terms.get('final_pct')] if readable_payment_terms(terms) else []
     descs = _safe(data, 'paymentDescription', []) or []
     if descs:
         y -= 4
