@@ -269,9 +269,9 @@ const ALL_MODULES_PATHS = Object.freeze([
   'frontend/scripts/run-responsive-changed.mjs',
 ]);
 
-// From e2e/, only what a responsive run loads: its specs, the shared helpers,
-// the reporters and the global setup. Any other spec or flow definition runs in
-// its own suite and cannot change a responsive result.
+// From e2e/, only what decides a responsive result: its specs, the shared
+// helpers, the reporters and the global setup. The other specs run in their own
+// suite, and a flow definition only feeds the coverage report.
 const ALL_MODULES_PREFIXES = Object.freeze([
   'frontend/assets/styles/',
   'frontend/components/base/',

@@ -120,7 +120,7 @@ describe('responsive acceptance registry', () => {
     'frontend/e2e/admin/admin-accounting.spec.js',
     'frontend/e2e/flows/admin-accounting-hostings.json',
     'frontend/e2e/platform/platform-payments.spec.js',
-  ])('runs no module for %s, which no responsive run loads', (file) => {
+  ])('runs no module for %s, which decides no responsive result', (file) => {
     expect(modulesForChangedFiles([file])).toEqual([]);
   });
 
