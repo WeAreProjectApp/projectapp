@@ -5,8 +5,9 @@ import HostingDecisionSummary from './HostingDecisionSummary.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import { get_request, create_request } from '~/stores/services/request_http'
 import { INPUT_FIELD_BASE, INPUT_FIELD_SIZE } from '~/components/base/inputClasses'
+import { formatDateTime } from '~/utils/formatDate'
 const props = defineProps({ projectId: { type: [String, Number], required: true }, returnTo: { type: Object, default: null }, returnMissing: { type: Boolean, default: false } })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const selection = ref(null), applied = ref(false)
 const localePath = useLocalePath()
 const inventory = ref(null), overview = ref(null), error = ref(''), loading = ref(false), saving = ref(false)
@@ -120,7 +121,7 @@ watch(() => props.projectId, load, { immediate: true })
       <details class="space-y-2">
         <summary class="cursor-pointer font-semibold text-text-default">{{ t('hostingBilling.history') }}</summary>
         <p v-if="!inventory.events.length" class="text-sm text-text-muted">Sin decisiones administrativas registradas.</p>
-        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ event.created_at }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
+        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ formatDateTime(event.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
       </details>
     </template>
   </section>
