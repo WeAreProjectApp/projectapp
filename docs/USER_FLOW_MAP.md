@@ -595,6 +595,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Empty state] No entities yet: client sees "No hay modelo de datos definido para este proyecto." Admin sees additional hint "Sube un JSON con las entidades para empezar."
   - [Branch B — Error state] API fetch fails: error message + "Reintentar" button visible.
   - [Branch C — Client role] Upload section not rendered; only entity table (or empty state) shown.
+  - [Branch D — Language] The texts follow the address: Spanish in `/es-co/…`, English in `/en-us/…`. What the team loaded and the reasons the server gives are shown as they are.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-data-model.spec.js`
 
