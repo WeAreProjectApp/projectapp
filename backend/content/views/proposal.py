@@ -3721,6 +3721,14 @@ def send_discount_offer(request, proposal_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    from content.services.proposal_service import ProposalService
+    if proposal.status in ProposalService.CLOSED_STATUSES:
+        label = BusinessProposal.status_label_es(proposal.status)
+        return Response(
+            {'error': f'La propuesta está en estado «{label}» y ya no recibe ofertas.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     from content.services.proposal_email_service import ProposalEmailService
     sent = ProposalEmailService.send_urgency_email(proposal, force=True)
 

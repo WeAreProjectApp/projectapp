@@ -3756,26 +3756,42 @@ class ProposalService:
             getattr(proposal, 'email_intro', ''),
         )
 
+    # The client answered, or the work is done: another email must not reopen it.
+    CLOSED_STATUSES = ('accepted', 'rejected', 'finished')
+
     @staticmethod
-    def _take_for_sending(*proposals):
-        """Lock the rows and reject a send that another one overtook since they were read."""
+    def _take_for_sending(*proposals, closed=(*CLOSED_STATUSES, 'negotiating')):
+        """Lock the rows and reject a closed proposal, or a send that another one overtook.
+
+        A single send ends up as sent, so by default a negotiation is closed to it too.
+        """
         from content.api_errors import ProposalActionError
         from content.models import BusinessProposal
 
         # Always locked in the same order: 2 joint sends never block each other.
-        last_sent_at = dict(
+        current = {
+            pk: (sent_at, status) for pk, sent_at, status in
             BusinessProposal.objects.select_for_update()
             .filter(pk__in=[proposal.pk for proposal in proposals]).order_by('pk')
-            .values_list('pk', 'sent_at')
-        )
+            .values_list('pk', 'sent_at', 'status')
+        }
         for proposal in proposals:
-            if last_sent_at.get(proposal.pk) != proposal.sent_at:
-                name = 'Esta propuesta' if len(proposals) == 1 else f'La propuesta «{proposal.title}»'
+            sent_at, status = current.get(proposal.pk, (None, proposal.status))
+            name = 'Esta propuesta' if len(proposals) == 1 else f'La propuesta «{proposal.title}»'
+            if status in closed:
+                raise ProposalActionError(
+                    f'{name} está en estado «{BusinessProposal.status_label_es(status)}» y ya no se envía al cliente.',
+                    code='proposal_closed',
+                    hint='Para escribirle sin cambiar su estado, usa un correo de la propuesta.',
+                )
+            if sent_at != proposal.sent_at:
                 raise ProposalActionError(
                     f'{name} se acaba de enviar. Revisa cómo quedó antes de enviarla otra vez.',
                     code='already_sent',
                     hint='Actualiza la página para ver el estado actual de la propuesta.',
                 )
+            # The client may have moved it since it was read.
+            proposal.status = status
 
     @staticmethod
     def get_default_expiration_days(language='es'):
@@ -4124,7 +4140,8 @@ class ProposalService:
         - status='expired' OR expires_at past → bumps expires_at to now+default,
           status reverts to sent (or viewed if view_count > 0), reschedules.
         - sent / viewed / negotiating → re-send (resets reminder/urgency timestamps,
-          reschedules) without changing status.
+          reschedules) without changing status. A negotiation has no deadline.
+        - accepted / rejected / finished → the whole send is rejected.
 
         Args:
             proposals: ordered list of ``BusinessProposal`` from the same client.
@@ -4169,7 +4186,8 @@ class ProposalService:
         # The caller may own no transaction: the archived PDFs and the new
         # statuses are saved together, before the email leaves.
         with history_operation(actor=acting_user, source='service'):
-            ProposalService._take_for_sending(*proposals)
+            # A joint send keeps each status, so a negotiation can go along.
+            ProposalService._take_for_sending(*proposals, closed=ProposalService.CLOSED_STATUSES)
             prepared = prepare_proposal_snapshots(
                 proposals, acting_user=acting_user,
             )
@@ -4196,7 +4214,7 @@ class ProposalService:
                         update_fields.append('expires_at')
                     transitions[proposal.id] = 'sent'
 
-                elif old_status == Status.EXPIRED or expires_past:
+                elif old_status == Status.EXPIRED or (expires_past and old_status != Status.NEGOTIATING):
                     proposal.expires_at = now + timedelta(
                         days=ProposalService.get_default_expiration_days(proposal.language),
                     )

@@ -117,6 +117,21 @@ describe('ProposalActionsModal', () => {
     expect(wrapper.find('[data-testid="proposal-action-discount-offer"]').exists()).toBe(false);
   });
 
+  // Bug caught: the seller sends a joint email from an accepted proposal, which goes back to "viewed".
+  it.each(['accepted', 'rejected', 'finished'])('offers no joint send or discount when it is %s', (status) => {
+    const wrapper = mountModal({ status, client_email: 'a@b.com', discount_percent: 15 });
+
+    expect(wrapper.find('[data-testid="proposal-action-send-multi"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="proposal-action-discount-offer"]').exists()).toBe(false);
+  });
+
+  // Bug caught: hiding it for the closed ones also takes it away from a negotiation, which the server accepts.
+  it('keeps the joint send for a proposal in negotiation', () => {
+    const wrapper = mountModal({ status: 'negotiating', client_email: 'a@b.com' });
+
+    expect(wrapper.get('[data-testid="proposal-action-send-multi"]').text()).toContain('Enviar varias propuestas');
+  });
+
   it('shows empty state message when no proposal context produces actions', () => {
     const wrapper = mountModal({
       status: 'expired',
