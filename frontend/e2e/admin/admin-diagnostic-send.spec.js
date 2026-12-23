@@ -150,6 +150,25 @@ test.describe('Admin Diagnostic — Send Flows', () => {
     });
   }
 
+  test('sending with unsaved general data warns first', {
+    // Bug this catches: the client receives the stored diagnostic while the seller
+    // believes that the data on screen went out.
+    tag: [...ADMIN_DIAGNOSTIC_SEND_INITIAL, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, buildHandler(buildMockDiagnostic()));
+    await page.goto('/panel/diagnostics/7/edit');
+    const expiry = page.getByLabel('Vigencia de la propuesta');
+    await expect(expiry).toHaveValue('');
+    await expiry.fill('2027-01-15T10:00');
+
+    await page.getByRole('button', { name: /enviar envío inicial/i }).click();
+    await expect(page.getByText('El cliente recibe la última versión guardada.')).toBeVisible();
+    await page.getByRole('button', { name: 'Seguir editando' }).click();
+
+    await expect(page.getByTestId('diagnostic-scorecard-modal')).toHaveCount(0);
+    await expect(expiry).toHaveValue('2027-01-15T10:00');
+  });
+
   test('a failed initial send keeps the scorecard modal open with a fallback error', {
     // Bug this catches: a send failure that still dismisses the scorecard
     // modal, hiding the fact the diagnostic was never actually sent.

@@ -904,6 +904,7 @@ const {
   commit: commitBaseline,
   isFieldDirty,
   guardedReload,
+  guardedExport,
 } = useUnsavedGuard({
   snapshot: () => ({
     ...form,
@@ -1333,6 +1334,7 @@ const scorecardOpen = computed({
 });
 
 async function openSendFlow(kind) {
+  if (!(await guardedExport('send'))) return;
   scorecardKind.value = kind;
   scorecardLoading.value = true;
   scorecard.value = null;
