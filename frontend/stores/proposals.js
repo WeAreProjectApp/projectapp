@@ -1113,7 +1113,7 @@ export const useProposalStore = defineStore('proposals', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error performing bulk action:', error);
-        return { success: false };
+        return { success: false, ...normalizeApiError(error) };
       }
     },
 
