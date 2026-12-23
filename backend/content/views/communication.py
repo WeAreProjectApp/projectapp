@@ -80,7 +80,7 @@ def communication_threads(request):
         return Response(exc.errors, status=status.HTTP_400_BAD_REQUEST)
 
     queryset = communication_query_service.apply_filters(
-        communication_query_service.thread_queryset(), filters,
+        communication_query_service.thread_list_queryset(), filters,
     )
 
     page_number, error = _positive_int(

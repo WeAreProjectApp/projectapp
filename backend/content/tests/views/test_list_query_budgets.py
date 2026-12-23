@@ -1,16 +1,35 @@
-"""The proposal and diagnostic lists read only what they show, however many rows they have."""
+"""The panel lists read only what they show, however many rows they have."""
+from contextlib import contextmanager
+from datetime import UTC, datetime
+
 import pytest
 from accounts.models import Deliverable, Project
 from accounts.services.proposal_client_service import get_or_create_client_for_proposal
 from django.db import connection
+from django.db.models.signals import post_init
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from content.mcp.communication_tools import list_threads as assistant_list_threads
 from content.mcp.proposal_tools import list_proposals as assistant_list_proposals
-from content.models import BusinessProposal, DiagnosticSection
+from content.models import (
+    BusinessProposal,
+    CommunicationAttachment,
+    CommunicationMessage,
+    CommunicationMessageDateCorrection,
+    CommunicationMessageRevision,
+    CommunicationThread,
+    DiagnosticSection,
+)
 from content.services.diagnostic_service import create_diagnostic
 
 pytestmark = pytest.mark.django_db
+
+ANSWER = 'Aprobación confirmada. ' * 20
+MESSAGE_DETAIL_TABLES = [
+    model._meta.db_table
+    for model in (CommunicationAttachment, CommunicationMessageDateCorrection, CommunicationMessageRevision)
+]
 
 
 def client_profile(number):
@@ -65,3 +84,55 @@ def test_the_diagnostic_list_does_not_load_the_sections(admin_client):
 
     assert [row['client']['company'] for row in rows] == ['Empresa 1']
     assert not [query for query in captured if DiagnosticSection._meta.db_table in query['sql']]
+
+
+def answered_conversation(client):
+    """A WhatsApp message and the long email that answers it."""
+    thread = CommunicationThread.objects.create(client=client, title='Alcance')
+    question = CommunicationMessage.objects.create(
+        thread=thread, channel=CommunicationMessage.Channel.WHATSAPP,
+        direction=CommunicationMessage.Direction.OUTGOING, status=CommunicationMessage.Status.SENT,
+        content='¿Aprobamos el alcance?', occurred_at=datetime(2026, 12, 1, 15, tzinfo=UTC),
+    )
+    CommunicationMessage.objects.create(
+        thread=thread, channel=CommunicationMessage.Channel.EMAIL, reply_to=question,
+        direction=CommunicationMessage.Direction.INCOMING, status=CommunicationMessage.Status.RECEIVED,
+        content=ANSWER, occurred_at=datetime(2026, 12, 1, 16, tzinfo=UTC),
+    )
+
+
+def panel_conversations(admin_client):
+    return admin_client.get(reverse('communication-threads')).data['results']
+
+
+def assistant_conversations(_admin_client):
+    return assistant_list_threads({})['results']
+
+
+@contextmanager
+def messages_loaded():
+    """The messages that the database returns inside the block."""
+    loaded = []
+
+    def remember(sender, instance, **kwargs):
+        loaded.append(instance)
+
+    post_init.connect(remember, sender=CommunicationMessage, weak=False)
+    try:
+        yield loaded
+    finally:
+        post_init.disconnect(remember, sender=CommunicationMessage)
+
+
+@pytest.mark.parametrize('read_rows', [panel_conversations, assistant_conversations])
+def test_the_conversation_list_reads_only_the_start_of_each_message(admin_client, read_rows):
+    # Bug caught: the list brings the whole text, the documents and the history of every message.
+    answered_conversation(client_profile(1))
+
+    with CaptureQueriesContext(connection) as captured, messages_loaded() as messages:
+        [row] = read_rows(admin_client)
+
+    assert row['latest_message']['content'] == ANSWER[:180]
+    assert row['channels'] == ['email', 'whatsapp']
+    assert ['content' in message.get_deferred_fields() for message in messages] == [True, True]
+    assert not [query for query in captured if any(table in query['sql'] for table in MESSAGE_DETAIL_TABLES)]
