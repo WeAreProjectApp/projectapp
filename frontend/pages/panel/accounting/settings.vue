@@ -571,6 +571,9 @@ async function doResetTabs() {
   }
 }
 
+// Otra vista contable pudo dejar la configuración en memoria: se muestra ésa, y no
+// los valores con que nace el formulario, mientras llega la del servidor o si falla.
+if (store.settings) syncFromSettings(store.settings);
 onMounted(loadSettings);
 // El refresh vuelve a traer la configuración por encima: que pregunte antes.
 usePanelRefresh(guardedReload);
