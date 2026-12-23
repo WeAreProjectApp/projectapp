@@ -18,6 +18,7 @@ from accounts.models import (
     Project,
     UserProfile,
 )
+from accounts.tasks import _reverify_processing_payments
 from accounts.tests.wompi_event_helpers import signed_transaction_event
 from accounts.views import _handle_payment_approved
 
@@ -262,6 +263,29 @@ def test_approval_committed_while_another_attempt_is_read_is_kept(payment, repor
     monkeypatch.setattr('accounts.views.validate_transaction_binding', settle_meanwhile)
 
     report_attempt('other-attempt', 'DECLINED')
+
+    payment.refresh_from_db()
+    assert payment.status == Payment.STATUS_PAID
+    assert payment.wompi_transaction_id == 'paying-attempt'
+
+
+def test_approval_committed_during_the_daily_recheck_is_kept(payment, email_transport, clock, monkeypatch):
+    """Fails if the daily re-check overwrites a payment that was settled while it was running."""
+    Payment.objects.filter(pk=payment.pk).update(status=Payment.STATUS_PROCESSING)
+
+    def settle_meanwhile(transaction_id):
+        paid = Payment.objects.get(pk=payment.pk)
+        paid.wompi_transaction_id = 'paying-attempt'
+        _handle_payment_approved(paid)
+        return {
+            'id': transaction_id, 'status': 'DECLINED',
+            'amount_in_cents': int(payment.amount * 100), 'currency': 'COP',
+            'reference': 'provider-reference', 'payment_link_id': payment.wompi_payment_link_id,
+        }
+
+    monkeypatch.setattr('accounts.services.wompi.verify_transaction', settle_meanwhile)
+
+    _reverify_processing_payments()
 
     payment.refresh_from_db()
     assert payment.status == Payment.STATUS_PAID

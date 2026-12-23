@@ -2419,9 +2419,9 @@ def _handle_payment_approved(payment, payment_history_source=''):
 
 def _handle_payment_not_approved(payment, transaction_status, payment_history_source=''):
     """
-    Common logic when a transaction did not approve the payment (verify, webhook).
-    Each attempt is reported on its own, so a paid payment only follows the
-    transaction that paid it: the outcome of any other attempt leaves it as is.
+    Common logic when a transaction did not approve the payment (verify, webhook,
+    daily re-check). Each attempt is reported on its own, so a paid payment only
+    follows the transaction that paid it: any other outcome leaves it as is.
     """
     from accounts.services.payment_history import record_payment_status_change
 
@@ -2431,6 +2431,10 @@ def _handle_payment_not_approved(payment, transaction_status, payment_history_so
         # locking read sees that commit from inside the request transaction.
         payment.refresh_from_db(from_queryset=Payment.objects.select_for_update())
         if payment.status == Payment.STATUS_PAID and payment.wompi_transaction_id != attempt_id:
+            logger.info(
+                'PAID_PAYMENT_KEPT payment_id=%s attempt_status=%s source=%s',
+                payment.pk, transaction_status, payment_history_source,
+            )
             return
 
         old_status = payment.status
@@ -3390,11 +3394,13 @@ def card_setup_confirm_view(request, project_id, payment_source_id):
     # Only charge a payment that is actually due. With the free-month gift the
     # first payment is dated to the 1st of a future month; it must NOT be charged
     # at card registration — the billing cron charges it once its due date arrives.
+    # Like the cron, it skips a payment that already has a paid date.
     from datetime import date as _date
     payment = Payment.objects.filter(
         subscription=sub,
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        paid_at__isnull=True,
         due_date__lte=_date.today(),
     ).order_by('due_date').first()
 
