@@ -803,8 +803,11 @@ class ChangeRequestCommentSerializer(IssueCommentReadFields, serializers.ModelSe
 
 
 def _screenshot_route(ticket, kind):
-    """Route that shows the screenshot to whoever can read the ticket."""
-    if not ticket.screenshot:
+    """Route that shows the screenshot to whoever can read the ticket.
+
+    A ticket kept after its project was deleted has no project, and so no route.
+    """
+    if not ticket.screenshot or not ticket.project_id:
         return None
     return reverse('platform-issue-screenshot', args=[ticket.project_id, kind, ticket.pk])
 
