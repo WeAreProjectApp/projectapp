@@ -154,6 +154,7 @@ test.describe('Blog Post Detail', () => {
     tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
   }, async ({ page }) => {
     await setupMock(page);
+    // quality: allow-deep-link (the article is reached by clicking in the listing; navbar navigation is covered by the layout spec)
     await page.goto('/en-us/blog');
     const grid = page.locator('.hidden.sm\\:grid');
     await expect(grid.getByText('Legacy HTML Post')).toBeVisible({ timeout: 15000 });
