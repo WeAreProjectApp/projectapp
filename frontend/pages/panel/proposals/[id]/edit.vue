@@ -1500,10 +1500,16 @@ function handleSyncCancel() {
   pendingSyncPayload.value = null;
 }
 
+// The investment section was just saved with this percentage, but the contract and
+// the PDF use the one of the general data.
 async function handleSyncHostingPercent(percent) {
-  if (form.hosting_percent !== percent) {
+  if (percent === proposal.value.hosting_percent) return;
+  const result = await proposalStore.updateProposal(proposal.value.id, { hosting_percent: percent });
+  if (result.success) {
     form.hosting_percent = percent;
-    await proposalStore.updateProposal(proposal.value.id, { hosting_percent: percent });
+    savedForm.value.hosting_percent = percent;
+  } else {
+    notify.error({ title: 'La sección se guardó, pero el porcentaje de hosting no.', detail: result.message });
   }
 }
 

@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
+import { selectProposalDestination } from '../helpers/proposal-navigation.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
 import { ADMIN_PROPOSAL_EDIT } from '../helpers/flow-tags.js';
 
@@ -92,6 +93,71 @@ test('saving just the title sends no investment write', {
   await expect(page.getByLabel('Título', { exact: true })).toHaveValue('Solo cambia el título');
   expect(updates).toEqual([{ title: 'Solo cambia el título', source_hash: proposal.proposal_source_hash }]);
   expect(sectionWrites).toHaveLength(0);
+});
+
+/**
+ * Save the investment section with another hosting percentage. Like the real
+ * server, the whole proposal has one version and a save must bring the current one.
+ */
+async function saveInvestmentWith(page, percent, { changedMeanwhile = false } = {}) {
+  await page.clock.setFixedTime(new Date('2026-11-20T13:37:19Z'));
+  await setAuthLocalStorage(page, { token: 'e2e-admin-token', userAuth: { id: 226, role: 'admin', is_staff: true } });
+  const section = {
+    id: 1104, section_type: 'investment', title: 'Inversión', order: 0, is_enabled: true,
+    content_json: { hostingPlan: { hostingPercent: 60 } },
+  };
+  const saved = createProposal({ expires_at: '2026-12-10T08:37:19-05:00', hosting_percent: 60, sections: [section] });
+  const generalSaves = [];
+  await mockApi(page, async ({ apiPath, method, route }) => {
+    if (apiPath === 'auth/check/') return json({ user: { id: 226, username: 'qa-admin', is_staff: true } });
+    if (apiPath === `proposals/${saved.id}/detail/`) return json(saved);
+    if (method !== 'PATCH') return null;
+
+    const { source_hash: version, ...fields } = route.request().postDataJSON();
+    if (version !== saved.proposal_source_hash) return json({ detail: 'La propuesta cambió.', code: 'stale_source' }, 409);
+    if (apiPath === `proposals/sections/${section.id}/update/`) {
+      saved.proposal_source_hash = (changedMeanwhile ? 'd' : 'b').repeat(64);
+      return { ...json({ section: { ...section, ...fields } }), headers: { 'X-Proposal-Version': 'b'.repeat(64) } };
+    }
+    generalSaves.push(fields);
+    Object.assign(saved, fields, { proposal_source_hash: 'c'.repeat(64) });
+    return json(saved);
+  });
+  await page.goto(`/es-co/panel/proposals/${saved.id}/edit`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('general-finance-hosting-percent')).toHaveValue('60');
+  await selectProposalDestination(page, 'proposal', 'sections');
+  await page.getByTestId('section-header-investment').click();
+  await page.getByLabel('% de inversión total', { exact: true }).fill(String(percent));
+  await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
+  await expect(page.getByTestId('section-editor')).toHaveCount(0);
+  return generalSaves;
+}
+
+// Catches a percentage that the contract never gets, or that still shows as unsaved.
+test('saving the investment section also saves its hosting percentage in the general data', {
+  tag: [...ADMIN_PROPOSAL_EDIT, '@role:admin', '@outcome:success'],
+}, async ({ page }) => {
+  const generalSaves = await saveInvestmentWith(page, 45);
+
+  await selectProposalDestination(page, 'general');
+
+  await expect(page.getByTestId('general-finance-hosting-percent')).toHaveValue('45');
+  await expect(notice(page)).toBeHidden();
+  expect(generalSaves).toEqual([{ hosting_percent: 45 }]);
+});
+
+// Catches a percentage that passes for saved when the server rejected it.
+test('says that the hosting percentage was not saved when the proposal changed meanwhile', {
+  tag: [...ADMIN_PROPOSAL_EDIT, '@role:admin', '@outcome:error'],
+}, async ({ page }) => {
+  const generalSaves = await saveInvestmentWith(page, 45, { changedMeanwhile: true });
+
+  await expect(page.getByRole('alert').filter({ hasText: 'el porcentaje de hosting no' })).toContainText('La propuesta cambió.');
+  await selectProposalDestination(page, 'general');
+
+  await expect(page.getByTestId('general-finance-hosting-percent')).toHaveValue('60');
+  await expect(notice(page)).toBeHidden();
+  expect(generalSaves).toEqual([]);
 });
 
 for (const fixture of [
