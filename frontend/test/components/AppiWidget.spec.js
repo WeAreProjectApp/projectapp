@@ -298,6 +298,41 @@ describe('AppiWidget', () => {
     expect(chatbot.draft).toBe('¿Qué bloquea Atlas?')
   })
 
+  it('repeats the same transcription request after a dropped connection', async () => {
+    // Falla si un corte pide otra transcripción: el servidor la rechaza mientras la primera sigue en curso.
+    const write = api.post.getMockImplementation()
+    const requests = []
+    global.crypto.randomUUID.mockReturnValueOnce('dictation-1').mockReturnValueOnce('dictation-2')
+    api.post.mockImplementation((url, body) => {
+      if (url !== '/api/platform/ai/transcriptions/') return write(url)
+      requests.push(body.get('request_id'))
+      return requests.length === 1 ? Promise.reject(new Error('Network Error')) : write(url)
+    })
+    await renderOpenWidget()
+    await completeReadyTranscription()
+    expect(wrapper.get('[role="alert"]').text()).toBe(APPI_COPY.es.voiceError)
+    await completeReadyTranscription()
+
+    expect(requests).toEqual(['dictation-1', 'dictation-1'])
+    expect(chatbot.draft).toBe('¿Qué bloquea Atlas?')
+  })
+
+  it('discards a dictation that was still uploading', async () => {
+    // Falla si el trabajo queda vivo en el servidor: gasta una consulta y rechaza el próximo dictado.
+    const write = api.post.getMockImplementation()
+    let finishUpload
+    api.post.mockImplementation((url) => (url === '/api/platform/ai/transcriptions/'
+      ? new Promise((resolve) => { finishUpload = resolve }) : write(url)))
+    await renderOpenWidget()
+    await completeReadyTranscription()
+    await buttonNamed(wrapper, APPI_COPY.es.discard).trigger('click')
+    finishUpload({ data: { id: 'receipt-7', status: 'ready', transcript: '¿Qué bloquea Atlas?' } })
+    await flushPromises()
+
+    expect(api.delete).toHaveBeenCalledWith('/api/platform/ai/transcriptions/receipt-7/', { baseURL: '' })
+    expect(wrapper.get('[data-testid="appi-question"]').element.value).toBe('')
+  })
+
   it('keeps an unsent question when another help surface closes Appi', async () => {
     // Falla si abrir otra ayuda descarta una pregunta que la persona todavía no envió.
     await renderOpenWidget()

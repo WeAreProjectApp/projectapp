@@ -28,10 +28,11 @@ function setOpen(value) {
   if (!store.conversation && route.path.includes('/platform/projects/') && /^\d+$/.test(String(route.params.id))) store.selectedProjectId = Number(route.params.id)
 }
 function cancelVoice() { voiceController?.abort(); clearTimeout(delayTimer); finishDelay?.() }
+async function dropJob(id) { try { await ai.discard(id) } catch { /* The server also expires private jobs. */ } }
 async function discardVoice() {
   cancelVoice(); stop(); clear(); voiceRequestId = ''; voiceError.value = ''; voiceBusy.value = false
   const id = voiceJobId; voiceJobId = ''; transcriptionId.value = ''
-  if (id) { try { await ai.discard(id) } catch { /* The server also expires private jobs. */ } }
+  if (id) await dropJob(id)
 }
 async function changeProject(value) { await discardVoice(); store.newConversation(value) }
 async function openHistory(id) { await discardVoice(); await store.openConversation(id) }
@@ -46,7 +47,9 @@ async function transcribe() {
   try {
     voiceRequestId ||= crypto.randomUUID()
     let job = await ai.transcribe(audio.value, { purpose: 'chatbot', projectId, requestId: voiceRequestId })
-    if (controller.signal.aborted || disposed) return
+    if (disposed) return
+    // Discarded while it was uploading: its number arrives only now, and left behind it blocks the next dictation.
+    if (controller.signal.aborted) { await dropJob(job.id); return }
     voiceJobId = job.id
     const began = Date.now()
     while (['pending', 'processing'].includes(job.status)) {

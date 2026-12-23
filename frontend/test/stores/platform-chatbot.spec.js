@@ -1,4 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises } from '@vue/test-utils'
 import { usePlatformChatbotStore } from '~/stores/platform-chatbot'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 
@@ -200,4 +201,77 @@ test('switching project ignores an earlier conversation response', async () => {
 
   expect(store.selectedProjectId).toBe(7)
   expect(store.messages).toEqual([])
+})
+
+describe('while an answer is on its way', () => {
+  const answered = { id: 'turn', status: 'ready', answer: { text: 'Respuesta' } }
+  let store
+
+  beforeEach(async () => {
+    store = usePlatformChatbotStore()
+    await store.refreshCapabilities()
+    store.conversation = { id: 'chat', language: 'es' }
+    store.messages = [{ id: 'turn', status: 'pending' }]
+    api.get.mockReset()
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => { store.stopPolling(); jest.useRealTimers() })
+
+  async function nextRead() {
+    jest.advanceTimersByTime(1500)
+    await flushPromises()
+  }
+
+  test.each([
+    ['a dropped connection', new Error('Network Error')],
+    ['a server that is restarting', { response: { status: 503 } }],
+  ])('%s does not end the wait', async (_reason, failure) => {
+    // Falla si 1 consulta caída deja el chat abierto, esperando para siempre y sin poder escribir.
+    api.get.mockRejectedValueOnce(failure).mockResolvedValueOnce({ data: answered })
+
+    store.poll('turn')
+    await nextRead()
+    expect(store.error).toBe(true)
+    await nextRead()
+
+    expect(store.error).toBe(false)
+    expect(store.messages).toEqual([answered])
+  })
+
+  test.each([401, 403, 404])('a %i ends the wait', async (status) => {
+    // Falla si se le sigue preguntando al servidor después de que dijo que no.
+    api.get.mockRejectedValue({ response: { status } })
+
+    store.poll('turn')
+    await nextRead()
+    await nextRead()
+
+    expect(store.error).toBe(true)
+    expect(api.get.mock.calls.filter(([url]) => url.endsWith('/messages/turn/'))).toHaveLength(1)
+  })
+
+  test.each([['the same one', 'chat'], ['another one', 'other']])('a conversation that does not load, %s, keeps the wait', async (_which, id) => {
+    // Falla si abrir el chat sin red corta la espera: la respuesta está en el servidor y no aparece nunca.
+    api.get.mockImplementation((url) => (url.endsWith('/messages/turn/')
+      ? Promise.resolve({ data: answered }) : Promise.reject(new Error('Network Error'))))
+
+    await store.openConversation(id)
+    await nextRead()
+
+    expect(store.messages).toEqual([answered])
+  })
+
+  test('the answer leaves the notice of another failure on screen', async () => {
+    // Falla si la respuesta que llega tapa el aviso de que la conversación no se pudo borrar.
+    api.delete.mockRejectedValue(new Error('Network Error'))
+    api.get.mockResolvedValue({ data: answered })
+
+    store.poll('turn')
+    await store.removeConversation()
+    await nextRead()
+
+    expect(store.messages).toEqual([answered])
+    expect(store.error).toBe(true)
+  })
 })

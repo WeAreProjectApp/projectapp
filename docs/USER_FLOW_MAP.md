@@ -8325,7 +8325,7 @@ Cliente autenticado abre Appi, elige uno de sus proyectos o Todos mis proyectos 
 | display | Abrir Appi desde el lanzador, navegar por el selector de proyecto y comprobar texto de respuesta, fuente interna y fecha de verificación; comprobar las marcas desactualizada y no disponible con datos reales del fixture. |
 | success | Enviar una consulta válida sobre el proyecto propio, esperar su resultado y usar Consultar de nuevo; la nueva fila conserva el historial anterior y actualiza el marcador de cuota. |
 | error | Intentar consultar con una conversación o proyecto que ya no está disponible; la interfaz conserva los demás mensajes y no muestra datos ajenos. |
-| failure | Simular el fallo del procesamiento o de la lectura durante el sondeo; se muestra el estado de fallo y Reintentar, sin presentar una respuesta inventada. |
+| failure | Simular el fallo del procesamiento; se muestra el estado de fallo y Reintentar, sin presentar una respuesta inventada. Si lo que falla es una lectura durante el sondeo, el aviso queda a la vista y la espera sigue hasta que llega la respuesta. |
 
 ### FLOW: `platform-appi-guidance-boundary`
 
@@ -8373,7 +8373,7 @@ Cliente ve el lanzador de Appi sólo cuando el valor efectivo del chatbot está 
 | display | Entrar por la navegación normal como cliente y comprobar que el lanzador se oculta cuando su valor efectivo está apagado, y queda deshabilitado cuando falta preparación del proveedor. |
 | success | Con chatbot activo y disponible, abrir Appi desde el lanzador y comprobar que aparece el panel con su propósito y el campo de consulta. |
 | error | Cambiar a una cuenta sin capacidad de chatbot y comprobar que no conserva conversaciones, borrador ni cuota de la cuenta anterior. |
-| failure | Fallar la lectura de capacidades; no se abre un chat con estado incierto y el lanzador no permite una consulta facturable. |
+| failure | Fallar la lectura de capacidades; no se abre un chat con estado incierto y el lanzador no permite una consulta facturable. Un chat que ya estaba abierto sigue abierto, con lo escrito y el aviso a la vista: sólo lo cierra una negativa del servidor. |
 
 ### FLOW: `platform-appi-shared-quota-audio`
 
