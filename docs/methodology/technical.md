@@ -789,6 +789,7 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
 | `EMAIL_HOST` | `smtpout.secureserver.net` | SMTP server |
 | `EMAIL_PORT` | `465` | SMTP port |
 | `EMAIL_USE_SSL` | `true` | SSL for SMTP |
+| `EMAIL_TIMEOUT` | `20` | Seconds without an answer from the mail server before giving up; keep it under the 30 of a web request |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` | Used for proposal links in emails |
 | `NOTIFICATION_EMAIL` | `team@projectapp.co` | CSV-supported recipient list for ALL internal team notifications (first view, comments, seller inactivity, stage warnings, stage overdue, etc.). Read by `ProposalEmailService._get_notification_recipients()`. |
 | `ENABLE_SILK` | `false` | Enable query profiler |
