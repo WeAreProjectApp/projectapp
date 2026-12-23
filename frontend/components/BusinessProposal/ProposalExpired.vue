@@ -103,6 +103,9 @@
         <p v-if="magicSent" class="text-text-brand text-xs mt-2">
           Si tenemos propuestas asociadas a ese email, recibirás un enlace en breve.
         </p>
+        <p v-if="magicFailed" role="alert" class="text-danger-strong text-xs mt-2">
+          Puede ser un problema temporal de conexión. Intenta de nuevo en unos segundos.
+        </p>
       </div>
 
       <p class="mt-8 text-xs text-text-subtle">
@@ -153,12 +156,17 @@ const proposalStore = useProposalStore();
 const magicEmail = ref('');
 const magicLoading = ref(false);
 const magicSent = ref(false);
+/** The request itself failed. The server answers the same for any email, so this never tells whose it is. */
+const magicFailed = ref(false);
 
 async function handleMagicLink() {
   if (!magicEmail.value) return;
   magicLoading.value = true;
-  await proposalStore.requestMagicLink(magicEmail.value);
+  magicSent.value = false;
+  magicFailed.value = false;
+  const result = await proposalStore.requestMagicLink(magicEmail.value);
   magicLoading.value = false;
-  magicSent.value = true;
+  magicSent.value = result.success;
+  magicFailed.value = !result.success;
 }
 </script>

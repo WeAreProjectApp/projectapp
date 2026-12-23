@@ -6,9 +6,10 @@
     "guest"
   ],
   "priority": "P2",
-  "description": "Client submits written comments from the closing panel via comment modal.",
+  "description": "Client submits written comments from the closing panel via comment modal. When a comment does not get through, the modal says so and keeps the text.",
   "expectedSpecs": 1,
   "outcomes": [
-    "success"
+    "success",
+    "failure"
   ]
 }

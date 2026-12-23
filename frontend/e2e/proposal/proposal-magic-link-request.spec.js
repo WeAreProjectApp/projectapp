@@ -71,6 +71,23 @@ test.describe('Proposal Magic Link Request (expired recovery)', () => {
     ).toBeVisible({ timeout: 5000 });
   });
 
+  test('a request that does not get through says so instead of promising the link', {
+    tag: ['@outcome:failure', ...PROPOSAL_MAGIC_LINK_REQUEST, '@role:guest'],
+  }, async ({ page }) => {
+    // Bug caught: the client was told to wait for an email that nobody had sent.
+    await setupMock(page, { requestLinkStatus: 500 });
+    await page.goto(`/proposal/${MOCK_UUID}?mode=detailed`, { waitUntil: 'domcontentloaded' });
+    const emailInput = page.getByPlaceholder('tu@email.com');
+    await expect(emailInput).toBeVisible({ timeout: 10000 });
+    await emailInput.fill('carlos@example.com');
+
+    await page.getByRole('button', { name: /Enviar/ }).click();
+
+    await expect(page.getByText('Puede ser un problema temporal de conexión. Intenta de nuevo en unos segundos.')).toBeVisible();
+    await expect(page.getByText(/recibirás un enlace en breve/)).toHaveCount(0);
+    await expect(emailInput).toHaveValue('carlos@example.com');
+  });
+
   test('POST hits proposals/request-link/ with the typed email', {
     tag: [...PROPOSAL_MAGIC_LINK_REQUEST, '@role:guest'],
   }, async ({ page }) => {

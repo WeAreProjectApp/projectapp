@@ -269,6 +269,7 @@
             🔔 {{ isScheduling ? t.sending : t.recovery.timeCta }}
           </button>
           <p v-else class="text-sm font-medium text-text-brand">✅ {{ t.recovery.timeScheduled }}</p>
+          <p v-if="failedAction === 'followup'" role="alert" class="mt-3 text-sm text-danger-strong">{{ t.respondError }}</p>
         </div>
 
         <!-- Found another option -->
@@ -322,6 +323,7 @@
           class="w-full px-4 py-3 border border-input-border rounded-xl text-sm focus:ring-2 focus:ring-focus-ring outline-none resize-none bg-input-bg text-input-text"
         />
 
+        <p v-if="failedAction === 'negotiate'" role="alert" class="mt-3 text-sm text-danger-strong">{{ t.respondError }}</p>
         <div class="flex gap-3 justify-end mt-4">
           <button class="px-5 py-2 bg-surface-muted text-text-muted rounded-xl text-sm font-medium hover:bg-surface-raised transition-colors" @click="showNegotiateModal = false">{{ t.cancel }}</button>
           <button
@@ -350,6 +352,7 @@
           class="w-full px-4 py-3 border border-input-border rounded-xl text-sm focus:ring-2 focus:ring-focus-ring outline-none resize-none bg-input-bg text-input-text"
         />
 
+        <p v-if="failedAction === 'comment'" role="alert" class="mt-3 text-sm text-danger-strong">{{ t.respondError }}</p>
         <div class="flex gap-3 justify-end mt-4">
           <button class="px-5 py-2 bg-surface-muted text-text-muted rounded-xl text-sm font-medium hover:bg-surface-raised transition-colors" @click="showCommentModal = false">{{ t.cancel }}</button>
           <button
@@ -385,6 +388,7 @@
               class="w-full px-4 py-2.5 border border-input-border rounded-xl text-sm focus:ring-2 focus:ring-focus-ring outline-none resize-none bg-input-bg text-input-text" />
           </div>
         </div>
+        <p v-if="failedAction === 'reject'" role="alert" class="mt-4 text-sm text-danger-strong">{{ t.respondError }}</p>
         <div class="flex gap-3 justify-end mt-6">
           <button class="px-5 py-2 bg-surface-muted text-text-muted rounded-xl text-sm font-medium hover:bg-surface-raised transition-colors" @click="showRejectModal = false">{{ t.cancel }}</button>
           <button class="px-5 py-2 bg-danger-strong text-text-default rounded-xl text-sm font-medium hover:opacity-90 transition-colors" :disabled="isSubmitting" @click="confirmReject">
@@ -464,6 +468,7 @@ const i18nStrings = {
     confirmYes: '¡Confirmar!',
     cancel: 'Cancelar',
     sending: 'Enviando...',
+    respondError: 'No pudimos registrar tu respuesta. Por favor inténtalo nuevamente.',
     accepted: '¡Propuesta aceptada!',
     acceptedSub: 'Nuestro equipo confirmó el proyecto y la documentación del cierre.',
     rejected: 'Propuesta rechazada. Gracias por tu tiempo.',
@@ -544,6 +549,7 @@ const i18nStrings = {
     confirmYes: 'Confirm!',
     cancel: 'Cancel',
     sending: 'Sending...',
+    respondError: 'We could not register your response. Please try again.',
     accepted: 'Proposal accepted!',
     acceptedSub: 'Our team has confirmed the project and its closing documents.',
     rejected: 'Proposal declined. Thank you for your time.',
@@ -682,6 +688,8 @@ const rejectComment = ref('');
 const isOtherReason = computed(() => rejectReason.value === t.value.otherReason);
 const followupScheduled = ref(false);
 const isScheduling = ref(false);
+/** What the client sent and the server did not take: its place says so, and the text stays. */
+const failedAction = ref('');
 const selectedAdjustments = ref([]);
 
 const negotiateCtaText = computed(() => {
@@ -793,6 +801,7 @@ const whatsappRecoveryLink = computed(() => {
 async function confirmNegotiate() {
   if (!props.proposal?.uuid) return;
   isSubmitting.value = true;
+  failedAction.value = '';
   try {
     const parts = [];
     if (selectedAdjustments.value.length) {
@@ -808,6 +817,8 @@ async function confirmNegotiate() {
     if (result.success) {
       negotiatingSubmitted.value = true;
       showNegotiateModal.value = false;
+    } else {
+      failedAction.value = 'negotiate';
     }
   } finally {
     isSubmitting.value = false;
@@ -817,6 +828,7 @@ async function confirmNegotiate() {
 async function confirmReject() {
   if (!props.proposal?.uuid) return;
   isSubmitting.value = true;
+  failedAction.value = '';
   try {
     const result = await proposalStore.respondToProposal(
       props.proposal.uuid, 'rejected',
@@ -826,6 +838,8 @@ async function confirmReject() {
       submittedReason.value = rejectReason.value;
       rejectionSubmitted.value = true;
       showRejectModal.value = false;
+    } else {
+      failedAction.value = 'reject';
     }
   } finally {
     isSubmitting.value = false;
@@ -835,11 +849,16 @@ async function confirmReject() {
 async function submitComment() {
   if (!props.proposal?.uuid || !negotiationComment.value.trim()) return;
   isCommenting.value = true;
+  failedAction.value = '';
   try {
-    await proposalStore.commentOnProposal(props.proposal.uuid, negotiationComment.value.trim());
-    commentSubmitted.value = true;
-    showCommentModal.value = false;
-    negotiationComment.value = '';
+    const result = await proposalStore.commentOnProposal(props.proposal.uuid, negotiationComment.value.trim());
+    if (result.success) {
+      commentSubmitted.value = true;
+      showCommentModal.value = false;
+      negotiationComment.value = '';
+    } else {
+      failedAction.value = 'comment';
+    }
   } finally {
     isCommenting.value = false;
   }
@@ -848,9 +867,11 @@ async function submitComment() {
 async function scheduleReminder() {
   if (!props.proposal?.uuid) return;
   isScheduling.value = true;
+  failedAction.value = '';
   try {
-    await proposalStore.scheduleFollowup(props.proposal.uuid, 3);
-    followupScheduled.value = true;
+    const result = await proposalStore.scheduleFollowup(props.proposal.uuid, 3);
+    if (result.success) followupScheduled.value = true;
+    else failedAction.value = 'followup';
   } finally {
     isScheduling.value = false;
   }

@@ -2,7 +2,8 @@
  * E2E tests for client submitting a comment from the proposal closing panel.
  *
  * Covers: opening comment modal, typing message, submitting via API,
- * verifying success feedback, empty comment disabled state.
+ * verifying success feedback, empty comment disabled state, and a comment
+ * that does not get through.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -123,5 +124,36 @@ test.describe('Proposal Comment from Closing Panel', () => {
 
     await expect(page.getByText(/Mensaje enviado|Message sent/i)).toBeVisible({ timeout: 5000 });
     expect(commentCalled).toBe(true);
+  });
+
+  test('a comment that does not get through stays written until the next try arrives', {
+    tag: ['@outcome:failure', ...PROPOSAL_COMMENT_FROM_CLOSING, '@role:guest'],
+  }, async ({ page }) => {
+    // Bug caught: the proposal said that the message was sent and deleted what the client wrote, with nothing stored.
+    const question = 'Me gustaría saber más sobre los tiempos de entrega.';
+    let down = true;
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === `proposals/${MOCK_UUID}/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(mockSentProposal) };
+      }
+      if (apiPath === `proposals/${MOCK_UUID}/comment/`) {
+        return down
+          ? { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' }
+          : { status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'ok' }) };
+      }
+      return null;
+    });
+    await openClosingPanel(page);
+    await page.getByRole('button', { name: 'Tengo comentarios' }).click();
+    const message = page.getByPlaceholder(/El precio está un poco fuera de mi presupuesto/);
+    await message.fill(question);
+
+    await page.getByRole('button', { name: 'Enviar mensaje' }).click();
+    await expect(page.getByText('No pudimos registrar tu respuesta. Por favor inténtalo nuevamente.')).toBeVisible();
+    await expect(message).toHaveValue(question);
+
+    down = false;
+    await page.getByRole('button', { name: 'Enviar mensaje' }).click();
+    await expect(page.getByText('Mensaje enviado. Te contactaremos pronto.')).toBeVisible();
   });
 });

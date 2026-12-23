@@ -4990,6 +4990,8 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   2. Client opens the comment modal from the closing panel.
   3. Client types a comment and submits.
   4. Comment is recorded; confirmation feedback shown.
+- **Branches:**
+  - [Branch A — The comment does not get through] The modal stays open with the text and says that it was not registered.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-comment-flow.spec.js`
 
@@ -6478,7 +6480,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-verify-onboarding` | platform | P1 | success,error | 1 |
 | `platform-voice-report` | platform | P1 | success,error,failure,display | — |
 | `proposal-closing-contact` | proposal | P2 | display | 1 |
-| `proposal-comment-from-closing` | proposal | P2 | success | 1 |
+| `proposal-comment-from-closing` | proposal | P2 | success,failure | 1 |
 | `proposal-conditional-acceptance` | proposal | P2 | — | 0 |
 | `proposal-contract-draft-download` | proposal | P2 | success | 1 |
 | `proposal-contract-terms` | proposal | P1 | display,success,error,failure | 1 |
@@ -6492,7 +6494,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `proposal-gateway-guide` | proposal | P2 | display,success | 1 |
 | `proposal-hosting-plan-terms` | proposal | P2 | display | 2 |
 | `proposal-kickoff-disclosure` | proposal | P2 | display | 1 |
-| `proposal-magic-link-request` | proposal | P1 | success | 1 |
+| `proposal-magic-link-request` | proposal | P1 | success,failure | 1 |
 | `proposal-module-interests` | proposal | P1 | display,success,failure | 1 |
 | `proposal-negotiate` | proposal | P1 | success | 1 |
 | `proposal-og-meta-personalized` | proposal | P3 | display | 1 |
