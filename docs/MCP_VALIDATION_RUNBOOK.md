@@ -639,9 +639,11 @@ despliegue ni asignación de una versión nueva.
     o pausa; `_generate_next_payment` omite archivados y no genera para esas
     suscripciones. Registrarlo anula y archiva el cobro abierto de ese periodo,
     con el pago que lo saldó en su historial, y programa el cobro siguiente.
-    Responde 409 sin escribir si ese cobro sigue en proceso en Wompi
-    (`payment_in_flight`) o si empezó antes del periodo indicado
-    (`open_charge_period_mismatch`). La tarjeta guardada se revalida bajo
+    Sin cobro abierto no programa ninguno. Responde 409 sin escribir si ese
+    cobro sigue en proceso en Wompi (`payment_in_flight`), si el pago cubre
+    sólo una parte y no empieza con él (`open_charge_period_mismatch`) o si
+    vale menos que lo que cerraría (`amount_below_open_charges`). La fecha del
+    próximo cobro nunca retrocede. La tarjeta guardada se revalida bajo
     lock antes de Wompi y `_onboard_due_phases` relee sus estados bajo lock.
     PATCH `status` de la suscripción devuelve 400
     `subscription_lifecycle_required`. Registrar el

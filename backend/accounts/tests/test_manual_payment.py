@@ -247,7 +247,9 @@ def test_billing_resumes_right_after_a_shorter_manual_payment(admin_client, open
         plan=HostingSubscription.PLAN_SEMIANNUAL,
         status=HostingSubscription.STATUS_PENDING, next_billing_date=date(2026, 10, 1),
     )
-    Payment.objects.filter(pk=open_charge.pk).update(billing_period_end=date(2026, 9, 30))
+    Payment.objects.filter(pk=open_charge.pk).update(
+        billing_period_end=date(2026, 9, 30), amount=1200000,
+    )
 
     register(admin_client, open_charge, frequency='quarterly')
 
@@ -263,6 +265,34 @@ def test_manual_payment_keeps_a_later_period_already_paid(admin_client, open_cha
     register(admin_client, open_charge)
 
     assert next_charge(open_charge).billing_period_start == date(2026, 10, 1)
+
+
+def test_card_approval_keeps_a_later_period_paid_by_hand(admin_client, open_charge):
+    """Fails if approving an earlier charge bills again a later period paid in advance."""
+    register(admin_client, open_charge, start='2026-07-01')
+    open_charge.wompi_transaction_id = 'april-attempt'
+
+    _handle_payment_approved(open_charge)
+
+    assert open_charge.status == Payment.STATUS_PAID
+    assert open_charge.subscription.next_billing_date == date(2026, 10, 1)
+    assert next_charge(open_charge).billing_period_start == date(2026, 10, 1)
+
+
+def test_manual_payment_does_not_duplicate_a_failed_next_charge(admin_client, open_charge):
+    """Fails if the next period is billed twice because its charge had been declined."""
+    failed = Payment.objects.create(
+        subscription=open_charge.subscription, amount=600000, status=Payment.STATUS_FAILED,
+        billing_period_start=date(2026, 7, 1), billing_period_end=date(2026, 9, 30),
+        due_date=date(2026, 7, 1),
+    )
+
+    register(admin_client, open_charge)
+
+    july = Payment.objects.filter(
+        subscription_id=open_charge.subscription_id, billing_period_start=date(2026, 7, 1),
+    )
+    assert [(charge.pk, charge.status) for charge in july] == [(failed.pk, Payment.STATUS_FAILED)]
 
 
 def test_manual_payment_keeps_the_debt_of_an_earlier_period(admin_client, open_charge):
@@ -298,7 +328,15 @@ def test_prorated_charge_does_not_bill_again_a_period_paid_by_hand(admin_client,
 @pytest.mark.parametrize('charge_updates,start,code', [
     ({'status': 'processing', 'wompi_transaction_id': 'in-flight'}, '2026-04-01', 'payment_in_flight'),
     ({}, '2026-04-05', 'open_charge_period_mismatch'),
-], ids=['charge-in-flight', 'start-inside-the-open-charge'])
+    (
+        {'billing_period_start': date(2026, 5, 1), 'billing_period_end': date(2026, 7, 31)},
+        '2026-04-01', 'open_charge_period_mismatch',
+    ),
+    ({'amount': 600001}, '2026-04-01', 'amount_below_open_charges'),
+], ids=[
+    'charge-in-flight', 'start-inside-the-open-charge', 'end-inside-the-open-charge',
+    'amount-below-the-open-charge',
+])
 def test_manual_payment_is_refused_when_it_cannot_settle_the_open_charge(
     admin_client, open_charge, charge_updates, start, code,
 ):

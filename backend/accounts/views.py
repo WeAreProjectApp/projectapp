@@ -2294,11 +2294,11 @@ def _generate_next_payment(subscription):
     Generate the next Payment record for a subscription's billing cycle.
     Called after a payment is completed (auto-renewal) or when a subscription
     is first created.
-    Skips if a pending/processing payment already exists for the next period.
+    Skips if an open payment already exists for the next period.
     """
     from dateutil.relativedelta import relativedelta
 
-    from accounts.services.hosting_subscription_lifecycle import is_manually_paused
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES, is_manually_paused
 
     # Refresh lifecycle guards without discarding the caller's billing state.
     guard_subscription = HostingSubscription.objects.filter(
@@ -2315,11 +2315,12 @@ def _generate_next_payment(subscription):
     if not billing_start:
         return None
 
-    # Check if there's already a pending/processing payment from that date on.
-    # One of an earlier period (a prorated phase, for instance) is another debt.
+    # Check if there's already an open payment from that date on. A failed one
+    # counts: it is still collected. One of an earlier period (a prorated phase,
+    # for instance) is another debt.
     existing = Payment.objects.filter(
         subscription=subscription,
-        status__in=[Payment.STATUS_PENDING, Payment.STATUS_PROCESSING],
+        status__in=OPEN_STATUSES,
         is_archived=False,
         billing_period_start__gte=billing_start,
     ).exists()
@@ -2407,7 +2408,11 @@ def _handle_payment_approved(payment, payment_history_source=''):
 
         # Retained subscriptions receive historical settlement only.
         if not historical_settlement and not sub.retention_context_id and sub.project_id:
-            sub.next_billing_date = current.billing_period_end + relativedelta(days=1)
+            following = current.billing_period_end + relativedelta(days=1)
+            # Settling an earlier period never moves the date back over a later
+            # one that is already paid.
+            if not sub.next_billing_date or following > sub.next_billing_date:
+                sub.next_billing_date = following
             if sub.status == HostingSubscription.STATUS_PENDING:
                 sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status', 'updated_at'])
@@ -2830,8 +2835,14 @@ def project_payments_view(request, project_id):
     return Response(serializer.data)
 
 
-def _manual_payment_conflict(open_charges, period_start):
-    """Explain why a manual payment cannot settle the open charges of its period."""
+def _manual_payment_conflict(open_charges, period_start, period_end, amount):
+    """
+    Explain why a manual payment cannot settle the open charges of its period.
+    It has to cover each one entirely, or start with it: in that case billing
+    resumes the day after the paid period and no month is lost.
+    """
+    from content.utils import format_cop_email
+
     for charge in open_charges:
         if charge.status == Payment.STATUS_PROCESSING and charge.wompi_transaction_id:
             return {
@@ -2841,14 +2852,25 @@ def _manual_payment_conflict(open_charges, period_start):
                     'Espera su resultado antes de registrar el pago.'
                 ),
             }
-        if charge.billing_period_start < period_start:
+        covered = period_start <= charge.billing_period_start and charge.billing_period_end <= period_end
+        if not covered and charge.billing_period_start != period_start:
             return {
                 'code': 'open_charge_period_mismatch',
                 'detail': (
                     f'Hay un cobro abierto del {charge.billing_period_start} al '
-                    f'{charge.billing_period_end}. Registra el pago con el inicio de ese periodo.'
+                    f'{charge.billing_period_end} y este pago cubre sólo una parte. '
+                    'Ajusta el inicio o la duración del periodo.'
                 ),
             }
+    owed = sum(charge.amount for charge in open_charges if charge.billing_period_end <= period_end)
+    if amount < owed:
+        return {
+            'code': 'amount_below_open_charges',
+            'detail': (
+                f'El pago es de ${format_cop_email(amount)} COP y los cobros abiertos de ese '
+                f'periodo suman ${format_cop_email(owed)} COP. Revisa el monto o el periodo.'
+            ),
+        }
     return None
 
 
@@ -2902,7 +2924,7 @@ def register_manual_payment_view(request, project_id):
                 billing_period_end__gte=billing_period_start,
             ).order_by('billing_period_start', 'pk')
         )
-        conflict = _manual_payment_conflict(open_charges, billing_period_start)
+        conflict = _manual_payment_conflict(open_charges, billing_period_start, billing_period_end, amount)
         if conflict:
             return Response(conflict, status=status.HTTP_409_CONFLICT)
 
