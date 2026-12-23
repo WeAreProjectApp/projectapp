@@ -438,7 +438,8 @@ onMounted(async () => {
   if (!post.value) {
     await blogStore.fetchPost(route.params.slug, blogLang.value);
   }
-  if (!blogStore.error && !blogStore.posts.length) {
+  // A search can leave this article alone in the list, with none to offer next.
+  if (!blogStore.error && !blogStore.posts.some((item) => item.id !== post.value?.id)) {
     blogStore.fetchPosts(blogLang.value);
   }
   runArticleAnimations();
