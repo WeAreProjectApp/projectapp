@@ -134,6 +134,54 @@ describe('BaseModal', () => {
     wrapper.unmount()
   })
 
+  describe('a click outside', () => {
+    const clickOutside = () => document.body.querySelector('[role="dialog"] > div:first-child')
+      .dispatchEvent(new Event('click', { bubbles: true }))
+    const type = () => {
+      const field = document.body.querySelector('textarea')
+      field.value = 'Mis objeciones'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const withField = { default: '<textarea></textarea>' }
+
+    // Falla si un clic afuera borra lo que se estaba escribiendo en un formulario.
+    it.each(['form', 'form-wide', 'wizard'])('keeps a %s with something typed, and Escape still leaves it', (kind) => {
+      const wrapper = mountModal({ kind }, withField)
+      type()
+
+      clickOutside()
+
+      expect(wrapper.emitted('close')).toBeUndefined()
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+      wrapper.unmount()
+    })
+
+    // Falla si una ventana sin nada escrito, o una de consulta con buscador, deja de cerrarse así.
+    it.each([['form', () => {}], ['detail', type]])('closes a %s with nothing to lose', (kind, act) => {
+      const wrapper = mountModal({ kind }, withField)
+      act()
+
+      clickOutside()
+
+      expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+      wrapper.unmount()
+    })
+
+    // Falla si lo escrito la vez anterior deja trabada una ventana que se vuelve a abrir.
+    it('starts over when the form opens again', async () => {
+      const wrapper = mountModal({ kind: 'form' }, withField)
+      type()
+      await wrapper.setProps({ modelValue: false })
+      await wrapper.setProps({ modelValue: true })
+
+      clickOutside()
+
+      expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+      wrapper.unmount()
+    })
+  })
+
   it('applies padding=md to the panel when requested', () => {
     const wrapper = mountModal({ padding: 'md' })
     const panel = getModalPanel()
