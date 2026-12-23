@@ -1,10 +1,16 @@
 """Proposal email attachments survive the confirmed MCP multipart bridge."""
+from unittest.mock import patch
+
 import pytest
+from django.db import connection
 
 from content.mcp.upload_tools import store_artifact
-from content.models import McpConnector, McpUpload
+from content.models import EmailLog, McpConnector, McpUpload
+from content.services.proposal_email_service import ProposalEmailService
 
 pytestmark = pytest.mark.django_db
+
+SMTP = 'content.services.email_delivery_service.EmailMessage.send'
 
 
 def rpc_call(client, token, name, arguments):
@@ -106,6 +112,72 @@ def test_confirmed_email_marks_delivered_uploads_consumed(
     rpc_call(api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
 
     assert McpUpload.objects.filter(pk__in=email_assets, status=McpUpload.STATUS_CONSUMED).count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('tool', ['send_branded_email', 'send_custom_proposal_email'])
+def test_assets_are_already_spent_when_the_email_leaves(
+    api_client, delivery_access, email_arguments, email_assets, tool,
+):
+    """Fails if the email leaves inside the transaction, or with its assets free for another confirmation."""
+    token, _ = delivery_access
+    preview = rpc_call(api_client, token, tool, email_arguments)['structuredContent']
+    observed = {}
+
+    def transport_boundary(*args, **kwargs):
+        observed['inside_transaction'] = connection.in_atomic_block
+        observed['assets'] = set(McpUpload.objects.filter(pk__in=email_assets).values_list('status', flat=True))
+        return 1
+
+    with patch(SMTP, side_effect=transport_boundary):
+        result = rpc_call(api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
+
+    assert observed == {'inside_transaction': False, 'assets': {McpUpload.STATUS_CONSUMED}}
+    assert result['structuredContent']['result']['recipient_emails'] == ['reader@example.com']
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize('tool', ['send_branded_email', 'send_custom_proposal_email'])
+def test_an_email_that_fails_stays_on_record_and_returns_its_assets(
+    api_client, delivery_access, email_arguments, email_assets, tool,
+):
+    """Fails if a mail outage leaves no trace in Emails, or makes the user upload the files again."""
+    token, _ = delivery_access
+    preview = rpc_call(api_client, token, tool, email_arguments)['structuredContent']
+
+    with patch(SMTP, side_effect=ConnectionError('mail server down')):
+        result = rpc_call(api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']})
+
+    returned = McpUpload.objects.filter(
+        pk__in=email_assets, status=McpUpload.STATUS_COMPLETE, consumed_at__isnull=True,
+    )
+    assert 'Error al enviar el correo' in result['structuredContent']['error']['message']
+    assert set(EmailLog.objects.values_list('status', flat=True)) == {EmailLog.Status.FAILED}
+    assert returned.count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_failure_after_the_email_never_returns_its_assets(
+    api_client, delivery_access, email_arguments, email_assets, mailoutbox,
+):
+    """Fails if something breaks after the email left and its assets, or its confirmation, can be sent again."""
+    token, _ = delivery_access
+    preview = rpc_call(api_client, token, 'send_custom_proposal_email', email_arguments)['structuredContent']
+    confirmation = {'confirmation_id': preview['confirmation_id']}
+    deliver = ProposalEmailService.send_proposal_email
+
+    def break_after_the_email(*args, **kwargs):
+        deliver(*args, **kwargs)
+        raise RuntimeError('broken after the email')
+
+    with patch.object(ProposalEmailService, 'send_proposal_email', side_effect=break_after_the_email):
+        failed = rpc_call(api_client, token, 'confirm_action', confirmation)
+    repeated = rpc_call(api_client, token, 'confirm_action', confirmation)
+
+    assert failed['structuredContent']['error']['code'] == 'INTERNAL_ERROR'
+    assert repeated['structuredContent']['result']['status'] == 'unknown'
+    assert McpUpload.objects.filter(pk__in=email_assets, status=McpUpload.STATUS_CONSUMED).count() == 2
+    assert len(mailoutbox) == 1
 
 
 def test_legacy_recipient_field_still_delivers_through_the_mcp(

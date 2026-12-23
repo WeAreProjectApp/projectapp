@@ -31,7 +31,6 @@ from content.mcp.proposal_schemas import REQUIREMENTS_DISCOVERY
 from content.mcp.schema_policy import close_root_schemas, open_object
 from content.models import (
     BusinessProposal,
-    ProposalChangeLog,
     ProposalShareLink,
 )
 from content.serializers.proposal import (
@@ -43,6 +42,7 @@ from content.serializers.proposal import (
 )
 from content.services import proposal_requirements_discovery as discovery
 from content.services import proposal_service, proposal_status_service
+from content.services.proposal_audit import log_proposal_email
 from content.services.proposal_service import ProposalService
 
 
@@ -58,8 +58,20 @@ def _get_proposal_or_error(proposal_id):
         raise ToolError(f'No existe una propuesta con id={proposal_id}.')
 
 
+def _action_error(exc):
+    """Carry a service rejection to the model with its hint: what to do instead."""
+    hint = getattr(exc, 'hint', None)
+    return ToolError(f'{exc} {hint}' if hint else str(exc))
+
+
 def _detail(proposal):
     return ProposalDetailSerializer(proposal, context={'is_admin': True}).data
+
+
+def _sent_detail(proposal, delivery):
+    """The detail plus, like the panel, whether the email left; None means that none was due."""
+    payload = _detail(proposal)
+    return payload if delivery is None else {**payload, 'email_delivery': delivery}
 
 
 # ── Handlers ─────────────────────────────────────────────────────────────────
@@ -140,7 +152,7 @@ def update_proposal(arguments):
             proposal, serializer.validated_data,
         )
     except ValueError as exc:  # includes ProposalActionError
-        raise ToolError(str(exc))
+        raise _action_error(exc)
     payload = _detail(proposal)
     if unmapped_keys:
         payload['warnings'] = [f'Claves de sección ignoradas: {", ".join(unmapped_keys)}.']
@@ -150,37 +162,35 @@ def update_proposal(arguments):
 def update_proposal_status(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        proposal_status_service.change_status(
+        delivery, _ = proposal_status_service.change_status(
             proposal, arguments.get('status'),
             source='vía MCP', acting_user_id=None,
         )
     except ValueError as exc:  # includes ProposalActionError
-        raise ToolError(str(exc))
-    return _detail(proposal)
+        raise _action_error(exc)
+    return _sent_detail(proposal, delivery)
 
 
 def send_proposal(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        ProposalService.send_proposal(proposal)
+        delivery = ProposalService.send_proposal(proposal)
     except ValueError as exc:
-        raise ToolError(str(exc))
-    ProposalChangeLog.objects.create(
-        proposal=proposal, change_type='sent', actor_type='seller',
-        description=f'Proposal sent to {proposal.client_email} (vía MCP).',
-    )
-    return _detail(proposal)
+        raise _action_error(exc)
+    log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email} (vía MCP).')
+    return _sent_detail(proposal, delivery)
 
 
 def resend_proposal(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        ProposalService.resend_proposal(
+        delivery = ProposalService.resend_proposal(
             proposal, email_intro=arguments.get('email_intro'),
         )
     except ValueError as exc:
-        raise ToolError(str(exc))
-    return _detail(proposal)
+        raise _action_error(exc)
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email} (vía MCP).')
+    return _sent_detail(proposal, delivery)
 
 
 def delete_proposal(arguments):
@@ -355,6 +365,8 @@ PROPOSAL_TOOLS = close_root_schemas([
             'required': ['proposal_id', 'status'],
         },
         'handler': update_proposal_status,
+        # Durable like the two below: a client email leaves with the change saved.
+        'durable_execution': True,
     },
     {
         'name': 'send_proposal',
@@ -364,6 +376,7 @@ PROPOSAL_TOOLS = close_root_schemas([
         ),
         'input_schema': {'type': 'object', 'properties': _PROPOSAL_ID_PROP, 'required': ['proposal_id']},
         'handler': send_proposal,
+        'durable_execution': True,
     },
     {
         'name': 'resend_proposal',
@@ -379,6 +392,7 @@ PROPOSAL_TOOLS = close_root_schemas([
             'required': ['proposal_id'],
         },
         'handler': resend_proposal,
+        'durable_execution': True,
     },
     {
         'name': 'delete_proposal',
