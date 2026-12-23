@@ -415,7 +415,8 @@ async function handleAddComment() {
 }
 
 async function handleDeleteComment(commentId) {
-  await store.deleteTaskComment(props.task.id, commentId);
+  const result = await store.deleteTaskComment(props.task.id, commentId);
+  if (!result.success) notify.error('No se pudo eliminar el comentario.');
 }
 
 async function handleArchive() {
@@ -453,8 +454,9 @@ async function handleAddAlert() {
 
 async function handleDeleteAlert(alertId) {
   deletingAlertId.value = alertId;
-  await store.deleteTaskAlert(props.task.id, alertId);
+  const result = await store.deleteTaskAlert(props.task.id, alertId);
   deletingAlertId.value = null;
+  if (!result.success) notify.error('No se pudo eliminar el recordatorio.');
 }
 
 const modalFormId = useId();

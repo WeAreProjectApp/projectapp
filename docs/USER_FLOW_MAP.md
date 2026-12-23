@@ -5094,6 +5094,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin enters a description.
   6. Admin clicks "Registrar" → API call to `POST /api/proposals/:id/log-activity/`.
   7. Success: modal closes, proposal list refreshes with updated `last_activity_at`.
+- **Branches:**
+  - [Branch A — The activity is not stored] The modal stays open with the description and says so under the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-quick-log.spec.js`
 
@@ -6352,7 +6354,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-project-reassignment` | admin | P1 | success,error,failure | — |
 | `admin-proposal-project-schedule` | admin | P1 | success,error | 1 |
 | `admin-proposal-prompt` | admin | P3 | success | 1 |
-| `admin-proposal-quick-log` | admin | P2 | success | 1 |
+| `admin-proposal-quick-log` | admin | P2 | success,failure | 1 |
 | `admin-proposal-quick-send` | admin | P2 | success,failure | 1 |
 | `admin-proposal-reopen-from-expired` | admin | P1 | success,error | 1 |
 | `admin-proposal-resend` | admin | P2 | success,error,failure | 1 |

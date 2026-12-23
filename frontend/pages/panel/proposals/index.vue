@@ -1385,7 +1385,10 @@ function handleToggleActive(id, currentlyActive) {
     message: `¿${label.charAt(0).toUpperCase() + label.slice(1)} esta propuesta?`,
     variant: 'warning',
     confirmText: label.charAt(0).toUpperCase() + label.slice(1),
-    onConfirm: () => proposalStore.toggleProposalActive(id),
+    onConfirm: async () => {
+      const result = await proposalStore.toggleProposalActive(id);
+      if (!result.success) notify.error(`No se pudo ${label} la propuesta.`);
+    },
   });
 }
 
@@ -1393,6 +1396,8 @@ async function handleDuplicate(id) {
   const result = await proposalStore.duplicateProposal(id);
   if (result.success) {
     router.push(localePath(`/panel/proposals/${result.data.id}/edit`));
+  } else {
+    notify.error('No se pudo duplicar la propuesta.');
   }
 }
 
@@ -1480,10 +1485,14 @@ async function confirmQuickLog() {
   }
   isQuickLogging.value = true;
   try {
-    await proposalStore.logActivity(quickLogProposal.value.id, {
+    const result = await proposalStore.logActivity(quickLogProposal.value.id, {
       change_type: quickLogType.value,
       description: quickLogMessage.value.trim(),
     });
+    if (!result.success) {
+      quickLogError.value = 'No se pudo registrar la actividad. Inténtalo de nuevo.';
+      return;
+    }
     quickLogProposal.value = null;
     proposalStore.fetchProposals();
   } finally {

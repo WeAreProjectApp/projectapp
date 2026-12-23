@@ -52,6 +52,21 @@ export function clientFormPayload(form) {
 }
 
 /** Billing data comes from the same server projection used for the PDF. */
+/** What the server refused of a client, as field → message, the way ClientFormFields shows it. */
+export function clientFieldErrors(errors) {
+  if (!errors || typeof errors !== 'object') return {};
+  const fields = ['name', 'email', 'phone', 'company', 'nit', 'cedula', 'address', 'billing_code'];
+  const normalized = Object.fromEntries(fields.flatMap((field) => {
+    const value = errors[field];
+    const message = Array.isArray(value) ? value[0] : value;
+    return typeof message === 'string' && message.trim() ? [[field, message]] : [];
+  }));
+  if (errors.error === 'invalid_billing_code' && errors.message) {
+    normalized.billing_code = errors.message;
+  }
+  return normalized;
+}
+
 export function clientCustomerSnapshot(client) {
   if (client.billing_customer) return { ...client.billing_customer };
   // Older cached picker rows can still arrive without the projection.
