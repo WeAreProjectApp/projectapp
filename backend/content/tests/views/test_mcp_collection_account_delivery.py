@@ -157,6 +157,8 @@ def test_a_failed_email_is_not_retried_twice_with_one_confirmation(call, income,
 @pytest.mark.parametrize('name', [
     'send_hosting_collection_account', 'create_collection_account', 'resend_collection_account',
     'retry_accounting_email', 'retry_client_email', 'resend_email',
+    'send_proposal', 'resend_proposal', 'update_proposal_status',
+    'send_initial', 'send_final', 'send_diagnostic_email', 'send_diagnostic_attachments',
 ])
 def test_every_catalogue_sends_outside_the_transaction(name):
     # Bug caught: a catalogue that rebuilds the tool loses the mark and sends inside the transaction again.

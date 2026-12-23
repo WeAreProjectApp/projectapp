@@ -1,0 +1,220 @@
+"""What the assistant sends to a client is saved before it leaves, and one confirmation never sends it twice."""
+from unittest.mock import patch
+
+import pytest
+from accounts.services import proposal_client_service
+from django.core.files.base import ContentFile
+from django.db import connection
+
+from content.mcp.proposal_document_review import with_document_review
+from content.models import (
+    BusinessProposal,
+    DiagnosticAttachment,
+    Document,
+    DocumentType,
+    EmailLog,
+    McpConnector,
+    ProposalChangeLog,
+    WebAppDiagnostic,
+)
+from content.services import diagnostic_service
+from content.services.document_type_codes import COMMERCIAL_PROPOSAL
+from content.services.proposal_service import ProposalService
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+SMTP = 'content.services.email_delivery_service.EmailMessage.send'
+PDF = 'content.services.proposal_pdf_service.ProposalPdfService.generate'
+MESSAGE = 'Esta propuesta ordena la atención de Acme.'
+
+
+@pytest.fixture(autouse=True)
+def _stub_pdf_and_reminders():
+    with patch(PDF, return_value=b'%PDF proposal'), patch.object(ProposalService, '_schedule_email_tasks'):
+        yield
+
+
+@pytest.fixture
+def acme(db):
+    return proposal_client_service.get_or_create_client_for_proposal(
+        name='Ana Ruiz', email='ana@acme.co', phone='', company='Acme',
+    )
+
+
+@pytest.fixture
+def proposal(acme):
+    # A transactional test may start without the rows that migrations create.
+    DocumentType.objects.get_or_create(code=COMMERCIAL_PROPOSAL, defaults={'name': 'Propuesta comercial'})
+    return BusinessProposal.objects.create(
+        title='Portal Acme', client=acme, client_name='Acme', client_email='ana@acme.co', email_intro=MESSAGE,
+    )
+
+
+@pytest.fixture
+def diagnostic(acme):
+    return diagnostic_service.create_diagnostic(client=acme, title='Diagnóstico Acme')
+
+
+@pytest.fixture
+def call(api_client, db):
+    """Call a tool through the public address of the commercial connector."""
+    connector, _ = McpConnector.objects.get_or_create(slug='commercial', defaults={'name': 'Comercial'})
+    connector.is_active = True
+    connector.save(update_fields=['is_active'])
+    url = f'/api/mcp/commercial/{connector.generate_token()}/'
+
+    def _call(name, arguments):
+        response = api_client.post(url, {
+            'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+            'params': {'name': name, 'arguments': arguments},
+        }, format='json')
+        return response.data['result']['structuredContent']
+
+    return _call
+
+
+def confirmation_of(call, name, arguments):
+    return {'confirmation_id': call(name, arguments)['confirmation_id']}
+
+
+@pytest.mark.parametrize(('tool', 'extra', 'status'), [
+    ('send_proposal', {}, 'draft'),
+    ('update_proposal_status', {'status': 'sent'}, 'draft'),
+    ('resend_proposal', {}, 'viewed'),
+])
+def test_a_proposal_is_already_saved_as_sent_when_its_email_leaves(call, proposal, tool, extra, status):
+    # Bug caught: the email goes out first, and a later failure leaves the proposal as if it had never been sent.
+    proposal.status = status
+    proposal.save(update_fields=['status'])
+    observed = {}
+
+    def transport_boundary(*args, **kwargs):
+        observed['inside_transaction'] = connection.in_atomic_block
+        observed['status'] = BusinessProposal.objects.get(pk=proposal.pk).status
+        observed['archived'] = Document.objects.filter(source_proposal=proposal, source_version=1).exists()
+        return 1
+
+    with patch(SMTP, side_effect=transport_boundary):
+        confirmed = call('confirm_action', confirmation_of(call, tool, {'proposal_id': proposal.pk, **extra}))
+
+    assert observed == {'inside_transaction': False, 'status': 'sent', 'archived': True}
+    assert confirmed['result']['status'] == 'sent'
+
+
+def test_a_failure_after_the_email_keeps_the_proposal_sent_and_never_sends_it_twice(call, proposal, mailoutbox):
+    # Bug caught: the proposal goes back to draft, and the same confirmation sends the client a second email.
+    confirmation = confirmation_of(call, 'send_proposal', {'proposal_id': proposal.pk})
+
+    with patch('content.mcp.proposal_tools._detail', side_effect=RuntimeError('broken after the email')):
+        failed = call('confirm_action', confirmation)
+    repeated = call('confirm_action', confirmation)
+
+    proposal.refresh_from_db()
+    assert failed['error']['code'] == 'INTERNAL_ERROR'
+    assert repeated['result']['status'] == 'unknown'
+    assert repeated['result']['proposal_id'] == proposal.pk
+    assert proposal.status == 'sent'
+    assert [message.to for message in mailoutbox] == [['ana@acme.co']]
+
+
+def test_a_resend_without_its_pdf_keeps_the_previous_message(call, proposal, mailoutbox):
+    # Bug caught: without the outer transaction, the new message stays saved although the resend was rejected.
+    proposal.status = 'viewed'
+    proposal.save(update_fields=['status'])
+    arguments = {'proposal_id': proposal.pk, 'email_intro': 'Un mensaje nuevo que no llegó a salir.'}
+
+    with patch(PDF, side_effect=RuntimeError('render failed')):
+        rejected = call('confirm_action', confirmation_of(call, 'resend_proposal', arguments))
+
+    proposal.refresh_from_db()
+    assert 'No se pudo generar el PDF' in rejected['error']['message']
+    assert proposal.email_intro == MESSAGE
+    assert not ProposalChangeLog.objects.filter(proposal=proposal, field_name='email_intro').exists()
+    assert mailoutbox == []
+
+
+def test_a_send_that_cannot_save_the_status_leaves_no_archived_pdf(call, proposal, mailoutbox):
+    # Bug caught: the archived version, or its file on disk, survives a send that never happened.
+    storage = Document._meta.get_field('generated_file').storage
+    save_file, stored = storage.save, []
+
+    def remember(name, content, **kwargs):
+        stored.append(save_file(name, content, **kwargs))
+        return stored[-1]
+
+    with (
+        patch.object(storage, 'save', side_effect=remember),
+        patch.object(BusinessProposal, 'save', side_effect=RuntimeError('status not saved')),
+    ):
+        call('confirm_action', confirmation_of(call, 'send_proposal', {'proposal_id': proposal.pk}))
+
+    assert len(stored) == 1
+    assert not storage.exists(stored[0])
+    assert not Document.objects.filter(source_proposal=proposal).exists()
+    assert mailoutbox == []
+
+
+def test_the_notice_of_changed_documents_survives_outside_the_transaction(proposal):
+    # Bug caught: taking the send out of the transaction also drops the notice of what changed in the documents.
+    def rename(arguments):
+        proposal.title = 'Portal Acme 2'
+        proposal.save(update_fields=['title'])
+        return {'inside_transaction': connection.in_atomic_block}
+
+    tool = with_document_review({
+        'name': 'update_proposal_status', 'description': 'Cambia el estado.', 'handler': rename,
+        'durable_execution': True,
+    })
+    result = tool['handler']({'proposal_id': proposal.pk})
+
+    assert result['inside_transaction'] is False
+    assert result['document_review']['changes'][0]['changed_components'] == ['title']
+
+
+@pytest.mark.parametrize('tool', ['send_initial', 'send_final'])
+def test_a_diagnostic_is_already_saved_as_sent_when_its_email_leaves(call, diagnostic, tool):
+    # Bug caught: the email goes out first, and a later failure leaves the diagnostic as a draft.
+    observed = {}
+
+    def transport_boundary(*args, **kwargs):
+        observed['inside_transaction'] = connection.in_atomic_block
+        observed['status'] = WebAppDiagnostic.objects.get(pk=diagnostic.pk).status
+        return 1
+
+    with patch(SMTP, side_effect=transport_boundary):
+        confirmed = call('confirm_action', confirmation_of(call, tool, {'diagnostic_id': diagnostic.pk}))
+
+    assert observed == {'inside_transaction': False, 'status': 'sent'}
+    assert confirmed['result']['email_ok'] is True
+
+
+def test_a_diagnostic_email_that_fails_stays_on_record(call, diagnostic):
+    # Bug caught: the failed attempt is undone with the rejection and nobody sees it in Emails.
+    arguments = {'diagnostic_id': diagnostic.pk, 'data': {
+        'recipient_emails': ['ana@acme.co'], 'subject': 'Avance', 'sections': ['Primer bloque del correo.'],
+    }}
+
+    with patch(SMTP, side_effect=ConnectionError('mail server down')):
+        rejected = call('confirm_action', confirmation_of(call, 'send_diagnostic_email', arguments))
+
+    attempts = EmailLog.objects.filter(template_key='diagnostic_custom_email')
+    assert 'Error al enviar el correo' in rejected['error']['message']
+    assert list(attempts.values_list('status', flat=True)) == [EmailLog.Status.FAILED]
+
+
+def test_diagnostic_documents_are_not_sent_twice_with_one_confirmation(call, diagnostic, mailoutbox):
+    # Bug caught: a failure after the email undoes its record, and the same confirmation sends the documents again.
+    annex = DiagnosticAttachment.objects.create(
+        diagnostic=diagnostic, title='Anexo', document_type='other', file=ContentFile(b'%PDF annex', name='anexo.pdf'),
+    )
+    arguments = {'diagnostic_id': diagnostic.pk, 'data': {'attachment_ids': [annex.pk]}}
+    confirmation = confirmation_of(call, 'send_diagnostic_attachments', arguments)
+
+    with patch.object(diagnostic_service, 'log_change', side_effect=RuntimeError('broken after the email')):
+        call('confirm_action', confirmation)
+    repeated = call('confirm_action', confirmation)
+
+    assert repeated['result']['status'] == 'unknown'
+    assert repeated['result']['diagnostic_id'] == diagnostic.pk
+    assert EmailLog.objects.filter(template_key='diagnostic_documents_sent', status='sent').count() == 1
+    assert len(mailoutbox) == 1

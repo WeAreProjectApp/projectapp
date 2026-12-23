@@ -18,7 +18,7 @@ from content.models import (
     DocumentStateGroup,
 )
 from content.services.document_state_service import ensure_initial_state, open_state
-from content.services.entity_history import historical_write
+from content.services.entity_history import historical_write, retain_file_on_rollback
 from content.services.document_type_utils import (
     get_commercial_proposal_document_type,
 )
@@ -184,6 +184,8 @@ def prepare_proposal_snapshots(proposals, *, acting_user=None):
                     document.generated_file.storage,
                     document.generated_file.name,
                 ))
+                # The caller may still undo this version after we return.
+                retain_file_on_rollback(*stored_files[-1])
                 history_snapshot['archived_pdf'] = document.generated_file.name
                 EntityRevision.objects.create(history=history_head, snapshot=history_snapshot,
                     action='prepared_version', source='proposal_email', source_key=f'proposal_prepared:{document.pk}')

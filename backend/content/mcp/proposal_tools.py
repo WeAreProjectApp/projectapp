@@ -355,6 +355,8 @@ PROPOSAL_TOOLS = close_root_schemas([
             'required': ['proposal_id', 'status'],
         },
         'handler': update_proposal_status,
+        # Durable like the two below: a client email leaves with the change saved.
+        'durable_execution': True,
     },
     {
         'name': 'send_proposal',
@@ -364,6 +366,7 @@ PROPOSAL_TOOLS = close_root_schemas([
         ),
         'input_schema': {'type': 'object', 'properties': _PROPOSAL_ID_PROP, 'required': ['proposal_id']},
         'handler': send_proposal,
+        'durable_execution': True,
     },
     {
         'name': 'resend_proposal',
@@ -379,6 +382,7 @@ PROPOSAL_TOOLS = close_root_schemas([
             'required': ['proposal_id'],
         },
         'handler': resend_proposal,
+        'durable_execution': True,
     },
     {
         'name': 'delete_proposal',

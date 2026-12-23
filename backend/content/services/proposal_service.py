@@ -3882,27 +3882,31 @@ class ProposalService:
         ProposalService._require_valid_client_email(proposal)
         ProposalService._require_email_intro(proposal)
 
+        from content.services.entity_history import history_operation
         from content.services.proposal_snapshot_service import (
             finalize_proposal_snapshots,
             prepare_proposal_snapshots,
         )
 
-        prepared = prepare_proposal_snapshots(
-            [proposal], acting_user=acting_user,
-        )
-
-        now = timezone.now()
-        proposal.status = 'sent'
-        proposal.sent_at = now
-        update_fields = ['status', 'sent_at']
-
-        if not proposal.expires_at:
-            proposal.expires_at = now + timedelta(
-                days=ProposalService.get_default_expiration_days(proposal.language),
+        # The caller may own no transaction: the archived PDF and the new
+        # status are saved together, before the email leaves.
+        with history_operation(actor=acting_user, source='service'):
+            prepared = prepare_proposal_snapshots(
+                [proposal], acting_user=acting_user,
             )
-            update_fields.append('expires_at')
 
-        proposal.save(update_fields=update_fields)
+            now = timezone.now()
+            proposal.status = 'sent'
+            proposal.sent_at = now
+            update_fields = ['status', 'sent_at']
+
+            if not proposal.expires_at:
+                proposal.expires_at = now + timedelta(
+                    days=ProposalService.get_default_expiration_days(proposal.language),
+                )
+                update_fields.append('expires_at')
+
+            proposal.save(update_fields=update_fields)
 
         delivery = ProposalService._send_initial_email(
             proposal, snapshot=prepared[0],
@@ -3932,49 +3936,53 @@ class ProposalService:
         """
         ProposalService._require_valid_client_email(proposal)
 
-        if email_intro is not None:
-            # A resend must never erase the last usable message merely because
-            # the submitted replacement is blank. Draft editing may persist an
-            # empty value through the regular update API, but this action is
-            # all-or-nothing: validate before writing.
-            normalized_intro = ProposalService._normalize_required_email_intro(
-                email_intro,
-            )
-            if normalized_intro != proposal.email_intro:
-                from content.services.proposal_audit import log_proposal_change
-
-                old_intro = proposal.email_intro
-                proposal.email_intro = normalized_intro
-                proposal.save(update_fields=['email_intro'])
-                log_proposal_change(
-                    proposal,
-                    change_type='updated',
-                    field_name='email_intro',
-                    old_value=old_intro,
-                    new_value=normalized_intro,
-                    actor_type='seller',
-                    description='Mensaje personalizado actualizado antes del reenvío.',
-                )
-
-        ProposalService._require_email_intro(proposal)
-
+        from content.services.entity_history import history_operation
         from content.services.proposal_snapshot_service import (
             finalize_proposal_snapshots,
             prepare_proposal_snapshots,
         )
 
-        prepared = prepare_proposal_snapshots(
-            [proposal], acting_user=acting_user,
-        )
+        # The caller may own no transaction: the new message, the archived PDF
+        # and the status are saved together, before the email leaves.
+        with history_operation(actor=acting_user, source='service'):
+            if email_intro is not None:
+                # A resend must never erase the last usable message merely because
+                # the submitted replacement is blank. Draft editing may persist an
+                # empty value through the regular update API, but this action is
+                # all-or-nothing: validate before writing.
+                normalized_intro = ProposalService._normalize_required_email_intro(
+                    email_intro,
+                )
+                if normalized_intro != proposal.email_intro:
+                    from content.services.proposal_audit import log_proposal_change
 
-        now = timezone.now()
-        proposal.status = 'sent'
-        proposal.sent_at = now
-        proposal.reminder_sent_at = None
-        proposal.urgency_email_sent_at = None
-        proposal.save(update_fields=[
-            'status', 'sent_at', 'reminder_sent_at', 'urgency_email_sent_at',
-        ])
+                    old_intro = proposal.email_intro
+                    proposal.email_intro = normalized_intro
+                    proposal.save(update_fields=['email_intro'])
+                    log_proposal_change(
+                        proposal,
+                        change_type='updated',
+                        field_name='email_intro',
+                        old_value=old_intro,
+                        new_value=normalized_intro,
+                        actor_type='seller',
+                        description='Mensaje personalizado actualizado antes del reenvío.',
+                    )
+
+            ProposalService._require_email_intro(proposal)
+
+            prepared = prepare_proposal_snapshots(
+                [proposal], acting_user=acting_user,
+            )
+
+            now = timezone.now()
+            proposal.status = 'sent'
+            proposal.sent_at = now
+            proposal.reminder_sent_at = None
+            proposal.urgency_email_sent_at = None
+            proposal.save(update_fields=[
+                'status', 'sent_at', 'reminder_sent_at', 'urgency_email_sent_at',
+            ])
 
         delivery = ProposalService._send_initial_email(
             proposal, snapshot=prepared[0],

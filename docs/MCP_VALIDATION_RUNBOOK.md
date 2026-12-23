@@ -3298,6 +3298,13 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - Un rechazo también la consume: corregir el motivo y pedir una vista previa nueva. Un reenvío que falla queda registrado como intento fallido.
 - Verificar: crear una cuenta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_collection_account_delivery.py`.
 
+## Comercial — propuestas y diagnósticos enviados por correo (2026-12-23)
+
+- `send_proposal`, `resend_proposal`, `update_proposal_status`, `send_initial`, `send_final`, `send_diagnostic_email` y `send_diagnostic_attachments` consumen la confirmación antes de ejecutar. El correo sale con el estado y el PDF archivado ya guardados.
+- Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, el recibo dice de qué propuesta o diagnóstico se trata: consultar su estado con `get_proposal` o `get_diagnostic`, y sus correos con `list_client_emails` o `list_diagnostic_emails`, antes de pedir otra vista previa.
+- Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo.
+- Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
+
 ## Contratación estatal — procurement
 
 Validar listado/filtros/exportación, búsquedas con owner_id, alertas con destinatarios y frecuencias, vista previa sin correo, configuración sensible con confirmación, sincronización única, seguimiento con motivo e historial, detalle de entrega y reintento. Rechazar campos desconocidos, owner no-staff y mutaciones sensibles sin confirmar. Una credencial de staff sin superusuario no puede leer ni cambiar búsquedas de otro dueño ni escribir sus clasificaciones; confirmar una acción tampoco amplía ese permiso. No se exponen source_data ni claves de buzones. El análisis externo se registra en notes. Operación y evidencia de validación: `docs/PROCUREMENT.md`.
