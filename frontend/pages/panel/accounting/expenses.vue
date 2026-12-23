@@ -429,6 +429,7 @@ const EXPORT_MAPPING = {
   amountMax: 'amount_max',
   categories: 'category',
   ledger: 'ledger',
+  nature: 'nature',
   deductionTypes: 'deduction_type',
   search: 'q',
 };

@@ -1169,6 +1169,7 @@ const EXPORT_MAPPING = {
   amountMin: 'amount_min',
   amountMax: 'amount_max',
   kind: 'kind',
+  muted: 'reminders_muted',
   paymentStatus: 'payment_status',
   partner: 'partner',
   ledger: 'ledger',
