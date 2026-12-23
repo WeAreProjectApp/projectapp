@@ -1062,6 +1062,8 @@ def _confidentiality_filename(diagnostic, prefix):
     return safe_pdf_filename(prefix, client_label, date_str)
 
 
+# sameorigin: the panel previews the agreement in a viewer on the same site.
+@xframe_options_sameorigin
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def download_confidentiality_pdf(request, diagnostic_id):
