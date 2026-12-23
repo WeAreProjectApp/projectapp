@@ -53,8 +53,10 @@ async function chooseIssueSource(page, title) {
   await page.getByRole('option', { name: new RegExp(`^${title} ·`) }).click();
 }
 
-function setupMocks(page, { user }) {
+function setupMocks(page, { user, respond = () => null }) {
   return mockApi(page, async ({ apiPath, method, route }) => {
+    const answer = respond({ apiPath, method, route });
+    if (answer) return { contentType: 'application/json', status: answer.status, body: JSON.stringify(answer.data) };
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(mockProject) };
@@ -136,6 +138,74 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByPlaceholder('¿Qué está fallando?')).not.toBeVisible();
     await expect(page.getByText('New bug report', { exact: true })).toBeVisible();
   });
+
+  test('client can still answer when the team wrote in the ticket meanwhile', {
+    // Bug this catches: the answer being rejected on every try, and lost by
+    // closing the ticket, which was the only way to bring its new version.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    const sentVersions = [];
+    let ticket = { ...mockBugReports[1], version: 1, comments: [] };
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath, method, route }) => {
+        if (apiPath === 'accounts/projects/1/bug-reports/2/' && method === 'GET') return { status: 200, data: ticket };
+        if (apiPath !== 'accounts/projects/1/bug-reports/2/comments/' || method !== 'POST') return null;
+        const body = route.request().postDataJSON();
+        sentVersions.push(body.expected_version);
+        if (body.expected_version !== ticket.version) return { status: 409, data: { detail: 'El ticket cambió. Actualiza antes de responder.' } };
+        const comment = { id: 8, user_name: 'Client E2E', content: body.content, created_at: '2025-01-29T11:00:00Z' };
+        ticket = { ...ticket, version: ticket.version + 1, comments: [...ticket.comments, comment] };
+        return { status: 201, data: comment };
+      },
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const opened = page.waitForResponse((response) => response.url().endsWith('/bug-reports/2/'));
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+    await opened;
+    const answer = page.getByPlaceholder('Escribe un comentario...');
+    await answer.fill('Me pasa en Chrome');
+    ticket = {
+      ...ticket, version: 2,
+      comments: [{ id: 7, user_name: 'Equipo', content: '¿En qué navegador pasa?', created_at: '2025-01-29T10:00:00Z' }],
+    };
+
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+
+    await expect(page.getByText('¿En qué navegador pasa?')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('El ticket cambió. Actualiza antes de responder.');
+    await expect(answer).toHaveValue('Me pasa en Chrome');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(page.getByText('Me pasa en Chrome', { exact: true })).toBeVisible();
+    expect(sentVersions).toEqual([1, 2]);
+  });
+
+  test('a document marked in one ticket is not marked in the next one', {
+    // Bug this catches: a document marked for an answer that was never sent
+    // leaving with the answer to another ticket.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath }) => {
+        if (apiPath === 'accounts/projects/1/issue-reports/context-options/') {
+          return { status: 200, data: { requirements: [], contracts: [], documents: [{ id: 31, title: 'Acta de entrega' }] } };
+        }
+        const ticket = mockBugReports.find(({ id }) => apiPath === `accounts/projects/1/bug-reports/${id}/`);
+        return ticket ? { status: 200, data: { ...ticket, comments: [] } } : null;
+      },
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const evidence = page.getByRole('checkbox', { name: 'Acta de entrega' });
+    await page.getByRole('button', { name: 'Botón no responde en móvil' }).click();
+    await evidence.check();
+    await page.getByRole('button', { name: 'Cerrar detalle' }).click();
+
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Error 500 al buscar' })).toBeVisible();
+    await expect(evidence).not.toBeChecked();
+  });
 });
 
 test.describe('Platform Bug Reports — Admin', () => {
@@ -151,6 +221,47 @@ test.describe('Platform Bug Reports — Admin', () => {
     await page.getByRole('heading', { name: /reporte de bugs/i }).waitFor({ state: 'visible', timeout: 30000 });
 
     await expect(page.getByText('Botón no responde en móvil')).toBeVisible();
+  });
+
+  test('the answer of the team keeps the bug as the client reopened it', {
+    // Bug this catches: the evaluation sending back the status it was opened
+    // with, which closed again the bug the client had just reopened.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const sent = [];
+    let ticket = { ...mockBugReports[1], status: 'resolved', version: 1, comments: [] };
+    await setPlatformAuth(page, { user: mockPlatformAdmin });
+    await setupMocks(page, {
+      user: mockPlatformAdmin,
+      respond: ({ apiPath, method, route }) => {
+        if (apiPath === 'accounts/projects/1/bug-reports/2/' && method === 'GET') return { status: 200, data: ticket };
+        if (apiPath !== 'accounts/projects/1/bug-reports/2/evaluate/' || method !== 'POST') return null;
+        const body = route.request().postDataJSON();
+        sent.push([body.expected_version, body.status, body.admin_response]);
+        if (body.expected_version !== ticket.version) return { status: 409, data: { detail: 'El ticket cambió. Actualiza antes de responder.' } };
+        ticket = { ...ticket, status: body.status, admin_response: body.admin_response, version: ticket.version + 1 };
+        return { status: 200, data: ticket };
+      },
+    });
+    await page.goto('/es-co/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const opened = page.waitForResponse((response) => response.url().endsWith('/bug-reports/2/'));
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+    await opened;
+    await page.getByRole('button', { name: 'Evaluar', exact: true }).click();
+    const answer = page.getByPlaceholder('Escribe una respuesta nueva');
+    await answer.fill('Ya está publicado');
+    ticket = {
+      ...ticket, version: 2, status: 'confirmed',
+      comments: [{ id: 7, user_name: 'Client E2E', content: 'Me sigue pasando', created_at: '2025-01-29T10:00:00Z' }],
+    };
+
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.getByText('Me sigue pasando', { exact: true })).toBeVisible();
+    await expect(answer).toHaveValue('Ya está publicado');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+
+    await expect(answer).toHaveCount(0);
+    expect(sent).toEqual([[1, 'resolved', 'Ya está publicado'], [2, 'confirmed', 'Ya está publicado']]);
   });
 });
 
