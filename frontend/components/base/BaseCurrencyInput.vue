@@ -33,17 +33,26 @@ const emit = defineEmits(['update:modelValue'])
 const display = ref('')
 
 /**
- * Digits of a pasted amount, with a comma before its cents. Banks and
- * spreadsheets write "1.250.000,00", "1,250,000.00" or "100.50": if the last
- * mark is followed by one or two digits, those are the cents, and every other
- * mark groups thousands. Typing cannot follow this rule, because deleting a
- * digit from "1.250" leaves "1.25".
+ * Marks that only group thousands, as in "1.250.000", "1,250" or "1'250.000":
+ * all alike, up to three digits before the first and three after the last.
+ */
+const THOUSANDS_ONLY = /^(?:\d+')*(?!0[.,])\d{1,3}([.,])(?:\d+\1)*\d{3}$/
+
+/**
+ * Digits of a pasted amount, with a comma before its decimals. Banks and
+ * spreadsheets write "1.250.000,00", "1,250,000.00" or "33333,3333": the last
+ * mark starts the decimals, unless the marks only group thousands. Typing
+ * cannot follow this rule, because deleting a digit from "1.250" leaves "1.25".
  */
 function readPasted(text) {
-  const amount = text.replace(/[^\d.,]/g, '').replace(/[.,]+$/, '')
-  const cents = amount.match(/[.,](\d{1,2})$/)?.[1] ?? ''
-  const units = amount.slice(0, amount.length - cents.length).replace(/[.,]/g, '')
-  return cents ? `${units},${cents}` : units
+  const amount = text
+    .replace(/\p{L}+\.?/gu, '') // "USD. 50" and "1.250.000.oo"
+    .replace(/[’´]/g, "'") // "1’250.000"
+    .replace(/[^\d.,']/g, '')
+    .replace(/[.,']+$/, '')
+  const decimals = THOUSANDS_ONLY.test(amount) ? '' : amount.match(/[.,](\d+)$/)?.[1] ?? ''
+  const units = amount.slice(0, amount.length - decimals.length).replace(/\D/g, '')
+  return decimals ? `${units},${decimals}` : units
 }
 
 function sanitize(raw, { pasted = false } = {}) {
