@@ -41,6 +41,7 @@ describe('bulkResendNotice', () => {
 
   // Bug caught: a selection that was refused, with nothing sent, is announced as if part of it had left.
   it('leaves a refusal to the notice of the failure', () => {
+    // quality: allow-negation-only (null hands the refusal over to the notice of the failure)
     expect(bulkResendNotice({ success: false, status: 400, code: 'missing_email_intro' })).toBeNull();
   });
 });
