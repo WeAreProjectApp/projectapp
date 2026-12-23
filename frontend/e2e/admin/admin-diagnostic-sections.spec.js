@@ -280,6 +280,7 @@ test.describe('Admin Diagnostic — JSON sections flow', () => {
       return null;
     });
 
+    // quality: allow-deep-link (this test isolates the return to the page; its first entry is only the setup)
     await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
     await page.getByRole('tab', { name: 'Secciones' }).click();
     await page.getByRole('button', { name: /Propósito/ }).first().click();
