@@ -31,6 +31,16 @@ describe('useDialogBackdrop', () => {
     expect(wrapper.get(field).element.value).toBe(value)
   })
 
+  // Falla si un clic afuera pierde un archivo soltado con el ratón, que no avisa como uno elegido.
+  it('keeps the dialog open when a file was dropped in it', async () => {
+    const wrapper = mount(Dialog)
+    await wrapper.get('form').trigger('drop')
+
+    await backdrop(wrapper).trigger('click')
+
+    expect(backdrop(wrapper).exists()).toBe(true)
+  })
+
   // Falla si una ventana sin tocar deja de cerrarse así, o si un clic adentro la cierra.
   it('closes an untouched dialog only with a click beside it', async () => {
     const wrapper = mount(Dialog)

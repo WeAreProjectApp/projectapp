@@ -1,7 +1,7 @@
 /**
  * Listeners for the backdrop of a dialog that draws its own instead of using
- * BaseModal. A click beside the dialog closes it, unless something was typed in
- * it: then only its own buttons do.
+ * BaseModal. A click beside the dialog closes it, unless something was typed,
+ * chosen or dropped in it: then only its own buttons do.
  *
  * @param {Function} close leaves the dialog
  * @returns {Object} listeners, to put on the backdrop with v-on
@@ -15,6 +15,7 @@ export function useDialogBackdrop(close) {
   return {
     input: keep,
     change: keep,
+    drop: keep,
     click(event) {
       if (event.target === event.currentTarget && event.currentTarget !== edited) close()
     },
