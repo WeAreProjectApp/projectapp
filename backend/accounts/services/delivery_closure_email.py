@@ -735,7 +735,7 @@ def send_stage_email(project_id, actor, preparation_id, data, *, mcp_credential=
         message, sources = _message_from_preparation(email)
         sent = EmailDeliveryGateway.send(
             message, template_key=TEMPLATE_KEY, classification=DeliveryClassification.CLIENT,
-            attachment_sources=sources, private_attachments=True,
+            attachment_sources=sources,
             resend_of=getattr(attempt.resend_of, 'gateway_snapshot', None),
         )
         if not sent:

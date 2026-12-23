@@ -13,23 +13,25 @@ PRIVATE_ATTACHMENT_PREFIX = 'private-email-history/'
 
 
 class EmailAttachmentFieldFile(FieldFile):
-    """Resolve retained private files without relocating historical media."""
+    """Retain every new file privately and read each one where it already is."""
 
     def __init__(self, instance, field, name):
         super().__init__(instance, field, name)
         if str(name or '').startswith(PRIVATE_ATTACHMENT_PREFIX):
             self.storage = get_private_storage()
 
+    def save(self, name, content, save=True):
+        self.storage = get_private_storage()
+        super().save(name, content, save)
+
+    save.alters_data = True
+
 
 def email_attachment_upload_to(instance, filename):
     """Keep immutable mail evidence outside user-controlled media paths."""
     safe_name = get_valid_filename(Path(filename or 'adjunto').name) or 'adjunto'
-    prefix = (
-        PRIVATE_ATTACHMENT_PREFIX
-        if getattr(instance, '_private_attachments', False) else 'email-history/'
-    )
     return (
-        f'{prefix}{instance.snapshot.delivery_id}/'
+        f'{PRIVATE_ATTACHMENT_PREFIX}{instance.snapshot.delivery_id}/'
         f'{uuid.uuid4().hex}-{safe_name}'
     )
 
