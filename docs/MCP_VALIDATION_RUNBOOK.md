@@ -637,9 +637,14 @@ despliegue ni asignación de una versión nueva.
     generar otro ciclo. Simular al proveedor; no intentar un cobro real.
 14. **Hosting — automatismos y rechecks.** El pago manual conserva cancelación
     o pausa; `_generate_next_payment` omite archivados y no genera para esas
-    suscripciones. La tarjeta guardada se revalida bajo lock antes de Wompi y
-    `_onboard_due_phases` relee sus estados bajo lock. PATCH `status` de la
-    suscripción devuelve 400 `subscription_lifecycle_required`. Registrar el
+    suscripciones. Registrarlo anula y archiva el cobro abierto de ese periodo,
+    con el pago que lo saldó en su historial, y programa el cobro siguiente.
+    Responde 409 sin escribir si ese cobro sigue en proceso en Wompi
+    (`payment_in_flight`) o si empezó antes del periodo indicado
+    (`open_charge_period_mismatch`). La tarjeta guardada se revalida bajo
+    lock antes de Wompi y `_onboard_due_phases` relee sus estados bajo lock.
+    PATCH `status` de la suscripción devuelve 400
+    `subscription_lifecycle_required`. Registrar el
     trade-off: los locks siguen durante la llamada externa y su polling;
     **claim-then-call** es seguimiento pendiente.
 15. **UI y E2E.** En Cambiar cliente, un preview bloqueado muestra los motivos
