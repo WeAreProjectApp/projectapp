@@ -1266,7 +1266,7 @@ class ProjectDataModelEntityItemSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=300)
     description = serializers.CharField(required=False, default='', allow_blank=True)
     keyFields = serializers.CharField(required=False, default='', allow_blank=True)
-    relationship = serializers.CharField(required=False, default='', allow_blank=True)
+    relationship = serializers.CharField(required=False, default='', allow_blank=True, max_length=500)
 
 
 class ProjectDataModelUploadSerializer(serializers.Serializer):
