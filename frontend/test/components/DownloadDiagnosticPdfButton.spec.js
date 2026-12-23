@@ -139,6 +139,25 @@ describe('DownloadDiagnosticPdfButton', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
+  // Bug caught: the page of a proxy is saved with the name of a PDF, and it does not open.
+  it('an answer that is not a PDF shows the notice and saves no file', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      blob: jest.fn().mockResolvedValue(new Blob(['<html></html>'], { type: 'text/html' })),
+    })
+    const wrapper = mountButton()
+    const button = wrapper.get('[data-testid="download-diagnostic-pdf-btn"]')
+
+    await button.trigger('click')
+    await flushMicrotasks()
+
+    const notice = wrapper.get('[role="status"]')
+    expect(notice.text()).toBe('No se pudo descargar el PDF. Inténtalo nuevamente.')
+    expect(button.attributes('aria-describedby')).toBe(notice.attributes('id'))
+    expect(capturedLink).toBeNull()
+  })
+
   it('downloadPdf does nothing when the diagnostic has no UUID', async () => {
     global.fetch = jest.fn()
     const button = mountButton({ uuid: null }).get('[data-testid="download-diagnostic-pdf-btn"]')

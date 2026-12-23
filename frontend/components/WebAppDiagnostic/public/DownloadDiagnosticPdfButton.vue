@@ -17,6 +17,7 @@
     :disabled="isGenerating"
     :aria-label="isGenerating ? 'Generando PDF' : 'Descargar PDF'"
     :title="isGenerating ? 'Generando...' : 'Descargar PDF'"
+    :aria-describedby="failure ? failureId : undefined"
     @click="downloadPdf"
   >
     <svg v-if="isGenerating" class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -29,20 +30,21 @@
     </svg>
   </BaseButton>
   <!-- Above the share button, which sits right on top of this one. -->
-  <p v-if="failure" role="status" data-testid="download-diagnostic-pdf-error"
+  <p v-if="failure" :id="failureId" role="status" data-testid="download-diagnostic-pdf-error"
     class="fixed bottom-48 right-4 z-40 max-w-[calc(100vw-2rem)] w-72 rounded-xl border border-border-default bg-surface p-3 text-sm text-text-default shadow-lg">
     {{ failure }}
   </p>
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, useId } from 'vue';
 const props = defineProps({
   diagnostic: { type: Object, required: true },
 });
 
 const isGenerating = ref(false);
 const failure = ref('');
+const failureId = useId();
 
 async function downloadPdf() {
   if (isGenerating.value) return;
@@ -60,6 +62,10 @@ async function downloadPdf() {
     }
 
     const blob = await response.blob();
+    // The page of a proxy can come with a 200: it is not the file that was asked for.
+    if (blob.type.split(';')[0].trim() !== 'application/pdf' || !blob.size) {
+      throw new Error('Invalid diagnostic PDF response');
+    }
     const url = URL.createObjectURL(blob);
 
     const title = props.diagnostic.title || props.diagnostic.client_name || 'Diagnostico';
