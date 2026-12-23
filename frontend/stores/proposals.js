@@ -3,6 +3,10 @@ import { get_request, create_request, put_request, patch_request, delete_request
 import { normalizeApiError } from './services/normalize_api_error';
 import { isUuid } from '~/utils/slugify';
 
+// The last save of each store, failed or not. Kept out of the state because a
+// reactive promise cannot be awaited.
+const lastSaves = new WeakMap();
+
 /**
  * Send a change along with the version of the proposal it was made on.
  *
@@ -10,6 +14,8 @@ import { isUuid } from '~/utils/slugify';
  * moves it for everything else open on the page. `savedVersions` remembers what
  * each version became, and the change goes with the latest one. A version that
  * is not there was changed by somebody else, and the server rejects the save.
+ *
+ * Saves go one at a time: the version one leaves is known only when it is over.
  */
 async function saveVersioned(store, request, url, payload, snapshot = null) {
   const isForm = typeof FormData !== 'undefined' && payload instanceof FormData;
@@ -18,18 +24,25 @@ async function saveVersioned(store, request, url, payload, snapshot = null) {
     || store.currentProposal?.proposal_source_hash;
   if (!version) return request(url, payload);
 
-  const { savedVersions } = store;
-  while (savedVersions[version]) version = savedVersions[version];
-  if (isForm) payload.set('source_hash', version);
-  const response = await request(url, isForm ? payload : { ...payload, source_hash: version });
+  const previous = lastSaves.get(store);
+  const save = (async () => {
+    if (previous) await previous;
 
-  const left = response?.headers?.['x-proposal-version'];
-  if (left && left !== version) {
-    // The one the proposal is left at has nothing after it, even if it was here before.
-    delete savedVersions[left];
-    savedVersions[version] = left;
-  }
-  return response;
+    const { savedVersions } = store;
+    while (savedVersions[version]) version = savedVersions[version];
+    if (isForm) payload.set('source_hash', version);
+    const response = await request(url, isForm ? payload : { ...payload, source_hash: version });
+
+    const left = response?.headers?.['x-proposal-version'];
+    if (left && left !== version) {
+      // The one the proposal is left at has nothing after it, even if it was here before.
+      delete savedVersions[left];
+      savedVersions[version] = left;
+    }
+    return response;
+  })();
+  lastSaves.set(store, save.catch(() => {}));
+  return save;
 }
 
 function normalizeProposalJsonError(error) {

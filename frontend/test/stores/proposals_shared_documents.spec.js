@@ -164,3 +164,39 @@ describe('Proposal saves in a row', () => {
     expect(server.saved).toEqual(['Alcance final', 'Cronograma final']);
   });
 });
+
+describe('Proposal saves at the same time', () => {
+  // Falla si dos guardados lanzados a la vez salen con la misma versión y el segundo se rechaza.
+  it('sends each one after the one before it', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+
+    const results = await Promise.all([
+      store.updateSection(10, { title: 'Alcance final' }),
+      store.updateSection(11, { title: 'Cronograma final' }),
+      store.updateProposal(3, { title: 'Atlas final' }),
+    ]);
+
+    expect(server.saved).toEqual(['Alcance final', 'Cronograma final', 'Atlas final']);
+    expect(results.map((result) => result.success)).toEqual([true, true, true]);
+  });
+
+  // Falla si un guardado que no llegó al servidor deja sin salir al que esperaba detrás.
+  it('sends the next one even if the one before it fails', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    patch_request.mockRejectedValueOnce(new Error('Network Error'));
+
+    const results = await Promise.all([
+      store.updateSection(10, { title: 'Alcance final' }),
+      store.updateSection(11, { title: 'Cronograma final' }),
+    ]);
+
+    expect(results.map((result) => result.success)).toEqual([false, true]);
+    expect(server.saved).toEqual(['Cronograma final']);
+    errorLog.mockRestore();
+  });
+});

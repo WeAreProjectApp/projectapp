@@ -150,7 +150,6 @@
           :all-sections="allSections"
           :draft-refresh-count="draftRefreshCount"
           @save="saveCommercialSection"
-          @syncHostingPercent="emit('sync-hosting-percent', $event)"
           @dirty-change="sectionDirty.setDirty(section.id, $event)"
         >
           <template #actions="{ save, preview, error }">
@@ -379,12 +378,13 @@ async function toggleEnabled(section) {
 // commercialSections never contains technical_document, so the sync-preview
 // flow (accepted proposals) is unreachable here — it stays on the page's
 // technical tab.
-async function saveCommercialSection({ sectionId, payload }) {
+async function saveCommercialSection({ sectionId, payload, hostingPercent }) {
   if (savingSectionIds.has(sectionId)) return;
   savingSectionIds.add(sectionId);
   try {
     const result = await proposalStore.updateSection(sectionId, payload);
     if (result.success) {
+      if (hostingPercent != null) emit('sync-hosting-percent', hostingPercent);
       const focus = document.activeElement;
       const restoreFocus = activeSectionId.value === sectionId
         && (focus === document.body || sectionActionTargets.get(sectionId)?.contains(focus));
