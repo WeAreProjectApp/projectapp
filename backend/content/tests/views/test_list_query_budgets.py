@@ -1,6 +1,6 @@
 """The panel lists read only what they show, however many rows they have."""
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from accounts.models import Deliverable, Project
@@ -87,17 +87,24 @@ def test_the_diagnostic_list_does_not_load_the_sections(admin_client):
 
 
 def answered_conversation(client):
-    """A WhatsApp message and the long email that answers it."""
+    """An email, its long answer with the same date, and a later WhatsApp message that was voided."""
     thread = CommunicationThread.objects.create(client=client, title='Alcance')
+    answered_at = datetime(2026, 12, 1, 15, tzinfo=UTC)
     question = CommunicationMessage.objects.create(
-        thread=thread, channel=CommunicationMessage.Channel.WHATSAPP,
+        thread=thread, channel=CommunicationMessage.Channel.EMAIL,
         direction=CommunicationMessage.Direction.OUTGOING, status=CommunicationMessage.Status.SENT,
-        content='¿Aprobamos el alcance?', occurred_at=datetime(2026, 12, 1, 15, tzinfo=UTC),
+        content='¿Aprobamos el alcance?', occurred_at=answered_at,
     )
     CommunicationMessage.objects.create(
         thread=thread, channel=CommunicationMessage.Channel.EMAIL, reply_to=question,
         direction=CommunicationMessage.Direction.INCOMING, status=CommunicationMessage.Status.RECEIVED,
-        content=ANSWER, occurred_at=datetime(2026, 12, 1, 16, tzinfo=UTC),
+        content=ANSWER, occurred_at=answered_at,
+    )
+    CommunicationMessage.objects.create(
+        thread=thread, channel=CommunicationMessage.Channel.WHATSAPP,
+        direction=CommunicationMessage.Direction.OUTGOING, status=CommunicationMessage.Status.SENT,
+        content='Este era para otra persona', occurred_at=answered_at + timedelta(hours=1),
+        voided_at=answered_at + timedelta(hours=2),
     )
 
 
@@ -134,5 +141,6 @@ def test_the_conversation_list_reads_only_the_start_of_each_message(admin_client
 
     assert row['latest_message']['content'] == ANSWER[:180]
     assert row['channels'] == ['email', 'whatsapp']
-    assert ['content' in message.get_deferred_fields() for message in messages] == [True, True]
+    assert row['messages_count'] == 3
+    assert ['content' in message.get_deferred_fields() for message in messages] == [True, True, True]
     assert not [query for query in captured if any(table in query['sql'] for table in MESSAGE_DETAIL_TABLES)]
