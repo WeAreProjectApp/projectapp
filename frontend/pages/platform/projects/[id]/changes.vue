@@ -531,7 +531,7 @@ import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
 import { usePlatformChangeRequestsStore } from '~/stores/platform-change-requests'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 import { usePlatformIssueReportsStore } from '~/stores/platform-issue-reports'
-import { issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
+import { followTicket, issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
 import IssueSourcePicker from '~/components/platform/issues/IssueSourcePicker.vue'
 import IssueHistory from '~/components/platform/issues/IssueHistory.vue'
 import IssueAttachments from '~/components/platform/issues/IssueAttachments.vue'
@@ -781,32 +781,57 @@ async function openDetailModal(cr) {
   detailCR.value = cr
   newComment.value = ''
   commentInternal.value = false
+  commentEvidence.value = { document_ids: [] }
   showEvaluateForm.value = false
   const result = await crStore.fetchChangeRequest(projectId.value, cr.id)
   if (result.success) detailCR.value = result.data
 }
 
+/** What an evaluation takes from the request when it opens. */
+const evaluationOf = (ticket) => ({
+  status: ticket?.status || 'evaluating',
+  estimated_time: ticket?.estimated_time || '',
+  estimated_cost: ticket?.estimated_cost || null,
+})
+
+/**
+ * Someone else wrote on `ticket` while an answer to it was being typed, so it
+ * was rejected. Bring the request as it is now and leave the text where it is:
+ * the next try carries the current version.
+ */
+async function takeChangedTicket(ticket, message) {
+  const current = await crStore.fetchChangeRequest(projectId.value, ticket.id)
+  // Closed meanwhile, or another one was opened.
+  if (detailCR.value?.id !== ticket.id) return
+  if (current.success) {
+    followTicket(evalForm, evaluationOf(ticket), evaluationOf(current.data))
+    detailCR.value = current.data
+  }
+  crStore.error = message
+}
+
 function openEvaluateForm() {
   contractReply.value = null
   evaluationRetry = null
-  evalForm.status = detailCR.value?.status || 'evaluating'
+  Object.assign(evalForm, evaluationOf(detailCR.value))
   evalForm.admin_response = ''
   responseEvidence.value = { contract_id: detailCR.value?.origin_context?.contract_id || null, document_ids: [] }
-  evalForm.estimated_time = detailCR.value?.estimated_time || ''
-  evalForm.estimated_cost = detailCR.value?.estimated_cost || null
   showEvaluateForm.value = true
 }
 
 async function handleEvaluate() {
-  if (!detailCR.value) return
-  const payload = { ...evalForm, ...responseEvidence.value, expected_version: detailCR.value.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
+  const ticket = detailCR.value
+  if (!ticket) return
+  const payload = { ...evalForm, ...responseEvidence.value, expected_version: ticket.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
   if (!payload.estimated_cost) payload.estimated_cost = null
   const fingerprint = JSON.stringify(payload)
   if (evaluationRetry?.fingerprint !== fingerprint) evaluationRetry = { fingerprint, requestId: crypto.randomUUID() }
-  const result = await crStore.evaluateChangeRequest(projectId.value, detailCR.value.id, { ...payload, request_id: evaluationRetry.requestId })
+  const result = await crStore.evaluateChangeRequest(projectId.value, ticket.id, { ...payload, request_id: evaluationRetry.requestId })
   if (result.success) {
     detailCR.value = result.data
     showEvaluateForm.value = false
+  } else if (result.changed) {
+    await takeChangedTicket(ticket, result.message)
   }
 }
 
@@ -932,14 +957,17 @@ async function handleImportResponses() {
 }
 
 async function handleAddComment() {
-  if (!newComment.value.trim() || !detailCR.value) return
-  const result = await crStore.addComment(projectId.value, detailCR.value.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: detailCR.value.version, request_id: crypto.randomUUID() })
+  const ticket = detailCR.value
+  if (!newComment.value.trim() || !ticket) return
+  const result = await crStore.addComment(projectId.value, ticket.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: ticket.version, request_id: crypto.randomUUID() })
   if (result.success) {
     newComment.value = ''
     commentInternal.value = false
     commentEvidence.value = { document_ids: [] }
-    const updated = await crStore.fetchChangeRequest(projectId.value, detailCR.value.id)
-    if (updated.success) detailCR.value = updated.data
+    const updated = await crStore.fetchChangeRequest(projectId.value, ticket.id)
+    if (updated.success && detailCR.value?.id === ticket.id) detailCR.value = updated.data
+  } else if (result.changed) {
+    await takeChangedTicket(ticket, result.message)
   }
 }
 

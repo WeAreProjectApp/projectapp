@@ -25,7 +25,8 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 | error | Enviar sin título o reabrir sin explicación. | Validación visible; el estado no cambia. |
 | error | Usar un documento, contrato o requerimiento de otro contexto. | Rechazo sin guardar respuesta, adjunto ni cambio de estado. |
 | error | Guardar sin revisión humana o con conversación/versiones antiguas. | No se crea respuesta ni cambia el estado; preparar un contexto actualizado. |
-| failure | Responder con una versión antigua o fallar la API/descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
+| failure | Responder, evaluar o reabrir cuando otra persona ya escribió en el ticket. | Rechazo visible; el ticket se actualiza solo y el texto queda para volver a enviarlo. |
+| failure | Fallar la API o la descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
 
 El administrador puede evaluar, comentar y archivar. El cliente sólo opera sus
 proyectos y no recibe notas ni adjuntos internos. Un PDF se descarga mediante JWT
