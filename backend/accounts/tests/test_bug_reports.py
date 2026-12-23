@@ -412,8 +412,10 @@ class TestBugReportCreate:
 
         assert resp.status_code == 201
         data = resp.json()
-        assert data['screenshot_url'] is not None
-        assert data['screenshot_url'].endswith('.jpg')
+        assert data['screenshot_url'] == (
+            f"/api/accounts/projects/{project.id}/issue-reports/bug/{data['id']}/screenshot/"
+        )
+        assert BugReport.objects.get(id=data['id']).screenshot.name.endswith('.jpg')
 
     def test_create_with_source_requirement_from_other_project_fails(
         self, api_client, client_headers, project, admin_user,

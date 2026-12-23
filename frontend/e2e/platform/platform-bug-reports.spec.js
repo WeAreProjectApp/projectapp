@@ -113,6 +113,29 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByPlaceholder('¿Qué está fallando?')).not.toBeVisible();
     await expect(page.getByText('New bug report', { exact: true })).toBeVisible();
   });
+
+  test('client opens the screenshot of a bug with the session', {
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bug list of the project is the entry; the screenshot opens from the detail of a bug)
+    const onePixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const screenshotUrl = '/api/accounts/projects/1/issue-reports/bug/1/screenshot/';
+    let authorization = '';
+    await setupMocks(page, { user: mockPlatformClient });
+    await page.route('**/api/accounts/projects/1/bug-reports/1/', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...mockBugReports[0], comments: [], screenshot_url: screenshotUrl }),
+    }));
+    await page.route(`**${screenshotUrl}`, (route) => {
+      authorization = route.request().headers().authorization || '';
+      return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(onePixel, 'base64') });
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Botón no responde en móvil' }).click();
+
+    await expect(page.getByRole('img', { name: 'Captura del reporte' })).toHaveJSProperty('naturalWidth', 1);
+    expect(authorization).toMatch(/^Bearer /);
+  });
 });
 
 test.describe('Platform Bug Reports — Admin', () => {

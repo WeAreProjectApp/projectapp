@@ -368,12 +368,7 @@
               </div>
 
               <!-- Screenshot -->
-              <div v-if="detailCR.screenshot_url" class="mb-5">
-                <!-- icon-interaction-feedback: allow-custom -- full screenshot preview link, not an icon control. -->
-                <a :href="detailCR.screenshot_url" target="_blank" class="block overflow-hidden rounded-xl border border-border-default transition hover:border-border-default dark:hover:border-white/15">
-                  <img :src="detailCR.screenshot_url" alt="Pantallazo" class="w-full object-contain" style="max-height: 300px" />
-                </a>
-              </div>
+              <IssueScreenshot v-if="detailCR.screenshot_url" :url="detailCR.screenshot_url" class="mb-5" />
 
               <!-- Meta -->
               <div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -540,6 +535,7 @@ import { issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
 import IssueSourcePicker from '~/components/platform/issues/IssueSourcePicker.vue'
 import IssueHistory from '~/components/platform/issues/IssueHistory.vue'
 import IssueAttachments from '~/components/platform/issues/IssueAttachments.vue'
+import IssueScreenshot from '~/components/platform/issues/IssueScreenshot.vue'
 import IssueEvidenceFields from '~/components/platform/issues/IssueEvidenceFields.vue'
 import IssueContractReply from '~/components/platform/issues/IssueContractReply.vue'
 import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
