@@ -98,6 +98,8 @@ def auto_charge_due_subscriptions():
     due = Payment.objects.select_related('subscription__project__client').filter(
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        # A payment with a recorded paid date is never charged again on its own.
+        paid_at__isnull=True,
         due_date__lte=today,
         charge_attempts__lt=MAX_CHARGE_ATTEMPTS,
         # ACTIVE for recurring cycles; PENDING covers the first charge after a

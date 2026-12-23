@@ -6,7 +6,7 @@ Covers:
 - payment_charge_stored_view
 - auto_charge_due_subscriptions Huey task (charge, retry, suspension)
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import partial
 from unittest.mock import MagicMock, patch
@@ -521,6 +521,28 @@ class TestAutoChargeTask:
         assert result['charged'] == 1
         pending_payment.refresh_from_db()
         assert pending_payment.status == Payment.STATUS_PAID
+
+    def test_payment_with_a_paid_date_is_not_charged_again(self, subscription, pending_payment):
+        """Fails if the daily task charges a payment that already has a paid date."""
+        subscription.wompi_payment_source_id = '3891'
+        subscription.save(update_fields=['wompi_payment_source_id'])
+        paid_at = datetime(2026, 2, 1, 12, tzinfo=timezone.utc)
+        Payment.objects.filter(pk=pending_payment.pk).update(
+            status=Payment.STATUS_FAILED, paid_at=paid_at, wompi_transaction_id='txn-paid',
+        )
+
+        with patch('accounts.services.wompi.charge_with_payment_source',
+                   side_effect=partial(
+                       _stored_card_transaction, transaction_id='txn-second',
+                       transaction_status='APPROVED',
+                   )):
+            result = auto_charge_due_subscriptions.call_local()
+
+        assert result == {'charged': 0, 'failed': 0}
+        pending_payment.refresh_from_db()
+        assert pending_payment.wompi_transaction_id == 'txn-paid'
+        assert pending_payment.paid_at == paid_at
+        assert pending_payment.charge_attempts == 0
 
     def test_binding_failure_does_not_consume_automatic_charge_attempt(
         self, subscription, pending_payment,
