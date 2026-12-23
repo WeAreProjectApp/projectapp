@@ -218,6 +218,37 @@ def test_a_bulk_resend_saves_each_proposal_before_its_email(call, proposal, seco
     assert confirmed['result'] == {'affected': 2, 'action': 'resend'}
 
 
+@pytest.mark.parametrize(('tool', 'extra', 'template'), [
+    ('send_proposal_documents', {'documents': ['commercial']}, 'proposal_documents_sent'),
+    ('send_proposal_discount_offer', {}, 'proposal_urgency'),
+])
+def test_an_offer_or_documents_email_that_fails_stays_on_record(call, proposal, tool, extra, template):
+    # Bug caught: the failed attempt is undone with the rejection and nobody sees it in Emails.
+    proposal.discount_percent = 10
+    proposal.save(update_fields=['discount_percent'])
+
+    with patch(SMTP, side_effect=ConnectionError('mail server down')):
+        rejected = call('confirm_action', confirmation_of(call, tool, {'proposal_id': proposal.pk, **extra}))
+
+    attempts = EmailLog.objects.filter(template_key=template)
+    assert 'Error al enviar el correo' in rejected['error']['message']
+    assert list(attempts.values_list('status', flat=True)) == [EmailLog.Status.FAILED]
+
+
+def test_a_discount_offer_that_left_is_never_reported_as_failed(call, proposal, mailoutbox):
+    # Bug caught: its date is not saved, the assistant is told to try again, and the client gets a second offer.
+    proposal.discount_percent = 10
+    proposal.save(update_fields=['discount_percent'])
+    confirmation = confirmation_of(call, 'send_proposal_discount_offer', {'proposal_id': proposal.pk})
+
+    with patch.object(BusinessProposal, 'save', side_effect=RuntimeError('date not saved')):
+        confirmed = call('confirm_action', confirmation)
+
+    assert confirmed['result']['message'] == 'Oferta de descuento enviada a ana@acme.co.'
+    assert EmailLog.objects.get(template_key='proposal_urgency').status == EmailLog.Status.SENT
+    assert len(mailoutbox) == 1
+
+
 def test_a_resend_without_its_pdf_keeps_the_previous_message(call, proposal, mailoutbox):
     # Bug caught: without the outer transaction, the new message stays saved although the resend was rejected.
     proposal.status = 'viewed'

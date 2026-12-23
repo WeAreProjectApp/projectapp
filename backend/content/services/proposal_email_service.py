@@ -2,6 +2,7 @@ import logging
 import uuid
 
 from django.conf import settings
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
@@ -870,8 +871,13 @@ class ProposalEmailService:
             email.attach_alternative(html_content, 'text/html')
             EmailDeliveryGateway.send(email, template_key=template_key)
 
-            proposal.urgency_email_sent_at = timezone.now()
-            proposal.save(update_fields=['urgency_email_sent_at'])
+            try:
+                # The client has it: a date that is not saved must not ask for another send.
+                with transaction.atomic():
+                    proposal.urgency_email_sent_at = timezone.now()
+                    proposal.save(update_fields=['urgency_email_sent_at'])
+            except Exception:
+                logger.exception('Could not date the urgency email of proposal %s', proposal.uuid)
 
             cls._log_email(
                 template_key, proposal.client_email,
