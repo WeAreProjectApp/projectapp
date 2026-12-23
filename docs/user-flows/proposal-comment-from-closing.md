@@ -10,5 +10,7 @@
   2. Client opens the comment modal from the closing panel.
   3. Client types a comment and submits.
   4. Comment is recorded; confirmation feedback shown.
+- **Branches:**
+  - [Branch A — The comment does not get through] The modal stays open with the text and says that it was not registered.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-comment-flow.spec.js`
