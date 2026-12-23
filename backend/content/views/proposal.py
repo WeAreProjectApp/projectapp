@@ -1183,16 +1183,13 @@ def _resend_in_bulk(proposal, acting_user):
 
     try:
         delivery = ProposalService.resend_proposal(proposal, acting_user=acting_user)
-        ProposalChangeLog.objects.create(
-            proposal=proposal, change_type='resent', actor_type='seller',
-            description=f'Proposal re-sent to {proposal.client_email}.',
-        )
     except ProposalActionError as exc:
         return str(exc)
     except Exception:
         logger.exception('Bulk resend failed for proposal %s', proposal.id)
-        # It may have failed after the email left: never invite to repeat it blindly.
-        return 'Falló el re-envío. Antes de repetirlo, revisa en su pestaña Correos si alcanzó a salir.'
+        # Never invite to repeat it blindly: «Emails» lists every send, the proposal's own tab does not.
+        return 'Falló el re-envío. Antes de repetirlo, revisa en Emails si alcanzó a salir.'
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email}.')
     return '' if delivery['ok'] else delivery['detail']
 
 

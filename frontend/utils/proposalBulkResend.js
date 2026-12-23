@@ -1,10 +1,6 @@
 const NAMED = 3;
 
-/**
- * The notice after a bulk resend: how many emails left and, for the rest,
- * which proposals stayed and why. With something to fix, it waits to be closed.
- */
-export function bulkResendNotice({ affected = 0, not_sent: notSent = [] } = {}) {
+function summary({ affected = 0, not_sent: notSent = [] } = {}) {
   if (!notSent.length) {
     return {
       type: 'success',
@@ -17,6 +13,24 @@ export function bulkResendNotice({ affected = 0, not_sent: notSent = [] } = {}) 
     type: 'warning',
     title: `Propuestas re-enviadas: ${affected} de ${affected + notSent.length}`,
     detail: reasons.join(' '),
+    duration: 0,
+  };
+}
+
+/**
+ * The notice after a bulk resend, from the store's result. It says how many
+ * emails left and, for the rest, which proposals stayed and why. If the request
+ * was cut halfway, part of the selection may have left: repeating it would send
+ * those clients a second email. A refusal sent nothing, so it returns null.
+ * With something to check, the notice waits to be closed.
+ */
+export function bulkResendNotice({ success, data, status } = {}) {
+  if (success) return summary(data);
+  if (status && status < 500) return null;
+  return {
+    type: 'warning',
+    title: 'El re-envío se cortó y algunas propuestas pudieron salir',
+    detail: 'Revisa en Emails cuáles salieron antes de re-enviar las demás.',
     duration: 0,
   };
 }

@@ -143,7 +143,7 @@ PROPOSAL_PARITY_TOOLS = [
     _op('create_proposal_alert', 'Crea una alerta comercial.', 'create-proposal-alert', 'POST', risk='write'),
     _op('dismiss_proposal_alert', 'Descarta una alerta comercial.', 'dismiss-proposal-alert', 'PATCH', ('alert_id',), 'write'),
     _op('log_proposal_activity', 'Registra una actividad atribuida en la propuesta.', 'log-activity', 'POST', ('proposal_id',), 'write'),
-    _op('bulk_action_proposals', 'Aplica una acción masiva explícita sobre propuestas.', 'bulk-action', 'POST', risk='sensitive', confirm=True, durable=True),
+    _op('bulk_action_proposals', 'Aplica una acción masiva explícita sobre propuestas. En un reenvío, affected cuenta sólo las que salieron y not_sent nombra las demás con su motivo.', 'bulk-action', 'POST', risk='sensitive', confirm=True, durable=True),
     _op('get_proposal_defaults', 'Obtiene contenido y ajustes predeterminados por idioma; usa lang=es o en y conserva updated_at para editar.', 'proposal-defaults'),
     _op('update_proposal_defaults', 'Actualiza el contenido base por idioma.', 'proposal-defaults', 'PUT', risk='write'),
     _op('reset_proposal_defaults', 'Restaura defaults de propuesta del sistema.', 'reset-proposal-defaults', 'POST', risk='sensitive', confirm=True),

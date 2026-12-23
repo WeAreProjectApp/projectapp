@@ -746,10 +746,11 @@ function handleBulkAction(action) {
     onConfirm: async () => {
       isBulkActing.value = true;
       const result = await proposalStore.bulkAction(ids, action);
-      if (result.success) {
+      const notice = action === 'resend' ? bulkResendNotice(result) : null;
+      if (result.success || notice) {
         clearSelection();
         proposalStore.fetchProposals();
-        if (action === 'resend') notify.push(bulkResendNotice(result.data));
+        if (notice) notify.push(notice);
       } else {
         notifyFailure(result, { title: `No se pudieron ${labels[action] || action} las propuestas` });
       }

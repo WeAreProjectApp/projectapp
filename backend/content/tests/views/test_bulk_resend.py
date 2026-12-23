@@ -71,7 +71,7 @@ def test_an_unexpected_failure_asks_to_check_before_repeating(admin_client, view
 
     assert result['affected'] == 0
     assert result['not_sent'][0]['detail'] == (
-        'Falló el re-envío. Antes de repetirlo, revisa en su pestaña Correos si alcanzó a salir.'
+        'Falló el re-envío. Antes de repetirlo, revisa en Emails si alcanzó a salir.'
     )
 
 
