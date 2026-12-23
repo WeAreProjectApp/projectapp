@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { dropErrorPage } from '~/stores/services/normalize_api_error'
 
 export const PLATFORM_STORAGE_KEYS = {
   accessToken: 'platform_access_token',
@@ -172,6 +173,7 @@ function getPlatformApiInstance() {
     platformApiInstance.interceptors.response.use(
       (response) => response,
       async (error) => {
+        dropErrorPage(error)
         if (error.response?.data?.code === 'feature_disabled') {
           const { usePlatformFeaturesStore } = await import('~/stores/platform-features')
           usePlatformFeaturesStore().markDisabled(error.response.data.feature)

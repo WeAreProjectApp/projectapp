@@ -419,6 +419,16 @@ describe('usePlatformApi interceptors', () => {
       await expect(responseErrorInterceptor(error)).rejects.toBe(error)
     })
 
+    it('drops the page that answered in place of the API', async () => {
+      // Bug caught: a client reads the page of the proxy, letter by letter, where the reason goes.
+      const error = {
+        config: { url: 'some-url/' },
+        response: { status: 502, data: '<html><title>502 Bad Gateway</title></html>' },
+      }
+
+      await expect(responseErrorInterceptor(error)).rejects.toMatchObject({ response: { status: 502, data: null } })
+    })
+
     it('handles error with no config property', async () => {
       const error = {
         response: { status: 500 },
