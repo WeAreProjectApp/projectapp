@@ -13,6 +13,7 @@ from content.mcp.module_catalog import (
     COMMERCIAL_MEMBERS, SHARED_VIDEO_REPLACEMENTS, INFRASTRUCTURE_TOOLS, tool_owner,
 )
 from content.mcp.section_tools import COMMERCIAL_SECTION_TOOLS
+from content.mcp.sensitive_changes import confirm_sensitive_changes
 
 REPLACED_INCOME_NAMES = frozenset({
     'list_income', 'get_income', 'get_income_detail', 'create_income', 'update_income',
@@ -21,12 +22,12 @@ REPLACED_INCOME_NAMES = frozenset({
 })
 CATALOG_VERSIONS = {
     'operations': '3.2.0',
-    'commercial': '6.13.0', 'accounting': '3.3.0', 'accounting-ledger': '4.2.0',
-    'accounting-billing': '4.1.0',
-    'blog': '2.1.1', 'documents': '8.4.0', 'communications': '3.2.0',
-    'diagnostics': '2.1.1', 'proposals': '6.8.0', 'content': '3.1.1',
+    'commercial': '7.0.0', 'accounting': '4.0.0', 'accounting-ledger': '4.2.0',
+    'accounting-billing': '5.0.0', 'clients': '3.0.0',
+    'blog': '2.1.1', 'documents': '8.4.0', 'communications': '4.0.0',
+    'diagnostics': '3.0.0', 'proposals': '7.0.0', 'content': '3.1.1',
     'building-with-us': '3.1.2', 'building-on-demand': '4.1.2',
-    'additional-modules': '4.1.2', 'offerings': '2.1.1', 'programs': '3.1.1',
+    'additional-modules': '4.1.2', 'offerings': '3.0.0', 'programs': '3.1.1',
     'projects': '7.2.0', 'data-integrity': '1.0.1',
 }
 
@@ -98,6 +99,8 @@ def build_catalogs(sources, replace, common, *, pre_split=None):
 
     def finish(spec, tools, target):
         tools = deepcopy(tools)
+        for tool in tools:
+            confirm_sensitive_changes(tool)
         common_spec = replace(spec, uploads=sources[spec.slug].uploads) if target is legacy else spec
         if target is legacy or spec.compatibility:
             # Generic legacy income writes must not bypass the richer expected

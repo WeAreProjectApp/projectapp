@@ -389,9 +389,12 @@ def test_json_import_accepts_section_content_keys(api_client, proposals_mcp, pro
     """The open section marker must preserve valid client-specific content on JSON import."""
     token, _ = proposals_mcp
 
-    result = rpc_call(api_client, token, 'update_proposal_from_json', {
+    pending = rpc_call(api_client, token, 'update_proposal_from_json', {
         'proposal_id': proposal.pk, 'title': 'Imported content', 'client_name': proposal.client_name,
         'sections': {'general': {'clientName': proposal.client_name, 'heading': 'Client-specific greeting'}},
+    })
+    result = rpc_call(api_client, token, 'confirm_action', {
+        'confirmation_id': pending['structuredContent']['confirmation_id'],
     })
 
     proposal_section.refresh_from_db()
