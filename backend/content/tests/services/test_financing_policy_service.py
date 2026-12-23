@@ -189,6 +189,23 @@ def test_draft_adopts_current_policy_schedule(
     assert adopted.events.filter(event_type='policy_revision_applied').exists()
 
 
+@freeze_time('2026-03-06 02:00:00')
+def test_an_installment_due_today_survives_the_policy_change_at_night(
+    make_client_profile,
+    admin_user,
+):
+    """Fails if after 7 p.m. the installment due today counts as overdue and moves a month."""
+    agreement = create_agreement(
+        _agreement_data(make_client_profile(nit='900300200-5')),
+        actor=admin_user,
+    )
+    create_policy_revision(_revision_data(financing_months=10), actor=admin_user)
+
+    adopted = apply_current_policy(agreement, actor=admin_user)
+
+    assert adopted.installment_schedule[0]['due_date'] == '2026-03-05'
+
+
 def test_locked_agreement_rejects_current_policy_adoption(
     make_client_profile,
     admin_user,
