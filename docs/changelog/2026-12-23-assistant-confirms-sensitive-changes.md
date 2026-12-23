@@ -29,3 +29,5 @@ Estas herramientas se aplicaban en 1 llamada. Ahora, si la llamada cambia algo d
 La vista previa trae `impact.changes`, 1 fila por cambio con `field`, `target`, `before` y `after`. Escribir el mismo valor de otra forma (`1000` y `1000.00`) no es un cambio. Si el valor guardado cambió entre la vista previa y la confirmación, `confirm_action` contesta `STALE_VERSION` y no aplica nada.
 
 `update_proposal` y `update_proposal_from_json` reemplazan todo lo que traen, y un total que no se manda queda en 0: la vista previa lo muestra.
+
+`create_hosting` y `update_hosting` dejan de ofrecer `cycles_count` y `total_paid`. Nunca se guardaban: salen de los ciclos registrados.

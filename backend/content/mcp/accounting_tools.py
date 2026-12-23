@@ -746,12 +746,10 @@ _ENTITY_FIELDS = {
             'benefit': {'type': 'string'},
             'valid_from': {'type': 'string', 'description': 'YYYY-MM-DD.'},
             'valid_to': {'type': 'string', 'description': 'YYYY-MM-DD.'},
-            'cycles_count': {'type': 'integer'},
             'payment_per_cycle': {'type': ['number', 'string']},
             'vat_rate': {'type': ['number', 'string', 'null']},
             'amount': {'type': ['number', 'string'], 'description': 'Pago por ciclo; alternativa a payment_per_cycle.'},
             'amount_mode': {'type': 'string', 'enum': ['before_vat', 'vat_included']},
-            'total_paid': {'type': ['number', 'string']},
             'is_active': {'type': 'boolean'},
             'notes': {'type': 'string'},
         },
@@ -889,6 +887,10 @@ _ENTITY_NOTES = {
         'aparece en lecturas. Para editar ingresos esperados con vista previa, '
         'ETag y reparto del Panel usa list_expected_incomes, get_expected_income, '
         'update_expected_income, create_expected_income o duplicate_expected_income.'
+    ),
+    'hosting': (
+        'El número de ciclos y el total pagado salen de los ciclos registrados: '
+        'no se escriben en el hosting.'
     ),
     'recurring': (
         'Son gastos periódicos y suscripciones que la empresa paga '
