@@ -2028,9 +2028,7 @@ def respond_to_proposal(request, proposal_uuid):
 
     comment = request.data.get('comment', '')
 
-    # Status mutation + audit trail commit or roll back together. Email
-    # sends and onboarding enqueue stay outside so the transaction is
-    # never held open through SMTP.
+    # Status mutation + audit trail commit or roll back together.
     with transaction.atomic():
         proposal.status = action
         proposal.responded_at = timezone.now()
@@ -2069,16 +2067,16 @@ def respond_to_proposal(request, proposal_uuid):
             description=f'Automations paused: client responded with "{action}".',
         )
 
-    from content.services.proposal_email_service import ProposalEmailService
-    ProposalEmailService.send_response_notification(proposal, action)
-
+    # EntityHistoryMiddleware keeps the whole request in one transaction, so the
+    # emails wait for it to commit and go out from the queue: a slow mail server
+    # can neither undo the answer nor keep the client waiting.
+    from content.tasks import send_proposal_response_emails
+    transaction.on_commit(
+        lambda: send_proposal_response_emails(proposal.pk, action, comment), robust=True,
+    )
     if action == 'rejected':
-        ProposalEmailService.send_rejection_thank_you(proposal)
         # Schedule re-engagement email 48h later if rejection is budget-related
-        _schedule_reengagement_if_budget(proposal)
-    elif action == 'negotiating':
-        ProposalEmailService.send_negotiation_notification(proposal, comment)
-        ProposalEmailService.send_negotiation_confirmation(proposal)
+        transaction.on_commit(lambda: _schedule_reengagement_if_budget(proposal), robust=True)
 
     return Response(
         {'status': action, 'message': f'Proposal {action} successfully.'},
@@ -2144,8 +2142,11 @@ def comment_on_proposal(request, proposal_uuid):
         description=f'Client left a comment: {comment[:500]}',
     )
 
-    from content.services.proposal_email_service import ProposalEmailService
-    ProposalEmailService.send_comment_notification(proposal, comment)
+    # Queued once the comment is committed: see respond_to_proposal.
+    from content.tasks import send_proposal_comment_email
+    transaction.on_commit(
+        lambda: send_proposal_comment_email(proposal.pk, comment), robust=True,
+    )
 
     return Response(
         {'message': 'Comment received. We will be in touch soon.'},
@@ -2395,14 +2396,9 @@ def create_share_link(request, proposal_uuid):
         shared_by_email=email,
     )
 
-    try:
-        from content.services.proposal_email_service import ProposalEmailService
-        ProposalEmailService.send_share_notification(proposal, share_link)
-    except Exception:
-        logger.exception(
-            'Failed to send share notification for proposal %s',
-            proposal.uuid,
-        )
+    # Queued once the link is committed: see respond_to_proposal.
+    from content.tasks import send_proposal_share_email
+    transaction.on_commit(lambda: send_proposal_share_email(share_link.pk), robust=True)
 
     serializer = ProposalShareLinkSerializer(share_link)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
