@@ -153,6 +153,22 @@ def test_diagnostic_attachment_rejects_anonymous_and_unrelated_requests(admin_cl
     assert admin_client.get(unrelated).status_code == 404
 
 
+def test_diagnostic_attachment_is_only_for_the_team(diagnostic):
+    """Fails if a signed-in client can open an internal diagnostic attachment."""
+    attachment = attach(diagnostic, 'anexo.pdf', b'%PDF annex')
+    client_user = get_user_model().objects.create_user(
+        username='files-client', email='files-client@example.com', password='x',
+    )
+    outsider = APIClient()
+    outsider.force_authenticate(client_user)
+
+    response = outsider.get(
+        reverse('diagnostic-attachment-file', args=[diagnostic.pk, attachment.pk, 'anexo.pdf']),
+    )
+
+    assert response.status_code == 403
+
+
 def test_statement_link_delivers_the_bank_pdf_to_accounting(super_client, statement):
     """Fails if accounting receives a link that does not open the bank PDF."""
     link = super_client.get(reverse('retrieve-statement', args=[statement.pk])).data['pdf_file_url']
