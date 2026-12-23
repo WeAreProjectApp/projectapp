@@ -127,7 +127,8 @@ def _serve_public_proposal(request, proposal):
     expired_meta = None
 
     if is_expired:
-        if proposal.status != BusinessProposal.Status.EXPIRED:
+        # The same ones the daily task closes: a draft was never on offer.
+        if proposal.status in (BusinessProposal.Status.SENT, BusinessProposal.Status.VIEWED):
             proposal.status = BusinessProposal.Status.EXPIRED
             proposal.save(update_fields=['status'])
 
