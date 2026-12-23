@@ -266,6 +266,27 @@ describe('ProposalClosing modal flows', () => {
     expect(wrapper.text()).not.toContain('Mensaje enviado');
   });
 
+  // Bug caught: a second comment fails and the page behind still announces the first one as sent.
+  it('stops announcing a comment as sent when the next one does not get through', async () => {
+    mockProposalActions.commentOnProposal
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false });
+    const wrapper = mountProposalClosing();
+    const comment = async (text) => {
+      await press(wrapper, 'Tengo comentarios');
+      await wrapper.find('textarea').setValue(text);
+      await press(wrapper, 'Enviar mensaje');
+      await flushPromises();
+    };
+    await comment('Primera duda');
+    expect(wrapper.text()).toContain('Mensaje enviado');
+
+    await comment('Segunda duda');
+
+    expect(wrapper.text()).not.toContain('Mensaje enviado');
+    expect(wrapper.find('textarea').element.value).toBe('Segunda duda');
+  });
+
   // Bug caught: the client presses send, nothing happens, and nothing says that the answer was not registered.
   it.each([
     ['an adjustment', 'Necesito ajustes', 'Enviar solicitud'],

@@ -299,7 +299,7 @@
   <!-- Negotiate modal — adjustments only -->
   <teleport to="body">
     <div v-if="showNegotiateModal" class="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 backdrop-blur-sm" @click.self="showNegotiateModal = false">
-      <div class="bg-surface rounded-2xl shadow-2xl max-w-lg w-full mx-4 p-5 sm:p-8">
+      <div class="bg-surface rounded-2xl shadow-2xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto p-5 sm:p-8">
         <h3 class="text-xl font-bold text-text-default mb-2">{{ t.negotiateTitle }}</h3>
         <p class="text-text-muted text-sm mb-4">{{ t.negotiateText }}</p>
 
@@ -341,7 +341,7 @@
   <!-- Comment modal — lightweight, separate from negotiate -->
   <teleport to="body">
     <div v-if="showCommentModal" class="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 backdrop-blur-sm" @click.self="showCommentModal = false">
-      <div class="bg-surface rounded-2xl shadow-2xl max-w-md w-full mx-4 p-5 sm:p-8">
+      <div class="bg-surface rounded-2xl shadow-2xl max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto p-5 sm:p-8">
         <h3 class="text-lg font-bold text-text-default mb-2">💬 {{ t.commentBtn }}</h3>
         <p class="text-text-subtle text-sm mb-4">{{ t.commentPlaceholder2 }}</p>
 
@@ -370,7 +370,7 @@
   <!-- Reject modal -->
   <teleport to="body">
     <div v-if="showRejectModal" class="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 backdrop-blur-sm" @click.self="showRejectModal = false">
-      <div class="bg-surface rounded-2xl shadow-2xl max-w-lg w-full mx-4 p-5 sm:p-8">
+      <div class="bg-surface rounded-2xl shadow-2xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto p-5 sm:p-8">
         <h3 class="text-xl font-bold text-text-default mb-2">{{ t.rejectTitle }}</h3>
         <p class="text-text-muted text-sm mb-6">{{ t.rejectText }}</p>
         <div class="space-y-4">
@@ -850,6 +850,7 @@ async function submitComment() {
   if (!props.proposal?.uuid || !negotiationComment.value.trim()) return;
   isCommenting.value = true;
   failedAction.value = '';
+  commentSubmitted.value = false;
   try {
     const result = await proposalStore.commentOnProposal(props.proposal.uuid, negotiationComment.value.trim());
     if (result.success) {
