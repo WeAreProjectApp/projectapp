@@ -24,7 +24,7 @@ entregas de Platform, formalización y alertas de compras, y se completan con su
 | 3 | Propuestas | `proposal_reminder` | Recordatorio automático de propuesta vigente. |
 | 4 | Propuestas | `proposal_urgency` | Aviso de urgencia con descuento. |
 | 5 | Propuestas | `proposal_urgency_no_discount` | Aviso de urgencia sin descuento. |
-| 6 | Propuestas | `proposal_accepted_client` | Confirmación de propuesta aceptada. |
+| 6 | Propuestas | `proposal_accepted_client` | Confirmación de propuesta aceptada. Retirado: ya no se envía; la clave se conserva para clasificar los envíos anteriores. |
 | 7 | Propuestas | `proposal_finished_client` | Confirmación de propuesta o proyecto finalizado. |
 | 8 | Propuestas | `proposal_rejected_client` | Confirmación de propuesta rechazada. |
 | 9 | Propuestas | `proposal_reengagement` | Reactivación posterior al rechazo o la inactividad. |
