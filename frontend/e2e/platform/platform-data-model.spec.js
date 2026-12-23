@@ -4,7 +4,7 @@
  * @flow:platform-project-data-model
  * Covers: admin upload card visibility, JSON template buttons, entity table rendering,
  *         JSON validation errors, successful upload, client role access guard,
- *         and empty state for both roles.
+ *         empty state for both roles, and the texts in English.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -40,8 +40,11 @@ const mockTemplate = {
 
 const meResponse = (user) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(user) });
 
-function setupMocks(page, { user, entities = mockEntities } = {}) {
+/** `failure` answers instead of the entities address, for the test that needs one of its calls to fail. */
+function setupMocks(page, { user, entities = mockEntities, failure = () => null } = {}) {
   return mockApi(page, async ({ apiPath, method }) => {
+    const failed = apiPath === 'accounts/projects/1/data-model-entities/' ? failure(method) : null;
+    if (failed) return { status: failed.status, contentType: 'application/json', body: JSON.stringify(failed.data) };
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(mockProject) };
@@ -75,7 +78,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByRole('button', { name: /copiar plantilla/i })).toBeVisible();
@@ -87,7 +90,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByRole('cell', { name: 'User', exact: true })).toBeVisible();
@@ -100,7 +103,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: ['@outcome:error', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await page.getByPlaceholder(/entities/i).fill('{"wrong": []}');
@@ -117,7 +120,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: ['@outcome:error', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await page.getByPlaceholder(/entities/i).fill('{not valid json}');
@@ -129,7 +132,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: [...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     const validJson = JSON.stringify({ entities: [{ name: 'Product', description: 'A product', keyFields: 'id', relationship: '' }] });
@@ -143,7 +146,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: [...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     const validJson = JSON.stringify({ entities: [{ name: 'Product', description: 'A product', keyFields: 'id', relationship: '' }] });
@@ -163,7 +166,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin, entities: [] });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByText(/no hay modelo de datos/i)).toBeVisible();
@@ -176,7 +179,7 @@ test.describe('Platform Data Model — Admin', () => {
     // Grant clipboard write permission and mock clipboard API
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await page.getByRole('button', { name: /copiar plantilla/i }).click();
@@ -188,7 +191,7 @@ test.describe('Platform Data Model — Admin', () => {
     tag: [...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     const templateRequest = page.waitForRequest(
@@ -223,7 +226,7 @@ test.describe('Platform Data Model — Admin', () => {
       return null;
     });
     await setPlatformAuth(page, { user: mockPlatformAdmin });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     const validJson = JSON.stringify({ entities: [{ name: 'Producto', description: '', keyFields: 'id', relationship: '' }] });
@@ -254,7 +257,7 @@ test.describe('Platform Data Model — Client', () => {
     tag: [...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-client'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformClient });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByRole('button', { name: /subir modelo de datos/i })).not.toBeVisible();
@@ -265,7 +268,7 @@ test.describe('Platform Data Model — Client', () => {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-client'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformClient });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByRole('cell', { name: 'User', exact: true })).toBeVisible();
@@ -276,10 +279,59 @@ test.describe('Platform Data Model — Client', () => {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-client'],
   }, async ({ page }) => {
     await setupMocks(page, { user: mockPlatformClient, entities: [] });
-    await page.goto('/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await expect(page.getByText(/no hay modelo de datos/i)).toBeVisible();
     await expect(page.getByText(/sube un JSON/i)).not.toBeVisible();
+  });
+});
+
+// ─── In English ────────────────────────────────────────────────────────────────
+
+test.describe('Platform Data Model — in English', () => {
+  test.setTimeout(60_000);
+
+  test('client with the portal in English reads the failed load and then the table in English', {
+    tag: ['@outcome:error', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-client'],
+  }, async ({ page }) => {
+    // Bug caught: this screen spoke Spanish to a client who has the portal in English.
+    let down = true;
+    await setPlatformAuth(page, { user: mockPlatformClient });
+    await setupMocks(page, { user: mockPlatformClient, failure: () => (down ? { status: 500, data: {} } : null) });
+    await page.goto('/en-us/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('We could not load the data model.')).toBeVisible({ timeout: 30_000 });
+
+    down = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+
+    await expect(page.getByRole('heading', { name: 'Data model', exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader')).toHaveText(['Entity', 'Description', 'Key fields', 'Relationship']);
+    await expect(page.getByRole('cell', { name: 'has many Orders', exact: true })).toBeVisible();
+  });
+
+  test('admin reads in English which entity the server refused, and that the next try was stored', {
+    tag: ['@outcome:error', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
+  }, async ({ page }) => {
+    // Bug caught: the sentence lost the entity, the field or the reason that the server answered.
+    const reason = 'Ensure this field has no more than 300 characters.';
+    let refuses = true;
+    await setPlatformAuth(page, { user: mockPlatformAdmin });
+    await setupMocks(page, {
+      user: mockPlatformAdmin, entities: [],
+      failure: (method) => (refuses && method === 'POST' ? { status: 400, data: { entities: [{}, { name: [reason] }] } } : null),
+    });
+    await page.goto('/en-us/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('This project does not have a data model yet.')).toBeVisible({ timeout: 30_000 });
+
+    await page.getByPlaceholder(/entities/i).fill('{"entities": [{"name": "User"}, {"name": "Order"}]}');
+    await expect(page.getByText('2 entities found: User, Order', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Upload data model', exact: true }).click();
+    await expect(page.getByText(`Entity #2, in "name": ${reason}`, { exact: true })).toBeVisible();
+
+    refuses = false;
+    await page.getByRole('button', { name: 'Upload data model', exact: true }).click();
+    await expect(page.getByText('Data model updated.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Order', exact: true })).toBeVisible();
   });
 });

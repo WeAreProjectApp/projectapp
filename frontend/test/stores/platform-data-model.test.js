@@ -101,17 +101,26 @@ describe('usePlatformDataModelStore', () => {
     expect(store.error).toBe('No autorizado')
   })
 
-  it('fetchEntities uses fallback error message when no detail', async () => {
+  it('fetchEntities marks the failure and leaves the words to the page when no detail', async () => {
+    // Bug caught: without a reason, the page reads the failure as a project that has no model.
     mockGet.mockRejectedValueOnce({})
     await store.fetchEntities(1)
-    expect(store.error).toBe('No pudimos cargar el modelo de datos.')
+    expect(store.loadFailed).toBe(true)
+    expect(store.error).toBe('')
   })
 
-  it('fetchEntities uses fallback when response has no data', async () => {
+  it('fetchEntities marks the failure when response has no data', async () => {
     mockGet.mockRejectedValueOnce({ response: {} })
     const result = await store.fetchEntities(1)
-    expect(result.success).toBe(false)
-    expect(store.error).toBe('No pudimos cargar el modelo de datos.')
+    expect(result).toEqual({ success: false, message: '' })
+    expect(store.loadFailed).toBe(true)
+  })
+
+  it('fetchEntities forgets the failure when it is tried again', async () => {
+    store.loadFailed = true
+    mockGet.mockResolvedValueOnce({ data: [] })
+    await store.fetchEntities(1)
+    expect(store.loadFailed).toBe(false)
   })
 
   it('fetchEntities returns success false on failure', async () => {
@@ -161,6 +170,7 @@ describe('usePlatformDataModelStore', () => {
     await first
 
     expect(store.error).toBe('')
+    expect(store.loadFailed).toBe(false)
     expect(store.isLoading).toBe(true)
   })
 
@@ -216,7 +226,7 @@ describe('usePlatformDataModelStore', () => {
       response: { data: { entities: [{}, { keyFields: ['No es una cadena válida.'] }] } },
     })
     const result = await store.uploadEntities(3, { entities: [{ name: 'User' }, { name: 'Order', keyFields: ['id'] }] })
-    expect(result.message).toBe('La entidad #2, en "keyFields": No es una cadena válida.')
+    expect(result).toMatchObject({ success: false, number: 2, field: 'keyFields', message: 'No es una cadena válida.' })
   })
 
   it('uploadEntities leaves alone the table of a project opened meanwhile', async () => {
@@ -233,17 +243,16 @@ describe('usePlatformDataModelStore', () => {
     expect(store.entities).toEqual([{ id: 2, name: 'Order' }])
   })
 
-  it('uploadEntities uses fallback error message when no detail', async () => {
+  it('uploadEntities leaves the words to the page when no detail', async () => {
     mockPost.mockRejectedValueOnce({})
     const result = await store.uploadEntities(3, { entities: [] })
-    expect(result.message).toBe('No pudimos subir el modelo de datos.')
+    expect(result).toEqual({ success: false, message: '' })
   })
 
-  it('uploadEntities uses fallback when response has no data', async () => {
+  it('uploadEntities leaves the words to the page when response has no data', async () => {
     mockPost.mockRejectedValueOnce({ response: {} })
     const result = await store.uploadEntities(3, { entities: [] })
-    expect(result.success).toBe(false)
-    expect(result.message).toBe('No pudimos subir el modelo de datos.')
+    expect(result).toEqual({ success: false, message: '' })
   })
 
   it('uploadEntities returns success false on failure', async () => {
@@ -280,11 +289,5 @@ describe('usePlatformDataModelStore', () => {
     mockGet.mockRejectedValueOnce(new Error('network'))
     const result = await store.fetchTemplate(4)
     expect(result.success).toBe(false)
-  })
-
-  it('fetchTemplate returns message on failure', async () => {
-    mockGet.mockRejectedValueOnce(new Error('network'))
-    const result = await store.fetchTemplate(4)
-    expect(result.message).toBe('No pudimos obtener la plantilla.')
   })
 })
