@@ -377,10 +377,13 @@ def _write_off_income(income, actor):
         return
     if paid == 0:
         income.kind = IncomeRecord.Kind.LOST
+        # Only an expected income can stay in the collection forecast.
+        income.is_receivable_candidate = False
         income.reminders_muted = True
         income.reminders_muted_until = None
         income.save(update_fields=(
-            'kind', 'reminders_muted', 'reminders_muted_until', 'updated_at',
+            'kind', 'is_receivable_candidate',
+            'reminders_muted', 'reminders_muted_until', 'updated_at',
         ))
         return
 
@@ -434,6 +437,7 @@ def _cancel_future_billing(impact):
             kind=IncomeRecord.Kind.EXPECTED,
         ).update(
             kind=IncomeRecord.Kind.CANCELLED,
+            is_receivable_candidate=False,
             reminders_muted=True,
             reminders_muted_until=None,
         )
