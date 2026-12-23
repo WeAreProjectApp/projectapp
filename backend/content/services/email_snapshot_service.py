@@ -15,7 +15,6 @@ from django.db import transaction
 
 from content.services.email_delivery_service import EmailMultiAlternatives
 from content.services.diagnostic_privacy import email_diagnostic_message
-from content.storage import get_private_storage
 
 logger = logging.getLogger(__name__)
 
@@ -226,23 +225,17 @@ def capture_delivery_snapshot(
     family,
     attachment_sources=None,
     resend_of=None,
-    private_attachments=False,
 ):
-    """Persist exact evidence before SMTP; private resends cannot become public."""
+    """Persist exact evidence before SMTP, always with private attachments."""
     from content.models import (
         EmailAttachmentSnapshot,
         EmailBody,
         EmailDeliverySnapshot,
         EmailLinkSnapshot,
     )
-    from content.models.email_delivery_snapshot import PRIVATE_ATTACHMENT_PREFIX
 
     stored_files = []
     try:
-        private_attachments = private_attachments or (
-            resend_of is not None
-            and resend_of.attachments.filter(file__startswith=PRIVATE_ATTACHMENT_PREFIX).exists()
-        )
         mime_message = message.message()
         raw_message = mime_message.as_bytes()
         attachments = _mime_attachments(mime_message)
@@ -301,10 +294,6 @@ def capture_delivery_snapshot(
                     ),
                     **source_fields,
                 )
-                # This opt-in belongs to the server-side capture, never to an upload.
-                attachment._private_attachments = bool(private_attachments)
-                if private_attachments:
-                    attachment.file.storage = get_private_storage()
                 attachment.file.save(
                     item['filename'],
                     ContentFile(item['payload']),
