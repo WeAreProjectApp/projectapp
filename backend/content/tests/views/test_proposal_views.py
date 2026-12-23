@@ -133,6 +133,18 @@ class TestRetrievePublicProposal:
         assert response.status_code == 200
         assert response.json()['uuid'] == str(sent_proposal.uuid)
 
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_by_slug_keeps_opening_a_proposal_a_client_opened(self, api_client, proposal, status):
+        """Fails if a client loses the link of a proposal shared by hand, which has no send date."""
+        BusinessProposal.objects.filter(pk=proposal.pk).update(status=status, view_count=1)
+
+        response = api_client.get(reverse(
+            'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': proposal.slug},
+        ))
+
+        assert response.status_code == 200
+        assert response.json()['uuid'] == str(proposal.uuid)
+
     def test_get_does_not_increment_view_count(self, api_client, sent_proposal):
         url = reverse('retrieve-public-proposal', kwargs={'proposal_uuid': sent_proposal.uuid})
         api_client.get(url)

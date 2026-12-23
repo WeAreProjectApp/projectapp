@@ -180,6 +180,13 @@ class TestBusinessProposalPublicUrl:
 
         assert sent_proposal.public_url.endswith(f'/proposal/{sent_proposal.slug}')
 
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_keeps_the_slug_of_a_proposal_a_client_opened(self, proposal, status):
+        """Fails if a visit without a send date counts as a proposal no client ever had."""
+        proposal.status, proposal.view_count = status, 1
+
+        assert proposal.public_url.endswith(f'/proposal/{proposal.slug}')
+
     def test_public_url_starts_with_base(self, proposal):
         assert '/proposal/' in proposal.public_url
 

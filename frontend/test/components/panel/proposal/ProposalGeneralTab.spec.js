@@ -174,6 +174,7 @@ describe('ProposalGeneralTab registered client details', () => {
   it.each([
     ['a draft that was never sent', { status: 'draft', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],
     ['a draft that expired unsent', { status: 'expired', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],
+    ['an expired proposal a client opened', { status: 'expired', sent_at: null, view_count: 1 }, 'cliente-a'],
     ['a sent proposal', { status: 'sent', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
     ['a sent proposal moved back to draft', { status: 'draft', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
     ['a sent proposal that expired', { status: 'expired', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],

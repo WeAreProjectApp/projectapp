@@ -33,11 +33,13 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
         EXPIRED = 'expired', 'Expired'
         FINISHED = 'finished', 'Finished'
 
-    # A proposal that was never sent: a draft, or one whose date passed as a
-    # draft. The slug comes from the client name, so it is not enough to open one
-    # of these; its UUID is.
+    # A proposal that never reached a client: a draft, or one whose date passed as
+    # a draft, with neither a send date nor a visit. A status forced from the panel
+    # leaves no send date, and visits to a draft are not counted, so one visit means
+    # a client already uses its link. The slug comes from the client name, so it is
+    # not enough to open one of these; its UUID is.
     NEVER_SENT_STATUSES = (Status.DRAFT, Status.EXPIRED)
-    NEVER_SENT = models.Q(status__in=NEVER_SENT_STATUSES, sent_at__isnull=True)
+    NEVER_SENT = models.Q(status__in=NEVER_SENT_STATUSES, sent_at__isnull=True, view_count=0)
 
     class FirstViewNotificationStatus(models.TextChoices):
         NOT_STARTED = 'not_started', 'Not started'
@@ -494,11 +496,15 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
     def public_url(self):
         """Build the client-facing URL for viewing this proposal.
 
-        One that was never sent is shared through its UUID: its slug only opens
-        it for staff (see ``NEVER_SENT``).
+        One that never reached a client is shared through its UUID: its slug only
+        opens it for staff (see ``NEVER_SENT``).
         """
         base = getattr(settings, 'FRONTEND_BASE_URL', 'http://localhost:3000')
-        never_sent = self.status in self.NEVER_SENT_STATUSES and self.sent_at is None
+        never_sent = (
+            self.status in self.NEVER_SENT_STATUSES
+            and self.sent_at is None
+            and not self.view_count
+        )
         identifier = self.uuid if never_sent else (self.slug or self.uuid)
         return f'{base}/proposal/{identifier}'
 
