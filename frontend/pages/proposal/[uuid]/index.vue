@@ -385,6 +385,7 @@ import { filterTechnicalDocumentByModules } from '~/utils/filterTechnicalDocumen
 import { buildItemRequirementsMap } from '~/utils/itemRequirementLinks';
 import { useProposalDarkMode } from '~/composables/useProposalDarkMode';
 import { normalizePersistedSelectedIds } from '~/utils/proposalModuleSelectionStorage';
+import { scrollsSideways } from '~/utils/scrollsSideways';
 import { RESOLVED_PROPOSAL_STATUSES, DEFAULT_HOSTING_PERCENT } from '~/stores/proposals_constants';
 
 definePageMeta({ layout: false });
@@ -1276,17 +1277,20 @@ function handleKeydown(e) {
 // --- Swipe gesture detection ---
 let touchStartX = 0;
 let touchStartY = 0;
+let asksForAnotherSection = false;
 
 function onTouchStart(e) {
   const touch = e.touches?.[0];
   if (!touch) return;
   touchStartX = touch.clientX;
   touchStartY = touch.clientY;
+  // Neither zooming with two fingers nor dragging a table wider than the screen.
+  asksForAnotherSection = e.touches.length === 1 && !scrollsSideways(e.target, readingViewport.value);
 }
 
 function onTouchEnd(e) {
   const touch = e.changedTouches?.[0];
-  if (!touch) return;
+  if (!touch || !asksForAnotherSection) return;
   const deltaX = touch.clientX - touchStartX;
   const deltaY = touch.clientY - touchStartY;
 
