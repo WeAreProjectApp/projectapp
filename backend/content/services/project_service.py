@@ -8,22 +8,29 @@ one transaction with one audit row per touched record, and issued documents
 are never rewritten — an emitted cuenta is a fact, not a pointer.
 
 Modes (the operator chooses every time; there is no default):
-- ``move``: the linked records follow the project to the new client. Incomes
-  with an active (non-cancelled) cuenta de cobro never change client — they
-  detach from the project instead and stay with the old one; the path for a
-  wrongly-billed cuenta is anular y reemitir, not rewriting history.
-- ``detach``: the records keep their client and lose the project.
+- ``move`` (the client was wrong): the linked records and the client's
+  proposals follow the project to the new client. Incomes with an active
+  (non-cancelled) cuenta de cobro never change client — they detach from the
+  project instead and stay with the old one; the path for a wrongly-billed
+  cuenta is anular y reemitir, not rewriting history.
+- ``detach`` (the project goes to someone else): the records keep their client
+  and lose the project. The proposals keep their client too; they stay linked
+  to the project, but the new client does not see them. The project's resources
+  are archived, with every file inside: only the team opens or restores them.
 """
 from content.services.entity_history import historical_write
 import logging
+from collections import Counter
 
 from content.models import (
     AccountingChangeLog,
+    BusinessProposal,
     CommunicationThread,
     Document,
     DocumentFolder,
     HostingRecord,
     IncomeRecord,
+    ProposalChangeLog,
 )
 from content.serializers.accounting import month_label
 from content.services import accounting_service
@@ -31,7 +38,9 @@ from content.services.collection_account_create_service import (
     customer_snapshot_defaults,
 )
 from content.services.document_type_codes import COLLECTION_ACCOUNT
+from content.services.proposal_audit import log_proposal_change
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -42,6 +51,19 @@ Action = AccountingChangeLog.Action
 MODE_MOVE = 'move'
 MODE_DETACH = 'detach'
 MODES = (MODE_MOVE, MODE_DETACH)
+# The question of the panel's dialog, word for word. It travels in the preview
+# because the assistant has to read that one: the change needs its hash.
+MODE_QUESTION = {
+    'question': '¿Por qué cambia de cliente?',
+    'note': 'Responde quien pide el cambio. Ninguna respuesta viene por defecto.',
+    'answers': [
+        {'mode': MODE_MOVE, 'reason': 'El cliente estaba mal puesto',
+         'effect': 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.'},
+        {'mode': MODE_DETACH, 'reason': 'El proyecto pasa a otro cliente',
+         'effect': 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar '
+                   'en el proyecto. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.'},
+    ],
+}
 
 
 def _profile_payload(profile):
@@ -77,19 +99,40 @@ def linked_sets(project, *, lock=False):
     drafts with no income behind them (hosting-origin/standalone): they ride
     with the project. Income-backed drafts always belong to a blocked income
     (an active draft blocks it by definition), so they detach with it.
+    ``proposals`` are the current client's, plus the ones without a linked
+    client; a proposal of someone else is not part of this change.
+    ``resources`` are the ones still shown that carry no proposal of their own.
+    The one that carries it is hidden along with the proposal.
     """
     from accounts.models import (
         CollectionAccountContext,
+        Deliverable,
+        DeliverableClientUpload,
+        DeliverableFile,
+        DeliverableVersion,
         HostingSubscription,
         Payment,
         ProjectHosting,
     )
+    from accounts.services.archive import proposal_is_from_project_client
     from content.models import CommunicationFolder
 
     def rows(qs):
         qs = qs.order_by('pk')
         return qs.select_for_update() if lock else qs
 
+    proposal_ids = set(BusinessProposal.objects.filter(
+        Q(deliverable__project=project) | Q(project_phases__project=project)
+        | Q(technical_resources__project=project),
+    ).values_list('pk', flat=True))
+    proposals = [
+        row for row in rows(BusinessProposal.objects.filter(pk__in=proposal_ids).select_related('client'))
+        if proposal_is_from_project_client(row, project)
+    ]
+    resources = list(rows(Deliverable.objects.filter(
+        project=project, is_archived=False, business_proposal__isnull=True,
+    )))
+    in_resources = {'deliverable_id__in': [row.pk for row in resources]}
     subscriptions = list(rows(HostingSubscription.objects.filter(project=project)))
     project_hostings = list(rows(ProjectHosting.objects.filter(project=project)))
     payments = list(rows(Payment.objects.filter(subscription_id__in=[row.pk for row in subscriptions])))
@@ -117,6 +160,11 @@ def linked_sets(project, *, lock=False):
         managed_folders = list(rows(DocumentFolder.objects.filter(pk__in=managed_ids, project=project)))
     other_documents = list(rows(Document.objects.filter(project=project).exclude(document_type__code=COLLECTION_ACCOUNT)))
     return {
+        'proposals': proposals,
+        'resources': resources,
+        'resource_versions': list(rows(DeliverableVersion.objects.filter(**in_resources))),
+        'resource_attachments': list(rows(DeliverableFile.objects.filter(**in_resources))),
+        'resource_client_files': list(rows(DeliverableClientUpload.objects.filter(**in_resources))),
         'hostings': hostings,
         'incomes': incomes,
         'blocked_income_pks': blocked_income_pks,
@@ -155,6 +203,9 @@ def plan_client_change(sets, mode):
     ]
     moving = mode == MODE_MOVE
     records = {
+        'proposals_move': [row.pk for row in sets['proposals'] if moving],
+        'proposals_keep': [row.pk for row in sets['proposals'] if not moving],
+        'resources_archive': [row.pk for row in sets['resources'] if not moving],
         'hostings_move': [row.pk for row in sets['hostings'] if moving and row.client_id is not None],
         'hostings_detach': [row.pk for row in sets['hostings'] if not moving],
         'incomes_move': [row.pk for row in independent_incomes
@@ -178,16 +229,19 @@ def plan_client_change(sets, mode):
             'hostings': len(records['hostings_move']), 'incomes': len(records['incomes_move']),
             'draft_accounts': len(records['draft_accounts_move']),
             'project_folders': len(records['project_folders_move']),
+            'proposals': len(records['proposals_move']),
         },
         'detached': {
             'hostings': len(records['hostings_detach']), 'incomes': len(records['incomes_detach']),
             'draft_accounts': len(records['draft_accounts_detach']),
         },
         'detached_communications': len(records['communication_threads_detach']),
+        'archived_resources': len(records['resources_archive']),
         'skipped': {
             'issued_accounts': len(sets['issued_accounts']),
             'clientless': sum(row.client_id is None for row in sets['hostings'] + independent_incomes) if moving else 0,
             'other_documents': sets['other_documents_count'],
+            'proposals': len(records['proposals_keep']),
         },
         'records': records,
     }
@@ -234,6 +288,20 @@ def _client_change_impact(project, new_profile, sets, evaluation, *, lock=False)
         'planned': planned, 'financial_history': financial_history,
         'impact_hash': hashlib.sha256(encoded).hexdigest(),
     }
+
+
+def _resource_files(sets):
+    """How many files of each type the resources hold, for whoever decides the change.
+
+    The current file of a resource is also its last version: both count once.
+    """
+    versions = Counter(row.deliverable_id for row in sets['resource_versions'])
+    files = Counter()
+    for row in sets['resources']:
+        files[row.get_category_display()] += max(versions[row.pk], int(bool(row.file)))
+    files.update(row.get_category_display() for row in sets['resource_attachments'])
+    files['Subidos por el cliente'] += len(sets['resource_client_files'])
+    return [{'label': label, 'count': count} for label, count in sorted(files.items()) if count]
 
 
 def change_client_preview(project, new_profile, *, lock=False):
@@ -291,6 +359,9 @@ def change_client_preview(project, new_profile, *, lock=False):
         'project': {'id': project.pk, 'name': project.name},
         'current_client': _profile_payload(current_profile),
         'new_client': _profile_payload(new_profile),
+        'mode_question': MODE_QUESTION,
+        'proposals': [{'id': row.pk, 'title': row.title} for row in sets['proposals']],
+        'resources': {'count': len(sets['resources']), 'files': _resource_files(sets)},
         'hostings_move': hostings_move,
         'incomes_move': incomes_move,
         'incomes_blocked': incomes_blocked,
@@ -322,6 +393,8 @@ def change_client_preview(project, new_profile, *, lock=False):
             'issued': len(sets['issued_accounts']),
             'communications': len(sets['communication_threads']),
             'project_folders': len(sets['managed_folders']),
+            'proposals': len(sets['proposals']),
+            'resources': len(sets['resources']),
         },
     }
 
@@ -377,6 +450,58 @@ def _move_draft(document, new_profile, user):
             'customer_address',
         ])
     _log_diff(EntityType.COLLECTION_ACCOUNT, document, old_values, user)
+
+
+def _log_proposal_client(proposal, project, *, old, new):
+    log_proposal_change(
+        proposal, ProposalChangeLog.ChangeType.UPDATED, field_name='client', old_value=old, new_value=new,
+        description=f'Cambio de cliente del proyecto «{project.name}».',
+    )
+
+
+def _move_proposal(proposal, new_profile, project):
+    """The proposal follows the project to the client it was meant for.
+
+    Its contact data is refreshed like in the proposal editor: the previous
+    client's address never stays behind, because reminders are sent to it.
+    """
+    from accounts.services.proposal_client_service import sync_snapshot
+
+    old_name = proposal.client_name
+    proposal.client = new_profile
+    proposal.client_email = '' if new_profile.is_email_placeholder else (new_profile.user.email or '')
+    proposal.save(update_fields=['client', 'client_email', 'updated_at'])
+    sync_snapshot(proposal)
+    _log_proposal_client(proposal, project, old=old_name, new=proposal.client_name)
+
+
+def _keep_proposal(proposal, profile, project):
+    """Write down whose proposal it is: without a client it would count as the new owner's."""
+    proposal.client = profile
+    proposal.save(update_fields=['client', 'updated_at'])
+    _log_proposal_client(proposal, project, old='', new=_profile_payload(profile)['name'])
+
+
+def _archive_resources(resources, project, user):
+    """Archive what the previous client leaves in the project, and write down which ones.
+
+    No file is touched. The audit row is the project's, and it is also the list
+    to follow if someone has to restore them.
+    """
+    from accounts.services.archive import archive_record
+
+    for resource in resources:
+        archive_record(resource, extra_update_fields=('updated_at',))
+    if resources:
+        accounting_service.log_accounting_change(
+            entity_type=EntityType.PROJECT, object_id=project.pk,
+            object_repr=accounting_service.object_repr(EntityType.PROJECT, project),
+            action=Action.UPDATED, actor=user,
+            changes=[{
+                'field': f'resource_{resource.pk}', 'label': f'Recurso «{resource.title}»',
+                'old': 'En el proyecto', 'new': 'Archivado',
+            } for resource in resources],
+        )
 
 
 @historical_write
@@ -441,12 +566,20 @@ def change_client_apply(project, new_profile, mode, user):
     from content.models import CommunicationFolder
     CommunicationFolder.objects.filter(pk__in=records['communication_folders_detach']).update(project=None)
 
+    _archive_resources([row for row in sets['resources'] if row.pk in records['resources_archive']], project, user)
+
     # Detach historical threads before post-save synchronization can replace
     # their client with the new project owner.
+    old_profile = getattr(project.client, 'profile', None)
     project.client = new_profile.user
     project.save(update_fields=['client', 'updated_at'])
     _log_diff(EntityType.PROJECT, project, old_project_values, user)
 
+    for proposal in sets['proposals']:
+        if proposal.pk in records['proposals_move']:
+            _move_proposal(proposal, new_profile, project)
+        elif proposal.client_id is None and old_profile is not None:
+            _keep_proposal(proposal, old_profile, project)
     for record in sets['hostings']:
         if record.pk in records['hostings_detach']:
             _detach_record(EntityType.HOSTING, record, user)
@@ -488,6 +621,7 @@ def change_client_apply(project, new_profile, mode, user):
         'moved': moved,
         'detached': detached,
         'detached_communications': detached_communications,
+        'archived_resources': plan['archived_resources'],
         'skipped': skipped,
     }
 

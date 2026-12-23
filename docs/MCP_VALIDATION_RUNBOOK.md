@@ -601,11 +601,17 @@ despliegue ni asignación de una versión nueva.
    `preview_project_client_change` con `project_id` y `client_profile_id`
    devuelve `can_apply`, `blockers`, `blocker_counts`, `planned.move`,
    `planned.detach`, `financial_history` e `impact_hash` independiente del modo.
+   `proposals` nombra las propuestas del cliente actual: con `move` pasan al
+   nuevo (`records.proposals_move`) y con `detach` conservan su cliente
+   (`records.proposals_keep`). `resources` cuenta los recursos y sus archivos por
+   tipo: con `move` siguen en el proyecto y con `detach` quedan archivados
+   (`records.resources_archive`). `mode_question` trae la pregunta del panel con sus 2
+   respuestas: `change_project_client` sin `mode` no crea un intent.
    Comparar con el evaluador compartido y las tres guardas. Un proyecto con
    historia, incluida una suscripción cancelada, no crea un intent al llamar
    `change_project_client` con el hash vigente: devuelve
    `PROJECT_CLIENT_CHANGE_BLOCKED` y `details.blockers[].resolution:
-   create_new_project`. Si el bloqueo aparece antes de `confirm_action`, el
+   create_new_project` (o `hide_from_client`). Si el bloqueo aparece antes de `confirm_action`, el
    rechazo añade `details.guard_code` y conserva dueño e historia.
 10. **Cambio de cliente — impacto obsoleto.** Con preview inicialmente
     permitido, cambiar el conjunto vinculado y enviar el hash anterior como

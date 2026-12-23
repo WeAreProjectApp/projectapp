@@ -77,6 +77,22 @@ describe('Delivery workspace failed submissions', () => {
     expect(api.get).toHaveBeenCalledWith('projects/7/delivery/')
   })
 
+  // Detecta que la pantalla ofrezca bajar o firmar un contrato que el servidor no le entrega a este cliente.
+  it('offers neither the download nor the signature of a contract kept from this client', async () => {
+    const workspace = createWorkspace()
+    Object.assign(workspace.contracts[0], {
+      signature_status: 'unsigned', document_uuid: null, pdf_url: null, source_download_url: null,
+    })
+    api.get.mockResolvedValue({ data: workspace })
+
+    await renderWorkspace()
+
+    const contract = wrapper.get('[data-testid="delivery-contract-3"]')
+    expect(contract.text()).toContain('Contrato de inventario')
+    expect(contract.findAll('button').map(button => button.text())).not.toContain(spanish.download)
+    expect(contract.find('[data-testid="delivery-sign-contract-3"]').exists()).toBe(false)
+  })
+
   // Detecta que fallar el guardado descarte el motivo escrito por el cliente.
   it.each(failures)('preserves an unsent review after $label', async ({ error, message }) => {
     api.request.mockRejectedValueOnce(error)
