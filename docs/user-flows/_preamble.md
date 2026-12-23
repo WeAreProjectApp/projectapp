@@ -2523,7 +2523,7 @@ Two transitions that were previously bundled into other flows now have their own
 2. Client clicks the floating PDF button.
 3. `GET /api/diagnostics/public/<uuid>/pdf/` fires.
 4. On 200: blob is downloaded; button re-enables.
-5. On error: console error logged; button re-enables.
+5. On error: a notice says that the PDF could not be downloaded, in the language of the diagnostic; button re-enables. The next try clears it.
 
 **Flow tag:** `DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD`
 

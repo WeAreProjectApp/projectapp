@@ -119,6 +119,26 @@ describe('DownloadDiagnosticPdfButton', () => {
     expect(wrapper.find('[data-testid="download-diagnostic-pdf-btn"]').attributes('disabled')).toBeUndefined()
   })
 
+  // Bug caught: the button spins and comes back with no file and no word about it.
+  it.each([
+    ['es', 'No se pudo descargar el PDF. Inténtalo nuevamente.'],
+    ['en', 'The PDF could not be downloaded. Please try again.'],
+  ])('tells the client in %s that the PDF failed, until the next try works', async (language, notice) => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500 })
+    const wrapper = mountButton({ uuid: 'test-uuid-123', title: 'Mi Diagnóstico', language })
+    const button = wrapper.get('[data-testid="download-diagnostic-pdf-btn"]')
+
+    await button.trigger('click')
+    await flushMicrotasks()
+    expect(wrapper.get('[role="status"]').text()).toBe(notice)
+
+    mockSuccessfulFetch()
+    await button.trigger('click')
+    await flushMicrotasks()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+  })
+
   it('downloadPdf does nothing when the diagnostic has no UUID', async () => {
     global.fetch = jest.fn()
     const button = mountButton({ uuid: null }).get('[data-testid="download-diagnostic-pdf-btn"]')

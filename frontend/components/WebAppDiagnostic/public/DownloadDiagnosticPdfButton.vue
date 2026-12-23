@@ -28,6 +28,11 @@
             d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
     </svg>
   </BaseButton>
+  <!-- Above the share button, which sits right on top of this one. -->
+  <p v-if="failure" role="status" data-testid="download-diagnostic-pdf-error"
+    class="fixed bottom-48 right-4 z-40 max-w-[calc(100vw-2rem)] w-72 rounded-xl border border-border-default bg-surface p-3 text-sm text-text-default shadow-lg">
+    {{ failure }}
+  </p>
 </template>
 
 <script setup>
@@ -37,10 +42,12 @@ const props = defineProps({
 });
 
 const isGenerating = ref(false);
+const failure = ref('');
 
 async function downloadPdf() {
   if (isGenerating.value) return;
   isGenerating.value = true;
+  failure.value = '';
 
   try {
     const uuid = props.diagnostic.uuid;
@@ -72,6 +79,10 @@ async function downloadPdf() {
     URL.revokeObjectURL(url);
   } catch (err) {
     console.error('Diagnostic PDF download failed:', err);
+    // The words a client already reads when the PDF of a proposal fails.
+    failure.value = props.diagnostic.language === 'en'
+      ? 'The PDF could not be downloaded. Please try again.'
+      : 'No se pudo descargar el PDF. Inténtalo nuevamente.';
   } finally {
     isGenerating.value = false;
   }
