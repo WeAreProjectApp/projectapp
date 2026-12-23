@@ -255,6 +255,31 @@ describe('CommunicationWorkspaceModal', () => {
     expect(wrapper.get('[data-testid="communication-composer"]').text()).toContain('Guardar borrador');
   });
 
+  // Falla si una respuesta a medio escribir sigue ligada al mensaje que se acaba
+  // de anular: el servidor no acepta respuestas a un mensaje anulado.
+  it('keeps the reply being written without its link after voiding the original', async () => {
+    mockStore.voidMessage.mockResolvedValue({ success: true });
+    const wrapper = mountModal([message({ id: 82, status: 'sent', status_display: 'Enviado' })]);
+    await flushPromises();
+    const press = (label) => wrapper.get('[data-testid="communication-message-82"]')
+      .findAll('button').find((button) => button.text() === label).trigger('click');
+    await press('Responder');
+    await flushPromises();
+    await editComposerSource(wrapper, 'Respuesta a medio escribir.');
+
+    await press('Anular mensaje');
+    await wrapper.get('[data-testid="communication-inline-action"] textarea').setValue('Salió duplicado.');
+    await wrapper.get('[data-testid="communication-action-submit"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid="communication-register-received"]').trigger('click');
+    await flushPromises();
+
+    expect(mockStore.voidMessage).toHaveBeenCalledWith(82, 'Salió duplicado.');
+    expect(mockStore.createMessage).toHaveBeenCalledWith(41, expect.objectContaining({
+      content: 'Respuesta a medio escribir.', reply_to: null,
+    }));
+  });
+
   // Falla si ocultar los detalles o el formulario borra datos ya redactados.
   it('preserves drafted content and date while the sections are folded', async () => {
     const wrapper = mountModal();
