@@ -27,7 +27,7 @@ from content.api_errors import (
     error_response_from_exc,
 )
 from content.services import contract_variants, proposal_status_service
-from content.services.proposal_audit import log_proposal_change
+from content.services.proposal_audit import log_proposal_change, log_proposal_email
 from content.services.proposal_status_service import (
     enqueue_onboarding_on_accept as _enqueue_onboarding_on_accept,
 )
@@ -1178,6 +1178,31 @@ def _bulk_delete_refusal(proposals):
     )
 
 
+def _bulk_resend_exclusion(proposal):
+    """Why a bulk resend leaves this proposal out, or an empty text when it goes."""
+    if proposal.status not in ('sent', 'viewed'):
+        label = BusinessProposal.status_label_es(proposal.status)
+        return f'Está en estado «{label}»; en grupo sólo se re-envían las enviadas o vistas.'
+    return '' if proposal.client_email else 'Falta el correo del cliente.'
+
+
+def _resend_in_bulk(proposal, acting_user):
+    """Resend one proposal. Returns why its email did not leave, or an empty text when it did."""
+    from content.services.proposal_service import ProposalService
+
+    try:
+        delivery = ProposalService.resend_proposal(proposal, acting_user=acting_user)
+    except ProposalActionError as exc:
+        return str(exc)
+    except Exception:
+        logger.exception('Bulk resend failed for proposal %s', proposal.id)
+        # Never invite to repeat it blindly: «Emails» lists every send, the proposal's own tab does not.
+        return 'Falló el re-envío. Antes de repetirlo, revisa en Emails si alcanzó a salir.'
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email}.')
+    return '' if delivery['ok'] else delivery['detail']
+
+
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def bulk_action(request):
@@ -1217,10 +1242,9 @@ def bulk_action(request):
         )
 
     elif action_type == 'resend':
-        from content.services.proposal_service import ProposalService
-        resendable = list(
-            proposals.filter(status__in=['sent', 'viewed'], client_email__gt='')
-        )
+        # Why each one did not leave: the empty ones are the ones that go.
+        reasons = {p: _bulk_resend_exclusion(p) for p in proposals}
+        resendable = [p for p, reason in reasons.items() if not reason]
         missing_message = [
             p for p in resendable if not (p.email_intro or '').strip()
         ]
@@ -1234,11 +1258,14 @@ def bulk_action(request):
                 hint=f'Completa el mensaje en la pestaña Correos: {titles}.',
             )
         for p in resendable:
-            try:
-                ProposalService.resend_proposal(p, acting_user=request.user)
-                affected += 1
-            except Exception:
-                logger.exception('Bulk resend failed for proposal %s', p.id)
+            reasons[p] = _resend_in_bulk(p, request.user)
+        not_sent = [
+            {'id': p.id, 'title': p.title, 'detail': reason}
+            for p, reason in reasons.items() if reason
+        ]
+        return Response({
+            'affected': len(reasons) - len(not_sent), 'action': action_type, 'not_sent': not_sent,
+        })
 
     return Response({'affected': affected, 'action': action_type})
 
@@ -1263,6 +1290,7 @@ def duplicate_proposal(request, proposal_id):
     return Response(detail.data, status=status.HTTP_201_CREATED)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_proposal(request, proposal_id):
@@ -1280,12 +1308,7 @@ def send_proposal(request, proposal_id):
     except ValueError as e:
         return error_response_from_exc(e)
 
-    ProposalChangeLog.objects.create(
-        proposal=proposal,
-        change_type='sent',
-        actor_type='seller',
-        description=f'Proposal sent to {proposal.client_email}.',
-    )
+    log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email}.')
 
     return _proposal_admin_response(request, proposal, delivery)
 
@@ -1395,6 +1418,7 @@ def preview_proposal_email(request, proposal_id):
     return HttpResponse(html, content_type='text/html; charset=utf-8')
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_multi_proposal(request, proposal_id):
@@ -1477,14 +1501,10 @@ def send_multi_proposal(request, proposal_id):
     transitions = result.get('transitions', {})
     titles = ', '.join(p.title for p in ordered)
     for proposal in ordered:
-        ProposalChangeLog.objects.create(
-            proposal=proposal,
-            change_type='sent',
-            actor_type='seller',
-            description=(
-                f'Multi-envío a {primary.client_email}: {len(ordered)} '
-                f'propuestas ({titles}). Acción: {transitions.get(proposal.id, "")}.'
-            ),
+        log_proposal_email(
+            proposal, 'sent',
+            f'Multi-envío a {primary.client_email}: {len(ordered)} '
+            f'propuestas ({titles}). Acción: {transitions.get(proposal.id, "")}.',
         )
 
     return _proposal_admin_response(request, primary, result)
@@ -1506,6 +1526,7 @@ def toggle_proposal_active(request, proposal_id):
     return Response(detail.data, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['PATCH'])
 @permission_classes([IsAdminUser])
 def update_proposal_status(request, proposal_id):
@@ -1723,6 +1744,7 @@ def proposal_scorecard(request, proposal_id):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def resend_proposal(request, proposal_id):
@@ -1750,12 +1772,7 @@ def resend_proposal(request, proposal_id):
     except ValueError as e:
         return error_response_from_exc(e)
 
-    ProposalChangeLog.objects.create(
-        proposal=proposal,
-        change_type='resent',
-        actor_type='seller',
-        description=f'Proposal re-sent to {proposal.client_email}.',
-    )
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email}.')
 
     return _proposal_admin_response(request, proposal, delivery)
 
@@ -3604,6 +3621,7 @@ def delete_proposal_document(request, proposal_id, doc_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_documents_to_client(request, proposal_id):
@@ -3759,6 +3777,7 @@ def send_documents_to_client(request, proposal_id):
     )
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_discount_offer(request, proposal_id):
@@ -3778,6 +3797,14 @@ def send_discount_offer(request, proposal_id):
     if not (proposal.discount_percent and proposal.discount_percent > 0):
         return Response(
             {'error': 'La propuesta no tiene descuento configurado.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    from content.services.proposal_service import ProposalService
+    if proposal.status in ProposalService.CLOSED_STATUSES:
+        label = BusinessProposal.status_label_es(proposal.status)
+        return Response(
+            {'error': f'La propuesta está en estado «{label}» y ya no recibe ofertas.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -4142,6 +4169,7 @@ def _list_emails_view(request, proposal_id, template_key):
 
 # ── Branded email endpoints ──
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_branded_email(request, proposal_id):
@@ -4166,6 +4194,7 @@ def list_branded_emails(request, proposal_id):
 
 # ── Proposal email endpoints (logged as activity) ──
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_proposal_email(request, proposal_id):
