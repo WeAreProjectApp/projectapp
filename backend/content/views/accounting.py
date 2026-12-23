@@ -379,6 +379,13 @@ _POCKET_LINKED_Q = {
     'false': Q(expense_record__isnull=True) & ~Q(_pocket_children_q()),
 }
 
+# Operational spending vs money discounted from an income: the same cut the
+# panel makes over `deduction_type`, which is empty on an ordinary expense.
+_EXPENSE_NATURE_Q = {
+    'operational': Q(deduction_type=''),
+    'deduction': ~Q(deduction_type=''),
+}
+
 
 # Mirrors `IncomeRecordSerializer.get_payment_status` over the `paid_amount`
 # annotation: keep both sides in sync. Applied with `wrap=Q(kind=EXPECTED)`,
@@ -467,7 +474,7 @@ _ENTITIES = {
             'kind', 'destination', 'ledger', 'origin',
             'collection_confidence',
         ),
-        'bool_filters': ('is_receivable_candidate',),
+        'bool_filters': ('is_receivable_candidate', 'reminders_muted'),
         # `expected_income` is here so the liquid children of one expected
         # record are finally queryable (?expected_income=<id>); nothing could
         # reach them from the panel before.
@@ -493,6 +500,7 @@ _ENTITIES = {
         'amount_field': 'total_amount',
         'search_fields': ('concept', 'notes'),
         'choice_filters': ('category', 'ledger', 'deduction_type'),
+        'q_filters': {'nature': _EXPENSE_NATURE_Q},
         'has_split': True,
         'meta': _expense_meta,
         'annotations': {
@@ -516,6 +524,8 @@ _ENTITIES = {
         # Proyecto multi-select narrows the loaded rows client-side and the
         # 'sin proyecto' sentinel rides `null_filters` below.
         'choice_filters': ('payment_modality',),
+        # The list dates a hosting by `valid_from`; its expiry has its own range.
+        'date_ranges': {'valid_to': ('valid_to_from', 'valid_to_until')},
         'bool_filters': ('is_active',),
         'null_filters': ('client', 'project'),
         'select_related': ('client', 'client__user', 'project'),
@@ -682,6 +692,14 @@ def _apply_filters(queryset, params, config):
                     params['date_to'], 'date_to',
                 ),
             })
+
+    # A row without the date falls out as soon as one end is asked for.
+    for field, (start, end) in config.get('date_ranges', {}).items():
+        for param, lookup in ((start, 'gte'), (end, 'lte')):
+            if params.get(param):
+                queryset = queryset.filter(**{
+                    f'{field}__{lookup}': _parse_date(params[param], param),
+                })
 
     amount_field = config['amount_field']
     if amount_field and params.get('amount_min'):
