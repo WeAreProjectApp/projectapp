@@ -49,6 +49,20 @@ class TestNewContactView:
         response = api_client.post(reverse('new-contact'), payload, format='json')
         assert response.status_code == 201
 
+    @pytest.mark.parametrize(
+        'phone', [{}, {'phone_number': ''}, {'phone_number': None}], ids=['missing', 'empty', 'null'],
+    )
+    @patch('content.views.contact.send_email_notification')
+    def test_creates_contact_without_a_phone_number(self, mock_email, api_client, phone):
+        """Fails if a visitor who leaves the phone empty cannot reach the team."""
+        payload = {'email': 'nophone@example.com', 'subject': 'Ana', 'message': 'I want a website.', **phone}
+
+        response = api_client.post(reverse('new-contact'), payload, format='json')
+
+        assert response.status_code == 201
+        assert Contact.objects.get(email='nophone@example.com').phone_number == ''
+        assert 'Teléfono: No proporcionado' in mock_email.call_args[0][1]
+
     def test_returns_400_with_missing_email(self, api_client):
         payload = {
             'phone_number': '123',

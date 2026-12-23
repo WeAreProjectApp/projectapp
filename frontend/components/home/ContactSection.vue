@@ -101,6 +101,7 @@ const { messages: homeMessages } = useMessages()
 
 const messages = computed(() => homeMessages.value?.contact_section || {})
 
+const { currentLocale } = storeToRefs(useLanguageStore())
 const contactsStore = useContactsStore()
 const { isSubmitting, submitSuccess, submitError } = storeToRefs(contactsStore)
 const { trackFormSubmission } = useGtagConversions()
