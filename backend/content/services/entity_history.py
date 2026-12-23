@@ -79,6 +79,11 @@ def _identity(op):
     }
 
 
+def current_history_identity():
+    """Who signs the active write, for a revision that a service appends by itself."""
+    return _identity(_operation.get() or HistoryOperation())
+
+
 def capture(kind, pk, *, created=False):
     op = _operation.get()
     if op is None or _disabled.get():

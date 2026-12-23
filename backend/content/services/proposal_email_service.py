@@ -7,6 +7,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from accounts.models import UserProfile
+from content.services.after_email import after_email
 from content.services.client_email_inventory import CLIENT_EMAIL_CHANNELS
 from content.services.email_delivery_service import (
     DeliveryClassification,
@@ -2897,18 +2898,15 @@ class ProposalEmailService:
             cc_emails=cc_emails, recipient_email=recipient_email, text_formats=text_formats,
         )
         if sent:
-            from content.models import ProposalChangeLog
-            ProposalChangeLog.objects.create(
-                proposal=proposal,
-                change_type=ProposalChangeLog.ChangeType.EMAIL_SENT,
-                actor_type=ProposalChangeLog.ActorType.SELLER,
-                description=(
-                    f'Correo enviado a {", ".join(to_values)} '
-                    f'({to_count} destinatario(s), {cc_count} CC): {subject}'
-                ),
+            from content.services.proposal_audit import log_proposal_email
+            log_proposal_email(
+                proposal, 'email_sent',
+                f'Correo enviado a {", ".join(to_values)} '
+                f'({to_count} destinatario(s), {cc_count} CC): {subject}',
             )
-            proposal.last_activity_at = timezone.now()
-            proposal.save(update_fields=['last_activity_at'])
+            with after_email(f'last activity of proposal {proposal.pk}'):
+                proposal.last_activity_at = timezone.now()
+                proposal.save(update_fields=['last_activity_at'])
         return sent
 
     # ------------------------------------------------------------------

@@ -8,6 +8,7 @@ side-channel notifications later touches one place only).
 """
 
 from content.models import ProposalChangeLog
+from content.services.after_email import after_email
 
 
 def log_proposal_change(
@@ -44,3 +45,9 @@ def log_proposal_change(
         old_value=old_value,
         new_value=new_value,
     )
+
+
+def log_proposal_email(proposal, change_type, description):
+    """Log an email that already left: its failure must not ask the seller to send it again."""
+    with after_email(f'activity of proposal {proposal.pk}'):
+        log_proposal_change(proposal, change_type, description=description)

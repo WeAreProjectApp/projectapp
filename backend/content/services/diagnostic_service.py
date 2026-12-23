@@ -22,6 +22,7 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.seeds.diagnostic_template import default_sections
+from content.services.after_email import after_email
 from content.utils import format_cop_email
 
 
@@ -347,6 +348,15 @@ def log_change(
         new_value=str(new_value or ''),
         actor_type=actor_type or '',
     )
+
+
+def log_email_sent(diagnostic: WebAppDiagnostic, *, description: str, actor_type: str) -> None:
+    """Log an email that already left: its failure must not ask the seller to send it again."""
+    with after_email(f'activity of diagnostic {diagnostic.pk}'):
+        log_change(
+            diagnostic, change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
+            description=description, actor_type=actor_type,
+        )
 
 
 # Statuses whose sections are shown to the client on the public page.

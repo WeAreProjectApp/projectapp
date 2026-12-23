@@ -31,7 +31,6 @@ from content.mcp.proposal_schemas import REQUIREMENTS_DISCOVERY
 from content.mcp.schema_policy import close_root_schemas, open_object
 from content.models import (
     BusinessProposal,
-    ProposalChangeLog,
     ProposalShareLink,
 )
 from content.serializers.proposal import (
@@ -43,6 +42,7 @@ from content.serializers.proposal import (
 )
 from content.services import proposal_requirements_discovery as discovery
 from content.services import proposal_service, proposal_status_service
+from content.services.proposal_audit import log_proposal_email
 from content.services.proposal_service import ProposalService
 
 
@@ -177,10 +177,7 @@ def send_proposal(arguments):
         delivery = ProposalService.send_proposal(proposal)
     except ValueError as exc:
         raise _action_error(exc)
-    ProposalChangeLog.objects.create(
-        proposal=proposal, change_type='sent', actor_type='seller',
-        description=f'Proposal sent to {proposal.client_email} (vía MCP).',
-    )
+    log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email} (vía MCP).')
     return _sent_detail(proposal, delivery)
 
 
@@ -192,10 +189,7 @@ def resend_proposal(arguments):
         )
     except ValueError as exc:
         raise _action_error(exc)
-    ProposalChangeLog.objects.create(
-        proposal=proposal, change_type='resent', actor_type='seller',
-        description=f'Proposal re-sent to {proposal.client_email} (vía MCP).',
-    )
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email} (vía MCP).')
     return _sent_detail(proposal, delivery)
 
 

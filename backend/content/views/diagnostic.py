@@ -497,9 +497,8 @@ def _send_and_transition(diagnostic, kind: str):
         email_ok = False
 
     if email_ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente.',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )
@@ -938,9 +937,8 @@ def send_diagnostic_attachments(request, diagnostic_id):
             error or 'Error al enviar.',
             code='attachments_send_failed',
         )
-    diagnostic_service.log_change(
+    diagnostic_service.log_email_sent(
         diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
         description='Adjuntos enviados al cliente.',
         actor_type=DiagnosticChangeLog.ActorType.SELLER,
     )
@@ -1330,9 +1328,8 @@ def send_diagnostic_email(request, diagnostic_id):
         attachments=parsed['attachments'],
     )
     if ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=(
                 f'Correo enviado a {len(parsed["recipient_emails"])} '
                 f'destinatario(s) y {len(parsed["cc_emails"])} CC.'

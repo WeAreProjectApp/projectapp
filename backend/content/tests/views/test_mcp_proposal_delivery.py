@@ -5,7 +5,8 @@ import pytest
 from django.db import connection
 
 from content.mcp.upload_tools import store_artifact
-from content.models import EmailLog, McpConnector, McpUpload, ProposalChangeLog
+from content.models import EmailLog, McpConnector, McpUpload
+from content.services.proposal_email_service import ProposalEmailService
 
 pytestmark = pytest.mark.django_db
 
@@ -159,12 +160,17 @@ def test_an_email_that_fails_stays_on_record_and_returns_its_assets(
 def test_a_failure_after_the_email_never_returns_its_assets(
     api_client, delivery_access, email_arguments, email_assets, mailoutbox,
 ):
-    """Fails if the activity breaks after the email left and its assets, or its confirmation, can be sent again."""
+    """Fails if something breaks after the email left and its assets, or its confirmation, can be sent again."""
     token, _ = delivery_access
     preview = rpc_call(api_client, token, 'send_custom_proposal_email', email_arguments)['structuredContent']
     confirmation = {'confirmation_id': preview['confirmation_id']}
+    deliver = ProposalEmailService.send_proposal_email
 
-    with patch.object(ProposalChangeLog.objects, 'create', side_effect=RuntimeError('broken after the email')):
+    def break_after_the_email(*args, **kwargs):
+        deliver(*args, **kwargs)
+        raise RuntimeError('broken after the email')
+
+    with patch.object(ProposalEmailService, 'send_proposal_email', side_effect=break_after_the_email):
         failed = rpc_call(api_client, token, 'confirm_action', confirmation)
     repeated = rpc_call(api_client, token, 'confirm_action', confirmation)
 
