@@ -4,10 +4,10 @@ from datetime import timedelta
 from django.db import transaction
 
 from accounts.services.billing_locks import lock_billing_rows
-from content.models import HostingIncomePeriod, HostingRecord, RecurringPayment
+from content.models import HostingRecord, RecurringPayment
 from content.services.accounting_expected_income_service import apply_create
 from content.services.entity_history import historical_write
-from content.services.hosting_periods import HostingPeriods, PeriodConflict, STALE, fingerprint
+from content.services.hosting_periods import HostingPeriods, PeriodConflict, STALE, claim_window, fingerprint
 from content.utils import add_months
 
 
@@ -68,6 +68,5 @@ def confirm_next_income(record_id, data, *, actor):
     if plan['existing_income_id']:
         return plan, False
     income = apply_create(plan['fields'], actor=actor)
-    HostingIncomePeriod.objects.create(hosting_id=plan['project_hosting_id'], income=income,
-                                       start=income.period_start, end=income.period_end)
+    claim_window(plan['project_hosting_id'], income, income.period_start, income.period_end)
     return {**plan, 'existing_income_id': income.pk}, True
