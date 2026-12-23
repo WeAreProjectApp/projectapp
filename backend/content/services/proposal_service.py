@@ -3757,6 +3757,23 @@ class ProposalService:
         )
 
     @staticmethod
+    def _take_for_sending(proposal):
+        """Lock the row and reject a send that another one overtook since ``proposal`` was read."""
+        from content.api_errors import ProposalActionError
+        from content.models import BusinessProposal
+
+        last_sent_at = (
+            BusinessProposal.objects.select_for_update().filter(pk=proposal.pk)
+            .values_list('sent_at', flat=True).first()
+        )
+        if last_sent_at != proposal.sent_at:
+            raise ProposalActionError(
+                'Esta propuesta se acaba de enviar. Revisa cómo quedó antes de enviarla otra vez.',
+                code='already_sent',
+                hint='Actualiza la página para ver el estado actual de la propuesta.',
+            )
+
+    @staticmethod
     def get_default_expiration_days(language='es'):
         """
         Return the configured default expiration period (in days) for a language.
@@ -3891,6 +3908,7 @@ class ProposalService:
         # The caller may own no transaction: the archived PDF and the new
         # status are saved together, before the email leaves.
         with history_operation(actor=acting_user, source='service'):
+            ProposalService._take_for_sending(proposal)
             prepared = prepare_proposal_snapshots(
                 [proposal], acting_user=acting_user,
             )
@@ -3945,6 +3963,7 @@ class ProposalService:
         # The caller may own no transaction: the new message, the archived PDF
         # and the status are saved together, before the email leaves.
         with history_operation(actor=acting_user, source='service'):
+            ProposalService._take_for_sending(proposal)
             if email_intro is not None:
                 # A resend must never erase the last usable message merely because
                 # the submitted replacement is blank. Draft editing may persist an

@@ -6,6 +6,7 @@ from accounts.services import proposal_client_service
 from django.core.files.base import ContentFile
 from django.db import connection
 
+from content.api_errors import ProposalActionError
 from content.mcp.proposal_document_review import with_document_review
 from content.models import (
     BusinessProposal,
@@ -115,6 +116,19 @@ def test_a_failure_after_the_email_keeps_the_proposal_sent_and_never_sends_it_tw
     assert repeated['result']['proposal_id'] == proposal.pk
     assert proposal.status == 'sent'
     assert [message.to for message in mailoutbox] == [['ana@acme.co']]
+
+
+@pytest.mark.parametrize('send', [ProposalService.send_proposal, ProposalService.resend_proposal])
+def test_two_sends_of_the_same_reading_deliver_one_email(proposal, mailoutbox, send):
+    # Bug caught: the panel and the assistant send it at the same time and the client receives it twice.
+    overtaken = BusinessProposal.objects.get(pk=proposal.pk)
+    send(proposal)
+
+    with pytest.raises(ProposalActionError, match='se acaba de enviar'):
+        send(overtaken)
+
+    assert len(mailoutbox) == 1
+    assert Document.objects.filter(source_proposal=proposal).count() == 1
 
 
 def test_a_resend_without_its_pdf_keeps_the_previous_message(call, proposal, mailoutbox):
