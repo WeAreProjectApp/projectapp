@@ -1,4 +1,5 @@
 """A project that changes hands does not take the previous client's papers with it."""
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,7 @@ from accounts.models import (
     Deliverable,
     DeliverableFile,
     DeliveryDocumentLink,
+    HostingSubscription,
     Project,
     ProjectContract,
     ProjectPhase,
@@ -30,6 +32,7 @@ pytestmark = pytest.mark.django_db
 
 DOORS = ('detail', 'approved_file', 'commercial_pdf', 'technical_pdf', 'old_copy', 'module', 'module_data_model')
 CONTRACT_TEXT = 'El pago inicial del cliente anterior es de 1000.'
+PRICE = Decimal('12000000')
 
 
 @pytest.fixture
@@ -330,13 +333,17 @@ def started(staff):
     first = other_client('first-owner')
     proposal = BusinessProposal.objects.create(
         title='Sitio web', client=first.profile, client_name='Primer cliente', client_email=first.email, status='sent',
+        total_investment=PRICE,
     )
     project_id = send(staff, '/api/accounts/projects/', {
         'name': 'Sitio web', 'client_id': first.pk, 'proposal_id': proposal.pk,
     }).json()['id']
+    # A proposal with an investment section also leaves its hosting prices written on the project.
+    Project.objects.filter(pk=project_id).update(hosting_tiers=[{'frequency': 'semiannual', 'billing_amount': 1920000}])
     proposal.refresh_from_db()
     return SimpleNamespace(
         first=first, proposal=proposal, change_url=f'/api/projects/{project_id}/change-client/',
+        project_url=f'/api/accounts/projects/{project_id}/',
         pdf_url=f'/api/accounts/projects/{project_id}/deliverables/{proposal.deliverable_id}'
                 '/download/commercial-proposal-pdf/',
     )
@@ -380,6 +387,65 @@ def test_a_project_passed_to_someone_else_leaves_the_proposal_behind(started, st
     assert APIClient().get(f'/api/proposals/{started.proposal.uuid}/').json()['client_name'] == 'Primer cliente'
     started.proposal.refresh_from_db()
     assert started.proposal.client_id == started.first.profile.pk
+
+
+def shown_project(user, started, screen):
+    """The project as the list, or its own page, shows it to someone."""
+    if screen == 'list':
+        return read(user, '/api/accounts/projects/').json()[0]
+    return read(user, started.project_url).json()
+
+
+@pytest.mark.parametrize('screen', ['list', 'detail'])
+def test_the_receiver_does_not_see_what_the_previous_proposal_costs(started, staff, screen):
+    """Falla si quien recibe el proyecto ve el valor o el título de la propuesta del anterior."""
+    receiver = other_client('next-owner')
+    change_client(staff, started, receiver, 'detach')
+
+    shown = shown_project(receiver, started, screen)
+
+    assert shown['proposal_id'] is None
+    assert shown['proposal_title'] is None
+    assert Decimal(str(shown['phases_total_amount'])) == 0
+
+
+@pytest.mark.parametrize('screen', ['list', 'detail'])
+def test_the_team_keeps_the_price_of_a_proposal_left_behind(started, staff, screen):
+    """Falla si el equipo deja de ver una propuesta y su valor porque el proyecto pasó a otro cliente."""
+    change_client(staff, started, other_client('next-owner'), 'detach')
+
+    shown = shown_project(staff, started, screen)
+
+    assert shown['proposal_title'] == 'Sitio web'
+    assert Decimal(str(shown['phases_total_amount'])) == PRICE
+    assert [phase['proposal']['id'] for phase in read(staff, f'{started.project_url}phases/').json()] == [
+        started.proposal.pk,
+    ]
+
+
+@pytest.mark.parametrize('screen', ['list', 'detail'])
+def test_the_right_client_sees_the_price_that_came_with_the_project(started, staff, screen):
+    """Falla si la comparación le tapa a un cliente el valor de su propia propuesta."""
+    right = other_client('right-owner')
+    change_client(staff, started, right, 'move')
+
+    shown = shown_project(right, started, screen)
+
+    assert shown['proposal_title'] == 'Sitio web'
+    assert Decimal(str(shown['phases_total_amount'])) == PRICE
+
+
+def test_the_receiver_gets_no_hosting_plan_from_the_previous_proposal(started, staff):
+    """Falla si quien recibe el proyecto ve o activa un plan con el precio de la propuesta del anterior."""
+    receiver = other_client('next-owner')
+    change_client(staff, started, receiver, 'detach')
+
+    activated = send(receiver, f'{started.project_url}subscription/', {'plan': 'semiannual'})
+
+    assert read(receiver, f'{started.project_url}phases/').json() == []
+    assert read(receiver, started.project_url).json()['hosting_tiers'] == []
+    assert activated.status_code == 400
+    assert not HostingSubscription.objects.exists()
 
 
 @pytest.mark.parametrize('mode', ['move', 'detach'])

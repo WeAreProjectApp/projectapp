@@ -263,7 +263,7 @@ const MODE_OPTIONS = [
   {
     value: 'detach',
     label: 'El proyecto pasa a otro cliente',
-    detail: 'Los registros y la propuesta se quedan con el cliente actual. El nuevo no ve la propuesta.',
+    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. El nuevo no ve la propuesta.',
   },
 ];
 

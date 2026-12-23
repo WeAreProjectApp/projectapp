@@ -8,10 +8,13 @@ from django.utils import timezone
 # ones created from each module of its technical document. A proposal without a
 # linked client counts as the project's own: creating a project from a proposal
 # does not fill that field.
-OWN_CLIENT_PROPOSAL = (
+# On its own, the first half is the rule of a commercial phase, which carries the
+# title of its proposal and the hosting price that comes from it.
+OWN_CLIENT_PHASE = (
     Q(business_proposal__client__isnull=True)
     | Q(business_proposal__client__user=F('project__client'))
-) & (
+)
+OWN_CLIENT_PROPOSAL = OWN_CLIENT_PHASE & (
     Q(source_proposal__client__isnull=True)
     | Q(source_proposal__client__user=F('project__client'))
 )

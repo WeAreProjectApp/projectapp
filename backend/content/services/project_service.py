@@ -58,7 +58,8 @@ MODE_QUESTION = {
         {'mode': MODE_MOVE, 'reason': 'El cliente estaba mal puesto',
          'effect': 'Los registros y la propuesta se van con el proyecto al nuevo cliente.'},
         {'mode': MODE_DETACH, 'reason': 'El proyecto pasa a otro cliente',
-         'effect': 'Los registros y la propuesta se quedan con el cliente actual. El nuevo no ve la propuesta.'},
+         'effect': 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar '
+                   'en el proyecto. El nuevo no ve la propuesta.'},
     ],
 }
 

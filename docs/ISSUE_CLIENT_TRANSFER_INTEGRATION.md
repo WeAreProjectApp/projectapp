@@ -66,6 +66,8 @@ compara al cliente en el momento de mostrar y de entregar:
 | Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
 | Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
+| Valor del proyecto, título y precios de hosting de una fase | Una fase cuya propuesta es de otro cliente no cuenta: ni en la lista, ni en el detalle, ni en Hosting. | `OWN_CLIENT_PHASE` |
+| Cobro del hosting | Sólo se cobran las fases que el cliente ve, tanto al activar un plan como en la tarea diaria. Si no queda ninguna, el precio lo acuerda el equipo y lo fija al registrar el primer pago. | `list_phases_of_own_client` |
 
 El equipo sigue viendo todo. Una propuesta sin cliente vinculado cuenta como del
 proyecto: crear un proyecto desde una propuesta no completa ese campo. Crear un

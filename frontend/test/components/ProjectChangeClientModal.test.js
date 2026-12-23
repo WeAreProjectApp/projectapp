@@ -207,7 +207,8 @@ describe('ProjectChangeClientModal', () => {
       .toContain('Sitio web de Vastago');
     expect(reasons(wrapper).text())
       .toContain('Los registros y la propuesta se van con el proyecto al nuevo cliente.');
-    expect(reasons(wrapper).text()).toContain('El nuevo no ve la propuesta.');
+    expect(reasons(wrapper).text())
+      .toContain('los registros dejan de estar en el proyecto. El nuevo no ve la propuesta.');
     expect(reasons(wrapper).findAll('input').map((input) => input.element.checked))
       .toEqual([false, false]);
     expect(confirmButton(wrapper).attributes('disabled')).toBe('');
