@@ -325,6 +325,67 @@ def test_prorated_charge_does_not_bill_again_a_period_paid_by_hand(admin_client,
     assert next_charge(open_charge).billing_period_start == date(2026, 7, 1)
 
 
+@pytest.fixture
+def prorated_charge(open_charge):
+    """The charge of a phase that joined in March, inside a semester already paid."""
+    HostingSubscription.objects.filter(pk=open_charge.subscription_id).update(
+        plan=HostingSubscription.PLAN_SEMIANNUAL, billing_amount=1200000,
+        next_billing_date=date(2026, 7, 1),
+    )
+    Payment.objects.filter(pk=open_charge.pk).update(
+        status=Payment.STATUS_PAID, amount=1200000, due_date=date(2026, 1, 1),
+        billing_period_start=date(2026, 1, 1), billing_period_end=date(2026, 6, 30),
+    )
+    return Payment.objects.create(
+        subscription=open_charge.subscription, amount=600000, due_date=date(2026, 3, 1),
+        billing_period_start=date(2026, 3, 1), billing_period_end=date(2026, 6, 30),
+    )
+
+
+@pytest.mark.parametrize('frequency', ['quarterly', 'semiannual'])
+def test_settling_a_prorated_charge_by_hand_keeps_the_renewal_date(
+    admin_client, prorated_charge, frequency,
+):
+    """Fails if paying a prorated charge by hand moves the renewal of the whole project."""
+    response = register(admin_client, prorated_charge, start='2026-03-01', frequency=frequency)
+
+    assert response.status_code == 201
+    assert response.json()['billing_period_end'] == '2026-06-30'
+    prorated_charge.refresh_from_db()
+    assert prorated_charge.status == Payment.STATUS_VOIDED
+    assert prorated_charge.subscription.next_billing_date == date(2026, 7, 1)
+    upcoming = next_charge(prorated_charge)
+    assert (upcoming.billing_period_start, upcoming.amount) == (date(2026, 7, 1), 1200000)
+
+
+def test_prorated_charge_is_not_settled_for_less_than_its_amount(admin_client, prorated_charge):
+    """Fails if a shorter payment writes off what a prorated charge still owes."""
+    Payment.objects.filter(pk=prorated_charge.pk).update(amount=600001)
+
+    response = register(admin_client, prorated_charge, start='2026-03-01')
+
+    assert response.status_code == 409
+    assert response.json()['code'] == 'amount_below_open_charges'
+    prorated_charge.refresh_from_db()
+    assert prorated_charge.status == Payment.STATUS_PENDING
+
+
+def test_settling_a_prorated_charge_reactivates_the_subscription_it_suspended(
+    admin_client, prorated_charge,
+):
+    """Fails if a subscription stays suspended after its only debt is paid by hand."""
+    HostingSubscription.objects.filter(pk=prorated_charge.subscription_id).update(
+        status=HostingSubscription.STATUS_SUSPENDED,
+    )
+    Payment.objects.filter(pk=prorated_charge.pk).update(status=Payment.STATUS_FAILED)
+
+    register(admin_client, prorated_charge, start='2026-03-01')
+
+    prorated_charge.subscription.refresh_from_db()
+    assert prorated_charge.subscription.status == HostingSubscription.STATUS_ACTIVE
+    assert next_charge(prorated_charge).billing_period_start == date(2026, 7, 1)
+
+
 @pytest.mark.parametrize('charge_updates,start,code', [
     ({'status': 'processing', 'wompi_transaction_id': 'in-flight'}, '2026-04-01', 'payment_in_flight'),
     ({}, '2026-04-05', 'open_charge_period_mismatch'),

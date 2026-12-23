@@ -2835,11 +2835,25 @@ def project_payments_view(request, project_id):
     return Response(serializer.data)
 
 
+def _is_additional_charge(charge):
+    """
+    Tell whether a charge starts inside a period that is already paid, like the
+    prorated one of a phase that joins mid-cycle. The renewal does not depend on
+    it, so nothing bills later what a payment leaves uncovered.
+    """
+    return Payment.objects.filter(
+        subscription_id=charge.subscription_id, status=Payment.STATUS_PAID,
+        billing_period_start__lte=charge.billing_period_start,
+        billing_period_end__gte=charge.billing_period_start,
+    ).exists()
+
+
 def _manual_payment_conflict(open_charges, period_start, period_end, amount):
     """
     Explain why a manual payment cannot settle the open charges of its period.
     It has to cover each one entirely, or start with it: in that case billing
-    resumes the day after the paid period and no month is lost.
+    resumes the day after the paid period and no month is lost. An additional
+    charge is always settled for its whole amount.
     """
     from content.utils import format_cop_email
 
@@ -2862,7 +2876,10 @@ def _manual_payment_conflict(open_charges, period_start, period_end, amount):
                     'Ajusta el inicio o la duración del periodo.'
                 ),
             }
-    owed = sum(charge.amount for charge in open_charges if charge.billing_period_end <= period_end)
+    owed = sum(
+        charge.amount for charge in open_charges
+        if charge.billing_period_end <= period_end or _is_additional_charge(charge)
+    )
     if amount < owed:
         return {
             'code': 'amount_below_open_charges',
@@ -2910,7 +2927,7 @@ def register_manual_payment_view(request, project_id):
     billing_period_end = billing_period_start + relativedelta(months=billing_months) - relativedelta(days=1)
     next_billing = billing_period_end + relativedelta(days=1)
 
-    open_charges = []
+    open_charges, only_additional = [], False
     try:
         sub = HostingSubscription.objects.select_for_update().get(project=proj)
         from accounts.services.hosting_subscription_lifecycle import (
@@ -2928,15 +2945,18 @@ def register_manual_payment_view(request, project_id):
         if conflict:
             return Response(conflict, status=status.HTTP_409_CONFLICT)
 
+        renewals = [charge for charge in open_charges if not _is_additional_charge(charge)]
+        only_additional = bool(open_charges) and not renewals
         scheduled = sub.next_billing_date
-        if open_charges and scheduled == open_charges[-1].billing_period_end + relativedelta(days=1):
+        if renewals and scheduled == renewals[-1].billing_period_end + relativedelta(days=1):
             # A first charge already moved the date past its own period. Once it
             # is settled by hand, billing resumes right after the paid period.
             scheduled = None
         if sub.status != HostingSubscription.STATUS_CANCELLED and not is_manually_paused(sub, lock=True) and (
-            not scheduled or next_billing > scheduled
+            only_additional or not scheduled or next_billing > scheduled
         ):
-            sub.next_billing_date = next_billing
+            if not only_additional:
+                sub.next_billing_date = next_billing
             sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status'])
     except HostingSubscription.DoesNotExist:
@@ -2953,6 +2973,9 @@ def register_manual_payment_view(request, project_id):
             next_billing_date=next_billing,
         )
 
+    if only_additional:
+        # The payment is for those charges alone, whatever length was chosen.
+        billing_period_end = max(charge.billing_period_end for charge in open_charges)
     payment = Payment.objects.create(
         subscription=sub,
         amount=amount,
