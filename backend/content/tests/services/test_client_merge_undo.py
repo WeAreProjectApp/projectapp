@@ -3,7 +3,7 @@ import uuid
 from datetime import date
 
 import pytest
-from accounts.models import Project, UserProfile
+from accounts.models import Deliverable, Project, UserProfile
 from accounts.models_project_client_access import ProjectClientAccessPolicy
 from rest_framework.exceptions import PermissionDenied
 
@@ -23,6 +23,7 @@ from content.models import (
     DocumentOwnershipOperation,
     DocumentState,
     DocumentStateGroup,
+    ProposalApprovalFile,
     ProposalApprovalPackage,
 )
 from content.services import client_merge
@@ -72,6 +73,24 @@ def approval_package_by_duplicate():
     return survivor, duplicate, package
 
 
+@pytest.fixture
+def approved_project_by_duplicate(approval_package_by_duplicate):
+    """The duplicate's project, holding one file of that confirmed package."""
+    survivor, duplicate, package = approval_package_by_duplicate
+    project = make_client_project(duplicate)
+    deliverable = Deliverable.objects.create(
+        project=project, title='Cierre aprobado', uploaded_by=duplicate.user,
+    )
+    BusinessProposal.objects.filter(pk=package.proposal_id).update(deliverable=deliverable)
+    ProposalApprovalFile.objects.create(
+        proposal=package.proposal, project=project, deliverable=deliverable, package=package,
+        source_key='contract', title='Contrato aprobado', document_type='contract',
+        filename='contrato.pdf', file='proposal_approvals/contrato.pdf',
+        sha256='c' * 64, size=1, created_by=duplicate.user,
+    )
+    return survivor, duplicate, project
+
+
 def _step(result):
     return DataIntegrityOperation.objects.get(pk=result['operation_id']).steps[0]
 
@@ -103,6 +122,25 @@ def test_undo_preserves_approval_package_author(superuser, approval_package_by_d
     assert package.created_by_id == duplicate.user_id
     assert package.proposal.client_id == duplicate.pk
     assert package.manifest == {'client_profile_id': duplicate.pk}
+
+
+def test_client_merge_moves_a_project_with_its_approved_package(superuser, approved_project_by_duplicate):
+    """Falla si el freno del traslado a otro cliente impide reunir dos fichas de la misma persona."""
+    survivor, duplicate, project = approved_project_by_duplicate
+
+    run_client_merge(superuser, survivor, duplicate)
+
+    assert Project.objects.get(pk=project.pk).client_id == survivor.user_id
+
+
+def test_undo_returns_a_project_with_its_approved_package(superuser, approved_project_by_duplicate):
+    """Falla si el freno del traslado a otro cliente impide deshacer una fusión."""
+    survivor, duplicate, project = approved_project_by_duplicate
+    _, result = run_client_merge(superuser, survivor, duplicate)
+
+    undo(superuser, result['operation_id'])
+
+    assert Project.objects.get(pk=project.pk).client_id == duplicate.user_id
 
 
 @pytest.mark.parametrize('revision_model,content', [

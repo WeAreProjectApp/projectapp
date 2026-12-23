@@ -21,6 +21,7 @@ from accounts.services.issue_client_transfer import assert_issue_client_transfer
 from accounts.services.project_client_transfer import client_transfer_blockers
 from accounts.tests.delivery_authoring_helpers import signed_amendment
 from accounts.tests.delivery_helpers import build_delivery_context, prepare_prompt
+from accounts.tests.test_delivery_approval_sources import confirmed_file
 from accounts.tests.test_delivery_client_transfer import (
     create_amendment_signature,
     create_message,
@@ -146,6 +147,7 @@ def resource_identity(resource):
     (signed_contract, 'project_contract', DELIVERY_CASE),
     (signed_amendment, 'contract_amendment', DELIVERY_CASE),
     (create_message, 'delivery_message', DELIVERY_CASE),
+    (confirmed_file, 'proposal_approval_file', DELIVERY_CASE),
     (bug_report, 'bug_report', ISSUE_CASE),
     (change_request, 'change_request', ISSUE_CASE),
 ], ids=lambda value: value if isinstance(value, str) else None)

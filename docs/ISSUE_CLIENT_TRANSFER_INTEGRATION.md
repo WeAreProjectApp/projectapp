@@ -42,8 +42,10 @@ La historia financiera incluye cualquier `HostingSubscription`, `ProjectHosting`
 o `HostingRecord`, sin filtrar por estado, y cuentas fuera de borrador o con
 `CollectionAccountContext`. Cancelar una suscripción o anular sus cobros no
 elimina este bloqueo. Las entregas incluyen publicaciones, fuentes congeladas,
-firmas y mensajes públicos; los tickets incluyen todos los bugs y solicitudes,
-también archivados.
+firmas, mensajes públicos y los archivos confirmados al aprobar una propuesta;
+los tickets incluyen todos los bugs y solicitudes, también archivados. Reunir
+dos fichas de un mismo cliente, o deshacerlo, no se frena por esos archivos
+confirmados: la propuesta se mueve junto con ellos.
 
 `content.services.project_service.change_client_preview` y la herramienta
 `preview_project_client_change` devuelven:

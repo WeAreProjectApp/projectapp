@@ -1,6 +1,6 @@
 """Read the history that prevents changing a project's client."""
 
-from content.models import Document, HostingRecord
+from content.models import Document, HostingRecord, ProposalApprovalFile
 from django.db import transaction
 from django.db.models import Q
 
@@ -32,6 +32,7 @@ ISSUE_MESSAGE = (
     'El proyecto conserva bugs o solicitudes del cliente actual. '
     'Cambiar de cliente expondría esa historia.'
 )
+APPROVAL_FILE = 'proposal_approval_file'
 MAX_BLOCKERS_PER_RESOURCE = 100
 
 
@@ -53,6 +54,7 @@ def transfer_history_querysets(project, *, lock=False):
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'project_contract', ProjectContract.objects.filter(project=project, document__signed_at__isnull=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'contract_amendment', ContractAmendment.objects.filter(contract__project=project, document__signed_at__isnull=False)),
         (DELIVERY_CODE, DELIVERY_MESSAGE, 'delivery_message', DeliveryMessage.objects.filter(project=project, is_internal=False)),
+        (DELIVERY_CODE, DELIVERY_MESSAGE, APPROVAL_FILE, ProposalApprovalFile.objects.filter(project=project)),
         (ISSUE_CODE, ISSUE_MESSAGE, 'bug_report', BugReport.objects.filter(project=project)),
         (ISSUE_CODE, ISSUE_MESSAGE, 'change_request', ChangeRequest.objects.filter(project=project)),
     )
