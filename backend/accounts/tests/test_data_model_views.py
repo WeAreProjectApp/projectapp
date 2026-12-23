@@ -277,9 +277,11 @@ class TestProjectDataModelEntitiesPost:
 
         resp = api_client.post(_proj_entity_url(project.id), payload, format='json', **admin_headers)
 
+        # Only the refused entity comes back, under its position from 0. The screen reads this to say which one.
         assert resp.status_code == 400
-        assert resp.json()['entities'][0] == {}
-        assert list(resp.json()['entities'][1]) == ['relationship']
+        assert resp.json() == {
+            'entities': {'1': {'relationship': ['Ensure this field has no more than 500 characters.']}},
+        }
         assert ProjectDataModelEntity.objects.get(project=project).name == 'Current'
 
     def test_admin_uploads_entities_returns_201(
