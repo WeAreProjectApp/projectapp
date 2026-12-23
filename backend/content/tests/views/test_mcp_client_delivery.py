@@ -57,6 +57,13 @@ def proposal(acme):
 
 
 @pytest.fixture
+def second_proposal(proposal):
+    return BusinessProposal.objects.create(
+        title='App Acme', client=proposal.client, client_name='Acme', client_email='ana@acme.co', email_intro=MESSAGE,
+    )
+
+
+@pytest.fixture
 def diagnostic(acme):
     return diagnostic_service.create_diagnostic(client=acme, title='Diagnóstico Acme')
 
@@ -154,6 +161,61 @@ def test_two_sends_of_the_same_reading_deliver_one_email(proposal, mailoutbox, s
 
     assert len(mailoutbox) == 1
     assert Document.objects.filter(source_proposal=proposal).count() == 1
+
+
+def test_joint_proposals_are_already_saved_as_sent_when_their_email_leaves(call, proposal, second_proposal):
+    # Bug caught: the joint email goes out first, and a later failure leaves every proposal as a draft.
+    ids = [proposal.pk, second_proposal.pk]
+    observed = {}
+
+    def transport_boundary(*args, **kwargs):
+        observed['inside_transaction'] = connection.in_atomic_block
+        observed['statuses'] = list(BusinessProposal.objects.filter(pk__in=ids).values_list('status', flat=True))
+        observed['archived'] = Document.objects.filter(source_proposal__in=ids, source_version=1).count()
+        return 1
+
+    with patch(SMTP, side_effect=transport_boundary):
+        confirmed = call('confirm_action', confirmation_of(
+            call, 'send_multi_proposal', {'proposal_id': proposal.pk, 'proposal_ids': ids},
+        ))
+
+    assert observed == {'inside_transaction': False, 'statuses': ['sent', 'sent'], 'archived': 2}
+    assert confirmed['result']['email_delivery']['transitions'] == {str(pk): 'sent' for pk in ids}
+
+
+def test_a_joint_send_stops_when_one_of_its_proposals_was_just_sent(proposal, second_proposal, mailoutbox):
+    # Bug caught: a proposal leaves on its own and in a joint email at once, and the client receives it twice.
+    overtaken = [BusinessProposal.objects.get(pk=row.pk) for row in (proposal, second_proposal)]
+    ProposalService.send_proposal(second_proposal)
+
+    with pytest.raises(ProposalActionError, match='La propuesta «App Acme» se acaba de enviar'):
+        ProposalService.send_multi_proposals(overtaken)
+
+    proposal.refresh_from_db()
+    assert proposal.status == 'draft'
+    assert not Document.objects.filter(source_proposal=proposal).exists()
+    assert len(mailoutbox) == 1
+
+
+def test_a_bulk_resend_saves_each_proposal_before_its_email(call, proposal, second_proposal):
+    # Bug caught: every email leaves inside one transaction, and a failure at the end undoes what the client received.
+    ids = [proposal.pk, second_proposal.pk]
+    BusinessProposal.objects.filter(pk__in=ids).update(status='viewed')
+    observed = set()
+
+    def transport_boundary(*args, **kwargs):
+        observed.add((
+            connection.in_atomic_block, BusinessProposal.objects.filter(pk__in=ids, status='sent').count(),
+        ))
+        return 1
+
+    with patch(SMTP, side_effect=transport_boundary):
+        confirmed = call('confirm_action', confirmation_of(
+            call, 'bulk_action_proposals', {'ids': ids, 'action': 'resend'},
+        ))
+
+    assert observed == {(False, 1), (False, 2)}
+    assert confirmed['result'] == {'affected': 2, 'action': 'resend'}
 
 
 def test_a_resend_without_its_pdf_keeps_the_previous_message(call, proposal, mailoutbox):

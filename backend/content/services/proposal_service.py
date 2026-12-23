@@ -3757,21 +3757,25 @@ class ProposalService:
         )
 
     @staticmethod
-    def _take_for_sending(proposal):
-        """Lock the row and reject a send that another one overtook since ``proposal`` was read."""
+    def _take_for_sending(*proposals):
+        """Lock the rows and reject a send that another one overtook since they were read."""
         from content.api_errors import ProposalActionError
         from content.models import BusinessProposal
 
-        last_sent_at = (
-            BusinessProposal.objects.select_for_update().filter(pk=proposal.pk)
-            .values_list('sent_at', flat=True).first()
+        # Always locked in the same order: 2 joint sends never block each other.
+        last_sent_at = dict(
+            BusinessProposal.objects.select_for_update()
+            .filter(pk__in=[proposal.pk for proposal in proposals]).order_by('pk')
+            .values_list('pk', 'sent_at')
         )
-        if last_sent_at != proposal.sent_at:
-            raise ProposalActionError(
-                'Esta propuesta se acaba de enviar. Revisa cómo quedó antes de enviarla otra vez.',
-                code='already_sent',
-                hint='Actualiza la página para ver el estado actual de la propuesta.',
-            )
+        for proposal in proposals:
+            if last_sent_at.get(proposal.pk) != proposal.sent_at:
+                name = 'Esta propuesta' if len(proposals) == 1 else f'La propuesta «{proposal.title}»'
+                raise ProposalActionError(
+                    f'{name} se acaba de enviar. Revisa cómo quedó antes de enviarla otra vez.',
+                    code='already_sent',
+                    hint='Actualiza la página para ver el estado actual de la propuesta.',
+                )
 
     @staticmethod
     def get_default_expiration_days(language='es'):
@@ -4156,64 +4160,69 @@ class ProposalService:
         for proposal in proposals:
             ProposalService._require_email_intro(proposal)
 
+        from content.services.entity_history import history_operation
         from content.services.proposal_snapshot_service import (
             finalize_proposal_snapshots,
             prepare_proposal_snapshots,
         )
 
-        prepared = prepare_proposal_snapshots(
-            proposals, acting_user=acting_user,
-        )
-
-        Status = BusinessProposal.Status
-        now = timezone.now()
-        transitions = {}
-
-        for proposal in proposals:
-            old_status = proposal.status
-            update_fields = []
-
-            expires_past = (
-                proposal.expires_at is not None and proposal.expires_at <= now
+        # The caller may own no transaction: the archived PDFs and the new
+        # statuses are saved together, before the email leaves.
+        with history_operation(actor=acting_user, source='service'):
+            ProposalService._take_for_sending(*proposals)
+            prepared = prepare_proposal_snapshots(
+                proposals, acting_user=acting_user,
             )
-            if old_status == Status.DRAFT:
-                proposal.status = Status.SENT
-                proposal.sent_at = now
-                update_fields += ['status', 'sent_at']
-                if not proposal.expires_at:
+
+            Status = BusinessProposal.Status
+            now = timezone.now()
+            transitions = {}
+
+            for proposal in proposals:
+                old_status = proposal.status
+                update_fields = []
+
+                expires_past = (
+                    proposal.expires_at is not None and proposal.expires_at <= now
+                )
+                if old_status == Status.DRAFT:
+                    proposal.status = Status.SENT
+                    proposal.sent_at = now
+                    update_fields += ['status', 'sent_at']
+                    if not proposal.expires_at:
+                        proposal.expires_at = now + timedelta(
+                            days=ProposalService.get_default_expiration_days(proposal.language),
+                        )
+                        update_fields.append('expires_at')
+                    transitions[proposal.id] = 'sent'
+
+                elif old_status == Status.EXPIRED or expires_past:
                     proposal.expires_at = now + timedelta(
                         days=ProposalService.get_default_expiration_days(proposal.language),
                     )
-                    update_fields.append('expires_at')
-                transitions[proposal.id] = 'sent'
+                    proposal.status = (
+                        Status.VIEWED if proposal.view_count > 0 else Status.SENT
+                    )
+                    proposal.sent_at = now
+                    proposal.reminder_sent_at = None
+                    proposal.urgency_email_sent_at = None
+                    update_fields += [
+                        'status', 'sent_at', 'expires_at',
+                        'reminder_sent_at', 'urgency_email_sent_at',
+                    ]
+                    transitions[proposal.id] = 'reopened'
 
-            elif old_status == Status.EXPIRED or expires_past:
-                proposal.expires_at = now + timedelta(
-                    days=ProposalService.get_default_expiration_days(proposal.language),
-                )
-                proposal.status = (
-                    Status.VIEWED if proposal.view_count > 0 else Status.SENT
-                )
-                proposal.sent_at = now
-                proposal.reminder_sent_at = None
-                proposal.urgency_email_sent_at = None
-                update_fields += [
-                    'status', 'sent_at', 'expires_at',
-                    'reminder_sent_at', 'urgency_email_sent_at',
-                ]
-                transitions[proposal.id] = 'reopened'
+                else:
+                    proposal.sent_at = now
+                    proposal.reminder_sent_at = None
+                    proposal.urgency_email_sent_at = None
+                    update_fields += [
+                        'sent_at', 'reminder_sent_at', 'urgency_email_sent_at',
+                    ]
+                    transitions[proposal.id] = 'resent'
 
-            else:
-                proposal.sent_at = now
-                proposal.reminder_sent_at = None
-                proposal.urgency_email_sent_at = None
-                update_fields += [
-                    'sent_at', 'reminder_sent_at', 'urgency_email_sent_at',
-                ]
-                transitions[proposal.id] = 'resent'
-
-            if update_fields:
-                proposal.save(update_fields=update_fields)
+                if update_fields:
+                    proposal.save(update_fields=update_fields)
 
         from content.services.proposal_email_service import (
             ProposalEmailService,
