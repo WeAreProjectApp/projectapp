@@ -101,7 +101,7 @@ test.describe('Platform Bug Reports — Client', () => {
       authorization = route.request().headers().authorization || '';
       return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(onePixel, 'base64') });
     });
-    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Botón no responde en móvil' }).click();
 
     await expect(page.getByRole('img', { name: 'Captura del reporte' })).toHaveJSProperty('naturalWidth', 1);
