@@ -416,7 +416,7 @@ test.describe('Platform Hosting Subscription — Admin view', () => {
     await navigateFromGlobalHostingToProject(page);
 
     await expect(page.getByTestId('phase-hosting-by-agreement-12')).toContainText('Su propuesta está en USD');
-    await expect(page.locator('#platform-project-payments')).not.toContainText('COP');
+    await expect(page.getByRole('columnheader', { name: 'Cobro por ciclo' })).toHaveCount(0);
   });
 
   test('admin sees subscription status when active', {
