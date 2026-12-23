@@ -299,6 +299,49 @@ test.describe('Admin Kanban Tasks', () => {
     ).toBeVisible({ timeout: 10_000 });
   });
 
+  test('takes a task off its board when it moves to another, and leaves it there', {
+    // Bug this catches: the task also stayed on its old board, and editing it
+    // there sent it back.
+    tag: [...ADMIN_KANBAN_TASKS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let task = {
+      id: 1, title: 'Revisar copias', description: '', status: 'todo', board_type: 'standard',
+      priority: 'medium', assignee: null, assignee_name: null, due_date: null, is_overdue: false, position: 0,
+    };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method, route }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'tasks/') {
+        const wanted = new URL(route.request().url()).searchParams.get('board');
+        if (wanted === 'macro') return json({ items: [] });
+        return json(board(task.board_type === wanted ? { todo: [task] } : {}));
+      }
+      if (apiPath === 'tasks/1/update/' && method === 'PATCH') {
+        task = { ...task, ...route.request().postDataJSON() };
+        return json(task);
+      }
+      return apiPath.startsWith('tasks/') ? json([]) : null;
+    });
+    const dialog = page.getByRole('dialog');
+    const cardOn = (key, title) => page.locator(`[data-task-board="${key}"]`).getByText(title, { exact: true });
+    await openTasksFromMenu(page);
+
+    await cardOn('standard', 'Revisar copias').click();
+    await dialog.getByLabel('Tablero', { exact: false }).selectOption('weekly');
+    await page.getByTestId('task-submit-btn').click();
+    await expect(dialog).toBeHidden();
+    await expect(cardOn('standard', 'Revisar copias')).toHaveCount(0);
+
+    await page.getByRole('button', { name: /^Semanal/ }).click();
+    await cardOn('weekly', 'Revisar copias').click();
+    await expect(dialog.getByLabel('Tablero', { exact: false })).toHaveValue('weekly');
+    await page.getByTestId('task-title-input').fill('Revisar copias del lunes');
+    await page.getByTestId('task-submit-btn').click();
+
+    await expect(cardOn('weekly', 'Revisar copias del lunes')).toBeVisible();
+    await expect(cardOn('standard', 'Revisar copias del lunes')).toHaveCount(0);
+  });
+
   test('creates a task with description, priority and due_date — all sent in POST body', {
     tag: [...ADMIN_KANBAN_TASKS, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
