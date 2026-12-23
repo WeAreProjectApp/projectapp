@@ -40,6 +40,12 @@ jest.mock('../../../../components/BusinessProposal/admin/SectionEditor.vue', () 
   },
 }));
 
+// The section forms bring the emoji picker, which asks for indexedDB as soon as it loads; jsdom has none.
+jest.mock('vue3-emoji-picker', () => ({
+  __esModule: true,
+  default: { name: 'EmojiPicker', template: '<div />' },
+}));
+
 const { get_request, create_request } = require('../../../../stores/services/request_http');
 
 const proposal = {
