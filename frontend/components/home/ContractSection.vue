@@ -16,7 +16,6 @@
               muted
               playsinline
               preload="auto"
-              data-no-optimize="true"
               class="absolute inset-0 w-full h-full object-cover"
             ></video>
             
