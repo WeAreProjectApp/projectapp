@@ -62,7 +62,7 @@ compara al cliente en el momento de mostrar y de entregar:
 
 | Qué | Regla | Dónde |
 | --- | --- | --- |
-| Entrega con propuesta | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, adjuntos y descargas. | `accounts/services/archive.py` |
+| Entrega con propuesta, y la de cada módulo de su detalle técnico | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, modelo de datos, adjuntos y descargas. | `accounts/services/archive.py` |
 | Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
 | Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |

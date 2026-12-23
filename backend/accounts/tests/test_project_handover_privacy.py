@@ -9,6 +9,8 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.test import APIClient
 
 from accounts.models import (
+    ContractAmendment,
+    Deliverable,
     DeliverableFile,
     DeliveryDocumentLink,
     Project,
@@ -26,7 +28,7 @@ from accounts.tests.test_delivery_documents import guide_document
 
 pytestmark = pytest.mark.django_db
 
-DOORS = ('detail', 'approved_file', 'commercial_pdf', 'technical_pdf', 'old_copy')
+DOORS = ('detail', 'approved_file', 'commercial_pdf', 'technical_pdf', 'old_copy', 'module', 'module_data_model')
 CONTRACT_TEXT = 'El pago inicial del cliente anterior es de 1000.'
 
 
@@ -38,13 +40,18 @@ def context():
 
 @pytest.fixture
 def package(context):
-    """The client's proposal: its confirmed file and a copy attached by the old flow."""
+    """The client's proposal: its confirmed file, an old copy and a module of its technical document."""
     source = confirmed_file(context)
     copy = DeliverableFile.objects.create(
         deliverable=source.deliverable, title='Propuesta comercial', uploaded_by=context.admin,
         file=ContentFile(b'%PDF-copy', name='Propuesta_Comercial.pdf'),
     )
-    return SimpleNamespace(source=source, copy=copy, proposal=source.proposal)
+    module = Deliverable.objects.create(
+        project=context.project, category=Deliverable.CATEGORY_DOCUMENTS, title='Módulo de pagos',
+        description='Alcance del módulo.', uploaded_by=context.admin,
+        source_proposal=source.proposal, source_epic_key='pagos', source_epic_title='Módulo de pagos',
+    )
+    return SimpleNamespace(source=source, copy=copy, module=module, proposal=source.proposal)
 
 
 @pytest.fixture
@@ -78,12 +85,15 @@ def read(user, url):
 def door_url(package, door):
     project = f'/api/accounts/projects/{package.source.project_id}'
     deliverable = f'{project}/deliverables/{package.source.deliverable_id}'
+    module = f'{project}/deliverables/{package.module.pk}'
     return {
         'detail': f'{deliverable}/',
         'approved_file': f'{project}/approval-files/{package.source.pk}/',
         'commercial_pdf': f'{deliverable}/download/commercial-proposal-pdf/',
         'technical_pdf': f'{deliverable}/download/technical-document-pdf/',
         'old_copy': f'{deliverable}/files/attachment/?file_id={package.copy.pk}',
+        'module': f'{module}/',
+        'module_data_model': f'{module}/data-model-entities/',
     }[door]
 
 
@@ -117,7 +127,7 @@ def test_team_keeps_every_door_after_the_handover(context, package, pdf_engines,
 
 @pytest.mark.parametrize('scope', ['project', 'every_project'])
 def test_lists_omit_the_previous_clients_proposal(context, package, scope):
-    """Falla si la entrega con la propuesta del anterior aparece en una lista del cliente nuevo."""
+    """Falla si la propuesta del anterior, o un módulo suyo, aparece en una lista del cliente nuevo."""
     url = {'project': f'/api/accounts/projects/{context.project.pk}/deliverables/',
            'every_project': '/api/accounts/deliverables/'}[scope]
     new_client = hand_over(context)
@@ -135,7 +145,7 @@ def test_proposal_without_a_linked_client_stays_readable(context, package, pdf_e
     listed = read(context.client, f'/api/accounts/projects/{context.project.pk}/deliverables/')
     download = read(context.client, door_url(package, 'commercial_pdf'))
 
-    assert [row['id'] for row in listed.json()] == [package.source.deliverable_id]
+    assert {row['id'] for row in listed.json()} == {package.source.deliverable_id, package.module.pk}
     assert download.status_code == 200
 
 
@@ -181,6 +191,22 @@ def test_own_client_keeps_reading_an_unsigned_contract(context, builder):
     contract = builder(context)
 
     body, _title = documents.contract_pdf(context.project.pk, context.client, 'contracts', contract.pk)
+
+    assert body.startswith(b'%PDF-')
+
+
+def test_an_amendment_stays_with_its_own_client(context):
+    """Falla si un otrosí llega al cliente nuevo, o si su propio cliente deja de leerlo."""
+    contract = contract_from_proposal_pdf(context)
+    amendment = ContractAmendment.objects.create(
+        contract=contract, key='ampliacion', title='Otrosí comercial',
+        proposal_document=contract.proposal_document, client_visible=True,
+    )
+    body, _title = documents.contract_pdf(context.project.pk, context.client, 'amendments', amendment.pk)
+    new_client = hand_over(context)
+
+    with pytest.raises(NotFound):
+        documents.contract_pdf(context.project.pk, new_client, 'amendments', amendment.pk)
 
     assert body.startswith(b'%PDF-')
 

@@ -52,7 +52,9 @@ def _validate(serializer_type, data, **kwargs):
 
 def _resource(project, actor, resource_id, *, editable=False, request=None):
     from content.models import ProposalApprovalFile
-    resource = Deliverable.objects.select_related('uploaded_by', 'project', 'business_proposal__client').annotate(
+    resource = Deliverable.objects.select_related(
+        'uploaded_by', 'project', 'business_proposal__client', 'source_proposal__client',
+    ).annotate(
         _has_approval_files=Exists(ProposalApprovalFile.objects.filter(deliverable_id=OuterRef('pk'))),
     ).filter(project=project, pk=resource_id).first()
     if resource is None:

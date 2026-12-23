@@ -4,12 +4,16 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 # A project can change hands while its proposal stays with the client it was
-# written for. The new client must not see that proposal's deliverable. A
-# proposal without a linked client counts as the project's own: creating a
-# project from a proposal does not fill that field.
+# written for. The new client must not see that proposal's deliverable, nor the
+# ones created from each module of its technical document. A proposal without a
+# linked client counts as the project's own: creating a project from a proposal
+# does not fill that field.
 OWN_CLIENT_PROPOSAL = (
     Q(business_proposal__client__isnull=True)
     | Q(business_proposal__client__user=F('project__client'))
+) & (
+    Q(source_proposal__client__isnull=True)
+    | Q(source_proposal__client__user=F('project__client'))
 )
 
 
@@ -21,8 +25,11 @@ def proposal_is_from_project_client(proposal, project) -> bool:
 def deliverable_visible_to_client(deliverable) -> bool:
     if deliverable.is_archived:
         return False
-    proposal = getattr(deliverable, 'business_proposal', None)
-    return proposal is None or proposal_is_from_project_client(proposal, deliverable.project)
+    proposals = (getattr(deliverable, 'business_proposal', None), deliverable.source_proposal)
+    return all(
+        proposal is None or proposal_is_from_project_client(proposal, deliverable.project)
+        for proposal in proposals
+    )
 
 
 def wants_include_archived(request) -> bool:
