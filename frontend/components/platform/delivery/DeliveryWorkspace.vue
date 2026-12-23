@@ -140,6 +140,7 @@ async function confirmAction() {
 }
 function openReview(stage, historical = false) { reviewDraft.value = null; open(historical ? 'historical' : 'review', stage) }
 async function submitReview(payload) {
+  formError.value = ''
   const result = dialog.value === 'historical'
     ? await store.recordHistoricalApprovals(selected.value.id, payload)
     : await store.reviewStage(selected.value.id, payload)
