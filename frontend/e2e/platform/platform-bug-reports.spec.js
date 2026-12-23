@@ -172,6 +172,47 @@ test.describe('Platform Bug Reports — Admin', () => {
 
     await expect(page.getByText('Botón no responde en móvil')).toBeVisible();
   });
+
+  test('the answer of the team keeps the bug as the client reopened it', {
+    // Bug this catches: the evaluation sending back the status it was opened
+    // with, which closed again the bug the client had just reopened.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const sent = [];
+    let ticket = { ...mockBugReports[1], status: 'resolved', version: 1, comments: [] };
+    await setPlatformAuth(page, { user: mockPlatformAdmin });
+    await setupMocks(page, {
+      user: mockPlatformAdmin,
+      respond: ({ apiPath, method, route }) => {
+        if (apiPath === 'accounts/projects/1/bug-reports/2/' && method === 'GET') return { status: 200, data: ticket };
+        if (apiPath !== 'accounts/projects/1/bug-reports/2/evaluate/' || method !== 'POST') return null;
+        const body = route.request().postDataJSON();
+        sent.push([body.expected_version, body.status, body.admin_response]);
+        if (body.expected_version !== ticket.version) return { status: 409, data: { detail: 'El ticket cambió. Actualiza antes de responder.' } };
+        ticket = { ...ticket, status: body.status, admin_response: body.admin_response, version: ticket.version + 1 };
+        return { status: 200, data: ticket };
+      },
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const opened = page.waitForResponse((response) => response.url().endsWith('/bug-reports/2/'));
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+    await opened;
+    await page.getByRole('button', { name: 'Evaluar', exact: true }).click();
+    const answer = page.getByPlaceholder('Escribe una respuesta nueva');
+    await answer.fill('Ya está publicado');
+    ticket = {
+      ...ticket, version: 2, status: 'confirmed',
+      comments: [{ id: 7, user_name: 'Client E2E', content: 'Me sigue pasando', created_at: '2025-01-29T10:00:00Z' }],
+    };
+
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect(page.getByText('Me sigue pasando', { exact: true })).toBeVisible();
+    await expect(answer).toHaveValue('Ya está publicado');
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+
+    await expect(answer).toHaveCount(0);
+    expect(sent).toEqual([[1, 'resolved', 'Ya está publicado'], [2, 'confirmed', 'Ya está publicado']]);
+  });
 });
 
 // ── Unified cross-project view (/platform/bugs) ──

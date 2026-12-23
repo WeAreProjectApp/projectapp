@@ -27,13 +27,14 @@ async function submit() {
   if (busy.value) return
   if (!content.value.trim()) { error.value = t('platformIssues.messageRequired'); return }
   busy.value = true
-  const payload = { content: content.value.trim(), document_ids: evidence.value.document_ids, expected_version: props.ticket.version }
+  const { ticket } = props
+  const payload = { content: content.value.trim(), document_ids: evidence.value.document_ids, expected_version: ticket.version }
   const fingerprint = JSON.stringify(payload)
   if (retry?.fingerprint !== fingerprint) retry = { fingerprint, requestId: crypto.randomUUID() }
-  const result = await store.reopenBugReport(props.projectId, props.ticket.id, { ...payload, request_id: retry.requestId })
+  const result = await store.reopenBugReport(props.projectId, ticket.id, { ...payload, request_id: retry.requestId })
   busy.value = false
   if (result.success) { emit('updated', result.data); return }
   error.value = result.message
-  if (result.changed) emit('changed', result.message)
+  if (result.changed) emit('changed', ticket, result.message)
 }
 </script>
