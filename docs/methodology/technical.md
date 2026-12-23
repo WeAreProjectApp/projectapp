@@ -1673,7 +1673,7 @@ projectapp/
 │   │   ├── serializers/         # DRF serializers (proposal + proposal_tracking, blog, portfolio, contact, proposal_clients, diagnostic, accounting, document, mcp)
 │   │   ├── views/               # 19 FBV modules (proposal is dominant; blog, portfolio, diagnostic, diagnostic_template, accounting, accounting_export, document*, email_templates, standalone_email, task, mcp_blog, contact, proposal_clients)
 │   │   ├── mcp/                 # MCP protocol, actor, field contracts + nine module catalogs (including communications and LinkedIn)
-│   │   ├── services/            # 30 service/support modules (proposal_*, contract_pdf_service, document_pdf_service, markdown_parser, linkedin_service, collection_account*, technical_document*, document_type_*, platform_onboarding_pdf, diagnostic_* (service/email/pdf/documents), accounting_* (service/export/email/card_reminder))
+│   │   ├── services/            # 30 service/support modules (proposal_*, contract_pdf_service, document_pdf_service, markdown_parser, linkedin_service, collection_account*, technical_document*, document_type_*, diagnostic_* (service/email/pdf/documents), accounting_* (service/export/email/card_reminder))
 │   │   ├── tasks.py             # Huey async tasks (incl. durable first-view retry/reconciliation, stage deadlines and card reminders)
 │   │   ├── templates/emails/    # 73 content email templates (37 HTML + 36 TXT)
 │   │   ├── migrations/          # 163 migrations (latest: 0164_pocket_draws_to_company_ledger.py)

@@ -1295,7 +1295,6 @@ PREVIEWABLE_TEMPLATE_KEYS = frozenset({
     'proposal_multi_sent_client',
     'proposal_documents_sent',
     'branded_email',
-    'proposal_accepted_client',
     'proposal_finished_client',
     'proposal_rejected_client',
     'proposal_negotiation_confirmation',
@@ -1387,7 +1386,7 @@ def preview_proposal_email(request, proposal_id):
     base_context.setdefault('phases', [])
     base_context.setdefault('phases_count', 0)
     base_context.setdefault('document_descriptions', [])
-    # Acceptance/finished use these for the project card.
+    # The finished email uses these for the project card.
     base_context.update(ProposalEmailService._build_platform_context(proposal))
 
     html = render_to_string(f'emails/{template_key}.html', base_context)
