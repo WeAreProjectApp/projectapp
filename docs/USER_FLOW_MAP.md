@@ -183,7 +183,7 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
   - [Branch A — Collapse/Expand] User clicks collapse button → sidebar shrinks to 64px icon-only mode. Click again to expand.
   - [Branch B — Mobile] Screen < md → hamburger button in top bar opens `PlatformMobileDrawer` overlay with full navigation.
   - [Branch C — Theme toggle] User clicks theme button → toggles light/dark mode across all platform pages.
-  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → redirected to `/platform/login`.
+  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → full page load of `/platform/login`, so the next session starts with empty stores.
   - [Branch E — Admin-only items] Admin sees "Clientes" and "Pagos" nav items under Administración section; client does not.
   - [Branch F — Profile link] User clicks settings icon → navigates to `/platform/profile`.
 - **Coverage:** ✅ Covered
