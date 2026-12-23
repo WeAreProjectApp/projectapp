@@ -19,6 +19,8 @@ from content.tests.proposal_traceability import (
     technical_document,
 )
 
+DELIVERED = {'ok': True, 'reason': 'sent', 'detail': ''}
+
 
 @pytest.fixture
 def proposals_connector(db):
@@ -348,7 +350,7 @@ class TestProposalsMcpHandlers:
         stored_requirement = technical_section.content_json['epics'][0]['requirements'][0]
         assert stored_requirement['linked_item_ids'] == [TRACEABILITY_ITEM_ID]
 
-    @mock.patch('content.mcp.proposal_tools.ProposalService.send_proposal')
+    @mock.patch('content.mcp.proposal_tools.ProposalService.send_proposal', return_value=DELIVERED)
     def test_send_proposal_dispatches_and_logs(
         self, mock_send, api_client, proposals_connector,  # noqa: PT019
     ):
@@ -375,7 +377,7 @@ class TestProposalsMcpHandlers:
         response = _call(api_client, token, 'send_proposal', {'proposal_id': proposal.id})
         assert response.data['result']['isError'] is True
 
-    @mock.patch('content.mcp.proposal_tools.ProposalService.resend_proposal')
+    @mock.patch('content.mcp.proposal_tools.ProposalService.resend_proposal', return_value=DELIVERED)
     def test_resend_proposal_returns_detail(
         self, mock_resend, api_client, proposals_connector,  # noqa: PT019
     ):

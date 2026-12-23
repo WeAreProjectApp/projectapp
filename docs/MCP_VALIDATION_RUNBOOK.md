@@ -3303,6 +3303,8 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - `send_proposal`, `resend_proposal`, `update_proposal_status`, `send_initial`, `send_final`, `send_diagnostic_email` y `send_diagnostic_attachments` consumen la confirmación antes de ejecutar. El correo sale con el estado y el PDF archivado ya guardados.
 - Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, el recibo dice de qué propuesta o diagnóstico se trata: consultar su estado con `get_proposal` o `get_diagnostic`, y sus correos con `list_client_emails` o `list_diagnostic_emails`, antes de pedir otra vista previa.
 - Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo.
+- Si el correo de una propuesta no sale, la propuesta igual queda enviada y la respuesta trae `email_delivery.ok: false` con el motivo, como en el panel: corregirlo y usar `resend_proposal`. Cada reenvío queda en la actividad de la propuesta.
+- 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza.
 - Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
 
 ## Contratación estatal — procurement

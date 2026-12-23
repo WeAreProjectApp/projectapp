@@ -62,6 +62,12 @@ def _detail(proposal):
     return ProposalDetailSerializer(proposal, context={'is_admin': True}).data
 
 
+def _sent_detail(proposal, delivery):
+    """The detail plus, like the panel, whether the email left; None means that none was due."""
+    payload = _detail(proposal)
+    return payload if delivery is None else {**payload, 'email_delivery': delivery}
+
+
 # ── Handlers ─────────────────────────────────────────────────────────────────
 
 def get_proposal_template(arguments):
@@ -150,37 +156,41 @@ def update_proposal(arguments):
 def update_proposal_status(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        proposal_status_service.change_status(
+        delivery, _ = proposal_status_service.change_status(
             proposal, arguments.get('status'),
             source='vía MCP', acting_user_id=None,
         )
     except ValueError as exc:  # includes ProposalActionError
         raise ToolError(str(exc))
-    return _detail(proposal)
+    return _sent_detail(proposal, delivery)
 
 
 def send_proposal(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        ProposalService.send_proposal(proposal)
+        delivery = ProposalService.send_proposal(proposal)
     except ValueError as exc:
         raise ToolError(str(exc))
     ProposalChangeLog.objects.create(
         proposal=proposal, change_type='sent', actor_type='seller',
         description=f'Proposal sent to {proposal.client_email} (vía MCP).',
     )
-    return _detail(proposal)
+    return _sent_detail(proposal, delivery)
 
 
 def resend_proposal(arguments):
     proposal = _get_proposal_or_error(arguments.get('proposal_id'))
     try:
-        ProposalService.resend_proposal(
+        delivery = ProposalService.resend_proposal(
             proposal, email_intro=arguments.get('email_intro'),
         )
     except ValueError as exc:
         raise ToolError(str(exc))
-    return _detail(proposal)
+    ProposalChangeLog.objects.create(
+        proposal=proposal, change_type='resent', actor_type='seller',
+        description=f'Proposal re-sent to {proposal.client_email} (vía MCP).',
+    )
+    return _sent_detail(proposal, delivery)
 
 
 def delete_proposal(arguments):

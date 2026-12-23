@@ -27,6 +27,11 @@ pytestmark = pytest.mark.django_db(transaction=True)
 SMTP = 'content.services.email_delivery_service.EmailMessage.send'
 PDF = 'content.services.proposal_pdf_service.ProposalPdfService.generate'
 MESSAGE = 'Esta propuesta ordena la atención de Acme.'
+PROPOSAL_SENDS = [
+    ('send_proposal', {}, 'draft'),
+    ('update_proposal_status', {'status': 'sent'}, 'draft'),
+    ('resend_proposal', {}, 'viewed'),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -78,11 +83,7 @@ def confirmation_of(call, name, arguments):
     return {'confirmation_id': call(name, arguments)['confirmation_id']}
 
 
-@pytest.mark.parametrize(('tool', 'extra', 'status'), [
-    ('send_proposal', {}, 'draft'),
-    ('update_proposal_status', {'status': 'sent'}, 'draft'),
-    ('resend_proposal', {}, 'viewed'),
-])
+@pytest.mark.parametrize(('tool', 'extra', 'status'), PROPOSAL_SENDS)
 def test_a_proposal_is_already_saved_as_sent_when_its_email_leaves(call, proposal, tool, extra, status):
     # Bug caught: the email goes out first, and a later failure leaves the proposal as if it had never been sent.
     proposal.status = status
@@ -100,6 +101,30 @@ def test_a_proposal_is_already_saved_as_sent_when_its_email_leaves(call, proposa
 
     assert observed == {'inside_transaction': False, 'status': 'sent', 'archived': True}
     assert confirmed['result']['status'] == 'sent'
+
+
+@pytest.mark.parametrize(('tool', 'extra', 'status'), PROPOSAL_SENDS)
+def test_the_assistant_learns_that_the_proposal_email_did_not_leave(call, proposal, tool, extra, status):
+    # Bug caught: the assistant answers that the proposal was sent, although the client received nothing.
+    proposal.status = status
+    proposal.save(update_fields=['status'])
+
+    with patch(SMTP, side_effect=ConnectionError('mail server down')):
+        confirmed = call('confirm_action', confirmation_of(call, tool, {'proposal_id': proposal.pk, **extra}))
+
+    delivery = confirmed['result']['email_delivery']
+    assert (delivery['ok'], delivery['reason']) == (False, 'send_failed')
+
+
+def test_a_resend_from_the_assistant_stays_in_the_activity(call, proposal):
+    # Bug caught: the activity of the proposal shows no trace of a resend made by the assistant.
+    proposal.status = 'viewed'
+    proposal.save(update_fields=['status'])
+
+    call('confirm_action', confirmation_of(call, 'resend_proposal', {'proposal_id': proposal.pk}))
+
+    resent = ProposalChangeLog.objects.filter(proposal=proposal, change_type='resent')
+    assert [entry.description for entry in resent] == ['Proposal re-sent to ana@acme.co (vía MCP).']
 
 
 def test_a_failure_after_the_email_keeps_the_proposal_sent_and_never_sends_it_twice(call, proposal, mailoutbox):
