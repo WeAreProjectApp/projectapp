@@ -798,6 +798,26 @@ def test_failed_snapshot_retry_keeps_a_linked_failed_history_attempt(admin_clien
     assert retry.error_message == 'No se pudo completar el envío de correo.'
 
 
+def test_snapshot_that_left_in_a_later_retry_is_not_sent_again(admin_client):
+    """Falla si un segundo clic en la fila fallida manda 2 veces el mismo correo."""
+    log = make_snapshot_log()
+    log.status = EmailLog.Status.FAILED
+    log.save(update_fields=['status'])
+    delivered = EmailLog.objects.create(
+        template_key=log.template_key, recipient=log.recipient, subject=log.subject,
+        status=EmailLog.Status.SENT, retry_of=log,
+    )
+
+    response = admin_client.post(reverse(
+        'retry-standalone-email', kwargs={'log_id': log.pk},
+    ), {}, format='json')
+
+    assert response.status_code == 409
+    assert 'ya salió' in response.data['detail']
+    assert response.data['id'] == delivered.pk
+    assert mail.outbox == []
+
+
 def test_superuser_rebuilds_payment_confirmation_from_saved_facts(super_client):
     """Falla si un reintento legado consulta el destinatario o saldo actuales."""
     original = make_failed_payment_confirmation_logs(1)[0]

@@ -113,6 +113,7 @@ def retry_send(log, actor):
     if log.snapshot_id:
         from content.services.email_snapshot_service import resend_email_log
 
+        accounting.refuse_outdated_retry(log)
         return resend_email_log(log, [log.recipient])
     return accounting.retry_send(log)
 
