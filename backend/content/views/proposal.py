@@ -2067,13 +2067,8 @@ def respond_to_proposal(request, proposal_uuid):
             description=f'Automations paused: client responded with "{action}".',
         )
 
-    # EntityHistoryMiddleware keeps the whole request in one transaction, so the
-    # emails wait for it to commit and go out from the queue: a slow mail server
-    # can neither undo the answer nor keep the client waiting.
     from content.tasks import send_proposal_response_emails
-    transaction.on_commit(
-        lambda: send_proposal_response_emails(proposal.pk, action, comment), robust=True,
-    )
+    _email_after_commit(proposal, send_proposal_response_emails, proposal.pk, action, comment)
     if action == 'rejected':
         # Schedule re-engagement email 48h later if rejection is budget-related
         transaction.on_commit(lambda: _schedule_reengagement_if_budget(proposal), robust=True)
@@ -2082,6 +2077,24 @@ def respond_to_proposal(request, proposal_uuid):
         {'status': action, 'message': f'Proposal {action} successfully.'},
         status=status.HTTP_200_OK,
     )
+
+
+def _email_after_commit(proposal, send, *args):
+    """
+    Queue the emails about a client's action once the request commits.
+
+    EntityHistoryMiddleware keeps the whole request in one transaction: sent
+    from here, a slow mail server could undo the action and would keep the
+    client waiting. A queue that is down only costs the emails, and the log
+    says which proposal they were about.
+    """
+    def enqueue():
+        try:
+            send(*args)
+        except Exception:
+            logger.exception('Could not queue the emails of proposal %s', proposal.pk)
+
+    transaction.on_commit(enqueue)
 
 
 def _schedule_reengagement_if_budget(proposal):
@@ -2142,11 +2155,8 @@ def comment_on_proposal(request, proposal_uuid):
         description=f'Client left a comment: {comment[:500]}',
     )
 
-    # Queued once the comment is committed: see respond_to_proposal.
     from content.tasks import send_proposal_comment_email
-    transaction.on_commit(
-        lambda: send_proposal_comment_email(proposal.pk, comment), robust=True,
-    )
+    _email_after_commit(proposal, send_proposal_comment_email, proposal.pk, comment)
 
     return Response(
         {'message': 'Comment received. We will be in touch soon.'},
@@ -2396,9 +2406,8 @@ def create_share_link(request, proposal_uuid):
         shared_by_email=email,
     )
 
-    # Queued once the link is committed: see respond_to_proposal.
     from content.tasks import send_proposal_share_email
-    transaction.on_commit(lambda: send_proposal_share_email(share_link.pk), robust=True)
+    _email_after_commit(proposal, send_proposal_share_email, share_link.pk)
 
     serializer = ProposalShareLinkSerializer(share_link)
     return Response(serializer.data, status=status.HTTP_201_CREATED)

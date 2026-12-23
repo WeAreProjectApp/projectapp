@@ -58,7 +58,7 @@ def test_emails_go_out_with_no_transaction_open(
      lambda: ProposalShareLink.objects.filter(shared_by_name='Bob')),
 ])
 def test_client_is_answered_when_the_queue_is_down(
-    door, payload, task, saved, api_client, sent_proposal,
+    door, payload, task, saved, api_client, sent_proposal, caplog,
 ):
     """Fails if a queue that does not answer costs the client what they did."""
     with patch(f'content.tasks.{task}', side_effect=ConnectionError('queue down')) as queued:
@@ -66,6 +66,7 @@ def test_client_is_answered_when_the_queue_is_down(
 
     assert response.status_code in (200, 201)
     assert saved().count() == 1
+    assert f'Could not queue the emails of proposal {sent_proposal.pk}' in caplog.text
     queued.assert_called_once()
 
 
