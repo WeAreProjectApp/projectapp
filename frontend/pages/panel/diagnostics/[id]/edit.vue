@@ -931,10 +931,7 @@ const {
   // Sin `save`: los datos generales y el slug se guardan por separado, cada uno
   // con su botón. Un "Guardar y salir" tendría que decidir cuál, o los dos y
   // contar una historia de fallo parcial.
-  reload: async () => {
-    const result = await store.fetchDetail(id.value);
-    if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
-  },
+  reload: loadDiagnostic,
   // La página ya monta su propio <ConfirmModal>: se inyecta ese requestConfirm
   // en vez de crear un segundo confirmState que nadie renderizaría.
   confirm: requestConfirm,
@@ -1061,6 +1058,16 @@ function sectionWithEdits(section) {
 
 function repaintSection(sectionId) {
   sectionRevisions[sectionId] = (sectionRevisions[sectionId] || 0) + 1;
+}
+
+/**
+ * Bring the diagnostic from the server and show it in the sections too. Coming
+ * back to the page opens them with the content of the last visit, and an edit
+ * on top of it would overwrite whatever changed since.
+ */
+async function loadDiagnostic() {
+  const result = await store.fetchDetail(id.value);
+  if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
 }
 
 /** Take away the edits waiting to be saved, because other content replaces them. */
@@ -1220,7 +1227,7 @@ let jsonCopiedTimer = null;
 
 async function refreshExportJson() {
   // Pull a fresh copy from the server; store mutation re-renders the computed.
-  await store.fetchDetail(id.value);
+  await loadDiagnostic();
 }
 
 async function copyExportJson() {
@@ -1461,7 +1468,7 @@ function onDelete() {
   });
 }
 
-onMounted(() => store.fetchDetail(id.value));
+onMounted(loadDiagnostic);
 // El refresh pisa el borrador del slug (su watcher sigue a store.current.slug);
 // los datos generales sobreviven porque su watcher va por id. Se pregunta igual
 // antes de recargar.

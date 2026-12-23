@@ -5,6 +5,7 @@
  * - Admin opens the Sections tab and sees the 8 seeded section rows.
  * - Admin edits a section's title and the debounced PATCH hits the section endpoint.
  * - Admin keeps typing while a save is on its way, or leaves right after typing.
+ * - Admin comes back to the sections and sees what changed on the server.
  * - Admin visits the Actividad tab and can log a note.
  * - Admin visits the Analítica tab and sees the analytics KPI cards.
  */
@@ -261,6 +262,38 @@ test.describe('Admin Diagnostic — JSON sections flow', () => {
 
     await expect(page).toHaveURL(/\/panel\/diagnostics\/?(\?|$)/);
     await expect.poll(() => saved.at(-1)?.title).toBe('Último cambio');
+  });
+
+  test('coming back to the sections shows what changed on the server meanwhile', {
+    // Bug this catches: the form keeping the content of the last visit, so the
+    // next edit overwrote somebody else's change without a word.
+    tag: [...ADMIN_DIAGNOSTIC_SECTIONS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    let storedTitle = 'Propósito';
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        const diagnostic = buildDiagnostic();
+        diagnostic.sections[0].content_json.title = storedTitle;
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(diagnostic) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'Secciones' }).click();
+    await page.getByRole('button', { name: /Propósito/ }).first().click();
+    // quality: disable fragile_locator (the fields of a section form have no accessible name; its title comes after the section title and the index)
+    const formTitle = page.locator('#diagnostic-section-body-100 input[type="text"]').nth(2);
+    await expect(formTitle).toHaveValue('Propósito', { timeout: 15000 });
+
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+    await expect(page).toHaveURL(/\/panel\/diagnostics\/?(\?|$)/);
+    storedTitle = 'Cambiado por otra persona';
+    await page.goBack();
+    await page.getByRole('button', { name: /Propósito/ }).first().click();
+
+    await expect(formTitle).toHaveValue('Cambiado por otra persona');
   });
 
   test('Actividad tab logs a note via POST /activity/create/', {

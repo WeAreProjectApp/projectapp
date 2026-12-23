@@ -109,4 +109,24 @@ describe('DiagnosticSectionEditor with its section forms', () => {
     expect(severityLevels(wrapper)).toHaveLength(0);
     expect(wrapper.emitted('update:content')).toHaveLength(1);
   });
+
+  // Falla si el texto restaurado conserva el formato del anterior, y el próximo cambio lo guarda así.
+  it('forgets the format of a field when the stored section comes without it', async () => {
+    const formatted = {
+      ...storedSection('purpose', { title: 'Propósito', scopeNote: '**Nota**' }),
+      text_formats: { '/content_json/scopeNote': 'markdown_html_v1' },
+    };
+    const wrapper = mountEditor(formatted);
+    await formTitle(wrapper).setValue('Editado');
+    await flushPromises();
+    expect(wrapper.emitted('update:content')[0][0].text_formats).toEqual({ '/scopeNote': 'markdown_html_v1' });
+
+    await wrapper.setProps({ section: storedSection('purpose', { title: 'Por defecto', scopeNote: 'Nota' }), revision: 1 });
+    await formTitle(wrapper).setValue('Por defecto, editado');
+    await flushPromises();
+
+    const saved = wrapper.emitted('update:content').at(-1)[0];
+    expect(saved.title).toBe('Por defecto, editado');
+    expect(saved.text_formats).toBeUndefined();
+  });
 });

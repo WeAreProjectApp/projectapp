@@ -22,7 +22,11 @@ export function useDiagnosticSectionForm(props, emit, copy) {
   // them belongs to the watcher below.
   watch(() => props.modelValue, (next) => {
     if (contentOf(next) === shared) return;
-    Object.assign(form, copy(next));
+    const incoming = copy(next);
+    // What the new content does not bring goes away too: a restored section has
+    // no format for its fields, and keeping the old one would save it again.
+    Object.keys(form).forEach((key) => { if (!(key in incoming)) delete form[key]; });
+    Object.assign(form, incoming);
     shared = contentOf(form);
   });
 
