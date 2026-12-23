@@ -105,6 +105,11 @@ tienen archivo. El que lleva la propuesta se queda con ella y no se archiva.
 - La bitácora del proyecto guarda quién hizo el cambio, cuándo y qué recursos archivó.
   Esa lista sirve para restaurarlos uno por uno con `restore_project_resource`. Un
   recurso sin propuesta que se restaura lo ve el cliente que el proyecto tenga entonces.
+- La propuesta es lo único que dice de quién son su recurso y la copia de sus precios de
+  hosting que guarda el proyecto. Si se borra una que quedó con el cliente anterior, su
+  recurso se archiva y esa copia se quita, en la misma transacción y con su renglón en la
+  bitácora (`retire_what_a_proposal_leaves`). Vale para todas las formas de borrarla. Si la
+  propuesta es del cliente del proyecto, no se toca nada.
 
 ## La vista previa
 
