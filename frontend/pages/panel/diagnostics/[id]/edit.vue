@@ -657,6 +657,7 @@ import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
 import { toSlug } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
@@ -847,10 +848,6 @@ function pctOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-function expiryInputValue(iso) {
-  return iso ? iso.slice(0, 16) : '';
-}
-
 watch(() => form.payment_initial_pct, (v) => {
   const n = pctOrNull(v);
   if (n === null) {
@@ -879,7 +876,7 @@ function syncFormGeneral() {
   form.payment_initial_pct = pt.initial_pct ?? null;
   form.payment_final_pct = pt.final_pct ?? null;
   form.duration_label = c.duration_label || '';
-  form.expires_at = expiryInputValue(c.expires_at);
+  form.expires_at = toLocalDatetime(c.expires_at);
   // El watcher del slug se declara ANTES que éste, así que para cuando corre
   // esto `slugDraft` ya refleja lo guardado y la baseline sale consistente.
   commitBaseline();
@@ -1364,7 +1361,7 @@ async function confirmScorecardSend() {
     if (r?.success) {
       if (kind === 'initial') {
         const pendingExpiry = isFieldDirty('expires_at') ? form.expires_at : null;
-        form.expires_at = expiryInputValue(r.data.expires_at);
+        form.expires_at = toLocalDatetime(r.data.expires_at);
         commitBaseline(['expires_at']);
         if (pendingExpiry !== null) form.expires_at = pendingExpiry;
       }
