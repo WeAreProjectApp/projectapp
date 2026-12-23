@@ -4,7 +4,7 @@ from smtplib import SMTPException
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Sum
 from django.test import override_settings
 from freezegun import freeze_time
@@ -88,16 +88,18 @@ def _token_with_incorrect_password_version(user):
 @pytest.fixture
 def reset_user(db):
     """Create an account whose original password anchors reset assertions."""
-    user = User.objects.create_user(
-        username='reset@example.com',
-        email='reset@example.com',
-        password='OldPass123!',
-    )
-    UserProfile.objects.create(
-        user=user,
-        role=UserProfile.ROLE_CLIENT,
-        is_onboarded=True,
-    )
+    # Keep the explicit profile together with its user, before on_commit provisioning.
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username='reset@example.com',
+            email='reset@example.com',
+            password='OldPass123!',
+        )
+        UserProfile.objects.create(
+            user=user,
+            role=UserProfile.ROLE_CLIENT,
+            is_onboarded=True,
+        )
     return user
 
 
