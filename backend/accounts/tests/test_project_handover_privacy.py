@@ -3,7 +3,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
-from content.models import BusinessProposal, Document, ProposalDocument
+from content.models import AccountingChangeLog, BusinessProposal, Document, ProposalDocument
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -549,3 +549,80 @@ def test_an_approved_proposal_holds_the_project_with_its_client(started, staff, 
     assert 'vuelve a aprobar la propuesta' in changed.json()['detail']
     assert read(started.first, file_url).status_code == 200
     assert read(other, file_url).status_code == 403
+
+
+def release(proposal):
+    """Take out the phase, which is what keeps a proposal from being deleted."""
+    ProjectPhase.objects.filter(business_proposal=proposal).delete()
+
+
+def delete_in_the_panel(staff, proposal):
+    client = APIClient()
+    client.force_authenticate(staff)
+    client.delete(f'/api/proposals/{proposal.pk}/delete/')
+
+
+def delete_in_a_batch(staff, proposal):
+    send(staff, '/api/proposals/bulk-action/', {'ids': [proposal.pk], 'action': 'delete'})
+
+
+def delete_anywhere_else(staff, proposal):
+    """What the assistant and Django Admin end up doing."""
+    BusinessProposal.objects.get(pk=proposal.pk).delete()
+
+
+@pytest.mark.parametrize('delete', [delete_in_the_panel, delete_in_a_batch, delete_anywhere_else])
+def test_deleting_a_proposal_left_behind_shows_nothing_of_it_to_the_receiver(started, staff, delete):
+    """Falla si, al borrar la propuesta del anterior, quien recibió el proyecto ve sus archivos o su precio."""
+    receiver = other_client('next-owner')
+    change_client(staff, started, receiver, 'detach')
+    release(started.proposal)
+
+    delete(staff, started.proposal)
+
+    assert not BusinessProposal.objects.filter(pk=started.proposal.pk).exists()
+    assert read(receiver, '/api/accounts/deliverables/').json() == []
+    assert read(receiver, started.project_url).json()['hosting_tiers'] == []
+    assert read(staff, f'{started.project_url}deliverables/{started.proposal.deliverable_id}/').status_code == 200
+
+
+def test_the_project_keeps_who_deleted_the_proposal_and_what_went_with_it(started, staff):
+    """Falla si la bitácora no dice quién borró la propuesta ni qué dejó de estar en el proyecto."""
+    change_client(staff, started, other_client('next-owner'), 'detach')
+    module = Deliverable.objects.create(
+        project=Project.objects.get(name='Sitio web'), title='Módulo de pagos', category='documents',
+        uploaded_by=staff, source_proposal=started.proposal, source_epic_key='pagos',
+    )
+    release(started.proposal)
+
+    delete_in_the_panel(staff, started.proposal)
+
+    row = AccountingChangeLog.objects.filter(entity_type=AccountingChangeLog.EntityType.PROJECT).latest('pk')
+    archived = {started.proposal.deliverable_id, module.pk}
+    assert row.actor_id == staff.pk
+    assert {change['field'] for change in row.changes} == {f'resource_{pk}' for pk in archived} | {'hosting_tiers'}
+    assert set(Deliverable.objects.filter(is_archived=True).values_list('pk', flat=True)) == archived
+
+
+def test_deleting_a_proposal_takes_nothing_from_its_own_client(started, staff):
+    """Falla si borrar una propuesta le quita a su propio cliente el recurso o el precio del proyecto."""
+    release(started.proposal)
+
+    delete_in_the_panel(staff, started.proposal)
+
+    assert not BusinessProposal.objects.filter(pk=started.proposal.pk).exists()
+    assert [row['id'] for row in read(started.first, '/api/accounts/deliverables/').json()] == [
+        started.proposal.deliverable_id,
+    ]
+    assert read(started.first, started.project_url).json()['hosting_tiers'] != []
+
+
+def test_a_proposal_that_cannot_be_deleted_changes_nothing(started, staff):
+    """Falla si un borrado rechazado archiva igual el recurso o quita el precio."""
+    change_client(staff, started, other_client('next-owner'), 'detach')
+
+    delete_in_the_panel(staff, started.proposal)
+
+    assert BusinessProposal.objects.filter(pk=started.proposal.pk).exists()
+    assert Deliverable.objects.get(pk=started.proposal.deliverable_id).is_archived is False
+    assert Project.objects.get(name='Sitio web').hosting_tiers != []
