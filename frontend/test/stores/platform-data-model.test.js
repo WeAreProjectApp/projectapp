@@ -133,6 +133,37 @@ describe('usePlatformDataModelStore', () => {
     expect(store.isLoading).toBe(false)
   })
 
+  it('fetchEntities ignores the model of a project that is no longer open', async () => {
+    // Bug caught: the answer of the previous project arrives late and fills the table of this one.
+    let answerFirst
+    mockGet
+      .mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve }))
+      .mockResolvedValueOnce({ data: [{ id: 2, name: 'Order' }] })
+    const first = store.fetchEntities('1')
+    await store.fetchEntities('2')
+
+    answerFirst({ data: [{ id: 1, name: 'User' }] })
+    await first
+
+    expect(store.entities).toEqual([{ id: 2, name: 'Order' }])
+  })
+
+  it('fetchEntities keeps waiting for the open project when the previous one fails', async () => {
+    // Bug caught: the failure of the previous project replaces the page of this one.
+    let failFirst
+    mockGet
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirst = reject }))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    const first = store.fetchEntities('1')
+    store.fetchEntities('2')
+
+    failFirst({ response: { data: { detail: 'No encontrado.' } } })
+    await first
+
+    expect(store.error).toBe('')
+    expect(store.isLoading).toBe(true)
+  })
+
   // =========================================================================
   // uploadEntities
   // =========================================================================
@@ -170,25 +201,49 @@ describe('usePlatformDataModelStore', () => {
     expect(store.error).toBe('')
   })
 
-  it('uploadEntities sets error message on failure', async () => {
+  it('uploadEntities answers the reason of a failure and leaves the page in place', async () => {
+    // Bug caught: a failed upload replaced the whole page, form included, with its error.
     mockPost.mockRejectedValueOnce({
       response: { data: { detail: 'Solo administradores' } },
     })
-    await store.uploadEntities(3, { entities: [] })
-    expect(store.error).toBe('Solo administradores')
+    const result = await store.uploadEntities(3, { entities: [] })
+    expect(result.message).toBe('Solo administradores')
+    expect(store.error).toBe('')
+  })
+
+  it('uploadEntities says which entity the server rejected', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { data: { entities: [{}, { keyFields: ['No es una cadena válida.'] }] } },
+    })
+    const result = await store.uploadEntities(3, { entities: [{ name: 'User' }, { name: 'Order', keyFields: ['id'] }] })
+    expect(result.message).toBe('La entidad #2, en "keyFields": No es una cadena válida.')
+  })
+
+  it('uploadEntities leaves alone the table of a project opened meanwhile', async () => {
+    let answerUpload
+    mockPost.mockImplementationOnce(() => new Promise((resolve) => { answerUpload = resolve }))
+    mockGet.mockResolvedValueOnce({ data: [{ id: 2, name: 'Order' }] })
+    store.projectId = '1'
+    const upload = store.uploadEntities('1', { entities: [{ name: 'User' }] })
+    await store.fetchEntities('2')
+
+    answerUpload({ data: [{ id: 1, name: 'User' }] })
+    await upload
+
+    expect(store.entities).toEqual([{ id: 2, name: 'Order' }])
   })
 
   it('uploadEntities uses fallback error message when no detail', async () => {
     mockPost.mockRejectedValueOnce({})
-    await store.uploadEntities(3, { entities: [] })
-    expect(store.error).toBe('No pudimos subir el modelo de datos.')
+    const result = await store.uploadEntities(3, { entities: [] })
+    expect(result.message).toBe('No pudimos subir el modelo de datos.')
   })
 
   it('uploadEntities uses fallback when response has no data', async () => {
     mockPost.mockRejectedValueOnce({ response: {} })
     const result = await store.uploadEntities(3, { entities: [] })
     expect(result.success).toBe(false)
-    expect(store.error).toBe('No pudimos subir el modelo de datos.')
+    expect(result.message).toBe('No pudimos subir el modelo de datos.')
   })
 
   it('uploadEntities returns success false on failure', async () => {

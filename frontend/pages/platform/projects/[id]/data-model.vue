@@ -44,6 +44,11 @@
           </BaseButton>
         </div>
 
+        <!-- Template error: apart from the one of the upload, which may still be on screen -->
+        <div v-if="templateError" role="alert" class="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+          {{ templateError }}
+        </div>
+
         <!-- File upload -->
         <div class="mb-3">
           <input
@@ -81,7 +86,7 @@
         </BaseButton>
 
         <!-- Upload error -->
-        <div v-if="uploadError" class="mt-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+        <div v-if="uploadError" role="alert" class="mt-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
           {{ uploadError }}
         </div>
 
@@ -102,9 +107,9 @@
             <thead>
               <tr class="border-b border-border-default">
                 <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Entidad</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Descripcion</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Descripción</th>
                 <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Campos clave</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Relacion</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Relación</th>
               </tr>
             </thead>
             <tbody>
@@ -171,9 +176,13 @@ const jsonRaw = ref('')
 const jsonError = ref('')
 const jsonParsed = ref(null)
 const templateCopied = ref(false)
+const templateError = ref('')
 const uploadError = ref('')
 const uploadSuccess = ref(false)
 const fileInput = ref(null)
+
+// Optional, and the server takes them only as text. Written by hand or by an assistant, keyFields often comes as a list.
+const TEXT_FIELDS = ['description', 'keyFields', 'relationship']
 
 function parseJson() {
   jsonError.value = ''
@@ -196,10 +205,15 @@ function parseJson() {
         jsonError.value = `La entidad #${i + 1} debe tener un campo "name" (string).`
         return
       }
+      const notText = TEXT_FIELDS.find((field) => !['string', 'number', 'undefined'].includes(typeof e[field]))
+      if (notText) {
+        jsonError.value = `La entidad #${i + 1}: "${notText}" tiene que ser un texto.`
+        return
+      }
     }
     jsonParsed.value = parsed
   } catch (err) {
-    jsonError.value = `JSON invalido: ${err.message}`
+    jsonError.value = `JSON inválido: ${err.message}`
   }
 }
 
@@ -217,6 +231,7 @@ function handleFileUpload(event) {
 
 async function copyTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  templateError.value = result.success ? '' : result.message
   if (result.success) {
     await navigator.clipboard.writeText(JSON.stringify(result.data, null, 2))
     templateCopied.value = true
@@ -226,6 +241,7 @@ async function copyTemplate() {
 
 async function downloadTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  templateError.value = result.success ? '' : result.message
   if (result.success) {
     const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
