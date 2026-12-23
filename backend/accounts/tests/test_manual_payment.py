@@ -1,5 +1,5 @@
 """Tests for the manual payment registration endpoint."""
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import Mock
 
 import pytest
@@ -17,6 +17,7 @@ from accounts.models import (
 from accounts.services.project_phases import add_phase
 from accounts.services.tokens import get_tokens_for_user
 from accounts.tasks import auto_charge_due_subscriptions
+from accounts.tests.billing.test_hosting_subscription_lifecycle import enact
 from accounts.views import _handle_payment_approved
 
 User = get_user_model()
@@ -178,10 +179,10 @@ def open_charge(project):
     )
 
 
-def register(client, charge, *, start='2026-04-01', frequency='quarterly'):
+def register(client, charge, *, start='2026-04-01', frequency='quarterly', amount='600000'):
     return client.post(
         MANUAL_URL.format(charge.subscription.project_id),
-        {'frequency': frequency, 'amount': '600000', 'billing_period_start': start},
+        {'frequency': frequency, 'amount': amount, 'billing_period_start': start},
         format='json',
     )
 
@@ -258,6 +259,22 @@ def test_billing_resumes_right_after_a_shorter_manual_payment(admin_client, open
     assert upcoming.billing_period_end == date(2026, 12, 31)
 
 
+@pytest.mark.parametrize('period_end,amount,frequency', [
+    (date(2026, 6, 30), '600000', 'nine_month'),
+    (date(2026, 9, 30), '1200000', 'quarterly'),
+], ids=['longer-length', 'shorter-length'])
+def test_charge_paid_for_its_amount_keeps_its_own_period(
+    admin_client, open_charge, period_end, amount, frequency,
+):
+    """Fails if a wrong length gives months away or bills again part of a charge paid in full."""
+    Payment.objects.filter(pk=open_charge.pk).update(billing_period_end=period_end, amount=amount)
+
+    response = register(admin_client, open_charge, frequency=frequency, amount=amount)
+
+    assert response.json()['billing_period_end'] == period_end.isoformat()
+    assert next_charge(open_charge).billing_period_start == period_end + timedelta(days=1)
+
+
 def test_manual_payment_keeps_a_later_period_already_paid(admin_client, open_charge):
     """Fails if settling an earlier charge bills again a later period paid in advance."""
     register(admin_client, open_charge, start='2026-07-01')
@@ -326,8 +343,113 @@ def test_prorated_charge_does_not_bill_again_a_period_paid_by_hand(admin_client,
 
 
 @pytest.fixture
+def earlier_debt(admin_client, open_charge):
+    """An open semester, from April, followed by a quarter that was paid in advance."""
+    Payment.objects.filter(pk=open_charge.pk).update(
+        billing_period_end=date(2026, 9, 30), amount=1200000,
+    )
+    register(admin_client, open_charge, start='2026-10-01')
+    return open_charge
+
+
+def test_earlier_debt_is_not_written_off_by_a_shorter_payment(admin_client, earlier_debt):
+    """Fails if a payment for part of an earlier charge erases the rest, which nothing bills later."""
+    response = register(admin_client, earlier_debt)
+
+    assert response.status_code == 409
+    assert response.json()['code'] == 'open_charge_amount_mismatch'
+    earlier_debt.refresh_from_db()
+    assert earlier_debt.status == Payment.STATUS_PENDING
+
+
+def test_earlier_debt_is_settled_for_its_whole_period(admin_client, earlier_debt):
+    """Fails if settling an earlier charge moves the date back over a period already paid."""
+    response = register(admin_client, earlier_debt, amount='1200000')
+
+    assert response.json()['billing_period_end'] == '2026-09-30'
+    earlier_debt.refresh_from_db()
+    assert earlier_debt.status == Payment.STATUS_VOIDED
+    assert next_charge(earlier_debt).billing_period_start == date(2027, 1, 1)
+
+
+@pytest.fixture
+def renewal_across_the_date(open_charge):
+    """The open April renewal, with April already inside a period registered before."""
+    HostingSubscription.objects.filter(pk=open_charge.subscription_id).update(
+        next_billing_date=date(2026, 5, 1),
+    )
+    Payment.objects.create(
+        subscription=open_charge.subscription, amount=50000, due_date=date(2026, 2, 1),
+        billing_period_start=date(2026, 2, 1), billing_period_end=date(2026, 4, 30),
+        status=Payment.STATUS_PAID,
+    )
+    return open_charge
+
+
+@pytest.mark.parametrize('frequency,amount,resumes_on', [
+    ('quarterly', '600000', date(2026, 7, 1)), ('semiannual', '1100000', date(2026, 10, 1)),
+])
+def test_renewal_that_starts_inside_a_paid_period_is_not_billed_again(
+    admin_client, renewal_across_the_date, frequency, amount, resumes_on,
+):
+    """Fails if a renewal settled by hand leaves the date inside its own period."""
+    response = register(admin_client, renewal_across_the_date, frequency=frequency, amount=amount)
+
+    assert response.status_code == 201
+    assert next_charge(renewal_across_the_date).billing_period_start == resumes_on
+
+
+def test_approving_an_earlier_charge_does_not_repeat_the_open_renewal(renewal_across_the_date):
+    """Fails if an open renewal that reaches past the date is billed a second time."""
+    prorated = Payment.objects.create(
+        subscription=renewal_across_the_date.subscription, amount=50000, due_date=date(2026, 2, 1),
+        billing_period_start=date(2026, 2, 1), billing_period_end=date(2026, 3, 31),
+        wompi_transaction_id='prorated-attempt',
+    )
+
+    _handle_payment_approved(prorated)
+
+    assert prorated.status == Payment.STATUS_PAID
+    assert next_charge(renewal_across_the_date).pk == renewal_across_the_date.pk
+
+
+def test_overlapping_open_charges_are_registered_one_by_one(admin_client, open_charge):
+    """Fails if the debt a paused subscription kept cannot be paid apart from its new cycle."""
+    HostingSubscription.objects.filter(pk=open_charge.subscription_id).update(
+        next_billing_date=date(2026, 5, 1),
+    )
+    resumed = Payment.objects.create(
+        subscription=open_charge.subscription, amount=600000, due_date=date(2026, 5, 1),
+        billing_period_start=date(2026, 5, 1), billing_period_end=date(2026, 7, 31),
+    )
+
+    response = register(admin_client, open_charge)
+
+    assert response.status_code == 201
+    assert next_charge(open_charge).pk == resumed.pk
+
+
+@pytest.mark.parametrize('action', ['pause', 'cancel'])
+def test_partial_payment_is_refused_when_the_subscription_does_not_renew(
+    admin_client, admin_user, open_charge, action,
+):
+    """Fails if a shorter payment writes off months that a stopped subscription never bills."""
+    Payment.objects.filter(pk=open_charge.pk).update(
+        billing_period_end=date(2026, 9, 30), amount=1200000,
+    )
+    enact(open_charge.subscription, admin_user, action)
+
+    response = register(admin_client, open_charge)
+
+    assert response.status_code == 409
+    assert response.json()['code'] == 'open_charge_amount_mismatch'
+    open_charge.refresh_from_db()
+    assert open_charge.status == Payment.STATUS_PENDING
+
+
+@pytest.fixture
 def prorated_charge(open_charge):
-    """The charge of a phase that joined in March, inside a semester already paid."""
+    """The charge of a phase that joined in March: its semester is paid and the renewal is open."""
     HostingSubscription.objects.filter(pk=open_charge.subscription_id).update(
         plan=HostingSubscription.PLAN_SEMIANNUAL, billing_amount=1200000,
         next_billing_date=date(2026, 7, 1),
@@ -336,18 +458,25 @@ def prorated_charge(open_charge):
         status=Payment.STATUS_PAID, amount=1200000, due_date=date(2026, 1, 1),
         billing_period_start=date(2026, 1, 1), billing_period_end=date(2026, 6, 30),
     )
+    Payment.objects.create(
+        subscription=open_charge.subscription, amount=1200000, due_date=date(2026, 7, 1),
+        billing_period_start=date(2026, 7, 1), billing_period_end=date(2026, 12, 31),
+    )
     return Payment.objects.create(
         subscription=open_charge.subscription, amount=600000, due_date=date(2026, 3, 1),
         billing_period_start=date(2026, 3, 1), billing_period_end=date(2026, 6, 30),
     )
 
 
-@pytest.mark.parametrize('frequency', ['quarterly', 'semiannual'])
-def test_settling_a_prorated_charge_by_hand_keeps_the_renewal_date(
-    admin_client, prorated_charge, frequency,
+@pytest.mark.parametrize('frequency', ['quarterly', 'semiannual', 'nine_month'])
+@pytest.mark.parametrize('joined', ['2026-03-01', '2026-05-01'])
+def test_settling_a_prorated_charge_by_hand_keeps_the_renewal(
+    admin_client, prorated_charge, joined, frequency,
 ):
-    """Fails if paying a prorated charge by hand moves the renewal of the whole project."""
-    response = register(admin_client, prorated_charge, start='2026-03-01', frequency=frequency)
+    """Fails if paying a prorated charge by hand moves or settles the renewal of the whole project."""
+    Payment.objects.filter(pk=prorated_charge.pk).update(billing_period_start=joined)
+
+    response = register(admin_client, prorated_charge, start=joined, frequency=frequency)
 
     assert response.status_code == 201
     assert response.json()['billing_period_end'] == '2026-06-30'
@@ -358,16 +487,72 @@ def test_settling_a_prorated_charge_by_hand_keeps_the_renewal_date(
     assert (upcoming.billing_period_start, upcoming.amount) == (date(2026, 7, 1), 1200000)
 
 
-def test_prorated_charge_is_not_settled_for_less_than_its_amount(admin_client, prorated_charge):
-    """Fails if a shorter payment writes off what a prorated charge still owes."""
-    Payment.objects.filter(pk=prorated_charge.pk).update(amount=600001)
+@pytest.mark.parametrize('joined,frequency', [
+    ('2026-05-01', 'quarterly'), ('2026-03-01', 'semiannual'),
+])
+def test_prorated_charge_and_renewal_paid_together_keep_their_periods(
+    admin_client, prorated_charge, joined, frequency,
+):
+    """Fails if the length chosen for both charges gives a month away or bills it twice."""
+    Payment.objects.filter(pk=prorated_charge.pk).update(billing_period_start=joined)
 
-    response = register(admin_client, prorated_charge, start='2026-03-01')
+    response = register(
+        admin_client, prorated_charge, start=joined, frequency=frequency, amount='1800000',
+    )
+
+    paid = response.json()
+    assert (paid['billing_period_start'], paid['billing_period_end']) == (joined, '2026-12-31')
+    upcoming = next_charge(prorated_charge)
+    assert upcoming.billing_period_start == date(2027, 1, 1)
+    assert upcoming.billing_period_end == date(2027, 6, 30)
+
+
+@pytest.mark.parametrize('amount,frequency,owed', [
+    ('599999', 'quarterly', '600.000'),
+    ('600001', 'quarterly', '600.000'),
+    ('1200000', 'semiannual', "1'800.000"),
+], ids=['below-the-charge', 'above-the-charge', 'below-both-charges'])
+def test_prorated_charge_is_settled_only_for_its_exact_amount(
+    admin_client, prorated_charge, amount, frequency, owed,
+):
+    """Fails if an amount that matches no open charge is saved, or if the notice hides what is owed."""
+    before = list(Payment.objects.values()), list(HostingSubscription.objects.values())
+
+    response = register(
+        admin_client, prorated_charge, start='2026-03-01', frequency=frequency, amount=amount,
+    )
 
     assert response.status_code == 409
-    assert response.json()['code'] == 'amount_below_open_charges'
-    prorated_charge.refresh_from_db()
-    assert prorated_charge.status == Payment.STATUS_PENDING
+    assert response.json()['code'] == 'open_charge_amount_mismatch'
+    assert f'suman ${owed} COP' in response.json()['detail']
+    assert (list(Payment.objects.values()), list(HostingSubscription.objects.values())) == before
+
+
+def approve_stored_card(payment, payment_source_id, reference, signature):
+    """Answer like the provider when it approves a stored card."""
+    return {
+        'id': f'card-{payment.pk}', 'status': 'APPROVED', 'currency': 'COP',
+        'amount_in_cents': int(payment.amount * 100), 'reference': reference,
+    }
+
+
+@pytest.mark.parametrize('amount,charged', [('600000', 1), ('1800000', 0)], ids=[
+    'prorated-charge', 'prorated-charge-and-renewal',
+])
+def test_daily_charge_bills_only_what_was_not_paid_by_hand(
+    admin_client, prorated_charge, monkeypatch, amount, charged,
+):
+    """Fails if the stored card pays again a prorated charge or a renewal registered by hand."""
+    monkeypatch.setattr('accounts.services.wompi.charge_with_payment_source', approve_stored_card)
+    register(
+        admin_client, prorated_charge, start='2026-03-01', frequency='semiannual', amount=amount,
+    )
+
+    with freeze_time('2026-07-10 12:00:00'):
+        result = auto_charge_due_subscriptions.call_local()
+
+    assert result == {'charged': charged, 'failed': 0}
+    assert next_charge(prorated_charge).billing_period_start == date(2027, 1, 1)
 
 
 def test_settling_a_prorated_charge_reactivates_the_subscription_it_suspended(
@@ -393,7 +578,7 @@ def test_settling_a_prorated_charge_reactivates_the_subscription_it_suspended(
         {'billing_period_start': date(2026, 5, 1), 'billing_period_end': date(2026, 7, 31)},
         '2026-04-01', 'open_charge_period_mismatch',
     ),
-    ({'amount': 600001}, '2026-04-01', 'amount_below_open_charges'),
+    ({'amount': 600001}, '2026-04-01', 'open_charge_amount_mismatch'),
 ], ids=[
     'charge-in-flight', 'start-inside-the-open-charge', 'end-inside-the-open-charge',
     'amount-below-the-open-charge',
