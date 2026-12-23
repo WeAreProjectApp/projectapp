@@ -1308,6 +1308,9 @@ async function handleDismissAlertGroup(group) {
     computedKeys.forEach(k => next.add(k));
     dismissedComputedAlertKeys.value = next;
   }
+
+  const left = manualIds.length + computedAlerts.length - dismissedIds.length - computedKeys.length;
+  if (left) notify.error(left === 1 ? 'No se pudo descartar la alerta.' : `No se pudieron descartar ${left} alertas.`);
 }
 
 function toggleFilterPanel() {

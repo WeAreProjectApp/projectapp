@@ -336,6 +336,7 @@
                   </BaseButton>
                 </div>
               </div>
+              <p v-if="versionError" role="alert" class="mb-4 text-sm text-danger-strong">{{ versionError }}</p>
               <div class="flex justify-end gap-3">
                 <BaseButton variant="ghost" size="md" @click="isVersionUploadOpen = false">Cancelar</BaseButton>
                 <BaseButton variant="accent" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
@@ -432,6 +433,7 @@ const downloadingFile = ref('')
 const downloadError = ref('')
 const isVersionUploadOpen = ref(false)
 const versionFile = ref(null)
+const versionError = ref('')
 
 function categoryLabel(cat) {
   const map = {
@@ -532,7 +534,7 @@ async function downloadResource(file) {
   }
 }
 
-function openUploadVersion() { versionFile.value = null; isVersionUploadOpen.value = true }
+function openUploadVersion() { versionFile.value = null; versionError.value = ''; isVersionUploadOpen.value = true }
 function handleVersionSelect(event) { versionFile.value = event.target.files?.[0] || null }
 function handleVersionDrop(event) { versionFile.value = event.dataTransfer.files?.[0] || null }
 
@@ -541,6 +543,7 @@ async function handleUploadVersion() {
   const fd = new FormData()
   fd.append('file', versionFile.value)
   const result = await store.uploadNewVersion(projectId.value, detailItem.value.id, fd)
+  versionError.value = result.success ? '' : result.message
   if (result.success) { detailItem.value = result.data; isVersionUploadOpen.value = false }
 }
 
