@@ -125,6 +125,8 @@ const props = defineProps({
   lastSavedAt: { type: String, default: '' },
   /** Persistent autosave failure for this section ('' = healthy). */
   saveError: { type: String, default: '' },
+  /** Grows when the stored section must replace the form (restored, refreshed). */
+  revision: { type: Number, default: 0 },
 });
 
 const emit = defineEmits(['update:section', 'update:content', 'reset', 'retry']);
@@ -159,11 +161,13 @@ const localSection = reactive({
 
 const form = ref(buildFormFromJson(props.section.section_type, resolveEditorialContent(props.section.content_json, props.section.text_formats, '/content_json')));
 
-// Rehydrate only when the incoming section row swaps (different id/type) —
-// not on every inbound save merge, otherwise in-flight keystrokes are
-// clobbered by the parent's merge after the debounced save returns.
+// Rehydrate only when the incoming section row swaps (different id/type) or the
+// page asks for it — not on every inbound save merge, otherwise in-flight
+// keystrokes, and rows still empty, are clobbered by the parent's merge after
+// the debounced save returns. One source each: a single one returning a list
+// would be a new list, and so a change, on every merge.
 watch(
-  () => [props.section.id, props.section.section_type],
+  [() => props.section.id, () => props.section.section_type, () => props.revision],
   () => {
     localSection.title = props.section.title;
     localSection.visibility = props.section.visibility;
