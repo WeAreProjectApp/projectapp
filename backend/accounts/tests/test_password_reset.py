@@ -346,21 +346,62 @@ def test_new_codes_do_not_extend_the_guesses_allowed_in_an_hour(reset_user):
     assert VerificationCode.objects.aggregate(total=Sum('attempts'))['total'] == 25
 
 
-def test_failed_delivery_does_not_use_up_the_wait(reset_user, monkeypatch):
-    """Fails if an email that never left makes the user wait for the next one."""
+@pytest.fixture
+def request_with_failed_delivery(monkeypatch):
+    """Ask for a code while the mail server refuses every message."""
     def refuse(**kwargs):
         raise SMTPException('mailbox unavailable')
 
+    def request(user):
+        with monkeypatch.context() as patch:
+            patch.setattr(EmailDeliveryGateway, 'send_plain', refuse)
+            with pytest.raises(SMTPException):
+                request_password_reset(user.email)
+
+    return request
+
+
+def test_failed_delivery_does_not_use_up_the_wait(reset_user, request_with_failed_delivery):
+    """Fails if an email that never left makes the user wait for the next one."""
     mail.outbox = []
-    with monkeypatch.context() as patch:
-        patch.setattr(EmailDeliveryGateway, 'send_plain', refuse)
-        with pytest.raises(SMTPException):
-            request_password_reset(reset_user.email)
+    request_with_failed_delivery(reset_user)
 
     request_password_reset(reset_user.email)
 
     assert len(mail.outbox) == 1
     assert VerificationCode.objects.filter(user=reset_user).count() == 1
+
+
+def test_failed_delivery_leaves_the_previous_code_working(
+    reset_user, request_with_failed_delivery,
+):
+    """Fails if a failed email voids the code the user already received."""
+    with freeze_time('2026-05-16 10:00:00'):
+        request_token = request_password_reset(reset_user.email)
+    received = VerificationCode.objects.get(user=reset_user).code
+
+    with freeze_time('2026-05-16 10:02:00'):
+        request_with_failed_delivery(reset_user)
+        verified_token = verify_reset_code(request_token, received)
+        assert int(AccessToken(verified_token)['user_id']) == reset_user.pk
+
+
+def test_code_is_not_valid_until_its_email_has_left(reset_user, monkeypatch):
+    """Fails if a code can be tried while its delivery may still fail."""
+    request_token = get_password_reset_request_token(reset_user)
+    errors_while_sending = []
+
+    def try_the_code(**kwargs):
+        with pytest.raises(PasswordResetError) as exc:
+            verify_reset_code(request_token, VerificationCode.objects.get(user=reset_user).code)
+        errors_while_sending.append(exc.value.code)
+
+    monkeypatch.setattr(EmailDeliveryGateway, 'send_plain', try_the_code)
+    request_password_reset(reset_user.email)
+    delivered = VerificationCode.objects.get(user=reset_user)
+
+    assert errors_while_sending == ['invalid_code']
+    assert verify_reset_code(request_token, delivered.code)
 
 
 def test_verify_with_valid_code_returns_verified_token(reset_user):

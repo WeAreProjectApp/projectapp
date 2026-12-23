@@ -60,10 +60,11 @@ def _email_hash(email: str) -> str:
 
 
 def _issue_reset_code(user) -> VerificationCode | None:
-    """Create the account's next code, or return None while it has to wait.
+    """Store the account's next code, or return None while it has to wait.
 
     The account row serializes simultaneous requests, so two of them cannot
-    both take the last code of the hour. It is released before any email leaves.
+    both take the last code of the hour. It is released before any email leaves:
+    the code is stored as spent and ``_enable_reset_code`` makes it valid.
     """
     with transaction.atomic():
         User.objects.select_for_update().get(pk=user.pk)
@@ -75,9 +76,21 @@ def _issue_reset_code(user) -> VerificationCode | None:
             return None
         if codes.filter(created_at__gte=now - timedelta(hours=1)).count() >= MAX_CODES_PER_HOUR:
             return None
-        return VerificationCode.create_for_user(
-            user, purpose=VerificationCode.PURPOSE_PASSWORD_RESET,
+        return VerificationCode.objects.create(
+            user=user,
+            code=VerificationCode.generate_code(),
+            purpose=VerificationCode.PURPOSE_PASSWORD_RESET,
+            expires_at=now + timedelta(minutes=VerificationCode.EXPIRY_MINUTES),
+            is_used=True,
         )
+
+
+def _enable_reset_code(otp: VerificationCode) -> None:
+    """Make the code that was just emailed the only valid one of its account."""
+    codes = VerificationCode.objects.filter(user_id=otp.user_id, purpose=otp.purpose)
+    with transaction.atomic():
+        codes.filter(is_used=False).update(is_used=True)
+        codes.filter(pk=otp.pk).update(is_used=False)
 
 
 def request_password_reset(email: str) -> str:
@@ -104,6 +117,7 @@ def request_password_reset(email: str) -> str:
             # A code that never left must not use up the wait or the hourly limit.
             otp.delete()
             raise
+        _enable_reset_code(otp)
 
     logger.info(
         'password_reset_requested',
