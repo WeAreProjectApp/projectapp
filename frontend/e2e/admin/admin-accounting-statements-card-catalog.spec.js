@@ -312,7 +312,7 @@ test.describe('Admin Accounting Statements', () => {
       tag: [...ADMIN_ACCOUNTING_STATEMENTS, '@role:admin', '@outcome:success'],
     }, async ({ page }) => {
       const calls = [];
-      await page.clock.setFixedTime(new Date('2026-07-01T01:30:00Z'));
+      await page.clock.install({ time: new Date('2026-07-01T01:30:00Z') });
       await mockApi(page, buildHandler({ calls }));
       await gotoStatements(page);
       await openDraftDetail(page);
