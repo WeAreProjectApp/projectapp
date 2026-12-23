@@ -27,6 +27,8 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
   actions: {
     async fetchBugReports(projectId, statusFilter = null, includeArchived = false) {
+      // The list of another project never stands in for this one, not even while it loads.
+      if (String(this.projectId) !== String(projectId)) this.bugReports = []
       this.isLoading = true
       this.error = ''
       this.projectId = projectId
@@ -39,15 +41,17 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
           includeArchived,
         )
         const response = await get(url)
+        if (this.projectId !== projectId) return { success: false, stale: true }
         this.bugReports = response.data
         return { success: true }
       } catch (error) {
+        if (this.projectId !== projectId) return { success: false, stale: true }
         const message = issueError(error, 'No pudimos cargar los reportes de bugs.')
         this.error = message
         return { success: false, message }
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false
+        if (this.projectId === projectId) this.isLoading = false
       }
     },
 
