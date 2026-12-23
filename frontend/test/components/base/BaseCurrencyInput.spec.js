@@ -17,11 +17,14 @@ async function type(wrapper, value) {
   return input;
 }
 
+/** What a paste event carries; an image or an empty clipboard has no text. */
+const clipboard = (text) => ({ clipboardData: { getData: () => text } });
+
 /** Pastes over the whole field, empty or not. */
 async function paste(wrapper, text) {
   const input = wrapper.find('input');
   input.element.select();
-  await input.trigger('paste');
+  await input.trigger('paste', clipboard(text));
   await input.setValue(text);
   return input;
 }
@@ -111,10 +114,21 @@ describe('BaseCurrencyInput', () => {
       const wrapper = mountInput({ modelValue: 1250000 });
       const input = wrapper.find('input');
       input.element.setSelectionRange('1.250.'.length, '1.250.000'.length);
-      await input.trigger('paste');
+      await input.trigger('paste', clipboard('50'));
       await input.setValue('1.250.50');
 
       expect(input.element.value).toBe('125.050');
+    });
+
+    // Falla si pegar una imagen hace que la próxima tecla se lea como un valor pegado.
+    it('keeps typing after a paste without text', async () => {
+      const wrapper = mountInput({ modelValue: 1250 });
+      wrapper.find('input').element.select();
+      await wrapper.find('input').trigger('paste', clipboard(''));
+      const input = await type(wrapper, '1.25');
+
+      expect(input.element.value).toBe('125');
+      expect(wrapper.emitted('update:modelValue').at(-1)).toEqual([125]);
     });
 
     // Falla si, después de pegar, borrar una cifra deja el resto como centavos.

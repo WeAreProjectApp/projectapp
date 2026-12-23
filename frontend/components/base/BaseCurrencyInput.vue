@@ -111,8 +111,10 @@ function restoreCaret(el, previousValue, previousCaret) {
 // True from a paste that replaces the whole field until the input it causes.
 let replacedByPaste = false
 
-function onPaste({ target }) {
-  replacedByPaste = target.selectionStart === 0 && target.selectionEnd === target.value.length
+function onPaste({ target, clipboardData }) {
+  // Pasting an image or nothing causes no input: the next key is still typing.
+  replacedByPaste = Boolean(clipboardData?.getData('text')) &&
+    target.selectionStart === 0 && target.selectionEnd === target.value.length
 }
 
 function onInput(event) {
