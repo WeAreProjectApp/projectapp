@@ -107,6 +107,31 @@ describe('responsive acceptance registry', () => {
     );
   });
 
+  it.each([
+    'frontend/e2e/global-setup.js',
+    'frontend/e2e/helpers/api.js',
+    'frontend/e2e/reporters/responsive-matrix-reporter.mjs',
+    'frontend/e2e/responsive/projects.spec.js',
+  ])('runs every module for %s, which every responsive run loads', (file) => {
+    expect(modulesForChangedFiles([file])).toEqual(RESPONSIVE_MODULE_NAMES);
+  });
+
+  it.each([
+    'frontend/e2e/admin/admin-accounting.spec.js',
+    'frontend/e2e/flows/admin-accounting-hostings.json',
+    'frontend/e2e/platform/platform-payments.spec.js',
+  ])('runs no module for %s, which no responsive run loads', (file) => {
+    expect(modulesForChangedFiles([file])).toEqual([]);
+  });
+
+  it('keeps only the owning module when a page changes along with its own spec', () => {
+    expect(modulesForChangedFiles([
+      'frontend/e2e/admin/admin-mcps.spec.js',
+      'frontend/e2e/flows/admin-mcps.json',
+      'frontend/pages/panel/mcps/index.vue',
+    ])).toEqual(['mcp']);
+  });
+
   it('runs every module for an unregistered UI directory', () => {
     expect(modulesForChangedFiles(['frontend/components/new-area/Widget.vue'])).toEqual(
       RESPONSIVE_MODULE_NAMES,
