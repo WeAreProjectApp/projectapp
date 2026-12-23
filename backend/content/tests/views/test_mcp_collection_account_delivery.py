@@ -1,4 +1,4 @@
-"""A collection account emailed through the accounting connector is saved before it leaves."""
+"""What a connector emails is saved before it leaves, and one confirmation never sends it twice."""
 from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
@@ -137,10 +137,28 @@ def test_a_resend_that_fails_stays_on_record(call, income):
     assert list(attempts.values_list('status', flat=True)) == [EmailLog.Status.SENT, EmailLog.Status.FAILED]
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_failed_email_is_not_retried_twice_with_one_confirmation(call, income, mailoutbox):
+    # Bug caught: a failure after the retry undoes its record, and the same confirmation sends it again.
+    with patch(SMTP, side_effect=ConnectionError('mail server down')):
+        call('confirm_action', confirmation_of(call, 'create_collection_account', billing(income)))
+    failed_log = EmailLog.objects.get(template_key=TEMPLATE_KEY, status=EmailLog.Status.FAILED)
+    confirmation = confirmation_of(call, 'retry_accounting_email', {'log_id': failed_log.pk})
+
+    with patch('content.views.accounting.EmailLogSerializer', side_effect=RuntimeError('broken after the email')):
+        call('confirm_action', confirmation)
+    repeated = call('confirm_action', confirmation)
+
+    assert repeated['result']['status'] == 'unknown'
+    assert EmailLog.objects.filter(retry_of=failed_log, status=EmailLog.Status.SENT).count() == 1
+    assert len(mailoutbox) == 1
+
+
 @pytest.mark.parametrize('name', [
     'send_hosting_collection_account', 'create_collection_account', 'resend_collection_account',
+    'retry_accounting_email', 'retry_client_email', 'resend_email',
 ])
-def test_every_catalogue_saves_the_account_before_sending_it(name):
+def test_every_catalogue_sends_outside_the_transaction(name):
     # Bug caught: a catalogue that rebuilds the tool loses the mark and sends inside the transaction again.
     published = [
         tool for catalogue in (TOOLS_BY_SLUG, LEGACY_TOOLS_BY_SLUG, PRE_SPLIT_TOOLS_BY_SLUG)

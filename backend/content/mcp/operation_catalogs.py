@@ -276,7 +276,7 @@ COMMUNICATION_EMAIL_TOOLS = [
     _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, assets={
         'attachment_asset_id': {'field': 'attachments'},
     }),
-    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True),
+    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True, durable=True),
     _op('list_email_copy_recipients', 'Lista destinatarios de copia por familia de correo.', 'client-email-copy-recipients'),
     _op('create_email_copy_recipient', 'Crea un destinatario de copia administrable.', 'client-email-copy-recipients', 'POST', risk='write'),
     _op('update_email_copy_recipient', 'Actualiza un destinatario de copia.', 'client-email-copy-recipient-detail', 'PATCH', ('recipient_id',), 'write'),
@@ -292,7 +292,7 @@ COMMERCIAL_PARITY_TOOLS = [
     _op('unarchive_client', 'Restaura un cliente archivado.', 'unarchive-proposal-client', 'POST', ('client_id',), 'write'),
     _op('list_client_emails', 'Lista el historial de correos de un cliente.', 'list-client-emails', path=('client_id',)),
     _op('read_client_email_body', 'Abre el cuerpo de un correo autorizado por cliente.', 'client-email-body', path=('client_id', 'log_id')),
-    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True),
+    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True, durable=True),
 ] + PROPOSAL_PARITY_TOOLS + [
     # Diagnostics administration.
     _op('bulk_action_diagnostics', 'Aplica una acción masiva a diagnósticos.', 'bulk-diagnostic-action', 'POST', risk='sensitive', confirm=True),
@@ -470,7 +470,7 @@ BILLING_PARITY_TOOLS = [
     _op('delete_collection_account_draft', 'Elimina una cuenta que aún sea borrador.', 'delete-collection-account', 'DELETE', ('doc_id',), 'sensitive', True),
     _op('list_accounting_email_logs', 'Lista correos contables y sus resultados.', 'list-accounting-email-log'),
     _op('read_accounting_email_body', 'Abre el cuerpo de un correo contable.', 'accounting-email-log-body', path=('log_id',)),
-    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True),
+    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True, durable=True),
     _op('get_accounting_settings_full', 'Obtiene configuración de recordatorios y agrupación.', 'get-accounting-settings'),
     _op('update_accounting_settings_full', 'Actualiza configuración contable.', 'update-accounting-settings', 'PATCH', risk='write'),
 ]
