@@ -159,12 +159,22 @@ class TestBusinessProposalDaysRemaining:
 
 
 class TestBusinessProposalPublicUrl:
-    def test_public_url_uses_slug_not_uuid(self, proposal):
-        assert '/proposal/' in proposal.public_url
-        assert proposal.slug != ''
-        assert proposal.slug in proposal.public_url
+    def test_public_url_uses_slug_not_uuid(self, sent_proposal):
+        assert '/proposal/' in sent_proposal.public_url
+        assert sent_proposal.slug != ''
+        assert sent_proposal.slug in sent_proposal.public_url
         # UUID must no longer appear in the public URL once a slug is in place.
-        assert str(proposal.uuid) not in proposal.public_url
+        assert str(sent_proposal.uuid) not in sent_proposal.public_url
+
+    def test_public_url_of_an_unsent_draft_uses_its_uuid(self, proposal):
+        """Fails if a draft is shared through a link that only opens for the team."""
+        assert proposal.public_url.endswith(f'/proposal/{proposal.uuid}')
+
+    def test_public_url_keeps_the_slug_of_a_proposal_moved_back_to_draft(self, sent_proposal):
+        """Fails if the link a client already received stops being the public one."""
+        sent_proposal.status = BusinessProposal.Status.DRAFT
+
+        assert sent_proposal.public_url.endswith(f'/proposal/{sent_proposal.slug}')
 
     def test_public_url_starts_with_base(self, proposal):
         assert '/proposal/' in proposal.public_url
@@ -191,6 +201,7 @@ class TestBusinessProposalSlug:
             title='Custom',
             client_name='María López',
             slug='hola-maria',
+            status='sent',
         )
         assert prop.slug == 'hola-maria'
         assert '/proposal/hola-maria' in prop.public_url

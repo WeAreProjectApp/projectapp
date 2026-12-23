@@ -91,6 +91,47 @@ class TestRetrievePublicProposal:
         response = api_client.get(url_slug)
         assert response.status_code == 404
 
+    def test_by_slug_answers_an_unsent_draft_as_missing(self, api_client, proposal):
+        """Fails if knowing the client name opens, or confirms, a proposal in preparation."""
+        draft, missing = (
+            api_client.get(reverse(
+                'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': slug},
+            ))
+            for slug in (proposal.slug, 'no-such-slug')
+        )
+
+        assert (draft.status_code, missing.status_code) == (404, 404)
+        assert draft.json() == missing.json()
+
+    def test_unsent_draft_opens_for_staff_by_slug_and_for_anyone_by_uuid(
+        self, api_client, client, admin_user, proposal,
+    ):
+        """Fails if the team loses its preview or the link it shares by hand."""
+        client.force_login(admin_user)
+
+        by_slug = client.get(reverse(
+            'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': proposal.slug},
+        ))
+        by_uuid = api_client.get(reverse(
+            'retrieve-public-proposal', kwargs={'proposal_uuid': proposal.uuid},
+        ))
+
+        assert (by_slug.status_code, by_uuid.status_code) == (200, 200)
+        assert by_slug.json()['uuid'] == by_uuid.json()['uuid'] == str(proposal.uuid)
+
+    def test_by_slug_keeps_opening_a_sent_proposal_moved_back_to_draft(
+        self, api_client, sent_proposal,
+    ):
+        """Fails if a client loses the link that was already emailed."""
+        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(status='draft')
+
+        response = api_client.get(reverse(
+            'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': sent_proposal.slug},
+        ))
+
+        assert response.status_code == 200
+        assert response.json()['uuid'] == str(sent_proposal.uuid)
+
     def test_get_does_not_increment_view_count(self, api_client, sent_proposal):
         url = reverse('retrieve-public-proposal', kwargs={'proposal_uuid': sent_proposal.uuid})
         api_client.get(url)
@@ -2298,18 +2339,9 @@ class TestDuplicateProposal:
         assert not duplicate.email_logs.exists()
         assert mailoutbox == []
 
-    @pytest.mark.parametrize(
-        ('url_name', 'url_parameter', 'identifier_field'),
-        [
-            ('retrieve-public-proposal', 'proposal_uuid', 'uuid'),
-            ('retrieve-public-proposal-by-slug', 'proposal_slug', 'slug'),
-        ],
-    )
-    def test_duplicate_keeps_public_preview_redacted(
-        self, admin_client, client, linked_proposal, url_name, url_parameter, identifier_field,
-    ):
+    def test_duplicate_keeps_public_preview_redacted(self, admin_client, client, linked_proposal):
         duplicate = admin_client.post(self._url(linked_proposal.pk)).data
-        url = reverse(url_name, kwargs={url_parameter: duplicate[identifier_field]})
+        url = reverse('retrieve-public-proposal', kwargs={'proposal_uuid': duplicate['uuid']})
 
         response = client.get(url)
 
@@ -3235,6 +3267,26 @@ class TestRetrieveInactiveProposal:
         response = api_client.get(url)
         assert response.status_code == 404
         assert 'error' in response.data
+
+    @pytest.mark.parametrize(('route', 'status', 'body'), [
+        ('download-proposal-pdf', 'sent', None),
+        ('respond-to-proposal', 'sent', {'action': 'rejected'}),
+        ('comment-on-proposal', 'sent', {'comment': 'Tengo una pregunta'}),
+        ('schedule-followup', 'rejected', {'months': 3}),
+    ])
+    def test_inactive_proposal_closes_its_other_public_doors(
+        self, api_client, sent_proposal, mailoutbox, route, status, body,
+    ):
+        """Fails if a deactivated proposal still delivers its PDF or takes a client action."""
+        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(is_active=False, status=status)
+        url = reverse(route, kwargs={'proposal_uuid': sent_proposal.uuid})
+
+        response = api_client.get(url) if body is None else api_client.post(url, body, format='json')
+
+        sent_proposal.refresh_from_db()
+        assert response.status_code == 404
+        assert (sent_proposal.status, sent_proposal.followup_scheduled_at) == (status, None)
+        assert mailoutbox == []
 
 
 # ---------------------------------------------------------------------------

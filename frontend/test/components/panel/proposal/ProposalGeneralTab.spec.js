@@ -168,4 +168,20 @@ describe('ProposalGeneralTab registered client details', () => {
     expect(wrapper.findComponent({ name: 'ClientAutocomplete' }).exists()).toBe(false);
     wrapper.unmount();
   });
+
+  // Fails if the team shares a link that the client cannot open, or if a client loses a readable one.
+  it.each([
+    ['a draft that was never sent', { status: 'draft', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],
+    ['a sent proposal', { status: 'sent', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
+    ['a sent proposal moved back to draft', { status: 'draft', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
+  ])('offers the public link of %s', (_label, state, identifier) => {
+    const wrapper = mountClient({
+      uuid: '4f1c2a9e-0000-4000-8000-000000000226', slug: 'cliente-a', ...state,
+    });
+
+    const links = wrapper.findAll('a[href^="/proposal/"]').map((link) => link.attributes('href').split('?')[0]);
+
+    expect(new Set(links)).toEqual(new Set([`/proposal/${identifier}`]));
+    wrapper.unmount();
+  });
 });
