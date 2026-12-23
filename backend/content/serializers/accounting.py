@@ -577,6 +577,18 @@ class IncomeRecordCreateUpdateSerializer(
                 'Este ingreso esperado ya tiene liquidaciones. Reduce su monto '
                 'y registra la diferencia como un ingreso perdido aparte.'
             )
+        # Turning it into a liquid one would count its full amount as received
+        # on top of the payments and deductions already recorded against it.
+        if (
+            kind == IncomeRecord.Kind.LIQUID
+            and self.instance is not None
+            and self.instance.kind == IncomeRecord.Kind.EXPECTED
+            and paid_total_for_income(self.instance) > 0
+        ):
+            raise serializers.ValidationError(
+                'Este ingreso esperado ya tiene abonos. Registra el saldo con '
+                '«Liquidar», sin cambiar su tipo.'
+            )
         # An active (non-cancelled) cuenta de cobro freezes an EXISTING
         # client: the document went out in their name, and even a draft is a
         # cuenta in flight. The path for a mistake is anular y reemitir.

@@ -451,6 +451,35 @@ class TestIncomeRules:
         )
         assert serializer.is_valid(), serializer.errors
 
+    def test_expected_without_payments_can_become_liquid(self, make_income):
+        """Fails if an income collected in one payment can no longer be marked as received."""
+        serializer = IncomeRecordCreateUpdateSerializer(
+            make_income(kind=IncomeRecord.Kind.EXPECTED), data={'kind': 'liquid'}, partial=True,
+        )
+        assert serializer.is_valid(), serializer.errors
+
+    @pytest.mark.parametrize('credited_as', ['payment', 'deduction'])
+    def test_expected_with_money_credited_cannot_become_liquid(
+        self, make_income, make_expense, credited_as,
+    ):
+        """Fails if the same money counts twice: in its payments and in the whole amount."""
+        expected = make_income(kind=IncomeRecord.Kind.EXPECTED)
+        if credited_as == 'payment':
+            make_income(
+                kind=IncomeRecord.Kind.LIQUID, total_amount=Decimal('400000.00'),
+                gustavo_amount=Decimal('200000.00'), carlos_amount=Decimal('200000.00'),
+                expected_income=expected,
+            )
+        else:
+            make_expense(deduction_type='withholding', source_income=expected)
+
+        serializer = IncomeRecordCreateUpdateSerializer(
+            expected, data={'kind': 'liquid'}, partial=True,
+        )
+
+        assert not serializer.is_valid()
+        assert '«Liquidar»' in str(serializer.errors['non_field_errors'])
+
 
 @pytest.mark.django_db
 class TestZeroAmountPocketGuard:
