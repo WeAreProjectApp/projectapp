@@ -278,11 +278,16 @@ def token_refresh_view(request):
 # ==========================================================================
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def password_reset_request_view(request):
-    """Step 1: receives `{email}`, always responds 200 with a request token."""
+    """Step 1: receives `{email}`, always responds 200 with a request token.
+
+    Outside the request transaction, so the account is not locked while the
+    email is being delivered.
+    """
     serializer = PasswordResetRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     token = request_password_reset(serializer.validated_data['email'])
