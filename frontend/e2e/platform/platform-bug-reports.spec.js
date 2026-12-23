@@ -53,8 +53,10 @@ async function chooseIssueSource(page, title) {
   await page.getByRole('option', { name: new RegExp(`^${title} ·`) }).click();
 }
 
-function setupMocks(page, { user }) {
+function setupMocks(page, { user, respond = () => null }) {
   return mockApi(page, async ({ apiPath, method, route }) => {
+    const answer = respond({ apiPath, method, route });
+    if (answer) return { contentType: 'application/json', status: answer.status, body: JSON.stringify(answer.data) };
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(mockProject) };
@@ -112,6 +114,47 @@ test.describe('Platform Bug Reports — Client', () => {
     // On a successful submit the create form closes.
     await expect(page.getByPlaceholder('¿Qué está fallando?')).not.toBeVisible();
     await expect(page.getByText('New bug report', { exact: true })).toBeVisible();
+  });
+
+  test('client can still answer when the team wrote in the ticket meanwhile', {
+    // Bug this catches: the answer being rejected on every try, and lost by
+    // closing the ticket, which was the only way to bring its new version.
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    const sentVersions = [];
+    let ticket = { ...mockBugReports[1], version: 1, comments: [] };
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath, method, route }) => {
+        if (apiPath === 'accounts/projects/1/bug-reports/2/' && method === 'GET') return { status: 200, data: ticket };
+        if (apiPath !== 'accounts/projects/1/bug-reports/2/comments/' || method !== 'POST') return null;
+        const body = route.request().postDataJSON();
+        sentVersions.push(body.expected_version);
+        if (body.expected_version !== ticket.version) return { status: 409, data: { detail: 'El ticket cambió. Actualiza antes de responder.' } };
+        const comment = { id: 8, user_name: 'Client E2E', content: body.content, created_at: '2025-01-29T11:00:00Z' };
+        ticket = { ...ticket, version: ticket.version + 1, comments: [...ticket.comments, comment] };
+        return { status: 201, data: comment };
+      },
+    });
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    const opened = page.waitForResponse((response) => response.url().endsWith('/bug-reports/2/'));
+    await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
+    await opened;
+    const answer = page.getByPlaceholder('Escribe un comentario...');
+    await answer.fill('Me pasa en Chrome');
+    ticket = {
+      ...ticket, version: 2,
+      comments: [{ id: 7, user_name: 'Equipo', content: '¿En qué navegador pasa?', created_at: '2025-01-29T10:00:00Z' }],
+    };
+
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+
+    await expect(page.getByText('¿En qué navegador pasa?')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('El ticket cambió. Actualiza antes de responder.');
+    await expect(answer).toHaveValue('Me pasa en Chrome');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(page.getByText('Me pasa en Chrome', { exact: true })).toBeVisible();
+    expect(sentVersions).toEqual([1, 2]);
   });
 });
 

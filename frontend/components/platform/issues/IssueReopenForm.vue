@@ -15,7 +15,7 @@ import { ref } from 'vue'
 import { usePlatformBugReportsStore } from '~/stores/platform-bug-reports'
 import IssueEvidenceFields from './IssueEvidenceFields.vue'
 const props = defineProps({ ticket: { type: Object, required: true }, projectId: { type: [Number, String], required: true } })
-const emit = defineEmits(['updated'])
+const emit = defineEmits(['updated', 'changed'])
 const { t } = useI18n()
 const store = usePlatformBugReportsStore()
 const content = ref('')
@@ -32,7 +32,8 @@ async function submit() {
   if (retry?.fingerprint !== fingerprint) retry = { fingerprint, requestId: crypto.randomUUID() }
   const result = await store.reopenBugReport(props.projectId, props.ticket.id, { ...payload, request_id: retry.requestId })
   busy.value = false
-  if (result.success) emit('updated', result.data)
-  else error.value = result.message
+  if (result.success) { emit('updated', result.data); return }
+  error.value = result.message
+  if (result.changed) emit('changed', result.message)
 }
 </script>

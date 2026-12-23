@@ -453,7 +453,7 @@
               </div>
 
               <p v-if="detailBug.status === 'resolved'" class="mb-3 text-xs text-text-muted">{{ t('platformIssues.resolvedHint') }}</p>
-              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" />
+              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" @changed="takeChangedTicket" />
 
               <!-- Admin actions -->
               <div v-if="authStore.isAdmin" class="mb-5 space-y-3">
@@ -778,6 +778,18 @@ async function openDetailModal(bug) {
   if (result.success) detailBug.value = result.data
 }
 
+/**
+ * Someone else wrote on the ticket while an answer was being typed, so it was
+ * rejected. Bring the ticket as it is now and leave the text where it is: the
+ * next try carries the current version.
+ */
+async function takeChangedTicket(message) {
+  const { id } = detailBug.value
+  const current = await bugStore.fetchBugReport(projectId.value, id)
+  if (current.success && detailBug.value?.id === id) detailBug.value = current.data
+  bugStore.error = message
+}
+
 function openEvaluateForm() {
   contractReply.value = null
   evaluationRetry = null
@@ -794,6 +806,7 @@ async function handleEvaluate() {
   if (evaluationRetry?.fingerprint !== fingerprint) evaluationRetry = { fingerprint, requestId: crypto.randomUUID() }
   const result = await bugStore.evaluateBugReport(projectId.value, detailBug.value.id, { ...payload, request_id: evaluationRetry.requestId })
   if (result.success) { detailBug.value = result.data; showEvaluateForm.value = false }
+  else if (result.changed) await takeChangedTicket(result.message)
 }
 
 async function handleDelete() {
@@ -901,6 +914,8 @@ async function handleAddComment() {
     newComment.value = ''; commentInternal.value = false; commentEvidence.value = { document_ids: [] }
     const updated = await bugStore.fetchBugReport(projectId.value, detailBug.value.id)
     if (updated.success) detailBug.value = updated.data
+  } else if (result.changed) {
+    await takeChangedTicket(result.message)
   }
 }
 

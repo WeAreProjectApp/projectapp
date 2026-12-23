@@ -790,6 +790,18 @@ async function openDetailModal(cr) {
   if (result.success) detailCR.value = result.data
 }
 
+/**
+ * Someone else wrote on the request while an answer was being typed, so it was
+ * rejected. Bring the request as it is now and leave the text where it is: the
+ * next try carries the current version.
+ */
+async function takeChangedTicket(message) {
+  const { id } = detailCR.value
+  const current = await crStore.fetchChangeRequest(projectId.value, id)
+  if (current.success && detailCR.value?.id === id) detailCR.value = current.data
+  crStore.error = message
+}
+
 function openEvaluateForm() {
   contractReply.value = null
   evaluationRetry = null
@@ -811,6 +823,8 @@ async function handleEvaluate() {
   if (result.success) {
     detailCR.value = result.data
     showEvaluateForm.value = false
+  } else if (result.changed) {
+    await takeChangedTicket(result.message)
   }
 }
 
@@ -944,6 +958,8 @@ async function handleAddComment() {
     commentEvidence.value = { document_ids: [] }
     const updated = await crStore.fetchChangeRequest(projectId.value, detailCR.value.id)
     if (updated.success) detailCR.value = updated.data
+  } else if (result.changed) {
+    await takeChangedTicket(result.message)
   }
 }
 
