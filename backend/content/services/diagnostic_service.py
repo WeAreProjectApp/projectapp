@@ -76,15 +76,28 @@ def _classify_size(value: int, thresholds: tuple[int, int]) -> str:
     return 'Grande'
 
 
+def _mapping(value) -> dict:
+    """An object of the free JSON, or an empty one when something else was stored in its place."""
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
     """Build the variable map used by section components to hydrate headings.
 
     Kept for backward compatibility with email templates and for the
     radiography section renderer which shows pricing/metrics pulled from
-    ``diagnostic.radiography`` + pricing fields.
+    ``diagnostic.radiography`` + pricing fields. Both are free JSON: a value
+    with another shape leaves its variable empty and never breaks the page.
     """
-    radiography = diagnostic.radiography or {}
-    payment = diagnostic.payment_terms or {}
+    radiography = _mapping(diagnostic.radiography)
+    payment = _mapping(diagnostic.payment_terms)
     initial_pct = payment.get('initial_pct')
     final_pct = payment.get('final_pct')
     if initial_pct is None or final_pct is None:
@@ -94,9 +107,9 @@ def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
                 initial_pct = cfg.payment_initial_pct
             if final_pct is None:
                 final_pct = cfg.payment_final_pct
-    stack = radiography.get('stack', {}) or {}
-    backend_stack = stack.get('backend', {}) or {}
-    frontend_stack = stack.get('frontend', {}) or {}
+    stack = _mapping(radiography.get('stack'))
+    backend_stack = _mapping(stack.get('backend'))
+    frontend_stack = _mapping(stack.get('frontend'))
     modules = radiography.get('modules') or []
 
     if isinstance(modules, list) and modules:
@@ -149,12 +162,12 @@ def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
         'ci_files_count': radiography.get('ci_files_count', ''),
         'docker_files_count': radiography.get('docker_files_count', ''),
 
-        'entities_size': _classify_size(int(entities or 0), (15, 50)),
-        'routes_size': _classify_size(int(routes or 0), (30, 100)),
-        'frontend_routes_size': _classify_size(int(fe_routes or 0), (15, 50)),
-        'components_size': _classify_size(int(components or 0), (20, 80)),
-        'integrations_size': _classify_size(int(integrations or 0), (3, 7)),
-        'modules_size': _classify_size(int(modules_count or 0), (4, 8)),
+        'entities_size': _classify_size(_count(entities), (15, 50)),
+        'routes_size': _classify_size(_count(routes), (30, 100)),
+        'frontend_routes_size': _classify_size(_count(fe_routes), (15, 50)),
+        'components_size': _classify_size(_count(components), (20, 80)),
+        'integrations_size': _classify_size(_count(integrations), (3, 7)),
+        'modules_size': _classify_size(_count(modules_count), (4, 8)),
     }
 
 
