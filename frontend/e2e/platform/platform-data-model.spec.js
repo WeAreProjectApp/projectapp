@@ -319,7 +319,7 @@ test.describe('Platform Data Model — in English', () => {
     await setPlatformAuth(page, { user: mockPlatformAdmin });
     await setupMocks(page, {
       user: mockPlatformAdmin, entities: [],
-      failure: (method) => (refuses && method === 'POST' ? { status: 400, data: { entities: [{}, { name: [reason] }] } } : null),
+      failure: (method) => (refuses && method === 'POST' ? { status: 400, data: { entities: { 1: { name: [reason] } } } } : null),
     });
     await page.goto('/en-us/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('This project does not have a data model yet.')).toBeVisible({ timeout: 30_000 });

@@ -223,10 +223,20 @@ describe('usePlatformDataModelStore', () => {
 
   it('uploadEntities says which entity the server rejected', async () => {
     mockPost.mockRejectedValueOnce({
-      response: { data: { entities: [{}, { keyFields: ['No es una cadena válida.'] }] } },
+      response: { data: { entities: { 1: { keyFields: ['No es una cadena válida.'] } } } },
     })
     const result = await store.uploadEntities(3, { entities: [{ name: 'User' }, { name: 'Order', keyFields: ['id'] }] })
     expect(result).toMatchObject({ success: false, number: 2, field: 'keyFields', message: 'No es una cadena válida.' })
+  })
+
+  // Bug caught: a refusal of the whole file is pinned on an entity number that does not exist.
+  it('uploadEntities names no entity when the server refuses the whole list', async () => {
+    mockPost.mockRejectedValueOnce({
+      response: { data: { entities: { non_field_errors: ['Esta lista no puede estar vacía.'] } } },
+    })
+    const result = await store.uploadEntities(3, { entities: [] })
+    expect(result.success).toBe(false)
+    expect(result.number).toBeUndefined()
   })
 
   it('uploadEntities leaves alone the table of a project opened meanwhile', async () => {
