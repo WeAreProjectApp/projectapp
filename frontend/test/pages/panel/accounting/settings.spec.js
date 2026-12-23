@@ -28,6 +28,7 @@ jest.mock('~/composables/useUnsavedGuard', () => {
   };
 });
 
+import AccountingErrorState from '~/components/accounting/AccountingErrorState.vue';
 import SettingsPage from '~/pages/panel/accounting/settings.vue';
 
 const SAVED = {
@@ -88,6 +89,24 @@ describe('accounting settings page', () => {
     await flushPromises();
 
     expect(mockStore.updateSettings).toHaveBeenCalledWith({ ...SAVED, usd_exchange_rate: 4100 });
+    wrapper.unmount();
+  });
+
+  // Fails if another accounting request that fails too hides the error, and leaves the
+  // values the form is born with ready to be saved.
+  it('keeps the error and offers no form when the configuration was never read', async () => {
+    mockStore.fetchSettings.mockImplementation(async () => {
+      mockStore.error = 'settings_failed';
+      return { success: false, message: 'Sin conexión' };
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+
+    mockStore.error = 'fetch_failed';
+    await flushPromises();
+
+    expect(wrapper.getComponent(AccountingErrorState).props('title')).toBe('No se pudo cargar la configuración');
+    expect(wrapper.find('[data-testid="settings-save-button"]').exists()).toBe(false);
     wrapper.unmount();
   });
 });

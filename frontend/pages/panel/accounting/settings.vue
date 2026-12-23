@@ -13,14 +13,14 @@
 
     <!-- Error -->
     <AccountingErrorState
-      v-if="store.error === 'settings_failed' && !store.settings"
+      v-if="loadFailed && !store.settings"
       title="No se pudo cargar la configuración"
       :retrying="store.isLoading"
       @retry="loadSettings"
     />
 
     <!-- Loading -->
-    <div v-else-if="store.isLoading && !store.settings" class="text-center py-16 text-text-subtle text-sm">
+    <div v-else-if="!store.settings" class="text-center py-16 text-text-subtle text-sm">
       Cargando configuración...
     </div>
 
@@ -459,8 +459,13 @@ function syncFromSettings(settings) {
   commitBaseline();
 }
 
+// Propio de esta lectura: `store.error` y `store.isLoading` son de toda la
+// contabilidad, y los bloques del formulario los pisan al pedir lo suyo.
+const loadFailed = ref(false);
+
 async function loadSettings() {
   const result = await store.fetchSettings();
+  loadFailed.value = !result.success;
   if (result.success) {
     syncFromSettings(result.data);
   } else {
