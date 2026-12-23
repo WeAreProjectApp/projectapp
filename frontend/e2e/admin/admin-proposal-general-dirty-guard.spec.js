@@ -127,6 +127,8 @@ async function saveInvestmentWith(page, percent, { changedMeanwhile = false } = 
   await expect(page.getByTestId('general-finance-hosting-percent')).toHaveValue('60');
   await selectProposalDestination(page, 'proposal', 'sections');
   await page.getByTestId('section-header-investment').click();
+  // The hosting plan starts folded.
+  await page.getByTestId('section-editor').getByRole('heading', { name: 'Plan de Hosting' }).click();
   await page.getByLabel('% de inversión total', { exact: true }).fill(String(percent));
   await page.getByTestId('proposal-section-actions').getByRole('button', { name: 'Guardar Sección' }).click();
   await expect(page.getByTestId('section-editor')).toHaveCount(0);
