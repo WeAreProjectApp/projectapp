@@ -16,6 +16,7 @@ from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import F
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
@@ -32,12 +33,13 @@ from accounts.services.tokens import (
     get_password_reset_verified_token,
     get_tokens_for_user,
 )
-from accounts.services.verification import create_and_send_otp
+from accounts.services.verification import send_otp
 
 logger = logging.getLogger('accounts.services.password_reset')
 User = get_user_model()
 
 COOLDOWN_SECONDS = 60
+MAX_CODES_PER_HOUR = 5
 
 
 class PasswordResetError(Exception):
@@ -57,6 +59,27 @@ def _email_hash(email: str) -> str:
     return hashlib.sha256(email.encode('utf-8')).hexdigest()[:12]
 
 
+def _issue_reset_code(user) -> VerificationCode | None:
+    """Create the account's next code, or return None while it has to wait.
+
+    The account row serializes simultaneous requests, so two of them cannot
+    both take the last code of the hour. It is released before any email leaves.
+    """
+    with transaction.atomic():
+        User.objects.select_for_update().get(pk=user.pk)
+        now = timezone.now()
+        codes = VerificationCode.objects.filter(
+            user=user, purpose=VerificationCode.PURPOSE_PASSWORD_RESET,
+        )
+        if codes.filter(created_at__gte=now - timedelta(seconds=COOLDOWN_SECONDS)).exists():
+            return None
+        if codes.filter(created_at__gte=now - timedelta(hours=1)).count() >= MAX_CODES_PER_HOUR:
+            return None
+        return VerificationCode.create_for_user(
+            user, purpose=VerificationCode.PURPOSE_PASSWORD_RESET,
+        )
+
+
 def request_password_reset(email: str) -> str:
     """Step 1. Always returns a request token (real or decoy)."""
     email_lower = (email or '').lower().strip()
@@ -69,23 +92,22 @@ def request_password_reset(email: str) -> str:
     if user is None:
         logger.info(
             'password_reset_requested',
-            extra={'email_hash': _email_hash(email_lower), 'user_found': False, 'cooldown_hit': False},
+            extra={'email_hash': _email_hash(email_lower), 'user_found': False, 'limit_hit': False},
         )
         return get_decoy_password_reset_request_token()
 
-    cutoff = timezone.now() - timedelta(seconds=COOLDOWN_SECONDS)
-    cooldown_hit = VerificationCode.objects.filter(
-        user=user,
-        purpose=VerificationCode.PURPOSE_PASSWORD_RESET,
-        created_at__gte=cutoff,
-    ).exists()
-
-    if not cooldown_hit:
-        create_and_send_otp(user, purpose=VerificationCode.PURPOSE_PASSWORD_RESET)
+    otp = _issue_reset_code(user)
+    if otp is not None:
+        try:
+            send_otp(user, otp)
+        except Exception:
+            # A code that never left must not use up the wait or the hourly limit.
+            otp.delete()
+            raise
 
     logger.info(
         'password_reset_requested',
-        extra={'email_hash': _email_hash(email_lower), 'user_found': True, 'cooldown_hit': cooldown_hit},
+        extra={'email_hash': _email_hash(email_lower), 'user_found': True, 'limit_hit': otp is None},
     )
     return get_password_reset_request_token(user)
 
@@ -126,14 +148,21 @@ def verify_reset_code(request_token: str, code: str) -> str:
     if latest.attempts >= VerificationCode.MAX_ATTEMPTS:
         raise PasswordResetError('too_many_attempts')
 
+    # Conditional writes: simultaneous requests each use up one attempt, and
+    # only one of them can spend the code.
+    usable = VerificationCode.objects.filter(
+        pk=latest.pk, is_used=False, attempts__lt=VerificationCode.MAX_ATTEMPTS,
+    )
     if latest.code != code:
-        latest.increment_attempts()
+        usable.update(attempts=F('attempts') + 1)
+        latest.refresh_from_db(fields=['attempts'])
         remaining = VerificationCode.MAX_ATTEMPTS - latest.attempts
         if remaining <= 0:
             raise PasswordResetError('too_many_attempts')
         raise PasswordResetError('invalid_code', extra={'attempts_left': remaining})
 
-    latest.mark_used()
+    if not usable.update(is_used=True):
+        raise PasswordResetError('invalid_code')
     logger.info('password_reset_code_verified', extra={'user_id': user.pk})
     return get_password_reset_verified_token(user)
 
