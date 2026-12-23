@@ -54,6 +54,12 @@ const saving = ref(false)
 const failure = ref('')
 watch(() => props.phases, (phases) => { shown.value = [...phases] }, { immediate: true })
 
+/** Why the server refused it, when it says so in words and not with a code such as `phase_not_found`. */
+function reasonOf(error) {
+  const detail = error?.response?.data?.detail
+  return typeof detail === 'string' && detail.includes(' ') ? detail : ''
+}
+
 /** The store lets both requests throw, so a refusal is said here. */
 async function save(request, message) {
   saving.value = true
@@ -61,8 +67,8 @@ async function save(request, message) {
   try {
     await request()
     emit('changed')
-  } catch {
-    failure.value = message
+  } catch (error) {
+    failure.value = reasonOf(error) || message
     shown.value = [...props.phases]
   } finally {
     saving.value = false

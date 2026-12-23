@@ -1156,6 +1156,8 @@ async function handleRegisterManualPayment() {
 
 watch(projectId, async id => {
   Object.keys(phaseEditDates).forEach(key => delete phaseEditDates[key])
+  Object.keys(phaseFailed).forEach(key => delete phaseFailed[key])
+  restoreError.value = ''
   await Promise.all([payStore.fetchProjectSubscription(id), payStore.fetchProjectPhases(id), projectsStore.fetchProject(id)])
   if (sub.value) selectedPlan.value = sub.value.plan
 })

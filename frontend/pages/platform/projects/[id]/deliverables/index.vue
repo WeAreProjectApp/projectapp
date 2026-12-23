@@ -535,8 +535,8 @@ async function downloadResource(file) {
 }
 
 function openUploadVersion() { versionFile.value = null; versionError.value = ''; isVersionUploadOpen.value = true }
-function handleVersionSelect(event) { versionFile.value = event.target.files?.[0] || null }
-function handleVersionDrop(event) { versionFile.value = event.dataTransfer.files?.[0] || null }
+function handleVersionSelect(event) { versionFile.value = event.target.files?.[0] || null; versionError.value = '' }
+function handleVersionDrop(event) { versionFile.value = event.dataTransfer.files?.[0] || null; versionError.value = '' }
 
 async function handleUploadVersion() {
   if (!versionFile.value || !detailItem.value) return

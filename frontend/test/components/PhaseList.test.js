@@ -22,6 +22,8 @@ import PhaseList from '../../components/platform/projects/PhaseList.vue';
 const DESIGN = { id: 11, order: 1, proposal: { id: 1, title: 'Diseño', total_amount: '100' } };
 const BUILD = { id: 12, order: 2, proposal: { id: 2, title: 'Desarrollo', total_amount: '200' } };
 
+const BOUND = 'Esta fase tiene entrega o hosting asociado. Conserva esas relaciones antes de desvincularla.';
+
 const mountList = () => mount(PhaseList, { props: { projectId: 7, phases: [DESIGN, BUILD] } });
 
 /** What vuedraggable does on a drop: hand over the reordered array, then say it ended. */
@@ -64,15 +66,18 @@ describe('PhaseList', () => {
     expect(wrapper.emitted('changed')).toBeUndefined();
   });
 
-  // Bug caught: the button is pressed, the phase stays there and nothing says why.
-  it('says that a phase was not removed when the server refuses it', async () => {
-    mockStore.removePhase.mockRejectedValue(new Error('500'));
+  // Bug caught: the phase stays there and nothing says why, or the team is told to try again what will never work.
+  it.each([
+    ['the reason of the server', BOUND, BOUND],
+    ['a sentence instead of its code', 'phase_not_found', 'No se pudo quitar la fase. Inténtalo de nuevo.'],
+  ])('shows %s when a phase is not removed', async (_what, detail, shown) => {
+    mockStore.removePhase.mockRejectedValue({ response: { data: { detail } } });
     const wrapper = mountList();
 
     await wrapper.find('[data-testid="remove-phase-11"]').trigger('click');
     await flushPromises();
 
-    expect(wrapper.find('[role="alert"]').text()).toBe('No se pudo quitar la fase. Inténtalo de nuevo.');
+    expect(wrapper.find('[role="alert"]').text()).toBe(shown);
     expect(wrapper.text()).toContain('Diseño');
   });
 });
