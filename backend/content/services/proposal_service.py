@@ -4075,7 +4075,7 @@ class ProposalService:
             if reminder_target > now and (not expires or reminder_target < expires):
                 delay_seconds = int((reminder_target - now).total_seconds())
                 send_proposal_reminder.schedule(
-                    args=(proposal.id,), delay=delay_seconds
+                    args=(proposal.id, proposal.sent_at), delay=delay_seconds
                 )
                 logger.info(
                     'Scheduled reminder for proposal %s in %d days',
@@ -4089,7 +4089,7 @@ class ProposalService:
             if urgency_target > now and (not expires or urgency_target < expires):
                 delay_seconds = int((urgency_target - now).total_seconds())
                 send_urgency_reminder.schedule(
-                    args=(proposal.id,), delay=delay_seconds
+                    args=(proposal.id, proposal.sent_at), delay=delay_seconds
                 )
                 logger.info(
                     'Scheduled urgency reminder for proposal %s in %d days',
