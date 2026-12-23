@@ -480,6 +480,9 @@ LOG_LEVEL = config('DJANGO_LOG_LEVEL', default='INFO')
 _LOGS_DIR = BASE_DIR / 'logs'
 _LOGS_DIR.mkdir(exist_ok=True)
 
+# Applies LOGGING and keeps the private address of a connector out of every record.
+LOGGING_CONFIG = 'projectapp.log_privacy.configure_logging'
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
