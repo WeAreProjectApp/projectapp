@@ -9,11 +9,12 @@ import PlatformSecureLinkForm from './PlatformSecureLinkForm.vue'
 import PlatformSecureLinkDetail from './PlatformSecureLinkDetail.vue'
 import { usePlatformSecureLinksStore } from '~/stores/platform-secure-links'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
+import { formatDateTime } from '~/utils/formatDate'
 
 const props = defineProps({ projectId: { type: Number, required: true } })
 const store = usePlatformSecureLinksStore()
 const auth = usePlatformAuthStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const search = ref('')
 const status = ref('')
 const creating = ref(false)
@@ -69,7 +70,7 @@ function closeForm() { creating.value = false; replaces.value = null }
             <div class="min-w-0 flex-1 break-words">
               <h3 class="font-semibold text-text-default">{{ link.title }}</h3>
               <p class="mt-1 text-sm text-text-muted">{{ link.type_label }} · {{ t(`platformSecureLinks.status.${link.status}`) }}</p>
-              <p class="mt-1 text-sm text-text-muted">{{ t('platformSecureLinks.expires') }}: {{ link.expires_at }}</p>
+              <p class="mt-1 text-sm text-text-muted">{{ t('platformSecureLinks.expires') }}: {{ formatDateTime(link.expires_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }}</p>
             </div>
             <BaseButton variant="secondary" :data-testid="`platform-secure-manage-${link.id}`" @click="selected = link">{{ t('platformSecureLinks.manage') }}</BaseButton>
           </div>
