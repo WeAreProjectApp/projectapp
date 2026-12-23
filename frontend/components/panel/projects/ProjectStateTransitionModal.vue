@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from '#imports';
 import { useProjectStateStore } from '~/stores/project_states';
 import { stateBadgeVariant } from '~/utils/documentState';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 import ProjectStateHelpBadge from './ProjectStateHelpBadge.vue';
 import ProjectStateChoice from './ProjectStateChoice.vue';
 
@@ -219,7 +220,7 @@ async function applyState() {
         v-if="useExactTime"
         v-model="effectiveAt"
         type="datetime-local"
-        :max="new Date().toISOString().slice(0, 16)"
+        :max="toLocalDatetime(new Date())"
         aria-label="Fecha efectiva de la transición"
         class="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm panel-portrait:max-w-[17rem]"
       />
