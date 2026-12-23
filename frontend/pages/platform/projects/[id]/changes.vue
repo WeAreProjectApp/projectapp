@@ -192,7 +192,7 @@
         <div
           v-if="isCreateOpen && !authStore.isAdmin"
           class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm"
-          @click.self="isCreateOpen = false"
+          v-on="createBackdrop"
         >
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
@@ -321,7 +321,7 @@
         <div
           v-if="detailCR"
           class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm"
-          @click.self="detailCR = null"
+          v-on="detailBackdrop"
         >
           <Transition name="modal-content" appear>
             <div v-if="detailCR" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
@@ -525,6 +525,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
+import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
@@ -614,6 +615,7 @@ const importError = ref('')
 const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
+const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
 const isCreating = ref(false)
 const createAttempted = ref(false)
 const createForm = reactive({
@@ -634,6 +636,7 @@ const screenshotFile = ref(null)
 const screenshotPreview = ref(null)
 
 const detailCR = ref(null)
+const detailBackdrop = useDialogBackdrop(() => { detailCR.value = null })
 const newComment = ref('')
 const commentInternal = ref(false)
 const showEvaluateForm = ref(false)
