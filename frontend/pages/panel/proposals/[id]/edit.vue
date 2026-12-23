@@ -1177,14 +1177,16 @@ const technicalRefreshCount = ref(0);
  *
  * La piden otras pestañas al terminar lo suyo (subir un documento, reintentar
  * la analítica), así que lo que está sin guardar se conserva. Sólo `discard` lo
- * pisa y re-baseliniza los editores: lo usa el guard, que pregunta antes.
+ * pisa y re-baseliniza los editores: lo usa el guard, que pregunta antes. Si la
+ * recarga falla no hay con qué reemplazarlo, y se conserva también.
  */
 async function refreshData({ discard = false } = {}) {
   isRefreshing.value = true;
   try {
-    await proposalStore.fetchProposal(route.params.id, { discardDrafts: discard });
-    if (discard) technicalRefreshCount.value += 1;
-    hydrateFormFromProposal({ keepEdits: !discard });
+    const result = await proposalStore.fetchProposal(route.params.id, { discardDrafts: discard });
+    const replaced = discard && result.success;
+    if (replaced) technicalRefreshCount.value += 1;
+    hydrateFormFromProposal({ keepEdits: !replaced });
     if (visitedTabs.value.has('analytics')) {
       analyticsRefreshKey.value += 1;
     }
