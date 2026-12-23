@@ -51,6 +51,8 @@ INTERNAL_ERROR = -32603
 RESOURCE_NOT_FOUND = -32002
 # Other connectors opt in here or with strict_arguments=True on a tool.
 STRICT_ARGUMENT_CONNECTORS = frozenset({'documents', 'projects', 'data-integrity'})
+# In any connector, a tool that saves must not answer "done" to a field it drops.
+WRITE_RISKS = frozenset({'write', 'sensitive'})
 
 
 class ToolError(Exception):
@@ -100,12 +102,15 @@ def _validate_top_level_arguments(tool, arguments):
         tool['strict_arguments'] if 'strict_arguments' in tool
         else tool.get('connector') in STRICT_ARGUMENT_CONNECTORS
     )
-    if not strict_arguments:
+    writes = tool.get('strict_arguments') is not False and tool.get('risk') in WRITE_RISKS
+    if not strict_arguments and not writes:
         return
     schema = tool.get('accepted_arguments_schema') or tool.get('input_schema', {})
     if schema.get('additionalProperties') is not False:
         return
     unknown = set(arguments) - set(schema.get('properties', {}))
+    if not strict_arguments and not unknown:
+        return  # The handler keeps its own message for what is missing.
     errors = {
         name: [ErrorDetail('Campo desconocido o de solo lectura.', code='unknown_field')]
         for name in sorted(unknown)

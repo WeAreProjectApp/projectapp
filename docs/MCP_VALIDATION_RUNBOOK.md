@@ -570,7 +570,9 @@ despliegue ni asignación de una versión nueva.
    `code` (`unknown_field` o `required`) y `message`. La validación central
    cubre el nivel superior, usa `accepted_arguments_schema` si existe y, por
    defecto, se activa en `documents`/`projects`; una tool puede optar mediante
-   `strict_arguments`. Un schema abierto queda fuera de este control y los
+   `strict_arguments`. En los demás conectores, toda tool que guarda (`write` o
+   `sensitive`) rechaza también un campo desconocido, y lo que falta lo sigue
+   diciendo su handler. Un schema abierto queda fuera de este control y los
    serializers/handlers conservan la validación de tipos y reglas de negocio.
    Comprobar que `blockers`, `planned`, `impact_hash` y `can_apply` mantienen
    su estructura al normalizar un error. Si el serializer tiene un campo
