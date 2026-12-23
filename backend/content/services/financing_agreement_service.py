@@ -28,6 +28,7 @@ from content.services.financing_policy_service import (
     minimum_initial_payment_percent,
     validate_agreement_financials,
 )
+from content.utils import today_bogota
 
 
 INSTALLMENT_COUNT = 12
@@ -202,7 +203,7 @@ def add_years(value: date, years: int) -> date:
 
 
 def default_first_installment_date(due_day=1) -> date:
-    current = timezone.localdate()
+    current = today_bogota()
     return add_months(current.replace(day=due_day), 1)
 
 
@@ -550,7 +551,7 @@ def agreement_placeholder_values(agreement, *, draft=False):
         'partnership_start_date': _date_es(agreement.partnership_start_date),
         'partnership_end_date': _date_es(agreement.partnership_end_date),
         'contract_city': _plain_markdown(company.contract_city),
-        'contract_date': _date_es(timezone.localdate()),
+        'contract_date': _date_es(today_bogota()),
     }
 
 
@@ -903,7 +904,7 @@ def apply_current_policy(agreement, *, actor):
             candidate = None
         if (
             candidate
-            and candidate >= timezone.localdate()
+            and candidate >= today_bogota()
             and policy.installment_due_day_start
             <= candidate.day
             <= policy.installment_due_day_end
@@ -1019,7 +1020,7 @@ def validate_agreement_ready(agreement):
 
 
 def _next_number():
-    year = timezone.localdate().year
+    year = today_bogota().year
     try:
         sequence = FinancingAgreementNumberSequence.objects.select_for_update().get(
             year=year,
