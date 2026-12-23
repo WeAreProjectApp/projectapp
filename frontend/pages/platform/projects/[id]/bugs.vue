@@ -448,7 +448,7 @@
               </div>
 
               <p v-if="detailBug.status === 'resolved'" class="mb-3 text-xs text-text-muted">{{ t('platformIssues.resolvedHint') }}</p>
-              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" />
+              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" @changed="takeChangedTicket" />
 
               <!-- Admin actions -->
               <div v-if="authStore.isAdmin" class="mb-5 space-y-3">
@@ -556,7 +556,7 @@ import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
 import { usePlatformBugReportsStore } from '~/stores/platform-bug-reports'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 import { usePlatformIssueReportsStore } from '~/stores/platform-issue-reports'
-import { issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
+import { followTicket, issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
 import IssueSourcePicker from '~/components/platform/issues/IssueSourcePicker.vue'
 import IssueHistory from '~/components/platform/issues/IssueHistory.vue'
 import IssueAttachments from '~/components/platform/issues/IssueAttachments.vue'
@@ -770,26 +770,48 @@ async function handleCreate() {
 
 async function openDetailModal(bug) {
   detailBug.value = bug; newComment.value = ''; commentInternal.value = false; showEvaluateForm.value = false
+  commentEvidence.value = { document_ids: [] }
   const result = await bugStore.fetchBugReport(projectId.value, bug.id)
   if (result.success) detailBug.value = result.data
+}
+
+/** What an evaluation takes from the ticket when it opens. */
+const evaluationOf = (ticket) => ({ status: ticket?.status || 'confirmed' })
+
+/**
+ * Someone else wrote on `ticket` while an answer to it was being typed, so it
+ * was rejected. Bring the ticket as it is now and leave the text where it is:
+ * the next try carries the current version.
+ */
+async function takeChangedTicket(ticket, message) {
+  const current = await bugStore.fetchBugReport(projectId.value, ticket.id)
+  // Closed meanwhile, or another one was opened.
+  if (detailBug.value?.id !== ticket.id) return
+  if (current.success) {
+    followTicket(evalForm, evaluationOf(ticket), evaluationOf(current.data))
+    detailBug.value = current.data
+  }
+  bugStore.error = message
 }
 
 function openEvaluateForm() {
   contractReply.value = null
   evaluationRetry = null
-  evalForm.status = detailBug.value?.status || 'confirmed'
+  Object.assign(evalForm, evaluationOf(detailBug.value))
   evalForm.admin_response = ''
   responseEvidence.value = { contract_id: detailBug.value?.origin_context?.contract_id || null, document_ids: [] }
   showEvaluateForm.value = true
 }
 
 async function handleEvaluate() {
-  if (!detailBug.value) return
-  const payload = { ...evalForm, ...responseEvidence.value, expected_version: detailBug.value.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
+  const ticket = detailBug.value
+  if (!ticket) return
+  const payload = { ...evalForm, ...responseEvidence.value, expected_version: ticket.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
   const fingerprint = JSON.stringify(payload)
   if (evaluationRetry?.fingerprint !== fingerprint) evaluationRetry = { fingerprint, requestId: crypto.randomUUID() }
-  const result = await bugStore.evaluateBugReport(projectId.value, detailBug.value.id, { ...payload, request_id: evaluationRetry.requestId })
+  const result = await bugStore.evaluateBugReport(projectId.value, ticket.id, { ...payload, request_id: evaluationRetry.requestId })
   if (result.success) { detailBug.value = result.data; showEvaluateForm.value = false }
+  else if (result.changed) await takeChangedTicket(ticket, result.message)
 }
 
 async function handleDelete() {
@@ -891,12 +913,15 @@ async function loadProjectRequirements() {
 }
 
 async function handleAddComment() {
-  if (!newComment.value.trim() || !detailBug.value) return
-  const result = await bugStore.addComment(projectId.value, detailBug.value.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: detailBug.value.version, request_id: crypto.randomUUID() })
+  const ticket = detailBug.value
+  if (!newComment.value.trim() || !ticket) return
+  const result = await bugStore.addComment(projectId.value, ticket.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: ticket.version, request_id: crypto.randomUUID() })
   if (result.success) {
     newComment.value = ''; commentInternal.value = false; commentEvidence.value = { document_ids: [] }
-    const updated = await bugStore.fetchBugReport(projectId.value, detailBug.value.id)
-    if (updated.success) detailBug.value = updated.data
+    const updated = await bugStore.fetchBugReport(projectId.value, ticket.id)
+    if (updated.success && detailBug.value?.id === ticket.id) detailBug.value = updated.data
+  } else if (result.changed) {
+    await takeChangedTicket(ticket, result.message)
   }
 }
 

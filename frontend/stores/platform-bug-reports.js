@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { issueError } from '~/utils/issue-reports'
+import { issueError, issueRejection } from '~/utils/issue-reports'
 import { buildPlatformListUrl } from '~/composables/useIncludeArchivedQuery'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 
@@ -137,9 +137,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos evaluar el reporte de bug.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos evaluar el reporte de bug.')
+        this.error = rejection.message
+        return rejection
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false
@@ -195,8 +195,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
         }
         return result
       } catch (error) {
-        this.error = issueError(error, 'No pudimos reabrir el bug.')
-        return { success: false, message: this.error }
+        const rejection = issueRejection(error, 'No pudimos reabrir el bug.')
+        this.error = rejection.message
+        return rejection
       } finally {
         this.isUpdating = false
       }
@@ -218,9 +219,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos agregar el comentario.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos agregar el comentario.')
+        this.error = rejection.message
+        return rejection
       }
     },
   },

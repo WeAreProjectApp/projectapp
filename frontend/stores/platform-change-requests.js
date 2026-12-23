@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { issueError } from '~/utils/issue-reports'
+import { issueError, issueRejection } from '~/utils/issue-reports'
 import { buildPlatformListUrl } from '~/composables/useIncludeArchivedQuery'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 
@@ -137,9 +137,9 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos evaluar la solicitud de cambio.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos evaluar la solicitud de cambio.')
+        this.error = rejection.message
+        return rejection
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false
@@ -198,9 +198,9 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos agregar el comentario.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos agregar el comentario.')
+        this.error = rejection.message
+        return rejection
       }
     },
 
