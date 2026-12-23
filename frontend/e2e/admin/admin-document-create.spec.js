@@ -367,12 +367,12 @@ test.describe('Admin Document Create', () => {
   test('a new client that the server refuses is explained under its field', {
     tag: [...ADMIN_DOCUMENT_CREATE, '@role:admin', '@outcome:error'],
   }, async ({ page }) => {
-    // Bug caught: the button did nothing, with no word about the email that another client already has.
-    const taken = 'Ya existe un cliente con este correo.';
+    // Bug caught: the button did nothing, with no word about the billing code that another client already has.
+    const taken = 'Ese código de facturación ya está en uso.';
     await mockApi(page, async ({ apiPath, method }) => {
       if (apiPath === 'auth/check/') return authCheck;
       if (apiPath === 'proposals/client-profiles/create/' && method === 'POST') {
-        return { status: 400, contentType: 'application/json', body: JSON.stringify({ email: [taken] }) };
+        return { status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'billing_code_taken', message: taken }) };
       }
       if (apiPath.startsWith('proposals/client-profiles/search/') || apiPath === 'document-folders/' || apiPath === 'document-tags/') {
         return { status: 200, contentType: 'application/json', body: '[]' };
@@ -382,7 +382,7 @@ test.describe('Admin Document Create', () => {
     await page.goto('/panel/documents/create', { waitUntil: 'domcontentloaded' });
     await page.getByTestId('doc-client-autocomplete').fill('Acme');
     await page.getByTestId('client-autocomplete-create-new').click();
-    await page.getByTestId('doc-inline-client-email').fill('ana@acme.co');
+    await page.getByTestId('doc-inline-client-billing-code').fill('ACME');
 
     await page.getByTestId('doc-inline-client-save').click();
 

@@ -5821,6 +5821,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   1. Admin navigates to the Actividad tab.
   2. Selects a change_type, types a description, clicks "Registrar" → POST `/activity/create/`.
   3. New entry appears at the top of the timeline with icon + color + timestamp.
+- **Branches:**
+  - [Branch A — The entry is not stored] A notice says so and the description stays in the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-diagnostic-sections.spec.js`
 
@@ -6163,7 +6165,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-data-integrity-history` | admin | P1 | display,success,error,failure | — |
 | `admin-data-integrity-review` | admin | P1 | display,success,error,failure | — |
 | `admin-defaults-unified` | admin | P2 | success,display | 1 |
-| `admin-diagnostic-activity` | admin | P2 | success | 1 |
+| `admin-diagnostic-activity` | admin | P2 | success,failure | 1 |
 | `admin-diagnostic-advanced-filters` | admin | P2 | display,success | 1 |
 | `admin-diagnostic-analytics` | admin | P2 | display,failure | 2 |
 | `admin-diagnostic-attach-from-documents` | admin | P2 | display,success | 1 |

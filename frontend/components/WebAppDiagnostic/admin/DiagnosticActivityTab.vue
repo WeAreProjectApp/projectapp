@@ -111,14 +111,13 @@ function formatDate(iso) {
   return formatDateTime(iso, { fallback: '' });
 }
 
-async function submit() {
+// The page stores it and answers whether it went through: what was written stays until it did.
+function submit() {
   if (!form.description.trim() || submitting.value) return;
   submitting.value = true;
-  try {
-    await emit('log', { change_type: form.change_type, description: form.description.trim() });
-    form.description = '';
-  } finally {
+  emit('log', { change_type: form.change_type, description: form.description.trim() }, (stored) => {
     submitting.value = false;
-  }
+    if (stored) form.description = '';
+  });
 }
 </script>

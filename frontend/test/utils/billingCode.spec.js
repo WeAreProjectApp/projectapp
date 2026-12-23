@@ -3,10 +3,12 @@ import { clientCustomerSnapshot, clientFieldErrors, clientFormPayload } from '~/
 describe('billingCode', () => {
   it('turns what the server refused of a client into one message per field', () => {
     // Fails if a refused client loses its reason, or if a general answer is pinned on a field.
-    expect(clientFieldErrors({ email: ['Ya existe un cliente con este correo.'], name: [], detail: 'x' }))
-      .toEqual({ email: 'Ya existe un cliente con este correo.' });
+    expect(clientFieldErrors({ nit: ['No puede tener más de 30 caracteres.'], name: [], detail: 'x' }))
+      .toEqual({ nit: 'No puede tener más de 30 caracteres.' });
     expect(clientFieldErrors({ error: 'invalid_billing_code', message: 'Código no válido.' }))
       .toEqual({ billing_code: 'Código no válido.' });
+    expect(clientFieldErrors({ error: 'billing_code_taken', message: 'Ese código ya está en uso.' }))
+      .toEqual({ billing_code: 'Ese código ya está en uso.' });
     expect(clientFieldErrors('<html>')).toEqual({});
   });
 

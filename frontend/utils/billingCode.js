@@ -51,7 +51,6 @@ export function clientFormPayload(form) {
   };
 }
 
-/** Billing data comes from the same server projection used for the PDF. */
 /** What the server refused of a client, as field → message, the way ClientFormFields shows it. */
 export function clientFieldErrors(errors) {
   if (!errors || typeof errors !== 'object') return {};
@@ -61,12 +60,13 @@ export function clientFieldErrors(errors) {
     const message = Array.isArray(value) ? value[0] : value;
     return typeof message === 'string' && message.trim() ? [[field, message]] : [];
   }));
-  if (errors.error === 'invalid_billing_code' && errors.message) {
+  if (['invalid_billing_code', 'billing_code_taken'].includes(errors.error) && errors.message) {
     normalized.billing_code = errors.message;
   }
   return normalized;
 }
 
+/** Billing data comes from the same server projection used for the PDF. */
 export function clientCustomerSnapshot(client) {
   if (client.billing_customer) return { ...client.billing_customer };
   // Older cached picker rows can still arrive without the projection.
