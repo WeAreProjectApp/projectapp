@@ -618,10 +618,11 @@ function jsonToStr(val) {
   return JSON.stringify(val, null, 2);
 }
 
+/** Empty text is an empty object; text that cannot be read is null. */
 function strToJson(str) {
   if (!str || !str.trim()) return {};
   try { return JSON.parse(str); }
-  catch { return {}; }
+  catch { return null; }
 }
 
 function populateForm(data) {
@@ -671,7 +672,7 @@ const previewExcerpt = computed(() => previewLang.value === 'en' ? form.excerpt_
 const previewCategory = computed(() => form.category);
 const previewContentJson = computed(() => {
   const raw = previewLang.value === 'en' ? form.content_json_en_raw : form.content_json_es_raw;
-  return strToJson(raw);
+  return strToJson(raw) || {};
 });
 const previewHtmlContent = computed(() => previewLang.value === 'en' ? form.content_en : form.content_es);
 
@@ -732,6 +733,14 @@ async function handleSubmit() {
   errorMsg.value = '';
   successMsg.value = '';
 
+  const contentJsonEs = strToJson(form.content_json_es_raw);
+  const contentJsonEn = strToJson(form.content_json_en_raw);
+  if (!contentJsonEs || !contentJsonEn) {
+    // Saving it would replace the published article with an empty one.
+    errorMsg.value = `El contenido JSON (${contentJsonEs ? 'EN' : 'ES'}) tiene un error de escritura. No se guardó nada: corrígelo y vuelve a guardar.`;
+    return false;
+  }
+
   const payload = {
     text_formats: withoutEditorialPrefix(withoutEditorialPrefix(form.text_formats, '/content_json_es'), '/content_json_en'),
     title_es: form.title_es,
@@ -741,8 +750,8 @@ async function handleSubmit() {
     excerpt_en: form.excerpt_en,
     content_es: form.content_es,
     content_en: form.content_en,
-    content_json_es: strToJson(form.content_json_es_raw),
-    content_json_en: strToJson(form.content_json_en_raw),
+    content_json_es: contentJsonEs,
+    content_json_en: contentJsonEn,
     sources: form.sources.filter(s => s.name && s.url),
     category: form.category,
     read_time_minutes: form.read_time_minutes,
