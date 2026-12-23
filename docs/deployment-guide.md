@@ -209,6 +209,11 @@ de `/media/`. La descarga pasa por una vista autenticada para administradores.
 El directorio debe incluirse en el respaldo de archivos del servidor y no debe
 tener un bloque `location` público en Nginx.
 
+También se guardan ahí, bajo `private/`, los archivos internos de propuestas,
+diagnósticos, contabilidad y documentos generados. El nombre guardado decide el
+almacenamiento de cada archivo (`content/storage.py`), y el panel los abre por
+vistas con sesión.
+
 Key settings in production:
 - `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')` — prevents redirect loop
 - `SECURE_SSL_REDIRECT = True` — forces HTTPS
