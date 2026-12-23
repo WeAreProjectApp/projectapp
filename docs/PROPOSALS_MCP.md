@@ -164,6 +164,7 @@ paquete; no reintentar automáticamente una entrega incierta.
 
 Los correos de propuesta y de marca admiten `attachment_asset_ids`: archivos
 completados con el flujo de carga MCP, junto a `doc_refs` para documentos existentes.
+Se gastan al confirmar y vuelven a quedar disponibles si el envío se rechaza.
 Se conserva `recipient_email` para clientes antiguos; las integraciones nuevas
 usan `recipient_emails` y `cc_emails`. Los campos anidados se convierten a JSON
 cuando se construye el multipart del panel.

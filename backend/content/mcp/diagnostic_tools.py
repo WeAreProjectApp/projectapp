@@ -12,7 +12,8 @@ create-from-JSON: content lives in the 8 seeded sections, edited afterwards.
 
 Guardrails (mirror the panel by delegating to `diagnostic_service`):
 - Status changes go through `transition_status` (whitelisted transitions).
-- Sends transition + email in one step.
+- Sends transition + email in one step, and wait for the pre-send scorecard
+  to have no blockers.
 - Delete is unrestricted here (matches the backend; the client FK is PROTECTed
   and the client-orphan check still applies elsewhere).
 
@@ -186,8 +187,26 @@ def update_diagnostic_status(arguments):
     return _detail(diagnostic)
 
 
+def _require_ready(diagnostic):
+    """An incomplete diagnostic does not leave, as in the Panel: the answer names what is missing."""
+    blockers = diagnostic_service.build_scorecard(diagnostic)['blockers']
+    if blockers:
+        raise ToolError(
+            'El diagnóstico no está listo para enviarse. Falta completar: '
+            + '; '.join(check['label'] for check in blockers) + '.',
+            details={'blockers': [check['key'] for check in blockers]},
+        )
+
+
+def _prepare_send(arguments):
+    """Refuse it in the preview, before asking anyone to confirm a send that cannot happen."""
+    _require_ready(_get_diagnostic_or_error(arguments.get('diagnostic_id')))
+    return arguments
+
+
 def _send(diagnostic, kind):
     from content.services.diagnostic_email_service import DiagnosticEmailService
+    _require_ready(diagnostic)
     if kind == 'initial':
         target = WebAppDiagnostic.Status.SENT
         email_fn = DiagnosticEmailService.send_initial_to_client
@@ -205,9 +224,8 @@ def _send(diagnostic, kind):
     except Exception:
         email_ok = False
     if email_ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente (vía MCP).',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )
@@ -439,12 +457,16 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT y envía el documento inicial al cliente por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_initial,
+        'prepare_arguments': _prepare_send,
+        'durable_execution': True,
     },
     {
         'name': 'send_final',
         'description': 'Transiciona a SENT (final, con pricing) y envía el documento final por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_final,
+        'prepare_arguments': _prepare_send,
+        'durable_execution': True,
     },
     {
         'name': 'mark_in_analysis',

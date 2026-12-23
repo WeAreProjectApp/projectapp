@@ -4645,11 +4645,11 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Steps:**
   1. Admin opens `/panel/proposals/:id/edit` for a client that has another eligible proposal.
   2. Admin clicks the lightning-bolt button next to "Guardar cambios".
-  3. `ProposalActionsModal` opens; admin clicks "Enviar varias propuestas como un solo correo" (`data-testid=proposal-action-send-multi`).
+  3. `ProposalActionsModal` opens; admin clicks "Enviar varias propuestas como un solo correo" (`data-testid=proposal-action-send-multi`). An accepted, rejected or finished proposal does not offer it.
   4. `ProposalMultiSendModal` opens, listing the client's other proposals grouped by status. The current proposal is pre-checked and locked.
   5. Admin selects one or more additional proposals. If any selected item lacks a message, the modal identifies it and keeps the action disabled.
   6. With 2–10 valid selections, admin clicks send → `POST /api/proposals/:id/send-multi/` with `proposal_ids`.
-  7. Backend validates same client, count, and every message before side effects; then it renders each phase's message, attaches N PDFs, and applies draft→sent, expired→reopen, or resend timer transitions.
+  7. Backend validates same client, count, and every message before side effects, and rejects the whole send if one proposal is closed or was just sent; then it renders each phase's message, attaches N PDFs, and applies draft→sent, expired→reopen, or resend timer transitions. A proposal in negotiation stays in negotiation, even past its date.
   8. Modal closes on success and shows "Correo enviado al cliente con N propuestas." A server failure keeps the modal open with an error.
 - **Coverage:** ✅ Covered — success, missing-message validation, and server failure are E2E-covered; per-phase rendering and all-or-nothing validation are pytest-covered.
 - **E2E Spec:** `e2e/admin/admin-proposal-multi-send.spec.js`
@@ -4818,6 +4818,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   6. Admin confirms → API call to `POST /api/proposals/bulk-action/` with `{ ids, action }`.
   7. On success, selection is cleared and proposal list refreshes.
   8. Si una propuesta seleccionada sigue en uso (un proyecto, un contrato o un documento), no se elimina ninguna: el panel nombra hasta 3 y conserva la selección.
+  9. Al re-enviar, el panel dice cuántas salieron. Si alguna no salió, nombra hasta 3 con su motivo, y el aviso queda en pantalla hasta cerrarlo. Si el servidor corta en el medio, avisa que algunas pudieron salir, manda a revisar Emails y suelta la selección.
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
@@ -7297,6 +7298,7 @@ Also registered/updated in this audit and documented in their home sections:
 - **Branches:**
   - [Branch A — no discount] `discount_percent = 0` → the action is hidden.
   - [Branch B — no email] Client without an email → the action is hidden.
+  - [Branch C — closed proposal] Accepted, rejected or finished → the action is hidden, and the server rejects the send.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-discount-offer.spec.js`
 
