@@ -59,7 +59,10 @@ def call(api_client, db):
     connector, _ = McpConnector.objects.get_or_create(slug='accounting', defaults={'name': 'Contabilidad'})
     connector.is_active = True
     connector.save(update_fields=['is_active'])
-    url = f'/api/mcp/accounting/{connector.generate_token()}/'
+    token = connector.generate_token()
+    # A new token starts on the previous catalogue, which has no collection accounts.
+    connector.credentials.filter(label='Default').update(catalog='canonical')
+    url = f'/api/mcp/accounting/{token}/'
 
     def _call(name, arguments):
         response = api_client.post(url, {
