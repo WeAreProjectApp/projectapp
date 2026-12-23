@@ -70,6 +70,7 @@ describe('VoiceReportInput', () => {
   })
 
   afterEach(() => {
+    jest.useRealTimers()
     delete global.useI18n
     global.crypto.randomUUID = originalRandomUUID
     jest.clearAllMocks()
@@ -152,6 +153,59 @@ describe('VoiceReportInput', () => {
 
     expect(wrapper.text()).toBe('Describir con una nota de voz')
     expect(mockStore.recent).toHaveBeenCalledWith(41, 'bug', { stage_id: 6 })
+    wrapper.unmount()
+  })
+
+  async function dictate(wrapper) {
+    await buttonNamed(wrapper, 'Grabar o volver a grabar').trigger('click')
+    await flushPromises()
+    await buttonNamed(wrapper, 'Convertir a texto').trigger('click')
+    await flushPromises()
+  }
+
+  it('retries a failed conversion as a new request', async () => {
+    // Falla si el primer reintento repite el pedido: el servidor devuelve el mismo trabajo fallido y el clic se pierde.
+    jest.useFakeTimers()
+    global.crypto.randomUUID.mockReturnValueOnce('voice-request-1').mockReturnValueOnce('voice-request-2')
+    mockStore.transcribe
+      .mockResolvedValueOnce({ id: 'transcription-1', status: 'pending' })
+      .mockResolvedValueOnce({ id: 'transcription-2', status: 'ready', transcript: 'El formulario no guarda.' })
+    mockStore.job.mockResolvedValueOnce({ id: 'transcription-1', status: 'failed' })
+    const wrapper = renderInput()
+    await flushPromises()
+
+    await buttonNamed(wrapper, 'Describir con una nota de voz').trigger('click')
+    await dictate(wrapper)
+    jest.advanceTimersByTime(1500)
+    await flushPromises()
+    await buttonNamed(wrapper, 'Convertir a texto').trigger('click')
+    await flushPromises()
+
+    expect(mockStore.transcribe.mock.calls.map(([, options]) => options.requestId)).toEqual(['voice-request-1', 'voice-request-2'])
+    expect(wrapper.get('[data-testid="voice-transcript"]').element.value).toBe('El formulario no guarda.')
+    wrapper.unmount()
+  })
+
+  it('keeps the earlier text usable when a second dictation fails', async () => {
+    // Falla si un dictado fallido reemplaza al que dio el texto en pantalla: el servidor rechaza prepararlo.
+    mockStore.transcribe
+      .mockResolvedValueOnce({ id: 'transcription-7', status: 'ready', transcript: 'El formulario no guarda.' })
+      .mockResolvedValueOnce({ id: 'transcription-8', status: 'failed' })
+    const wrapper = renderInput()
+    await flushPromises()
+
+    await buttonNamed(wrapper, 'Describir con una nota de voz').trigger('click')
+    await dictate(wrapper)
+    await dictate(wrapper)
+    await buttonNamed(wrapper, 'Preparar texto estructurado').trigger('click')
+    await flushPromises()
+
+    expect(mockStore.generateReport).toHaveBeenCalledWith(41, expect.objectContaining({
+      transcription_id: 'transcription-7', transcript: 'El formulario no guarda.',
+    }))
+    await buttonNamed(wrapper, 'Descartar preparación').trigger('click')
+    await flushPromises()
+    expect(mockStore.discard.mock.calls.map(([id]) => id)).toEqual(['draft-7', 'transcription-7', 'transcription-8'])
     wrapper.unmount()
   })
 
