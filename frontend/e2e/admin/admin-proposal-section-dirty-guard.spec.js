@@ -84,6 +84,27 @@ test.describe('Proposal Section — Dirty Guard', () => {
     await expect(page.getByTestId('section-dirty-badge-greeting')).toBeVisible();
   });
 
+  test('sending with an unsaved section warns first and keeps the edit', {
+    // Bug this catches: the client receives the stored proposal while the seller
+    // believes that the edits on screen went out.
+    tag: [...ADMIN_PROPOSAL_SECTION_DIRTY_GUARD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await openGreetingEditor(page);
+    const sectionTitle = page.getByTestId('section-editor').getByLabel('Título de la sección');
+    await sectionTitle.fill('Saludo editado');
+    await selectProposalDestination(page, 'general', 'general');
+
+    await page.getByTestId('proposal-next-action-send').click();
+    await expect(page.getByText('El cliente recibe la última versión guardada.')).toBeVisible();
+    await page.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(page.getByRole('heading', { name: 'Scorecard pre-envío' })).toHaveCount(0);
+
+    await page.getByTestId('proposal-next-action-send').click();
+    await page.getByRole('button', { name: 'Enviar lo guardado' }).click();
+    await expect(page.getByRole('heading', { name: 'Scorecard pre-envío' })).toBeVisible();
+    await expect(sectionTitle).toHaveValue('Saludo editado');
+  });
+
   test('collapsing a dirty section asks for confirmation; cancel keeps editing', {
     tag: [...ADMIN_PROPOSAL_SECTION_DIRTY_GUARD, '@role:admin'],
   }, async ({ page }) => {
