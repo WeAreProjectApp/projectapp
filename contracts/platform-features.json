@@ -560,6 +560,7 @@
   "api_dynamic": {
     "platform-issue-context-options": "context",
     "platform-issue-attachment": "attachment",
+    "platform-issue-screenshot": "kind",
     "platform-issue-reply-options": "kind",
     "platform-issue-reply-prepare": "kind",
     "platform-issue-reply-context": "kind",
