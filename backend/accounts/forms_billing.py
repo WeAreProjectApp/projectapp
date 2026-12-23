@@ -9,8 +9,8 @@ from accounts.services.delivery_client_transfer import assert_delivery_client_tr
 from accounts.services.issue_client_transfer import assert_issue_client_transfer_safe
 
 PANEL_ONLY_MESSAGE = (
-    'Este proyecto tiene una propuesta o recursos de su cliente. '
-    'Cambia el cliente desde el panel, que pregunta qué pasa con ellos.'
+    'Este proyecto tiene una propuesta, recursos, mensajes o ingresos de su cliente. '
+    'Cambia el cliente desde el panel, que resuelve qué pasa con ellos.'
 )
 
 
@@ -26,10 +26,12 @@ def validate_project_admin_client_transfer(project, new_client, *, actor=None):
     validate_project_billing_reassignment(project, new_client)
     current = assert_delivery_client_transfer_safe(project, new_client, actor=actor)
     assert_issue_client_transfer_safe(current, new_client)
+    # Every project is born with an empty thread, so only its messages count: saving the owner here
+    # would hand them over, while the panel leaves them with the client who wrote them.
     if current.client_id != new_client.pk and (
         current.phases.exists() or current.deliverables.filter(is_archived=False).exists()
+        or current.communication_threads.filter(messages__isnull=False).exists() or current.income_records.exists()
     ):
-        # This form only writes the owner; the panel also settles what the current client leaves.
         raise ValidationError({'detail': PANEL_ONLY_MESSAGE})
     return current
 

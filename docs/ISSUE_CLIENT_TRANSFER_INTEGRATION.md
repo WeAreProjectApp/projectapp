@@ -23,9 +23,10 @@ con `detail['code'] == 'issue_client_transfer_history'` y mensaje en español.
 P2 puede convertirlo en error del formulario y repetir el guard bajo lock antes
 del save; el formulario ProjectAdmin y su recheck pertenecen a P2.
 
-Django Admin cambia sólo el dueño: no pregunta, como el panel, qué pasa con lo del
+Django Admin guarda el dueño nuevo y no resuelve, como el panel, qué pasa con lo del
 cliente actual. Por eso suma un freno propio (`validate_project_admin_client_transfer`):
-el cliente de un proyecto con fases, o con recursos sin archivar, se cambia en el panel.
+el cliente de un proyecto con fases, recursos sin archivar, mensajes o ingresos se cambia
+en el panel. La conversación vacía con la que nace cada proyecto no cuenta.
 
 ## Evaluación compartida y vista previa (2026-10-09)
 
