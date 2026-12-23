@@ -223,6 +223,38 @@ describe('useAccountingCrudPage — runMutation success copy', () => {
   });
 });
 
+describe('useAccountingCrudPage — the form closes before the list reloads', () => {
+  // Falla si la ventana sigue abierta mientras se recarga la lista: otro clic en Guardar repite el registro.
+  it('closes the form as soon as the record is saved', async () => {
+    let finishReload;
+    const reload = jest.fn(() => new Promise((resolve) => { finishReload = resolve; }));
+    const store = { createRecord: jest.fn().mockResolvedValue({ success: true, data: { id: 7 } }) };
+    const page = makePage(store, { onAfterMutation: reload });
+    page.openCreateModal();
+
+    const saving = page.handleSubmit({ concept: 'Nuevo' });
+    await nextTick();
+    await nextTick();
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(page.isModalOpen.value).toBe(false);
+    finishReload();
+    expect(await saving).toEqual({ success: true, data: { id: 7 } });
+  });
+
+  // Falla si un guardado rechazado cierra la ventana y se lleva lo escrito.
+  it('keeps the form open when the save is rejected', async () => {
+    const store = { updateRecord: jest.fn().mockResolvedValue({ success: false, message: 'El valor no es válido.' }) };
+    const page = makePage(store);
+    page.openEditModal({ id: 3 });
+
+    await page.handleSubmit({ concept: 'Editado' });
+
+    expect(page.isModalOpen.value).toBe(true);
+    expect(page.editingRecord.value).toEqual({ id: 3 });
+  });
+});
+
 describe('useAccountingCrudPage — field errors', () => {
   const notify = usePanelNotify();
 
