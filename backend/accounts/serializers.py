@@ -1656,13 +1656,18 @@ class ProjectPhaseSerializer(serializers.Serializer):
     hosting_start_date = serializers.DateField(allow_null=True, required=False)
     hosting_activated_at = serializers.DateField(allow_null=True, required=False, read_only=True)
     proposal = serializers.SerializerMethodField()
+    hosting_currency = serializers.SerializerMethodField()
     hosting_tiers = serializers.SerializerMethodField()
 
     def get_proposal(self, obj):
         return _NestedProposalSerializer(obj.business_proposal).data
 
+    def get_hosting_currency(self, obj):
+        from accounts.services.hosting_billing import phase_currency
+        return phase_currency(obj)
+
     def get_hosting_tiers(self, obj):
-        """Calculated hosting tiers for this phase from its proposal."""
+        """Hosting tiers of this phase from its proposal; none if it is not in COP."""
         from accounts.services.hosting_billing import phase_tiers
         return phase_tiers(obj)
 

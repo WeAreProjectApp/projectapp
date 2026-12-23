@@ -275,6 +275,8 @@ def _onboard_due_phases():
                     or phase.hosting_start_date > today
                 ):
                     continue
+                if _is_left_to_the_team(project, phase):
+                    continue
                 months = sub.billing_months
                 cycle_end = sub.next_billing_date - relativedelta(days=1)
                 cycle_start = sub.next_billing_date - relativedelta(months=months)
@@ -326,6 +328,33 @@ def _onboard_due_phases():
     if onboarded:
         logger.info('_onboard_due_phases: %s phase(s) onboarded', onboarded)
     return onboarded
+
+
+def _is_left_to_the_team(project, phase):
+    """
+    Keep a phase priced in another currency out of the subscription.
+
+    The team is told once: the phase stays due, so every daily run finds it.
+    """
+    from accounts.models import Notification
+    from accounts.services.hosting_billing import billable_online, phase_currency
+    from accounts.services.notifications import notify_project_admins
+
+    if billable_online(phase):
+        return False
+    about = {'related_object_type': 'project_phase', 'related_object_id': phase.pk}
+    if not Notification.objects.filter(project=project, **about).exists():
+        notify_project_admins(
+            project, Notification.TYPE_GENERAL,
+            f'Hosting por acordar: {project.name}',
+            message=(
+                f'La fase {phase.order} de "{project.name}" está en {phase_currency(phase)}. '
+                'El hosting se cobra en línea sólo en pesos, así que no se sumó a la suscripción: '
+                'acuerda con el cliente el valor y la forma de pago.'
+            ),
+            **about,
+        )
+    return True
 
 
 def _notify_phase_onboarded(phase, sub, prorated_payment, new_amount):

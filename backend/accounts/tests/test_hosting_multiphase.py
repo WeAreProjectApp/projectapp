@@ -57,6 +57,16 @@ def client_headers(api_client, client_user):
 
 
 @pytest.fixture
+def admin_user():
+    """Return a member of the team, who receives the project notices."""
+    user = User.objects.create_user(
+        username='admin@mp.com', email='admin@mp.com', password='adminpass1',
+    )
+    UserProfile.objects.create(user=user, role=UserProfile.ROLE_ADMIN, is_onboarded=True)
+    return user
+
+
+@pytest.fixture
 def project(client_user):
     """Return an active project for hosting scenarios."""
     return Project.objects.create(
@@ -64,7 +74,7 @@ def project(client_user):
     )
 
 
-def _proposal(total):
+def _proposal(total, currency='COP'):
     """Build a BusinessProposal pinned to the fixed hosting percentage.
 
     hosting_percent is set explicitly (not left to the model default) so the
@@ -74,13 +84,13 @@ def _proposal(total):
     from content.models import BusinessProposal
     return BusinessProposal.objects.create(
         title=f'Proposal {total}', client_name='Test', total_investment=Decimal(total),
-        hosting_percent=40,
+        hosting_percent=40, currency=currency,
     )
 
 
-def _phase(project, total, order, start_date=None, activated_at=None):
+def _phase(project, total, order, start_date=None, activated_at=None, currency='COP'):
     return ProjectPhase.objects.create(
-        project=project, business_proposal=_proposal(total), order=order,
+        project=project, business_proposal=_proposal(total, currency), order=order,
         hosting_start_date=start_date, hosting_activated_at=activated_at,
     )
 
@@ -115,6 +125,26 @@ class TestHostingBilling:
         _phase(project, 6_000_000, order=2, activated_at=date(2026, 1, 1))
         # 1,920,000 + 960,000
         assert hosting_billing.project_billing_amount(project, 'semiannual') == Decimal('2880000')
+
+    def test_project_billing_amount_leaves_out_an_activated_phase_in_dollars(self, project):
+        """Fails if the amount of a proposal in dollars is added to the ones in pesos."""
+        _phase(project, 3_000, order=1, activated_at=date(2026, 1, 1), currency='USD')
+        _phase(project, 12_000_000, order=2, activated_at=date(2026, 1, 1))
+
+        assert hosting_billing.project_billing_amount(project, 'semiannual') == Decimal('1920000')
+
+    @pytest.mark.parametrize(('currency', 'quarterly_amounts'), [
+        ('COP', [1080000]), ('', [1080000]), ('USD', []),
+    ], ids=['pesos', 'without-currency', 'dollars'])
+    def test_only_a_phase_in_pesos_offers_plans(self, project, currency, quarterly_amounts):
+        """Fails if dollars are offered as pesos, or a phase without currency loses its plans."""
+        phase = _phase(project, 12_000_000, order=1, currency=currency)
+
+        tiers = hosting_billing.phase_tiers(phase)
+
+        assert [
+            tier['billing_amount'] for tier in tiers if tier['frequency'] == 'quarterly'
+        ] == quarterly_amounts
 
     def test_prorated_amount_partial_cycle(self, project):
         """Ensure a mid-cycle phase pays only its remaining days."""
@@ -183,6 +213,38 @@ class TestMultiPhaseActivation:
         future.refresh_from_db()
         assert future.hosting_activated_at is None
 
+    @pytest.mark.parametrize('first_currency', ['USD', 'COP'], ids=['only-dollars', 'mixed'])
+    def test_activation_with_a_started_phase_in_dollars_writes_nothing(
+        self, api_client, client_headers, project, first_currency,
+    ):
+        """Fails if dollars are charged as pesos, or the refusal leaves something written."""
+        _phase(project, 12_000_000, order=1, currency=first_currency)
+        _phase(project, 3_000, order=2, currency='USD')
+
+        resp = api_client.post(self._url(project), {'plan': 'semiannual'}, **client_headers)
+
+        assert resp.status_code == 400
+        assert resp.json()['code'] == 'hosting_currency_not_online'
+        assert 'está en USD' in resp.json()['detail']
+        assert not HostingSubscription.objects.filter(project=project).exists()
+        assert not project.phases.filter(hosting_activated_at__isnull=False).exists()
+
+    def test_activation_bills_the_pesos_before_the_phase_in_dollars_starts(
+        self, api_client, client_headers, project,
+    ):
+        """Fails if a later phase in dollars stops the client from activating the pesos."""
+        _phase(project, 12_000_000, order=1)
+        later = _phase(
+            project, 3_000, order=2, start_date=date.today() + timedelta(days=90), currency='USD',
+        )
+
+        resp = api_client.post(self._url(project), {'plan': 'semiannual'}, **client_headers)
+
+        later.refresh_from_db()
+        assert resp.status_code == 201
+        assert Decimal(resp.json()['billing_amount']) == Decimal('1920000')
+        assert later.hosting_activated_at is None
+
     def test_activation_rejects_when_no_started_phase(self, api_client, client_headers, project):
         """Ensure activation rejects projects with only future phases."""
         _phase(project, 12_000_000, order=1, start_date=date.today() + timedelta(days=30))
@@ -229,6 +291,42 @@ class TestPhaseOnboarding:
         prorated = Payment.objects.filter(subscription=sub, description__icontains='prorrateado')
         assert prorated.count() == 1
         assert Decimal('0') < prorated.first().amount < Decimal('1200000')
+
+    def test_adds_the_pesos_and_leaves_the_dollars_in_the_same_run(self, project):
+        """Fails if dollars are charged as pesos, or stop the other phases of the project."""
+        _phase(project, 12_000_000, order=1, start_date=date(2026, 1, 1),
+               activated_at=date(2026, 1, 1))
+        dollars = _phase(project, 3_000, order=2, start_date=date(2026, 3, 1), currency='USD')
+        pesos = _phase(project, 6_000_000, order=3, start_date=date(2026, 3, 1))
+        sub = self._active_subscription(project)
+
+        count = _onboard_due_phases()
+
+        dollars.refresh_from_db()
+        pesos.refresh_from_db()
+        sub.refresh_from_db()
+        assert count == 1
+        assert dollars.hosting_activated_at is None
+        assert pesos.hosting_activated_at == date(2026, 4, 4)
+        assert sub.billing_amount == Decimal(2880000)
+        assert not sub.payments.filter(description__contains='fase 2').exists()
+
+    def test_keeps_the_agreed_amount_and_tells_the_team_once(self, project, admin_user, caplog):
+        """Fails if dollars replace the amount agreed by hand, or the notice repeats every day."""
+        phase = _phase(project, 3_000, order=1, start_date=date(2026, 3, 1), currency='USD')
+        sub = self._active_subscription(project)
+
+        with caplog.at_level(logging.ERROR, logger='accounts.tasks'):
+            runs = [_onboard_due_phases(), _onboard_due_phases()]
+
+        sub.refresh_from_db()
+        notice = Notification.objects.get(project=project)
+        assert (runs, caplog.text) == ([0, 0], '')
+        assert sub.billing_amount == Decimal(1920000)
+        assert not sub.payments.exists()
+        assert (notice.user, notice.title) == (admin_user, 'Hosting por acordar: Multi Phase Project')
+        assert (notice.related_object_type, notice.related_object_id) == ('project_phase', phase.pk)
+        assert 'está en USD' in notice.message
 
     def test_skips_phase_without_subscription(self, project):
         """Ensure a phase without an active subscription stays inactive."""
@@ -477,6 +575,26 @@ class TestFrequencyChangeWhilePending:
         sub = HostingSubscription.objects.get(project=project)
         first = Payment.objects.filter(subscription=sub).order_by('billing_period_start').first()
         assert first.amount == Decimal('1920000')
+
+    def test_plan_of_a_phase_in_dollars_is_not_priced_again(
+        self, api_client, client_headers, project,
+    ):
+        """Fails if changing the plan prices as pesos a proposal that is now in dollars."""
+        phase = _phase(project, 12_000_000, order=1)
+        self._activate(api_client, client_headers, project, 'quarterly')
+        phase.business_proposal.currency = 'USD'
+        phase.business_proposal.save(update_fields=['currency'])
+        url = f'/api/accounts/projects/{project.id}/subscription/'
+
+        refused = api_client.patch(url, {'plan': 'semiannual'}, format='json', **client_headers)
+        same_plan = api_client.patch(url, {'plan': 'quarterly'}, format='json', **client_headers)
+
+        sub = HostingSubscription.objects.get(project=project)
+        assert refused.status_code == 400
+        assert refused.json()['code'] == 'hosting_currency_not_online'
+        assert same_plan.status_code == 200
+        assert (sub.plan, sub.billing_amount) == ('quarterly', Decimal(1080000))
+        assert sub.payments.get().amount == Decimal(1080000)
 
     def test_client_cannot_change_plan_after_active(
         self, api_client, client_headers, project,
