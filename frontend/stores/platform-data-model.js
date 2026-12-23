@@ -7,13 +7,13 @@ import { normalizeApiError } from '~/stores/services/normalize_api_error'
  * Only what the server answered: the page writes the sentence, in its language.
  */
 function uploadFailure(error) {
-  const rejected = error.response?.data?.entities
-  const index = Array.isArray(rejected)
-    ? rejected.findIndex((entity) => typeof entity === 'object' && Object.keys(entity || {}).length)
-    : -1
-  if (index < 0) return { message: normalizeApiError(error, '').message }
-  const [field, reasons] = Object.entries(rejected[index])[0]
-  return { number: index + 1, field, message: [].concat(reasons).join(' ') }
+  // The server keys each refused entity by its position in the file: `{ 1: { name: ['…'] } }`.
+  // A refusal of the whole list comes under `non_field_errors`, which is no position.
+  const [index, entity] = Object.entries(error.response?.data?.entities || {})
+    .find(([key, reasons]) => Number(key) >= 0 && typeof reasons === 'object' && Object.keys(reasons || {}).length) || []
+  if (!entity) return { message: normalizeApiError(error, '').message }
+  const [field, reasons] = Object.entries(entity)[0]
+  return { number: Number(index) + 1, field, message: [].concat(reasons).join(' ') }
 }
 
 export const usePlatformDataModelStore = defineStore('platformDataModel', {
