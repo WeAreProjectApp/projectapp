@@ -748,6 +748,8 @@ function handleBulkAction(action) {
       if (result.success) {
         clearSelection();
         proposalStore.fetchProposals();
+      } else {
+        notifyFailure(result, { title: `No se pudieron ${labels[action] || action} las propuestas` });
       }
       isBulkActing.value = false;
     },
