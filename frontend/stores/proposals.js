@@ -172,9 +172,14 @@ export const useProposalStore = defineStore('proposals', {
 
     /**
      * fetchProposal: Retrieve full proposal detail for admin editing.
+     *
+     * The open section editors keep their unsaved drafts, because other actions
+     * (uploading a document, for one) fetch too. `discardDrafts` resets them:
+     * ProposalSectionsTab listens for it, and it needs the user's confirmation.
      * @param {number} id - Proposal ID.
+     * @param {{ discardDrafts?: boolean }} [_options]
      */
-    async fetchProposal(id) {
+    async fetchProposal(id, _options = {}) {
       this.isLoading = true;
       this.error = null;
       try {
