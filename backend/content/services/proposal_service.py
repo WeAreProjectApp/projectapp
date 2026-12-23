@@ -4217,10 +4217,10 @@ class ProposalService:
         """
         Revert ``status`` from ``expired`` when ``expires_at`` is now in the future.
 
-        Mirrors the system rule that only ``sent`` / ``viewed`` proposals get
-        marked ``expired`` (see ``expire_stale_proposals`` task). When un-expiring,
-        we revert to ``viewed`` if the client has visited the proposal at least
-        once (``view_count > 0``), otherwise to ``sent``.
+        When un-expiring, we revert to ``viewed`` if the client has visited the
+        proposal at least once (``view_count > 0``), to ``sent`` if it was sent,
+        and otherwise to ``draft``: a draft can expire too, and extending its
+        date does not send it.
 
         Mutates ``proposal.status`` in memory only; the caller persists and logs.
 
@@ -4238,11 +4238,12 @@ class ProposalService:
         if not proposal.expires_at or proposal.expires_at <= timezone.now():
             return None
 
-        new_status = (
-            BusinessProposal.Status.VIEWED
-            if proposal.view_count > 0
-            else BusinessProposal.Status.SENT
-        )
+        if proposal.view_count > 0:
+            new_status = BusinessProposal.Status.VIEWED
+        elif proposal.sent_at:
+            new_status = BusinessProposal.Status.SENT
+        else:
+            new_status = BusinessProposal.Status.DRAFT
         proposal.status = new_status
         return new_status
 

@@ -166,13 +166,17 @@ class TestBusinessProposalPublicUrl:
         # UUID must no longer appear in the public URL once a slug is in place.
         assert str(sent_proposal.uuid) not in sent_proposal.public_url
 
-    def test_public_url_of_an_unsent_draft_uses_its_uuid(self, proposal):
-        """Fails if a draft is shared through a link that only opens for the team."""
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_of_a_proposal_never_sent_uses_its_uuid(self, proposal, status):
+        """Fails if it is shared through a link that only opens for the team."""
+        proposal.status = status
+
         assert proposal.public_url.endswith(f'/proposal/{proposal.uuid}')
 
-    def test_public_url_keeps_the_slug_of_a_proposal_moved_back_to_draft(self, sent_proposal):
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_keeps_the_slug_of_a_proposal_that_was_sent(self, sent_proposal, status):
         """Fails if the link a client already received stops being the public one."""
-        sent_proposal.status = BusinessProposal.Status.DRAFT
+        sent_proposal.status = status
 
         assert sent_proposal.public_url.endswith(f'/proposal/{sent_proposal.slug}')
 

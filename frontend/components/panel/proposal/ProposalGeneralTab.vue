@@ -704,12 +704,12 @@ const proposalModeLinks = computed(() => {
   return links;
 });
 
-// The slug of a draft that was never sent only opens for the team, so its
+// The slug of a proposal that was never sent only opens for the team, so its
 // shareable link carries the UUID. Same rule as `public_url` in the backend.
 const publicIdentifier = computed(() => {
   const { status, sent_at: sentAt, slug, uuid } = proposal.value || {};
-  const unsentDraft = status === 'draft' && !sentAt;
-  return (unsentDraft ? uuid : slug || uuid) || '';
+  const neverSent = ['draft', 'expired'].includes(status) && !sentAt;
+  return (neverSent ? uuid : slug || uuid) || '';
 });
 
 async function copyUrl() {

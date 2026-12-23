@@ -183,7 +183,7 @@ def retrieve_public_proposal(request, proposal_uuid):
 def retrieve_public_proposal_by_slug(request, proposal_slug):
     """Retrieve a proposal by its editable slug for client viewing.
 
-    To anyone but staff, a draft that was never sent answers as a missing one.
+    To anyone but staff, one that was never sent answers as a missing one.
     """
     proposals = (
         BusinessProposal.objects
@@ -191,7 +191,7 @@ def retrieve_public_proposal_by_slug(request, proposal_slug):
         .prefetch_related('sections')
     )
     if not is_staff_session(request):
-        proposals = proposals.exclude(BusinessProposal.UNSENT_DRAFT)
+        proposals = proposals.exclude(BusinessProposal.NEVER_SENT)
     proposal = get_object_or_404(proposals, slug=proposal_slug)
     return _serve_public_proposal(request, proposal)
 
@@ -2351,11 +2351,11 @@ def request_magic_link(request):
     except Exception:
         pass
 
-    # Find proposals for this email, leaving out the ones still being prepared
+    # Find proposals for this email, leaving out the ones that were never sent
     proposals = BusinessProposal.objects.filter(
         client_email__iexact=email,
         is_active=True,
-    ).exclude(BusinessProposal.UNSENT_DRAFT).order_by('-created_at')[:5]
+    ).exclude(BusinessProposal.NEVER_SENT).order_by('-created_at')[:5]
 
     if proposals.exists():
         try:

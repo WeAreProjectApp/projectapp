@@ -91,17 +91,19 @@ class TestRetrievePublicProposal:
         response = api_client.get(url_slug)
         assert response.status_code == 404
 
-    def test_by_slug_answers_an_unsent_draft_as_missing(self, api_client, proposal):
-        """Fails if knowing the client name opens, or confirms, a proposal in preparation."""
-        draft, missing = (
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_by_slug_answers_a_proposal_never_sent_as_missing(self, api_client, proposal, status):
+        """Fails if knowing the client name opens, or confirms, a proposal that was never sent."""
+        BusinessProposal.objects.filter(pk=proposal.pk).update(status=status)
+        never_sent, missing = (
             api_client.get(reverse(
                 'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': slug},
             ))
             for slug in (proposal.slug, 'no-such-slug')
         )
 
-        assert (draft.status_code, missing.status_code) == (404, 404)
-        assert draft.json() == missing.json()
+        assert (never_sent.status_code, missing.status_code) == (404, 404)
+        assert never_sent.json() == missing.json()
 
     def test_unsent_draft_opens_for_staff_by_slug_and_for_anyone_by_uuid(
         self, api_client, client, admin_user, proposal,
@@ -119,11 +121,10 @@ class TestRetrievePublicProposal:
         assert (by_slug.status_code, by_uuid.status_code) == (200, 200)
         assert by_slug.json()['uuid'] == by_uuid.json()['uuid'] == str(proposal.uuid)
 
-    def test_by_slug_keeps_opening_a_sent_proposal_moved_back_to_draft(
-        self, api_client, sent_proposal,
-    ):
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_by_slug_keeps_opening_a_proposal_that_was_sent(self, api_client, sent_proposal, status):
         """Fails if a client loses the link that was already emailed."""
-        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(status='draft')
+        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(status=status)
 
         response = api_client.get(reverse(
             'retrieve-public-proposal-by-slug', kwargs={'proposal_slug': sent_proposal.slug},
@@ -803,10 +804,15 @@ class TestAdminUpdateProposal:
         assert expired_proposal.title == 'Renamed While Expired'
         assert expired_proposal.status == 'expired'
 
+    @pytest.mark.parametrize(('sent_at', 'reopened_as'), [
+        (datetime(2025, 5, 1, tzinfo=dt_tz.utc), 'sent'), (None, 'draft'),
+    ], ids=['was-sent', 'never-sent'])
     @freeze_time('2025-06-01 12:00:00')
     def test_update_reopens_status_when_expires_at_moved_to_future_no_views(
-        self, admin_client, expired_proposal,
+        self, admin_client, expired_proposal, sent_at, reopened_as,
     ):
+        """Fails if a new date leaves the proposal expired, or marks as sent one that never was."""
+        BusinessProposal.objects.filter(pk=expired_proposal.pk).update(sent_at=sent_at)
         future = (timezone.now() + timedelta(days=14)).isoformat()
         url = reverse('update-proposal', kwargs={'proposal_id': expired_proposal.id})
         response = admin_client.patch(
@@ -814,7 +820,7 @@ class TestAdminUpdateProposal:
         )
         assert response.status_code == 200
         expired_proposal.refresh_from_db()
-        assert expired_proposal.status == 'sent'
+        assert expired_proposal.status == reopened_as
         log = ProposalChangeLog.objects.filter(
             proposal=expired_proposal, field_name='status',
         ).order_by('-created_at').first()
@@ -1543,6 +1549,9 @@ class TestUpdateProposalFromJSON:
     def test_update_from_json_reopens_status_when_expires_at_moved_to_future(
         self, admin_client, expired_proposal,
     ):
+        BusinessProposal.objects.filter(pk=expired_proposal.pk).update(
+            sent_at=datetime(2025, 5, 1, tzinfo=dt_tz.utc),
+        )
         ProposalSection.objects.create(
             proposal=expired_proposal,
             section_type='greeting',
