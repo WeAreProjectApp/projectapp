@@ -181,13 +181,18 @@ def retrieve_public_proposal(request, proposal_uuid):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def retrieve_public_proposal_by_slug(request, proposal_slug):
-    """Retrieve a proposal by its editable slug for client viewing."""
-    proposal = get_object_or_404(
+    """Retrieve a proposal by its editable slug for client viewing.
+
+    To anyone but staff, one that was never sent answers as a missing one.
+    """
+    proposals = (
         BusinessProposal.objects
         .select_related('client__user', 'deliverable__project__client__profile')
-        .prefetch_related('sections'),
-        slug=proposal_slug,
+        .prefetch_related('sections')
     )
+    if not is_staff_session(request):
+        proposals = proposals.exclude(BusinessProposal.NEVER_SENT)
+    proposal = get_object_or_404(proposals, slug=proposal_slug)
     return _serve_public_proposal(request, proposal)
 
 
@@ -277,7 +282,9 @@ def download_proposal_pdf(request, proposal_uuid):
     """
     Generate and download a PDF of the proposal using ReportLab.
     """
-    proposal = get_object_or_404(BusinessProposal, uuid=proposal_uuid)
+    proposal = get_object_or_404(
+        BusinessProposal, uuid=proposal_uuid, is_active=True
+    )
 
     if proposal.is_expired:
         return Response(
@@ -2011,7 +2018,9 @@ def respond_to_proposal(request, proposal_uuid):
     - Rejection: thank-you to client + notification with reason to team
     - Negotiating: confirmation to client + notification to team with comment
     """
-    proposal = get_object_or_404(BusinessProposal, uuid=proposal_uuid)
+    proposal = get_object_or_404(
+        BusinessProposal, uuid=proposal_uuid, is_active=True
+    )
 
     if proposal.status not in ('sent', 'viewed'):
         return error_response(
@@ -2122,7 +2131,9 @@ def comment_on_proposal(request, proposal_uuid):
     Logs the comment in ProposalChangeLog and notifies the sales team.
     Does not change proposal status — client is in negotiation, not rejecting.
     """
-    proposal = get_object_or_404(BusinessProposal, uuid=proposal_uuid)
+    proposal = get_object_or_404(
+        BusinessProposal, uuid=proposal_uuid, is_active=True
+    )
 
     if proposal.status not in ('sent', 'viewed', 'rejected'):
         return error_response(
@@ -2340,11 +2351,11 @@ def request_magic_link(request):
     except Exception:
         pass
 
-    # Find proposals for this email
+    # Find proposals for this email, leaving out the ones that were never sent
     proposals = BusinessProposal.objects.filter(
         client_email__iexact=email,
         is_active=True,
-    ).order_by('-created_at')[:5]
+    ).exclude(BusinessProposal.NEVER_SENT).order_by('-created_at')[:5]
 
     if proposals.exists():
         try:
@@ -2481,7 +2492,9 @@ def schedule_followup(request, proposal_uuid):
     The client requests to be contacted again after N months.
     Schedules a Huey task for the follow-up email.
     """
-    proposal = get_object_or_404(BusinessProposal, uuid=proposal_uuid)
+    proposal = get_object_or_404(
+        BusinessProposal, uuid=proposal_uuid, is_active=True
+    )
 
     if proposal.status != 'rejected':
         return Response(
