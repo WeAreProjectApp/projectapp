@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
 import CardSnapshotFormModal from '../../../components/accounting/CardSnapshotFormModal.vue';
+import { withBogotaClock } from '../../shared/bogota-clock';
 
 const CATALOG = [
   { name: 'T.C 0064', credit_limit: '8000000.00' },
@@ -122,5 +123,13 @@ describe('CardSnapshotFormModal', () => {
     const options = wrapper.findAll('option').map((option) => option.text());
     expect(options).toContain('T.C Vieja (fuera de catálogo)');
     expect(wrapper.find('select').element.value).toBe('T.C Vieja');
+  });
+
+  // Fails if a debt recorded after 19:00 in Bogotá, when it is already tomorrow
+  // in UTC, starts with the next day's date.
+  it('starts a new record with the day it is in Bogotá', async () => {
+    const wrapper = await withBogotaClock('2026-12-23T01:30:00Z', () => mountModal());
+
+    expect(wrapper.get('input[type="date"]').element.value).toBe('2026-12-22');
   });
 });
