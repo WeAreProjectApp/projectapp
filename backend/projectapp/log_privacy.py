@@ -12,9 +12,10 @@ import re
 HIDDEN = '[oculto]'
 
 # Keeps which connector, or which temporary file, it was. A copied address can
-# carry a doubled slash or a query, and may appear inside a whole URL.
+# carry a doubled slash, the brackets of an example or a query, and may appear
+# inside a whole URL.
 _PRIVATE_ADDRESS = re.compile(
-    r'''(/api/+mcp(?:-uploads|-assets)?/+[^/\s"'<>]+/+)[^\s"'<>]+''', re.IGNORECASE,
+    r'''(/api/+mcp(?:-uploads|-assets)?/+[^/\s"'<>]+/+)<?[^\s"'<>]+''', re.IGNORECASE,
 )
 
 

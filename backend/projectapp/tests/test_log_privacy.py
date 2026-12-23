@@ -33,6 +33,7 @@ def test_a_server_error_names_the_connector_without_its_key(api_client, caplog, 
         raise RuntimeError('lectura fallida')
 
     monkeypatch.setattr('content.views.mcp_blog._request_token', fail)
+    api_client.raise_request_exception = False
 
     response = api_client.post(ADDRESS)
 
@@ -57,11 +58,15 @@ def test_a_traceback_hides_the_address_whatever_its_logger(caplog, logger_name):
     (f'"GET {ADDRESS} HTTP/1.1" 405 41', '"GET /api/mcp/blog/[oculto] HTTP/1.1" 405 41'),
     (f"<WSGIRequest: GET '{ADDRESS}'>", "<WSGIRequest: GET '/api/mcp/blog/[oculto]'>"),
     (f'Not Found: /api//mcp/blog/{KEY}?x=1', 'Not Found: /api//mcp/blog/[oculto]'),
+    (f'Not Found: /api/mcp/blog/<{KEY}>/', 'Not Found: /api/mcp/blog/[oculto]>/'),
     (f'/api/mcp-uploads/7f0c/{KEY}/', '/api/mcp-uploads/7f0c/[oculto]'),
     (f'/api/mcp-assets/7f0c/{KEY}/', '/api/mcp-assets/7f0c/[oculto]'),
     ('Unauthorized: /api/mcp/blog/', 'Unauthorized: /api/mcp/blog/'),
     ('/api/mcp-connectors/blog/generate-token/', '/api/mcp-connectors/blog/generate-token/'),
-], ids=['access-line', 'request-repr', 'copied-badly', 'upload', 'asset', 'without-key', 'panel-route'])
+], ids=[
+    'access-line', 'request-repr', 'copied-badly', 'copied-with-brackets',
+    'upload', 'asset', 'without-key', 'panel-route',
+])
 def test_only_what_follows_the_connector_is_hidden(text, expected):
     """Fails if a form of the address keeps its key, or a line loses its connector or its code."""
     assert hide_private_addresses(text) == expected
