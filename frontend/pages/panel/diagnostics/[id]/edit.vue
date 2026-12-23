@@ -1289,6 +1289,13 @@ function parseImportJson() {
     if (!Array.isArray(parsed.sections)) {
       throw new Error('`sections` debe ser un array.');
     }
+    // Checked before anything is sent: the general data is saved first, on its own request.
+    const own = new Set((store.current?.sections || []).map((s) => String(s.id)));
+    const foreign = parsed.sections.filter((s) => !own.has(String(s?.id)));
+    if (foreign.length) {
+      const names = foreign.map((s) => s?.title || s?.section_type || 'sin título').join(', ');
+      throw new Error(`estas secciones no son de este diagnóstico: ${names}. Usa como base el JSON de esta pestaña.`);
+    }
     jsonImportParsed.value = parsed;
     jsonImportError.value = '';
   } catch (err) {
@@ -1336,7 +1343,8 @@ async function _applyImportJson() {
   if (Object.keys(metaPayload).length) {
     const metaResult = await store.update(id.value, metaPayload);
     if (!metaResult.success) {
-      jsonImportMsg.value = { type: 'error', text: metaResult.error || 'Error al actualizar metadata. Las secciones no se aplicaron.' };
+      const reasons = Object.entries(metaResult.fieldErrors || {}).map(([field, reason]) => `${field}: ${reason}`);
+      jsonImportMsg.value = { type: 'error', text: `No se aplicó nada. ${reasons.join(' ') || metaResult.error}` };
       return;
     }
     metaApplied = true;

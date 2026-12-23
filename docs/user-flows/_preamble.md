@@ -2180,7 +2180,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 
 **Routes:** `/panel/diagnostics/:id/edit` → JSON tab (Importar JSON section).
 
-**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
+**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array, and every section to belong to this diagnostic. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
 
 **Steps:**
 1. Admin opens the JSON tab.
@@ -2192,8 +2192,9 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 **Branches:**
 - [Invalid JSON] Parse throws → red box with `JSON inválido: {message}`; Aplicar button stays disabled.
 - [Wrong root] Root is an array or lacks `sections` → red box: "`sections` debe ser un array." or "El JSON raíz debe ser un objeto con `metadata` y `sections`."
-- [Metadata error] Metadata PATCH fails → red box with backend error, sections bulk is skipped (no partial apply).
-- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}."
+- [JSON of another diagnostic] Some section is not from this one → red box: "JSON inválido: estas secciones no son de este diagnóstico: {títulos}. Usa como base el JSON de esta pestaña." Nothing is sent, not even the metadata.
+- [Metadata error] Metadata PATCH fails → red box "No se aplicó nada. {campo}: {motivo}", or the backend error when it names no field; sections bulk is skipped (no partial apply).
+- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}." The error names the section and why; the server saves all of them or none.
 - [Sections error — metadata already applied] Sections bulk fails after metadata succeeded → explicit partial-state red box: "Se aplicaron los datos generales, pero fallaron las secciones: {error}. Corrige el JSON y vuelve a aplicar — la metadata ya está actualizada." Admin knows exactly what persisted and what didn't.
 
 **Expected outcome:** On a valid payload, the diagnostic's metadata and all 8 sections reflect the imported JSON; the JSON export (17.1) round-trips identically.
