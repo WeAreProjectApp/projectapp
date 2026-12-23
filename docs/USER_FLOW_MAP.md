@@ -6191,7 +6191,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-diagnostic-engagement-score` | admin | P2 | display | 1 |
 | `admin-diagnostic-filters` | admin | P2 | display | 1 |
 | `admin-diagnostic-json-export` | admin | P2 | display | 1 |
-| `admin-diagnostic-json-import` | admin | P2 | success,error | 1 |
+| `admin-diagnostic-json-import` | admin | P2 | success,error,failure | 1 |
 | `admin-diagnostic-list` | admin | P1 | display | 1 |
 | `admin-diagnostic-list-error-retry` | admin | P3 | failure,display | 1 |
 | `admin-diagnostic-mark-in-analysis` | admin | P1 | success | 1 |
