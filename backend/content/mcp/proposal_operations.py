@@ -167,10 +167,10 @@ PROPOSAL_PARITY_TOOLS = [
     _op('send_proposal_discount_offer', 'Envía una oferta manual de descuento.', 'send-discount-offer', 'POST', ('proposal_id',), 'sensitive', True, durable=True),
     _op('get_branded_email_defaults', 'Obtiene defaults del correo de marca.', 'branded-email-defaults', path=('proposal_id',)),
     _op('list_branded_emails', 'Lista correos de marca enviados para la propuesta.', 'list-branded-emails', path=('proposal_id',)),
-    _op('send_branded_email', 'Envía un correo de marca asociado a la propuesta con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-branded-email', 'POST', ('proposal_id',), 'sensitive', True),
+    _op('send_branded_email', 'Envía un correo de marca asociado a la propuesta con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-branded-email', 'POST', ('proposal_id',), 'sensitive', True, durable=True),
     _op('get_proposal_email_defaults', 'Obtiene defaults del compositor de propuesta.', 'proposal-email-defaults', path=('proposal_id',)),
     _op('list_proposal_emails', 'Lista correos manuales de la propuesta.', 'list-proposal-emails', path=('proposal_id',)),
-    _op('send_custom_proposal_email', 'Envía un correo manual de propuesta con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-proposal-email', 'POST', ('proposal_id',), 'sensitive', True),
+    _op('send_custom_proposal_email', 'Envía un correo manual de propuesta con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-proposal-email', 'POST', ('proposal_id',), 'sensitive', True, durable=True),
     _op('update_proposal_stage', 'Actualiza una etapa del cronograma.', 'update-project-stage', 'PUT', ('proposal_id', 'stage_key'), 'write'),
     _op('complete_proposal_stage', 'Marca una etapa del cronograma como completada.', 'complete-project-stage', 'POST', ('proposal_id', 'stage_key'), 'write'),
 ]

@@ -160,6 +160,7 @@ def test_a_failed_email_is_not_retried_twice_with_one_confirmation(call, income,
     'send_proposal', 'resend_proposal', 'update_proposal_status',
     'send_initial', 'send_final', 'send_diagnostic_email', 'send_diagnostic_attachments',
     'send_multi_proposal', 'bulk_action_proposals', 'send_proposal_documents', 'send_proposal_discount_offer',
+    'send_email', 'send_branded_email', 'send_custom_proposal_email',
 ])
 def test_every_catalogue_sends_outside_the_transaction(name):
     # Bug caught: a catalogue that rebuilds the tool loses the mark and sends inside the transaction again.

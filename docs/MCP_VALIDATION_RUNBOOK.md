@@ -3307,6 +3307,13 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza. Si iba en un envío conjunto, se rechaza entero y dice cuál se acaba de enviar.
 - Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
 
+## Correos escritos desde el asistente, con archivos (2026-12-23)
+
+- `send_email` (Comunicaciones), `send_branded_email` y `send_custom_proposal_email` (Propuestas y Comercial) consumen la confirmación y sus archivos antes de ejecutar. Mientras el correo sale, ningún otro envío puede usar esos archivos.
+- Si el envío se rechaza o el correo no sale, los archivos vuelven a quedar disponibles: corregir el motivo y pedir una vista previa nueva con los mismos identificadores. El intento fallido queda en Emails y cuenta para la espera de 1 minuto entre envíos, como en el panel.
+- Si `confirm_action` responde `status: unknown`, los archivos quedan gastados. Consultar `list_email_history`, `list_branded_emails` o `list_proposal_emails` antes de subirlos otra vez.
+- Verificar: mandarse un correo de prueba con un archivo; el mismo identificador no sirve para otro envío. Pruebas focales: `content/tests/views/test_mcp_proposal_delivery.py` y `content/tests/views/test_mcp_communications.py`.
+
 ## Contratación estatal — procurement
 
 Validar listado/filtros/exportación, búsquedas con owner_id, alertas con destinatarios y frecuencias, vista previa sin correo, configuración sensible con confirmación, sincronización única, seguimiento con motivo e historial, detalle de entrega y reintento. Rechazar campos desconocidos, owner no-staff y mutaciones sensibles sin confirmar. Una credencial de staff sin superusuario no puede leer ni cambiar búsquedas de otro dueño ni escribir sus clasificaciones; confirmar una acción tampoco amplía ese permiso. No se exponen source_data ni claves de buzones. El análisis externo se registra en notes. Operación y evidencia de validación: `docs/PROCUREMENT.md`.

@@ -273,7 +273,7 @@ COMMUNICATION_EMAIL_TOOLS = [
     _op('read_email_body', 'Abre el cuerpo conservado de un correo del historial.', 'standalone-email-body', path=('log_id',)),
     _op('download_email_attachment', 'Conserva un adjunto histórico como asset temporal.', 'standalone-email-attachment', path=('log_id', 'attachment_id')),
     _op('preview_email', 'Renderiza un correo y sus adjuntos sin enviarlo.', 'preview-composed-email', 'POST'),
-    _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, assets={
+    _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, durable=True, assets={
         'attachment_asset_id': {'field': 'attachments'},
     }),
     _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True, durable=True),
