@@ -20,7 +20,11 @@ export const usePlatformAIStore = defineStore('platform-ai', {
           const { data } = await usePlatformApi().get(`${base}capabilities/`, { baseURL: '' })
           if (generation === this.generation && actorId === usePlatformAuthStore().user?.user_id) this.capabilities = data
         }
-        catch { if (generation === this.generation) this.capabilities = null }
+        catch (error) {
+          // A dropped connection is not a refusal: the voice note in progress stays usable.
+          const refused = [401, 403].includes(error?.response?.status)
+          if (refused && generation === this.generation) this.capabilities = null
+        }
         finally { if (generation === this.generation) pendingCapabilities.delete(this) }
       })()
       pendingCapabilities.set(this, request)

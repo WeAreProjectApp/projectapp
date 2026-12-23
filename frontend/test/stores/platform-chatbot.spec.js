@@ -75,6 +75,97 @@ test('technical retry preserves the logical request identifier', async () => {
   expect(store.messages).toHaveLength(1)
 })
 
+test('a dropped connection keeps the chat open with the unsent question', async () => {
+  // Falla si un corte de red esconde el chat: la persona no ve ni el error ni lo que escribió.
+  const store = usePlatformChatbotStore()
+  await store.refreshCapabilities()
+  store.conversation = { id: 'chat', language: 'es' }
+  store.draft = 'Estado del proyecto'
+  api.post.mockRejectedValue(new Error('Network Error'))
+  api.get.mockRejectedValue(new Error('Network Error'))
+
+  await store.send('Estado del proyecto', 'es')
+
+  expect(store.enabled).toBe(true)
+  expect(store.error).toBe(true)
+  expect(store.draft).toBe('Estado del proyecto')
+})
+
+test('a refusal from the server closes the chat', async () => {
+  // Falla si un cliente al que le quitaron el permiso sigue con el chat abierto.
+  const store = usePlatformChatbotStore()
+  await store.refreshCapabilities()
+  api.get.mockRejectedValue({ response: { status: 403 } })
+
+  await store.refreshCapabilities()
+
+  expect(store.enabled).toBe(false)
+})
+
+test('opening a conversation releases the question it replaces', async () => {
+  // Falla si una pregunta reemplazada a mitad de camino deja el chat deshabilitado hasta recargar.
+  let finish
+  api.post.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  api.get.mockResolvedValue({ data: { conversation: { id: 'chat', project_id: 7 }, messages: [], quota: {}, next_before: null } })
+  const store = usePlatformChatbotStore()
+  store.conversation = { id: 'chat', language: 'es' }
+  const sending = store.send('Estado del proyecto', 'es')
+
+  await store.openConversation('chat')
+  finish({ data: { id: 'turn', status: 'ready' } })
+  await sending
+
+  expect(store.isSubmitting).toBe(false)
+})
+
+test('resuming the chat leaves a question on its way alone', async () => {
+  // Falla si cerrar y abrir el chat mientras se envía pierde la respuesta que estaba por llegar.
+  let finish
+  api.post.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+  const store = usePlatformChatbotStore()
+  store.conversation = { id: 'chat', language: 'es' }
+  const sending = store.send('Estado del proyecto', 'es')
+
+  await store.resume()
+  finish({ data: { id: 'turn', status: 'ready', answer: { text: 'Respuesta' } } })
+  await sending
+
+  expect(api.get).not.toHaveBeenCalledWith('/api/platform/chatbot/conversations/chat/', { baseURL: '' })
+  expect(store.messages).toEqual([{ id: 'turn', status: 'ready', answer: { text: 'Respuesta' } }])
+})
+
+test('resuming the chat respects a conversation picked meanwhile', async () => {
+  // Falla si abrir el chat vuelve solo a la conversación anterior cuando la persona ya eligió otra.
+  const finish = {}
+  const store = usePlatformChatbotStore()
+  store.conversation = { id: 'before' }
+  api.get.mockImplementation((url) => new Promise((resolve) => { finish[url] = resolve }))
+  const resuming = store.resume()
+  const picking = store.openConversation('picked')
+
+  finish['/api/platform/ai/capabilities/']({ data: enabled })
+  await resuming
+  finish['/api/platform/chatbot/conversations/picked/']({ data: { conversation: { id: 'picked', project_id: 7 }, messages: [], quota: {}, next_before: null } })
+  await picking
+
+  expect(store.conversation.id).toBe('picked')
+  expect(store.isLoading).toBe(false)
+})
+
+test('asking an earlier question again keeps the one being typed', async () => {
+  // Falla si «Reintentar» o «Consultar de nuevo» borra la pregunta que se estaba escribiendo.
+  const store = usePlatformChatbotStore()
+  store.conversation = { id: 'chat', language: 'es' }
+  store.draft = 'Otra pregunta a medias'
+  api.post.mockResolvedValue({ data: { id: 'turn', status: 'ready' } })
+
+  await store.send('Estado del proyecto', 'es')
+  expect(store.draft).toBe('Otra pregunta a medias')
+
+  await store.send('Otra pregunta a medias', 'es')
+  expect(store.draft).toBe('')
+})
+
 test('dictated question includes the existing transcription receipt', async () => {
   const store = usePlatformChatbotStore()
   store.conversation = { id: 'chat', language: 'es' }

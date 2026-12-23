@@ -240,6 +240,20 @@ describe('AppiWidget', () => {
     expect(api.delete).toHaveBeenCalledTimes(1)
   })
 
+  it('stays open with its dictation when the connection drops', async () => {
+    // Falla si un corte de red cierra el chat sin aviso y descarta una pregunta ya dictada.
+    await renderOpenWidget()
+    await completeReadyTranscription()
+    api.get.mockRejectedValue(new Error('Network Error'))
+    api.post.mockRejectedValue(new Error('Network Error'))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(APPI_COPY.es.error)
+    expect(wrapper.get('[data-testid="appi-question"]').element.value).toBe('¿Qué bloquea Atlas?')
+    expect(api.delete).toHaveBeenCalledTimes(0)
+  })
+
   it('sends a typed question on its own after the dictation fails', async () => {
     // Falla si un dictado que no terminó viaja como recibo: el servidor rechaza también la pregunta escrita a mano.
     const read = api.get.getMockImplementation()

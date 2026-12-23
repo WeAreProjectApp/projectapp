@@ -66,6 +66,17 @@ test.describe('Platform Appi', () => {
     await expect.poll(() => conversations).toBe(0)
   })
 
+  test('keeps the question and shows the error when the connection drops', { tag: [...PLATFORM_APPI_AVAILABILITY, '@role:platform-client', '@outcome:failure'] }, async ({ page }) => {
+    // Bug caught: one failed request closes the chat without a word and hides what the client wrote.
+    let dropped = false
+    await setupAppi(page, { request: ({ apiPath }) => (dropped && /^platform\/(ai|chatbot)\//.test(apiPath) ? json({ detail: 'Sin conexión' }, 503) : null) })
+    await visitClientProject(page); await openAppi(page)
+    dropped = true
+    await page.getByTestId('appi-question').fill('¿Cómo va mi proyecto?'); await page.getByTestId('appi-send').click()
+    await expect(page.getByRole('alert')).toHaveText('No pudimos completar la operación. Revisa tu conexión e inténtalo de nuevo.')
+    await expect(page.getByTestId('appi-question')).toHaveValue('¿Cómo va mi proyecto?')
+  })
+
   test('offers only global guidance without a selected project', { tag: [...PLATFORM_APPI_GUIDANCE_BOUNDARY, '@role:platform-client', '@outcome:display'] }, async ({ page }) => {
     // quality: allow-deep-link (authenticated project list is the Appi shell entry; the test clicks an owned project before exercising the Appi widget)
     // Bug caught: project-scoped prompts are offered against ambiguous all-projects context.

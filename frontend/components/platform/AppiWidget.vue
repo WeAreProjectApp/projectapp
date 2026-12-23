@@ -24,7 +24,7 @@ const close = () => { open.value = false; stop(); store.stopPolling(); surface.r
 function setOpen(value) {
   if (!value) return close()
   surface.requestSurface('chat'); open.value = true; hint.value = false; store.hintSeen = true
-  store.initialize().then(() => { if (store.conversation) store.openConversation(store.conversation.id) })
+  store.resume()
   if (!store.conversation && route.path.includes('/platform/projects/') && /^\d+$/.test(String(route.params.id))) store.selectedProjectId = Number(route.params.id)
 }
 function cancelVoice() { voiceController?.abort(); clearTimeout(delayTimer); finishDelay?.() }
