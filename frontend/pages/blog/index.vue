@@ -78,7 +78,7 @@
       <div class="max-w-7xl mx-auto">
 
         <!-- Empty state -->
-        <div v-if="posts.length === 0" class="text-center py-32">
+        <div v-if="posts.length === 0 && !isFiltered" class="text-center py-32">
           <p class="text-green-light text-lg font-regular">
             {{ isEnglish ? 'No articles published yet.' : 'No hay artículos publicados aún.' }}
           </p>
@@ -87,7 +87,7 @@
         <template v-else>
           <!-- Featured Post (full-width hero with gradient overlay) -->
           <article
-            v-if="featured && selectedCategory === '' && !searchQuery"
+            v-if="featured && !isFiltered"
             ref="featuredCard"
             class="mb-20 group cursor-pointer"
             @click="navigateTo(localePath(`/blog/${featured.slug}`))"
@@ -148,7 +148,7 @@
           <!-- Mobile cards (compact horizontal) -->
           <div class="sm:hidden space-y-3 pb-16">
             <article
-              v-for="post in filteredPosts"
+              v-for="post in listedPosts"
               :key="post.id"
               class="group bg-surface rounded-2xl overflow-hidden shadow-sm active:scale-[0.98] transition-transform border border-border-default/60 cursor-pointer"
               @click="navigateTo(localePath(`/blog/${post.slug}`))"
@@ -197,7 +197,7 @@
           <!-- Desktop grid -->
           <div ref="postsGrid" class="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8 pb-20">
             <article
-              v-for="post in filteredPosts"
+              v-for="post in listedPosts"
               :key="post.id"
               class="group bg-surface rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-500 h-full flex flex-col cursor-pointer border border-border-default/40"
               @click="navigateTo(localePath(`/blog/${post.slug}`))"
@@ -250,7 +250,7 @@
           </div>
 
           <!-- No Results -->
-          <div v-if="filteredPosts.length === 0 && (searchQuery || selectedCategory)" class="text-center py-20">
+          <div v-if="isFiltered && listedPosts.length === 0" class="text-center py-20">
             <p class="text-2xl mb-4 text-green-light font-regular">
               {{ isEnglish ? 'No articles match your criteria' : 'No encontramos artículos con esos criterios' }}
             </p>
@@ -263,7 +263,7 @@
           </div>
 
           <!-- Pagination -->
-          <div v-if="totalPages > 1 && !searchQuery && !selectedCategory" class="flex items-center justify-center gap-2 pb-20 pt-4">
+          <div v-if="totalPages > 1" class="flex items-center justify-center gap-2 pb-20 pt-4">
             <BaseButton
               unstyled
               icon-only
@@ -333,7 +333,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ContactSection from '~/components/sections/ContactSection.vue';
 import FooterSection from '~/components/sections/FooterSection.vue';
 import { useBlogStore } from '~/stores/blog';
@@ -380,6 +380,7 @@ if (ssrPosts.value && !blogStore.posts.length) {
     pageSize: ssrPosts.value.page_size || 6,
     totalPages: ssrPosts.value.total_pages || 1,
   };
+  blogStore.publishedCategories = ssrPosts.value.categories || [];
 }
 
 useHead({
@@ -423,17 +424,27 @@ const selectedCategory = ref('');
 
 const availableCategories = computed(() => blogStore.categories);
 
-const filteredPosts = computed(() => {
-  const others = blogStore.otherPosts;
-  return others.filter((post) => {
-    const matchesCategory = !selectedCategory.value || post.category === selectedCategory.value;
-    const q = searchQuery.value.toLowerCase();
-    const matchesSearch = !q
-      || (post.title || '').toLowerCase().includes(q)
-      || (post.excerpt || '').toLowerCase().includes(q);
-    return matchesCategory && matchesSearch;
+// The server searches, because the page holds only a few articles. What is on
+// screen answers to the filters it was asked with, not to what is being typed.
+const isFiltered = computed(() => Boolean(blogStore.filters.search || blogStore.filters.category));
+const listedPosts = computed(() => (isFiltered.value ? posts.value : blogStore.otherPosts));
+
+let searchTimer = null;
+
+function loadPosts(page = 1) {
+  clearTimeout(searchTimer);
+  return blogStore.fetchPosts(blogLang.value, page, 6, {
+    search: searchQuery.value.trim(),
+    category: selectedCategory.value,
   });
+}
+
+watch([searchQuery, selectedCategory], ([, category], [, previousCategory]) => {
+  clearTimeout(searchTimer);
+  if (category !== previousCategory) loadPosts();
+  else searchTimer = setTimeout(loadPosts, 300);
 });
+onBeforeUnmount(() => clearTimeout(searchTimer));
 
 const CATEGORY_LABELS = {
   technology: { es: 'Tecnología', en: 'Technology' },
@@ -476,7 +487,7 @@ const paginationRange = computed(() => {
 
 function goToPage(page) {
   if (page < 1 || page > totalPages.value) return;
-  blogStore.fetchPosts(blogLang.value, page, 6);
+  loadPosts(page);
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -508,7 +519,7 @@ function runPostAnimations() {
 onMounted(() => {
   // The SSR payload covers first paint and crawlers; refetch unconditionally
   // so visitors see posts published after the last prerender snapshot.
-  blogStore.fetchPosts(blogLang.value);
+  loadPosts();
   runHeroAnimations();
 });
 

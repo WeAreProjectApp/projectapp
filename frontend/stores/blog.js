@@ -1,12 +1,18 @@
 import { defineStore } from 'pinia';
 import { get_request, create_request, patch_request, delete_request } from './services/request_http';
 
+// The last public list asked for. While somebody types, an older answer can
+// arrive after a newer one, and must not replace it.
+let latestPostsRequest = 0;
+
 export const useBlogStore = defineStore('blog', {
   /**
    * State of the Blog store.
    *
    * Properties:
    * - posts (Array): List of blog posts.
+   * - filters (Object): What the public list on screen was narrowed by.
+   * - publishedCategories (Array): Categories of every published post.
    * - currentPost (Object|null): Currently viewed/edited post.
    * - isLoading (Boolean): Whether a fetch operation is in progress.
    * - isUpdating (Boolean): Whether a mutation operation is in progress.
@@ -14,6 +20,8 @@ export const useBlogStore = defineStore('blog', {
    */
   state: () => ({
     posts: [],
+    filters: { search: '', category: '' },
+    publishedCategories: [],
     currentPost: null,
     availableCategories: [],
     pagination: { count: 0, page: 1, pageSize: 6, totalPages: 1 },
@@ -43,9 +51,11 @@ export const useBlogStore = defineStore('blog', {
     },
 
     /**
-     * categories: Unique category values extracted from the post list.
+     * categories: Those of every published post, or, until the server says
+     * them, the unique values of the post list.
      */
     categories: (state) => {
+      if (state.publishedCategories.length) return state.publishedCategories;
       const cats = new Set();
       state.posts.forEach((p) => { if (p.category) cats.add(p.category); });
       return [...cats].sort();
@@ -64,16 +74,27 @@ export const useBlogStore = defineStore('blog', {
     // -----------------------------------------------------------------
 
     /**
-     * fetchPosts: List all published blog posts.
+     * fetchPosts: List the published blog posts, all of them or a search.
      * @param {string} lang - Language code ('es' or 'en').
+     * @param {number} page - Page number.
+     * @param {number} pageSize - Items per page.
+     * @param {Object} filters - Optional `search` text and `category` slug.
      */
-    async fetchPosts(lang = 'es', page = 1, pageSize = 6) {
+    async fetchPosts(lang = 'es', page = 1, pageSize = 6, { search = '', category = '' } = {}) {
+      latestPostsRequest += 1;
+      const request = latestPostsRequest;
       this.isLoading = true;
       this.error = null;
+      const params = new URLSearchParams({ lang, page, page_size: pageSize });
+      if (search) params.set('search', search);
+      if (category) params.set('category', category);
       try {
-        const response = await get_request(`blog/?lang=${lang}&page=${page}&page_size=${pageSize}`);
+        const response = await get_request(`blog/?${params}`);
+        if (request !== latestPostsRequest) return { success: false, superseded: true };
         const data = response.data;
         this.posts = data.results || data;
+        this.filters = { search, category };
+        this.publishedCategories = data.categories || [];
         this.pagination = {
           count: data.count || this.posts.length,
           page: data.page || 1,
@@ -82,12 +103,13 @@ export const useBlogStore = defineStore('blog', {
         };
         return { success: true };
       } catch (error) {
+        if (request !== latestPostsRequest) return { success: false, superseded: true };
         this.error = 'fetch_failed';
         console.error('Error fetching blog posts:', error);
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        if (request === latestPostsRequest) this.isLoading = false;
       }
     },
 
