@@ -185,6 +185,47 @@ def retry_blocked_reason(template_key):
     return UNSUPPORTED_RETRY_REASON
 
 
+def refuse_outdated_retry(log, *, exact_copy=False):
+    """Raise ``RetryError`` when repeating this email would mislead its recipient.
+
+    A failed row stays failed for good, so it does not show that a later attempt
+    delivered the email, nor what happened to its account meanwhile. Only the
+    attempts after this one and to the same address count: resending to someone
+    else leaves this recipient without theirs.
+    """
+    from content.models import Document, EmailLog
+
+    address = (log.recipient or '').strip().lower()
+    root = log
+    while root.retry_of_id:
+        root = root.retry_of
+    family = [root.pk]
+    while family:
+        attempts = list(EmailLog.objects.filter(
+            retry_of__in=family, delivery_role=EmailLog.DeliveryRole.PRIMARY,
+        ).values_list('pk', 'status', 'recipient'))
+        if any(
+            pk > log.pk
+            and status in (EmailLog.Status.SENT, EmailLog.Status.DELIVERED)
+            and recipient.strip().lower() == address
+            for pk, status, recipient in attempts
+        ):
+            raise RetryError('Este correo ya salió en un reintento posterior. No se envió de nuevo.')
+        family = [pk for pk, _status, _recipient in attempts]
+
+    document_id = (log.metadata if isinstance(log.metadata, dict) else {}).get('document_id')
+    if log.template_key != 'collection_account_sent' or not document_id:
+        return
+    account = Document.objects.filter(id=document_id).only('commercial_status').first()
+    if account is None:
+        raise RetryError('La cuenta de cobro de este envío ya no existe.')
+    if account.commercial_status == Document.CommercialStatus.CANCELLED:
+        raise RetryError('La cuenta de cobro de este correo está anulada. No se envió de nuevo.')
+    # The kept copy still asks for the payment; a rebuilt email says it is settled.
+    if exact_copy and account.commercial_status == Document.CommercialStatus.PAID:
+        raise RetryError('La cuenta de cobro de este correo ya está pagada. Reenvíala desde Cuentas de cobro.')
+
+
 def retry_send(log):
     """Re-send the notice this row failed to deliver, to its recipient only.
 
@@ -202,6 +243,7 @@ def retry_send(log):
     handler = RETRY_HANDLERS.get(log.template_key)
     if handler is None:
         raise RetryError(retry_blocked_reason(log.template_key))
+    refuse_outdated_retry(log)
 
     sent = handler(log)
     attempt = EmailLog.objects.filter(retry_of=log).order_by('-sent_at').first()
