@@ -3998,7 +3998,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   4. Client validates format with regex `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; red error shown for invalid format.
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
-  7. Success state (✓) shown; copy-link button and preview href update to use new slug.
+  7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
   8. [Branch] Admin clicks "Regenerar" to reset slug from client name via `toSlug(clientName)`.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.
@@ -4672,16 +4672,16 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Role:** admin
 - **Priority:** P1
 - **Routes:** `/panel/proposals/:id/edit` (General tab — date picker, and JSON re-import panel)
-- **Description:** Recover an `expired` proposal by extending `expires_at` to a future date. The validator no longer blocks re-saving when the date is left unchanged, so admins can fix any other field on an expired proposal; when the date does move into the future, `ProposalService.reopen_if_unexpired` auto-reverts `status` from `expired` to `viewed` (when `view_count > 0`) or `sent`, and logs an "Auto-reopened from expired…" entry in `ProposalChangeLog`. Same behavior on both update paths (form PATCH and JSON re-import PUT).
+- **Description:** Recover an `expired` proposal by extending `expires_at` to a future date. The validator no longer blocks re-saving when the date is left unchanged, so admins can fix any other field on an expired proposal; when the date does move into the future, `ProposalService.reopen_if_unexpired` auto-reverts `status` from `expired` to `viewed` (when `view_count > 0`), to `sent`, or to `draft` when it was never sent, and logs an "Auto-reopened from expired…" entry in `ProposalChangeLog`. Same behavior on both update paths (form PATCH and JSON re-import PUT).
 - **Steps:**
   1. Admin opens an expired proposal at `/panel/proposals/:id/edit`. The status badge reads "Expirada".
   2. Admin moves the `expires_at` datetime input to a future date (or pastes a JSON with a future `expires_at` in the JSON re-import panel).
   3. Admin clicks Save.
   4. PATCH `/api/proposals/:id/update/` (form) or PUT `/api/proposals/:id/update-from-json/` (JSON path).
   5. Backend persists `expires_at` and `status` in a single save; `ProposalChangeLog` records the auto-reopen.
-  6. UI refreshes — the status badge no longer shows "Expirada"; the proposal returns to `sent`/`viewed`.
+  6. UI refreshes — the status badge no longer shows "Expirada"; the proposal returns to `sent`/`viewed`, or to `draft` when it was never sent.
 - **Branches:**
-  - [Branch A — form path] PATCH `/update/`. Status reverts to `viewed` if `view_count > 0`, else `sent`.
+  - [Branch A — form path] PATCH `/update/`. Status reverts to `viewed` if `view_count > 0`, to `sent` if it has a send date, else to `draft`.
   - [Branch B — JSON path] PUT `/update-from-json/`. Same reopen logic; `ProposalFromJSONSerializer` reads the bound proposal via `context={'proposal': proposal}` to skip the future-only check when `expires_at` is unchanged.
   - [Branch C — keep `expires_at` unchanged] Admin edits other fields on an expired proposal without touching the date. Save succeeds (no longer blocked by validator); `status` stays `expired`.
 - **Coverage:** ✅ Covered (JSON path + the General-tab PATCH `/update/` reopen with the header status reverting from expired; asserted 2026-07-23)
@@ -7335,7 +7335,7 @@ Also registered/updated in this audit and documented in their home sections:
 - **Role:** guest
 - **Priority:** P1
 - **Routes:** `/proposal/:slug`
-- **Description:** The public proposal is reachable via a human-readable slug URL (in addition to its UUID), resolving to the same proposal view.
+- **Description:** The public proposal is reachable via a human-readable slug URL (in addition to its UUID), resolving to the same proposal view. A proposal that was never sent nor opened by a client, even if it already expired, opens by slug only for staff; to anyone else it answers as a missing proposal, and its shareable link carries the UUID.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-slug-access.spec.js`
 
