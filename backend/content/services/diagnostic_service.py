@@ -264,6 +264,7 @@ def create_diagnostic(
     return diagnostic
 
 
+@transaction.atomic
 def transition_status(
     diagnostic: WebAppDiagnostic,
     new_status: str,
