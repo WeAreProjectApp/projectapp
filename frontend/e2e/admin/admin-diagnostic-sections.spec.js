@@ -4,6 +4,7 @@
  * Covers:
  * - Admin opens the Sections tab and sees the 8 seeded section rows.
  * - Admin edits a section's title and the debounced PATCH hits the section endpoint.
+ * - Admin keeps typing while a save is on its way, or leaves right after typing.
  * - Admin visits the Actividad tab and can log a note.
  * - Admin visits the Analítica tab and sees the analytics KPI cards.
  */
@@ -187,6 +188,79 @@ test.describe('Admin Diagnostic — JSON sections flow', () => {
     await expect(sectionBody.getByRole('button', { name: 'Reintentar' })).toBeVisible();
     // The success confirmation must NOT appear alongside a failed save.
     await expect(sectionBody.getByText(/^Guardado /)).toHaveCount(0);
+  });
+
+  test('what is typed while a section is being saved stays on screen and is saved too', {
+    // Bug this catches: the answer to a save taking back what was typed after
+    // it was sent, while the section says "Guardado".
+    tag: [...ADMIN_DIAGNOSTIC_SECTIONS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const saved = [];
+    let answerFirstSave;
+    const firstSave = new Promise((resolve) => { answerFirstSave = resolve; });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/sections/100/update/` && method === 'PATCH') {
+        const body = route.request().postDataJSON();
+        saved.push(body.content_json);
+        if (saved.length === 1) await firstSave;
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(body) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'Secciones' }).click();
+    await page.getByRole('button', { name: /Propósito/ }).first().click();
+
+    const sectionBody = page.locator('#diagnostic-section-body-100');
+    // quality: disable fragile_locator (the fields of a section form have no accessible name; its title comes after the section title and the index)
+    const formTitle = sectionBody.locator('input[type="text"]').nth(2);
+    await expect(formTitle).toBeVisible({ timeout: 15000 });
+    await formTitle.fill('Por qué');
+    await expect.poll(() => saved.length).toBe(1);
+    await formTitle.pressSequentially(' lo hacemos');
+    answerFirstSave();
+
+    await expect.poll(() => saved.at(-1).title).toBe('Por qué lo hacemos');
+    await expect(formTitle).toHaveValue('Por qué lo hacemos');
+    await expect(sectionBody.getByText(/^Guardado /)).toBeVisible({ timeout: 5000 });
+  });
+
+  test('leaving right after typing still saves the section', {
+    // Bug this catches: the last edit being dropped in silence because the page
+    // closed before its save was sent.
+    tag: [...ADMIN_DIAGNOSTIC_SECTIONS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const saved = [];
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/sections/100/update/` && method === 'PATCH') {
+        const body = route.request().postDataJSON();
+        saved.push(body.content_json);
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(body) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'Secciones' }).click();
+    await page.getByRole('button', { name: /Propósito/ }).first().click();
+
+    // quality: disable fragile_locator (the fields of a section form have no accessible name; its title comes after the section title and the index)
+    const formTitle = page.locator('#diagnostic-section-body-100 input[type="text"]').nth(2);
+    await expect(formTitle).toBeVisible({ timeout: 15000 });
+    await formTitle.fill('Último cambio');
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+
+    await expect(page).toHaveURL(/\/panel\/diagnostics\/?(\?|$)/);
+    await expect.poll(() => saved.at(-1)?.title).toBe('Último cambio');
   });
 
   test('Actividad tab logs a note via POST /activity/create/', {
