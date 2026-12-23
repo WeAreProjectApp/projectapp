@@ -205,9 +205,8 @@ def _send(diagnostic, kind):
     except Exception:
         email_ok = False
     if email_ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente (vía MCP).',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )

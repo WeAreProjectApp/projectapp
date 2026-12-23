@@ -27,7 +27,7 @@ from content.api_errors import (
     error_response_from_exc,
 )
 from content.services import contract_variants, proposal_status_service
-from content.services.proposal_audit import log_proposal_change
+from content.services.proposal_audit import log_proposal_change, log_proposal_email
 from content.services.proposal_status_service import (
     enqueue_onboarding_on_accept as _enqueue_onboarding_on_accept,
 )
@@ -1273,12 +1273,7 @@ def send_proposal(request, proposal_id):
     except ValueError as e:
         return error_response_from_exc(e)
 
-    ProposalChangeLog.objects.create(
-        proposal=proposal,
-        change_type='sent',
-        actor_type='seller',
-        description=f'Proposal sent to {proposal.client_email}.',
-    )
+    log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email}.')
 
     return _proposal_admin_response(request, proposal, delivery)
 
@@ -1471,14 +1466,10 @@ def send_multi_proposal(request, proposal_id):
     transitions = result.get('transitions', {})
     titles = ', '.join(p.title for p in ordered)
     for proposal in ordered:
-        ProposalChangeLog.objects.create(
-            proposal=proposal,
-            change_type='sent',
-            actor_type='seller',
-            description=(
-                f'Multi-envío a {primary.client_email}: {len(ordered)} '
-                f'propuestas ({titles}). Acción: {transitions.get(proposal.id, "")}.'
-            ),
+        log_proposal_email(
+            proposal, 'sent',
+            f'Multi-envío a {primary.client_email}: {len(ordered)} '
+            f'propuestas ({titles}). Acción: {transitions.get(proposal.id, "")}.',
         )
 
     return _proposal_admin_response(request, primary, result)
@@ -1746,12 +1737,7 @@ def resend_proposal(request, proposal_id):
     except ValueError as e:
         return error_response_from_exc(e)
 
-    ProposalChangeLog.objects.create(
-        proposal=proposal,
-        change_type='resent',
-        actor_type='seller',
-        description=f'Proposal re-sent to {proposal.client_email}.',
-    )
+    log_proposal_email(proposal, 'resent', f'Proposal re-sent to {proposal.client_email}.')
 
     return _proposal_admin_response(request, proposal, delivery)
 

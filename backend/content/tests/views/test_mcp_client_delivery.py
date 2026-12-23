@@ -18,7 +18,7 @@ from content.models import (
     ProposalChangeLog,
     WebAppDiagnostic,
 )
-from content.services import diagnostic_service
+from content.services import diagnostic_documents_service, diagnostic_service
 from content.services.document_type_codes import COMMERCIAL_PROPOSAL
 from content.services.proposal_service import ProposalService
 
@@ -359,8 +359,13 @@ def test_diagnostic_documents_are_not_sent_twice_with_one_confirmation(call, dia
     )
     arguments = {'diagnostic_id': diagnostic.pk, 'data': {'attachment_ids': [annex.pk]}}
     confirmation = confirmation_of(call, 'send_diagnostic_attachments', arguments)
+    deliver = diagnostic_documents_service.send_attachments_to_client
 
-    with patch.object(diagnostic_service, 'log_change', side_effect=RuntimeError('broken after the email')):
+    def break_after_the_email(*args, **kwargs):
+        deliver(*args, **kwargs)
+        raise RuntimeError('broken after the email')
+
+    with patch.object(diagnostic_documents_service, 'send_attachments_to_client', side_effect=break_after_the_email):
         call('confirm_action', confirmation)
     repeated = call('confirm_action', confirmation)
 

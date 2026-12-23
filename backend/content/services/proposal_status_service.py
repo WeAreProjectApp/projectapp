@@ -17,6 +17,7 @@ from django.db import transaction
 
 from content.api_errors import ProposalActionError
 from content.models import BusinessProposal, ProposalChangeLog
+from content.services.proposal_audit import log_proposal_email
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +64,7 @@ def change_status(proposal, new_status, *, source='inline', acting_user_id=None)
         from content.services.proposal_service import ProposalService
 
         delivery = ProposalService.send_proposal(proposal)  # may raise
-        ProposalChangeLog.objects.create(
-            proposal=proposal,
-            change_type='sent',
-            actor_type='seller',
-            description=f'Proposal sent to {proposal.client_email} ({source}).',
-        )
+        log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email} ({source}).')
         return delivery, False
 
     with transaction.atomic():
