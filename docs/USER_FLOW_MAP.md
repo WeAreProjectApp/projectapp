@@ -6645,7 +6645,7 @@ Internal accounting module for the company owners (Gustavo & Carlos). Every subv
   2. The modal opens; income/expense modals fetch `accounting/stats/` once per year (loading skeleton meanwhile).
   3. Tabs switch between chart views (v-if panels so ApexCharts mounts visible).
   4. Utility tabs are immediately available inside the default-open hero accordion and can be collapsed.
-  5. Changing the page year drops the cached stats and the next modal open refetches.
+  5. Loading the Resumen again (another year, “Actualizar datos”, a new income or coming back to the page) drops the cached stats, and the next modal open refetches.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-accounting-dashboard.spec.js`
 
