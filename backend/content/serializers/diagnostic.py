@@ -241,6 +241,12 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
             value, WebAppDiagnostic, self.instance, conflict_phrase='otro diagnóstico',
         )
 
+    def validate_payment_terms(self, value):
+        """With another shape the page has no percentages to show, and nobody would know."""
+        if not diagnostic_service.readable_payment_terms(value):
+            raise serializers.ValidationError('Usa los porcentajes: {"initial_pct": 60, "final_pct": 40}.')
+        return value
+
     def validate_radiography(self, value):
         """The page reads the stack by its parts; every other key of the radiography stays free."""
         stack = value.get('stack') if isinstance(value, dict) else value

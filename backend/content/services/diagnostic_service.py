@@ -88,6 +88,21 @@ def _count(value) -> int:
         return 0
 
 
+def _is_percentage(value) -> bool:
+    try:
+        return value in (None, '') or 0 <= float(value) <= 100
+    except (TypeError, ValueError):
+        return False
+
+
+def readable_payment_terms(value) -> bool:
+    """Empty, or an object with at least one of the two percentages that the client sees."""
+    if not value:
+        return True
+    stored = [value[key] for key in ('initial_pct', 'final_pct') if key in value] if isinstance(value, dict) else []
+    return bool(stored) and all(_is_percentage(pct) for pct in stored)
+
+
 def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
     """Build the variable map used by section components to hydrate headings.
 
@@ -97,9 +112,11 @@ def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
     with another shape leaves its variable empty and never breaks the page.
     """
     radiography = _mapping(diagnostic.radiography)
-    payment = _mapping(diagnostic.payment_terms)
-    initial_pct = payment.get('initial_pct')
-    final_pct = payment.get('final_pct')
+    payment = diagnostic.payment_terms or {}
+    # Payment terms nobody can read stay empty: the default split would look like something agreed.
+    readable = readable_payment_terms(payment)
+    initial_pct = payment.get('initial_pct') if readable else ''
+    final_pct = payment.get('final_pct') if readable else ''
     if initial_pct is None or final_pct is None:
         cfg = get_default_config(diagnostic.language)
         if cfg is not None:
@@ -516,7 +533,7 @@ def build_scorecard(diagnostic: WebAppDiagnostic) -> dict:
         {
             'key': 'payment_terms',
             'label': 'Formas de pago definidas',
-            'passed': bool(diagnostic.payment_terms),
+            'passed': bool(diagnostic.payment_terms) and readable_payment_terms(diagnostic.payment_terms),
             'blocker': False,
         },
     ])
