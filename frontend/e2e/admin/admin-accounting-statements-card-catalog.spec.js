@@ -303,6 +303,34 @@ test.describe('Admin Accounting Statements', () => {
     expect(batchCall.body.transactions[0].amount).toBe(120000);
   });
 
+  test.describe('after 19:00 in Bogotá', () => {
+    test.use({ timezoneId: 'America/Bogota' });
+
+    // Catches: a line typed in the evening of the last day of the month that is
+    // saved with the first day of the next one, because it is already tomorrow in UTC.
+    test('a new transaction starts with the local day', {
+      tag: [...ADMIN_ACCOUNTING_STATEMENTS, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      const calls = [];
+      await page.clock.setFixedTime(new Date('2026-07-01T01:30:00Z'));
+      await mockApi(page, buildHandler({ calls }));
+      await gotoStatements(page);
+      await openDraftDetail(page);
+
+      await page.getByTestId('statement-add-tx').click();
+      await expect(page.getByTestId('tx-date-input')).toHaveValue('2026-06-30');
+      await page.getByTestId('tx-description-input').fill('COMPRA EXITO CALLE 80');
+      await page.getByTestId('tx-amount-input').fill('120000');
+      await page.getByTestId('tx-save').click();
+
+      await expect(page.getByTestId('statement-tx-99')).toContainText('COMPRA EXITO CALLE 80');
+      const batchCall = calls.find(
+        (call) => call.apiPath === 'accounting/statements/2/transactions/batch/',
+      );
+      expect(batchCall.body.transactions[0].transaction_date).toBe('2026-06-30');
+    });
+  });
+
   test('finalizing a balanced draft marks it as processed', {
     tag: [...ADMIN_ACCOUNTING_STATEMENTS, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
