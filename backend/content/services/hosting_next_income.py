@@ -7,14 +7,19 @@ from accounts.services.billing_locks import lock_billing_rows
 from content.models import HostingRecord, RecurringPayment
 from content.services.accounting_expected_income_service import apply_create
 from content.services.entity_history import historical_write
-from content.services.hosting_periods import HostingPeriods, PeriodConflict, STALE, claim_window, fingerprint
+from content.services.hosting_periods import (
+    HostingPeriods, PeriodConflict, STALE, Window, claim_window, fingerprint,
+)
 from content.utils import add_months
 
 
 def next_income_plan(record, *, reference_income_id=None):
     book = HostingPeriods(record.project_id, record_id=record.pk)
     book.require_active_service()
-    current = book.reference_window(reference_income_id)
+    return _plan_after(book, record, book.reference_window(reference_income_id))
+
+
+def _plan_after(book, record, current):
     modality = record.payment_modality
     months = HostingRecord.MODALITY_MONTHS.get(modality)
     if not months:
@@ -41,6 +46,9 @@ def next_income_plan(record, *, reference_income_id=None):
     overlaps = [w for w in book.windows.values() if w.start <= end and w.end >= start and w is not documented]
     if overlaps or any(i.period_start <= end and i.period_end >= start for i in book.unlinked_incomes):
         raise PeriodConflict('Ya existe una ventana que se solapa. Concilia el ingreso antes de crear otro.')
+    if not documented and book.was_written_off(start, end):
+        # Nobody owes that period and nothing else claims its dates: the one after it is next.
+        return _plan_after(book, record, Window(start, end))
     amount = documented.total if documented else record.payment_per_cycle
     if not record.is_active or not amount or amount <= 0:
         raise PeriodConflict('Revisa la vigencia del servicio y su tarifa antes de crear el ingreso.')
