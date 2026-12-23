@@ -285,7 +285,8 @@ def test_a_resend_without_its_pdf_keeps_the_previous_message(call, proposal, mai
 
 def test_a_send_that_cannot_save_the_status_leaves_no_archived_pdf(call, proposal, mailoutbox):
     # Bug caught: the archived version, or its file on disk, survives a send that never happened.
-    storage = Document._meta.get_field('generated_file').storage
+    # Ask the file, not its field: the name decides which storage keeps it.
+    storage = Document(generated_file='private/proposal.pdf').generated_file.storage
     save_file, stored = storage.save, []
 
     def remember(name, content, **kwargs):
