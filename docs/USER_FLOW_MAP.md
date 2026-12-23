@@ -6039,7 +6039,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Description:** Admin expands a failed recipient in universal Email History and confirms a retry naming its original address and subject. The retry accepts no replacement destination; exact snapshots or valid accounting origin facts create a linked attempt in History. Missing facts, reversed payments, invalid addresses and insufficient permissions explain why no retry is available. Failed retried sends remain recorded and show failure feedback.
 - **Selector:** `email-history-retry-<id>`
 - **Outcomes:** display, success, error, failure
-- **Pasos:** abrir Emails desde Comunicaciones, elegir Historial y desplegar el envío. Revisar el destinatario fallido y confirmar Reintentar envío. Consultar el nuevo intento vinculado; si falla, conservar su resultado en el historial. Un registro incompleto o sin permiso explica el bloqueo antes de enviar. Si el correo ya salió en un reintento posterior, o si su cuenta de cobro está anulada, no se envía y el aviso dice por qué.
+- **Pasos:** abrir Emails desde Comunicaciones, elegir Historial y desplegar el envío. Revisar el destinatario fallido y confirmar Reintentar envío. Consultar el nuevo intento vinculado; si falla, conservar su resultado en el historial. Un registro incompleto o sin permiso explica el bloqueo antes de enviar. Si el correo ya salió en un reintento posterior, o si su cuenta de cobro está anulada, eliminada o ya pagada, no se envía y el aviso dice por qué.
 
 ### FLOW: `admin-email-deliverability`
 
@@ -6893,7 +6893,7 @@ Envíos incluye Ingreso completo — cuenta pendiente, con el ingreso objetivo, 
 
 ## Liquidación y cuenta pendiente (2026-10-10)
 
-El aviso interno de ingreso completo conserva cuerpo, objetivo y fallo en Historial. El reintento llega sólo a la dirección fallida y queda ligado por retry_of. No vuelve a liquidar ni crea otra notificación de completitud. Si el ingreso ya no necesita cuenta, se rechaza el reintento. Tampoco se repite un correo que ya salió en un reintento posterior, ni el de una cuenta de cobro anulada: el panel explica el motivo.
+El aviso interno de ingreso completo conserva cuerpo, objetivo y fallo en Historial. El reintento llega sólo a la dirección fallida y queda ligado por retry_of. No vuelve a liquidar ni crea otra notificación de completitud. Si el ingreso ya no necesita cuenta, se rechaza el reintento. Tampoco se repite un correo que ya salió en un reintento posterior, ni el de una cuenta de cobro anulada o eliminada: el panel explica el motivo.
 
 ### FLOW: `admin-accounting-cards`
 

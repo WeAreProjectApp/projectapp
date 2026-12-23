@@ -185,11 +185,11 @@ def retry_blocked_reason(template_key):
     return UNSUPPORTED_RETRY_REASON
 
 
-def refuse_outdated_retry(log):
+def refuse_outdated_retry(log, *, exact_copy=False):
     """Raise ``RetryError`` when repeating this email would mislead its recipient.
 
     A failed row stays failed for good, so it does not show that a later attempt
-    delivered the email, nor that its account was cancelled meanwhile. Only the
+    delivered the email, nor what happened to its account meanwhile. Only the
     attempts after this one and to the same address count: resending to someone
     else leaves this recipient without theirs.
     """
@@ -213,13 +213,17 @@ def refuse_outdated_retry(log):
             raise RetryError('Este correo ya salió en un reintento posterior. No se envió de nuevo.')
         family = [pk for pk, _status, _recipient in attempts]
 
-    if log.template_key == 'collection_account_sent':
-        metadata = log.metadata if isinstance(log.metadata, dict) else {}
-        if Document.objects.filter(
-            id=metadata.get('document_id'),
-            commercial_status=Document.CommercialStatus.CANCELLED,
-        ).exists():
-            raise RetryError('La cuenta de cobro de este correo está anulada. No se envió de nuevo.')
+    document_id = (log.metadata if isinstance(log.metadata, dict) else {}).get('document_id')
+    if log.template_key != 'collection_account_sent' or not document_id:
+        return
+    account = Document.objects.filter(id=document_id).only('commercial_status').first()
+    if account is None:
+        raise RetryError('La cuenta de cobro de este envío ya no existe.')
+    if account.commercial_status == Document.CommercialStatus.CANCELLED:
+        raise RetryError('La cuenta de cobro de este correo está anulada. No se envió de nuevo.')
+    # The kept copy still asks for the payment; a rebuilt email says it is settled.
+    if exact_copy and account.commercial_status == Document.CommercialStatus.PAID:
+        raise RetryError('La cuenta de cobro de este correo ya está pagada. Reenvíala desde Cuentas de cobro.')
 
 
 def retry_send(log):
