@@ -81,9 +81,10 @@ describe('Client requirement review', () => {
     expect(document.activeElement.id).toBe('review-message-22')
   })
 
-  // Fails if sending the form without any result leaves the notice out of sight, at the top.
+  // Fails if sending the form without any result leaves the notice out of sight, at the top,
+  // or if that notice still shows an earlier refusal of the server.
   it('takes the client to the notice when no result was chosen', async () => {
-    const wrapper = renderForm()
+    const wrapper = renderForm({ error: 'No se pudo guardar el reporte.' })
 
     await wrapper.get('form').trigger('submit')
 

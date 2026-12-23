@@ -90,7 +90,7 @@ function submit() {
 <template>
   <form class="space-y-5" @submit.prevent="submit" data-testid="delivery-review-form">
     <p class="text-sm text-text-muted">{{ t(historical ? 'platformDelivery.historicalHint' : 'platformDelivery.reviewHint') }}</p>
-    <BaseAlert v-if="error || validationError" ref="notice" tabindex="-1" variant="danger" role="alert">{{ error || validationError }}</BaseAlert>
+    <BaseAlert v-if="error || validationError" ref="notice" tabindex="-1" variant="danger" role="alert">{{ validationError || error }}</BaseAlert>
     <section v-for="requirement in stage.requirements" :key="requirement.id" class="space-y-3 rounded-xl border border-border-default p-4" :data-testid="`delivery-review-requirement-${requirement.id}`">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <h3 class="min-w-0 break-words text-sm font-semibold text-text-default">{{ requirement.title }}</h3>
