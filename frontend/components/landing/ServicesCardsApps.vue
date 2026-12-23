@@ -57,7 +57,7 @@
             :disabled="submitLocked"
             class="submit-button"
           >
-            {{ submitLocked ? (messages?.contactForm?.sending || 'Sending...') : (messages?.contactForm?.submit || 'Submit') }}
+            {{ hasSubmitted ? $t('contact.form.received') : isSubmitting ? (messages?.contactForm?.sending || 'Sending...') : (messages?.contactForm?.submit || 'Submit') }}
           </button>
 
           <!-- Book a Call Button (hidden when key is empty) -->
