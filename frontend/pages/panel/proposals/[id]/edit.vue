@@ -42,7 +42,7 @@
       :proposal="proposal || {}"
       @close="showActionsModal = false"
       @send="handleSend"
-      @send-multi="showMultiSendModal = true"
+      @send-multi="handleSendMulti"
       @resend="handleResend"
       @negotiate="openContractModal(false)"
       @approve="handleStatusChange('accepted')"
@@ -1149,6 +1149,7 @@ const {
   unsavedTitle,
   unsavedDetail,
   guardedReload,
+  guardedExport,
 } = useUnsavedGuard({
   flags: {
     general: () => Boolean(generalClientSelection.value) || paymentPercentagesChanged.value || editedFormKeys().length > 0,
@@ -1368,6 +1369,7 @@ const sendBlockReasons = computed(() => sendChecklist.value
   .map(item => item.label));
 
 async function handleSend() {
+  if (!(await guardedExport('send'))) return;
   showSendChecklist.value = true;
   scorecardLoading.value = true;
   try {
@@ -1403,8 +1405,12 @@ async function confirmSend() {
   }
 }
 
-function handleResend() {
-  showResendModal.value = true;
+async function handleResend() {
+  if (await guardedExport('send')) showResendModal.value = true;
+}
+
+async function handleSendMulti() {
+  if (await guardedExport('send')) showMultiSendModal.value = true;
 }
 
 function handleResendComplete(result) {
