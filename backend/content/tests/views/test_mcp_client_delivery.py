@@ -233,7 +233,7 @@ def test_a_bulk_resend_saves_each_proposal_before_its_email(call, proposal, seco
         ))
 
     assert observed == {(False, 1), (False, 2)}
-    assert confirmed['result'] == {'affected': 2, 'action': 'resend'}
+    assert confirmed['result'] == {'affected': 2, 'action': 'resend', 'not_sent': []}
 
 
 @pytest.mark.parametrize(('tool', 'extra', 'template'), [

@@ -1169,6 +1169,33 @@ def _bulk_delete_refusal(proposals):
     )
 
 
+def _bulk_resend_exclusion(proposal):
+    """Why a bulk resend leaves this proposal out, or an empty text when it goes."""
+    if proposal.status not in ('sent', 'viewed'):
+        label = BusinessProposal.status_label_es(proposal.status)
+        return f'Está en estado «{label}»; en grupo sólo se re-envían las enviadas o vistas.'
+    return '' if proposal.client_email else 'Falta el correo del cliente.'
+
+
+def _resend_in_bulk(proposal, acting_user):
+    """Resend one proposal. Returns why its email did not leave, or an empty text when it did."""
+    from content.services.proposal_service import ProposalService
+
+    try:
+        delivery = ProposalService.resend_proposal(proposal, acting_user=acting_user)
+        ProposalChangeLog.objects.create(
+            proposal=proposal, change_type='resent', actor_type='seller',
+            description=f'Proposal re-sent to {proposal.client_email}.',
+        )
+    except ProposalActionError as exc:
+        return str(exc)
+    except Exception:
+        logger.exception('Bulk resend failed for proposal %s', proposal.id)
+        # It may have failed after the email left: never invite to repeat it blindly.
+        return 'Falló el re-envío. Antes de repetirlo, revisa en su pestaña Correos si alcanzó a salir.'
+    return '' if delivery['ok'] else delivery['detail']
+
+
 @transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
@@ -1209,10 +1236,9 @@ def bulk_action(request):
         )
 
     elif action_type == 'resend':
-        from content.services.proposal_service import ProposalService
-        resendable = list(
-            proposals.filter(status__in=['sent', 'viewed'], client_email__gt='')
-        )
+        # Why each one did not leave: the empty ones are the ones that go.
+        reasons = {p: _bulk_resend_exclusion(p) for p in proposals}
+        resendable = [p for p, reason in reasons.items() if not reason]
         missing_message = [
             p for p in resendable if not (p.email_intro or '').strip()
         ]
@@ -1226,11 +1252,14 @@ def bulk_action(request):
                 hint=f'Completa el mensaje en la pestaña Correos: {titles}.',
             )
         for p in resendable:
-            try:
-                ProposalService.resend_proposal(p, acting_user=request.user)
-                affected += 1
-            except Exception:
-                logger.exception('Bulk resend failed for proposal %s', p.id)
+            reasons[p] = _resend_in_bulk(p, request.user)
+        not_sent = [
+            {'id': p.id, 'title': p.title, 'detail': reason}
+            for p, reason in reasons.items() if reason
+        ]
+        return Response({
+            'affected': len(reasons) - len(not_sent), 'action': action_type, 'not_sent': not_sent,
+        })
 
     return Response({'affected': affected, 'action': action_type})
 

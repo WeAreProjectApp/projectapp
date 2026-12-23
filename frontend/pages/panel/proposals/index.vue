@@ -590,6 +590,7 @@ import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useProposalFilters } from '~/composables/useProposalFilters';
 import { useRowSelection } from '~/composables/useRowSelection';
 import { useRowNavigation } from '~/composables/useRowNavigation';
+import { bulkResendNotice } from '~/utils/proposalBulkResend';
 
 const localePath = useLocalePath();
 const { openRow } = useRowNavigation();
@@ -748,6 +749,7 @@ function handleBulkAction(action) {
       if (result.success) {
         clearSelection();
         proposalStore.fetchProposals();
+        if (action === 'resend') notify.push(bulkResendNotice(result.data));
       } else {
         notifyFailure(result, { title: `No se pudieron ${labels[action] || action} las propuestas` });
       }
