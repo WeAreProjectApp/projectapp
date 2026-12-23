@@ -524,6 +524,48 @@ class TestBlogListPagination:
         assert response.data['page_size'] == 50
 
 
+class TestBlogListFilters:
+    """The search and the categories look at every published post, not at one page."""
+
+    @pytest.fixture
+    def posts(self, db):
+        """Newest first: the invoicing post is alone on the second page of one."""
+        def publish(title_es, title_en, excerpt_es, category, day, *, is_published=True):
+            return BlogPost.objects.create(
+                title_es=title_es, title_en=title_en, excerpt_es=excerpt_es, excerpt_en='Summary',
+                category=category, is_published=is_published,
+                published_at=dj_timezone.make_aware(datetime(2026, 3, day)),
+            )
+
+        publish('Tendencias de IA', 'AI trends', 'Resumen', 'ai', 2)
+        publish('Cobrar a tiempo', 'Getting paid', 'Ideas de facturacion', 'business', 1)
+        publish('Borrador de facturacion', 'Draft', 'Resumen', 'security', 3, is_published=False)
+
+    def ask(self, api_client, **params):
+        response = api_client.get(reverse('list-blog-posts'), {'page_size': 1, **params})
+        assert response.status_code == 200
+        return response.data
+
+    @pytest.mark.parametrize(('params', 'found'), [
+        ({'search': 'COBRAR'}, ['Cobrar a tiempo']),
+        ({'search': ' facturacion '}, ['Cobrar a tiempo']),
+        ({'category': 'business'}, ['Cobrar a tiempo']),
+        ({'search': 'getting', 'lang': 'en'}, ['Getting paid']),
+        ({'search': 'getting'}, []),
+        ({'search': 'cobrar', 'category': 'ai'}, []),
+    ])
+    def test_finds_posts_that_are_not_on_the_first_page(self, api_client, posts, params, found):
+        """Falla si buscar o elegir una categoría deja afuera lo que no entra en la primera página."""
+        data = self.ask(api_client, **params)
+
+        assert [post['title'] for post in data['results']] == found
+        assert (data['count'], data['total_pages']) == (len(found), 1)
+
+    def test_offers_the_categories_of_every_published_post(self, api_client, posts):
+        """Falla si los botones muestran sólo las categorías de una página, o la de un borrador."""
+        assert self.ask(api_client, category='ai')['categories'] == ['ai', 'business']
+
+
 class TestBlogSitemapData:
     """Tests for the blog_sitemap_data lightweight endpoint."""
 
