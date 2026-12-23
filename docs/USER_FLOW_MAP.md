@@ -2716,7 +2716,7 @@ Two transitions that were previously bundled into other flows now have their own
 4. Admin checks one or more documents; confirm button shows count: "Adjuntar (N)".
 5. Admin clicks confirm → modal closes; emerald ref badges appear in the composer attachment area.
 6. Admin completes the email and clicks "Enviar correo" → `POST /api/proposals/:id/branded-email/send/` with `doc_refs=[{source, id?}]`.
-7. Backend resolves each `doc_refs` entry to a file binary and attaches it to the email.
+7. Backend resolves each `doc_refs` entry to the file the panel downloads and attaches it to the email: the final contract is the stored one, under the conditions of the formal closing (complete and up to date), and a replaced annex leaves in its new version. An entry without a file answers 400 and nothing is sent.
 
 **E2E Spec:** `e2e/admin/admin-proposal-attach-from-documents.spec.js`
 
@@ -2748,7 +2748,7 @@ Two transitions that were previously bundled into other flows now have their own
 5. Admin checks one or more items; confirm button shows count.
 6. Admin clicks confirm → badges appear in the composer.
 7. Admin completes the email and clicks "Enviar correo" → `POST /api/diagnostics/:id/email/send/` with `doc_refs=[{source, slug?, id?}]`.
-8. Backend resolves: `nda_final`/`nda_draft` generate PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
+8. Backend resolves: `nda_final` reads the stored agreement; `nda_draft` generates its PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
 
 **E2E Spec:** `e2e/admin/admin-diagnostic-attach-from-documents.spec.js`
 
