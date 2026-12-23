@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models.deletion import ProtectedError
+from django.db.models.deletion import Collector, ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -1147,6 +1147,28 @@ def delete_proposal(request, proposal_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _is_in_use(proposal):
+    """Whether something keeps this proposal: the check its deletion starts with, without deleting."""
+    try:
+        Collector(using=proposal._state.db).collect([proposal])
+    except ProtectedError:
+        return True
+    return False
+
+
+def _bulk_delete_refusal(proposals):
+    """One proposal in use keeps the whole selection, so say which one."""
+    titles = [f'«{proposal.title}»' for proposal in proposals if _is_in_use(proposal)]
+    names = ', '.join(titles[:3])
+    if len(titles) > 3:
+        names += f' y {len(titles) - 3} más'
+    return error_response(
+        f'No se eliminó ninguna propuesta. En uso por un proyecto, un contrato o un documento: {names}. '
+        'Vuelve a intentarlo sin incluir lo que está en uso.',
+        code='proposals_in_use', status=status.HTTP_409_CONFLICT,
+    )
+
+
 @transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
@@ -1175,7 +1197,10 @@ def bulk_action(request):
 
     if action_type == 'delete':
         affected = proposals.count()
-        proposals.delete()
+        try:
+            proposals.delete()
+        except ProtectedError:
+            return _bulk_delete_refusal(proposals)
 
     elif action_type == 'expire':
         affected = proposals.exclude(status='expired').update(
