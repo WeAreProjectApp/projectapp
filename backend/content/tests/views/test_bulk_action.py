@@ -6,15 +6,32 @@ permission checks, and edge cases.
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
 
+from accounts.models import Project, ProjectPhase
 from content.models import BusinessProposal
 
 pytestmark = pytest.mark.django_db
 
 BULK_URL = reverse('bulk-action')
+
+
+@pytest.fixture
+def proposals_in_use(db):
+    """Four proposals that a project still uses, one per phase."""
+    owner = get_user_model().objects.create_user(username='cliente-en-marcha', password='pass12345')
+    project = Project.objects.create(name='Proyecto en marcha', client=owner)
+    phases = [
+        ProjectPhase.objects.create(
+            project=project, order=order,
+            business_proposal=BusinessProposal.objects.create(title=f'En uso {order}', client_name='Cliente'),
+        )
+        for order in range(1, 5)
+    ]
+    return [phase.business_proposal for phase in phases]
 
 
 class TestBulkActionDelete:
@@ -47,6 +64,33 @@ class TestBulkActionDelete:
         }, format='json')
         assert response.status_code == 200
         assert response.data['affected'] == 0
+
+    def test_a_proposal_in_use_is_named_and_none_is_deleted(self, admin_client, proposals_in_use):
+        """Fails if the team is not told which proposal keeps the selection, or if part of it is deleted."""
+        free = BusinessProposal.objects.create(title='Libre', client_name='Cliente')
+        in_use = proposals_in_use[0]
+
+        response = admin_client.post(BULK_URL, {
+            'ids': [free.id, in_use.id],
+            'action': 'delete',
+        }, format='json')
+
+        assert response.status_code == 409
+        assert response.data['code'] == 'proposals_in_use'
+        assert '«En uso 1»' in response.data['error']
+        assert 'Libre' not in response.data['error']
+        assert BusinessProposal.objects.filter(pk__in=[free.id, in_use.id]).count() == 2
+
+    def test_a_long_refusal_names_three_and_counts_the_rest(self, admin_client, proposals_in_use):
+        """Fails if a big selection turns the notice into a list nobody reads."""
+        response = admin_client.post(BULK_URL, {
+            'ids': [proposal.id for proposal in proposals_in_use],
+            'action': 'delete',
+        }, format='json')
+
+        assert response.status_code == 409
+        assert response.data['error'].count('«') == 3
+        assert 'y 1 más' in response.data['error']
 
 
 class TestBulkActionExpire:
