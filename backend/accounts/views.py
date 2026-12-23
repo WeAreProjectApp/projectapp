@@ -2260,6 +2260,7 @@ def _create_subscription_multi_phase(project, plan):
 
     from accounts.services.hosting_billing import (
         first_billing_date, phase_monthly_base, project_billing_amount,
+        require_online_currency,
     )
 
     today = date.today()
@@ -2267,6 +2268,8 @@ def _create_subscription_multi_phase(project, plan):
     started = [p for p in phases if p.hosting_start_date is None or p.hosting_start_date <= today]
     if not started:
         return None
+    # Before marking any phase, so a refused activation writes nothing.
+    require_online_currency(started)
 
     start_dates = [p.hosting_start_date for p in started if p.hosting_start_date]
     start_date = min(start_dates) if start_dates else today
@@ -2778,8 +2781,11 @@ def project_subscription_view(request, project_id):
 
             from dateutil.relativedelta import relativedelta
 
-            from accounts.services.hosting_billing import project_billing_amount
+            from accounts.services.hosting_billing import (
+                activated_phases, project_billing_amount, require_online_currency,
+            )
 
+            require_online_currency(activated_phases(proj))
             sub.plan = data['plan']
             sub.billing_amount = project_billing_amount(proj, data['plan'])
             months = sub.billing_months
