@@ -72,9 +72,16 @@ const mockPhases = [
   },
 ];
 
+// A phase whose proposal is in USD: the server sends its currency and no plan.
+const mockPhaseInDollars = {
+  id: 12, order: 2, hosting_start_date: pastDate(60), hosting_activated_at: null,
+  proposal: { id: 2, title: 'Portal de clientes' },
+  hosting_currency: 'USD', hosting_tiers: [],
+};
+
 const meResponse = (user) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(user) });
 
-function setupMocksNoSubscription(page, { user }) {
+function setupMocksNoSubscription(page, { user, phases = mockPhases }) {
   return mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/' && method === 'GET') {
@@ -87,7 +94,7 @@ function setupMocksNoSubscription(page, { user }) {
       return { status: 200, contentType: 'application/json', body: JSON.stringify([mockProject]) };
     }
     if (apiPath === 'accounts/projects/1/phases/' && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockPhases) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(phases) };
     }
     if (apiPath === 'accounts/projects/1/subscription/' && method === 'GET') {
       return { status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'No hay suscripción.' }) };
@@ -102,7 +109,9 @@ function setupMocksNoSubscription(page, { user }) {
   });
 }
 
-function setupMocksWithSubscription(page, { user }) {
+function setupMocksWithSubscription(page, {
+  user, phases = mockPhases, subscription = mockSubscription, planRejection = null,
+}) {
   return mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/' && method === 'GET') {
@@ -115,13 +124,16 @@ function setupMocksWithSubscription(page, { user }) {
       return { status: 200, contentType: 'application/json', body: JSON.stringify([{ ...mockProject, has_subscription: true }]) };
     }
     if (apiPath === 'accounts/projects/1/phases/' && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockPhases) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(phases) };
     }
     if (apiPath === 'accounts/projects/1/subscription/' && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockSubscription) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(subscription) };
+    }
+    if (planRejection && apiPath === 'accounts/projects/1/subscription/' && method === 'PATCH') {
+      return { status: 400, contentType: 'application/json', body: JSON.stringify(planRejection) };
     }
     if (apiPath === 'accounts/subscriptions/' && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify([{ ...mockSubscription, pending_payments: 0 }]) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify([{ ...subscription, pending_payments: 0 }]) };
     }
     if (apiPath === 'accounts/notifications/unread-count/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ unread_count: 0 }) };
@@ -322,6 +334,57 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
     await expect(page.getByText('Activa', { exact: true })).toHaveText('Activa');
     await expect(page.getByText(/se renueva y cobra automáticamente/i)).toContainText('Se renueva y cobra automáticamente');
   });
+
+  test('client with a started phase in dollars reads who to write to instead of a plan in pesos', {
+    // Bug this catches: the amount of a proposal in USD shown as pesos, or an
+    // activation button that the server always refuses.
+    tag: ['@flow:platform-hosting-subscription', '@outcome:display', '@module:platform', '@priority:P1', '@role:platform-client'],
+  }, async ({ page }) => {
+    await setupMocksNoSubscription(page, { user: mockPlatformClient, phases: [...mockPhases, mockPhaseInDollars] });
+    // quality: allow-deep-link (the authenticated platform root lands on the project list; this journey then clicks the project row and Hosting link through the UI)
+    await navigateFromGlobalHostingToProject(page);
+
+    const notice = page.getByTestId('hosting-by-agreement');
+    await expect(notice).toContainText('La propuesta de la fase 2 está en USD');
+    await expect(notice.getByRole('link', { name: 'team@projectapp.co' })).toHaveAttribute('href', 'mailto:team@projectapp.co');
+    await expect(page.getByRole('button', { name: /activar plan/i })).toHaveCount(0);
+    await expect(page.locator('#platform-project-payments')).not.toContainText('COP');
+  });
+
+  test('an active plan lists the phase in dollars apart from its total', {
+    // Bug this catches: a phase in USD that never joins the plan still read as
+    // one more price in pesos, or as about to be added to it.
+    tag: ['@flow:platform-hosting-subscription', '@outcome:display', '@module:platform', '@priority:P1', '@role:platform-client'],
+  }, async ({ page }) => {
+    await setupMocksWithSubscription(page, { user: mockPlatformClient, phases: [...mockPhases, mockPhaseInDollars] });
+    // quality: allow-deep-link (the authenticated platform root lands on the project list; this journey then clicks the project row and Hosting link through the UI)
+    await navigateFromGlobalHostingToProject(page);
+
+    const row = page.getByRole('row').filter({ hasText: 'Fase 2 · Portal de clientes' });
+    await expect(row).toContainText('su propuesta está en USD: el hosting se acuerda aparte');
+    await expect(row).not.toContainText('$');
+    await expect(page.getByRole('row').filter({ hasText: 'Total trimestral' })).toContainText('$675.000 COP');
+  });
+
+  test('a refused frequency change keeps the plan in force and says why', {
+    // Bug this catches: the breakdown moving to a frequency the server refused,
+    // so the client reads a plan and a total that are not the real ones.
+    tag: [...PLATFORM_HOSTING_SUBSCRIPTION, '@role:platform-client', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMocksWithSubscription(page, {
+      user: mockPlatformClient,
+      subscription: { ...mockSubscription, status: 'pending', status_display: 'Pendiente', has_payment_source: false },
+      planRejection: { detail: 'La propuesta de la fase 1 está en USD.', code: 'hosting_currency_not_online' },
+    });
+    await navigateFromGlobalHostingToProject(page);
+    await page.getByRole('heading', { name: 'Desglose por fase · Trimestral' }).waitFor({ state: 'visible', timeout: 30000 });
+
+    await page.getByRole('button', { name: 'Cada 9 meses', exact: true }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'La propuesta de la fase 1 está en USD.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Desglose por fase · Trimestral' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'Total trimestral' })).toContainText('$675.000 COP');
+  });
 });
 
 test.describe('Platform Hosting Subscription — Admin view', () => {
@@ -340,6 +403,20 @@ test.describe('Platform Hosting Subscription — Admin view', () => {
     await expect(page.getByRole('cell', { name: 'Trimestral', exact: true })).toHaveText('Trimestral');
     await expect(page.getByText('El cliente aún no ha activado su plan de hosting.')).toHaveText('El cliente aún no ha activado su plan de hosting.');
     await expect(page.getByRole('button', { name: /activar plan/i })).not.toBeVisible();
+  });
+
+  test('admin reads that the hosting of a phase in dollars is agreed with the client', {
+    // Bug this catches: the team reading the amount of a proposal in USD with
+    // «COP» next to it, as the price the client would pay online.
+    tag: ['@flow:platform-hosting-subscription', '@outcome:display', '@module:platform', '@priority:P1', '@role:platform-admin'],
+  }, async ({ page }) => {
+    await setPlatformAuth(page, { user: mockPlatformAdmin });
+    await setupMocksNoSubscription(page, { user: mockPlatformAdmin, phases: [mockPhaseInDollars] });
+    // quality: allow-deep-link (the authenticated platform root lands on the project list; this journey then clicks the project row and Hosting link through the UI)
+    await navigateFromGlobalHostingToProject(page);
+
+    await expect(page.getByTestId('phase-hosting-by-agreement-12')).toContainText('Su propuesta está en USD');
+    await expect(page.locator('#platform-project-payments')).not.toContainText('COP');
   });
 
   test('admin sees subscription status when active', {
