@@ -9,7 +9,7 @@ same outgoing message when the derived reply filter is active.
 from dataclasses import dataclass
 
 from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
-from django.db.models.functions import Lower
+from django.db.models.functions import Left, Lower
 from django.utils.dateparse import parse_date, parse_datetime
 
 from accounts.models import Project, UserProfile
@@ -26,6 +26,9 @@ REPLY_STATUS_CHOICES = (
 MESSAGE_FILTER_FIELDS = frozenset({
     'channel', 'direction', 'message_status', 'reply_status', 'date_from', 'date_to',
 })
+
+# How much of the latest message a thread row carries.
+MESSAGE_PREVIEW_LENGTH = 180
 
 
 class CommunicationFilterError(ValueError):
@@ -106,7 +109,7 @@ def message_queryset():
     )
 
 
-def thread_queryset():
+def _threads_with(messages):
     return (
         CommunicationThread.objects
         .select_related('client__user', 'project', 'folder')
@@ -121,7 +124,21 @@ def thread_queryset():
                 distinct=True,
             ),
         )
-        .prefetch_related(Prefetch('messages', queryset=message_queryset()))
+        .prefetch_related(Prefetch('messages', queryset=messages))
+    )
+
+
+def thread_queryset():
+    """Whole conversations: every message with its documents and its history."""
+    return _threads_with(message_queryset())
+
+
+def thread_list_queryset():
+    """Rows of a list: of each message, only what names its channel and finds the latest one."""
+    return _threads_with(
+        CommunicationMessage.objects
+        .only('thread', 'channel', 'direction', 'status', 'occurred_at', 'voided_at')
+        .annotate(preview=Left('content', MESSAGE_PREVIEW_LENGTH))
     )
 
 

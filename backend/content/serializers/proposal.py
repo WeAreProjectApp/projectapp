@@ -117,6 +117,10 @@ class ProposalSectionDetailSerializer(EditorialModelSerializer):
         return data
 
 
+# What ProposalListSerializer reads besides the proposal itself. Every list joins it.
+PROPOSAL_LIST_RELATED = ('client__user', 'deliverable__project__client__profile')
+
+
 class ProposalListSerializer(EditorialModelSerializer):
     """
     Lightweight serializer for listing proposals in admin views.
@@ -127,7 +131,8 @@ class ProposalListSerializer(EditorialModelSerializer):
     available_transitions = serializers.SerializerMethodField()
     project_review_required = serializers.ReadOnlyField()
     linked_project = serializers.ReadOnlyField()
-    client = ProposalClientSerializer(read_only=True)
+    # The full client serializer runs about 25 queries per proposal here, for counts that no list shows.
+    client = ProposalNestedClientSerializer(read_only=True)
 
     class Meta:
         model = BusinessProposal

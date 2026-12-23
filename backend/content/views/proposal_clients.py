@@ -49,7 +49,7 @@ from content.serializers.accounting import (
     IncomeRecordSerializer,
     money_str,
 )
-from content.serializers.proposal import ProposalListSerializer
+from content.serializers.proposal import PROPOSAL_LIST_RELATED, ProposalListSerializer
 from content.services import accounting_service
 from content.services.project_state_service import ProjectStateError
 from content.serializers.document import ClientDocumentRowSerializer
@@ -617,7 +617,7 @@ def retrieve_proposal_client(request, client_id):
     payload = ProposalClientSerializer(profile).data
     proposals = (
         profile.proposals
-        .select_related('client__user')
+        .select_related(*PROPOSAL_LIST_RELATED)
         .order_by('-created_at')
     )
     payload['proposals'] = ProposalListSerializer(proposals, many=True).data
