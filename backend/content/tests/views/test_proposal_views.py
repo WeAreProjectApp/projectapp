@@ -471,11 +471,13 @@ class TestRespondToProposal:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_negotiation_confirmation')
     def test_negotiating_proposal_returns_200(
         self, mock_confirm, mock_notify, mock_response, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         url = reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid})
-        response = api_client.post(
-            url, {'action': 'negotiating', 'comment': 'Adjust scope please'}, format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                url, {'action': 'negotiating', 'comment': 'Adjust scope please'}, format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'negotiating'
@@ -1886,13 +1888,16 @@ class TestCreateShareLink:
         assert ProposalShareLink.objects.count() == 1
 
     @patch('content.services.proposal_email_service.ProposalEmailService.send_share_notification', return_value=True)
-    def test_sends_share_notification(self, mock_notify, api_client, sent_proposal):
+    def test_sends_share_notification(
+        self, mock_notify, api_client, sent_proposal, django_capture_on_commit_callbacks,
+    ):
         """Creating a share link triggers a notification email to the sales team."""
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'name': 'Bob', 'email': 'bob@co.com'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'name': 'Bob', 'email': 'bob@co.com'},
+                format='json',
+            )
         assert response.status_code == 201
         mock_notify.assert_called_once()
 
@@ -1918,14 +1923,18 @@ class TestCreateShareLink:
         'content.services.proposal_email_service.ProposalEmailService.send_share_notification',
         side_effect=Exception('SMTP error'),
     )
-    def test_still_creates_link_when_notification_fails(self, mock_notify, api_client, sent_proposal):
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'name': 'Bob'},
-            format='json',
-        )
+    def test_still_creates_link_when_notification_fails(
+        self, mock_notify, api_client, sent_proposal, django_capture_on_commit_callbacks,
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'name': 'Bob'},
+                format='json',
+            )
         assert response.status_code == 201
         assert ProposalShareLink.objects.count() == 1
+        mock_notify.assert_called_once()
 
 
 class TestRetrieveSharedProposal:
@@ -2653,12 +2662,14 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_schedules_reengagement_for_budget_rejection(
         self, mock_thank, mock_notify, mock_schedule, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'action': 'rejected', 'reason': 'presupuesto alto'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'action': 'rejected', 'reason': 'presupuesto alto'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'
@@ -2668,13 +2679,15 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_does_not_schedule_reengagement_for_non_budget_rejection(
         self, mock_thank, mock_notify, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         with patch('content.tasks.send_rejection_reengagement.schedule') as mock_schedule:
-            response = api_client.post(
-                self._url(sent_proposal.uuid),
-                {'action': 'rejected', 'reason': 'another option'},
-                format='json',
-            )
+            with django_capture_on_commit_callbacks(execute=True):
+                response = api_client.post(
+                    self._url(sent_proposal.uuid),
+                    {'action': 'rejected', 'reason': 'another option'},
+                    format='json',
+                )
             assert response.status_code == 200
             mock_schedule.assert_not_called()
 
@@ -2682,13 +2695,15 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_rejection_sends_thank_you_email(
         self, mock_thank, mock_notify, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         """Falla si retirar la aceptación pública también elimina el correo de rechazo."""
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'action': 'rejected'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'action': 'rejected'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'
@@ -3384,13 +3399,15 @@ class TestReengagementException:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_still_returns_200_when_reengagement_fails(
         self, mock_thank, mock_notify, mock_schedule, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         """Rejection response succeeds even when reengagement scheduling raises."""
-        response = api_client.post(
-            reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid}),
-            {'action': 'rejected', 'reason': 'presupuesto muy alto'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid}),
+                {'action': 'rejected', 'reason': 'presupuesto muy alto'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'

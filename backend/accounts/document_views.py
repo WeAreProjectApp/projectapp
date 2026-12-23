@@ -203,9 +203,11 @@ def client_document_sign_view(request, doc_uuid):
             workspace.version += 1
             workspace.save(update_fields=['version'])
 
+    # EntityHistoryMiddleware keeps the request in one transaction: queued before
+    # it commits, the task may not find the signature, and a queue that is down
+    # would undo it.
     from accounts.tasks import notify_team_document_signed_task
-
-    notify_team_document_signed_task(doc.id)
+    transaction.on_commit(lambda: notify_team_document_signed_task(doc.id), robust=True)
 
     return Response(_portal_document_data(request, doc))
 
@@ -254,7 +256,8 @@ def email_verify_confirm_view(request):
     profile.save(update_fields=['email_verified', 'email_verified_at'])
 
     from accounts.tasks import notify_team_email_validated_task
-
-    notify_team_email_validated_task(request.user.id)
+    transaction.on_commit(
+        lambda: notify_team_email_validated_task(request.user.id), robust=True,
+    )
 
     return Response({'detail': 'Correo validado correctamente.', 'email_verified': True})

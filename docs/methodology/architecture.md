@@ -1786,9 +1786,11 @@ flowchart TD
         SendAction["Admin: Send Proposal"]
         DailyCron["Daily Cron (midnight)"]
         TrackEndpoint["Client: Track Engagement"]
+        ClientAction["Client: Answer, comment on or share a proposal"]
     end
 
     subgraph HueyTasks["Huey Tasks"]
+        ClientActionEmails["send_proposal_response_emails / send_proposal_comment_email / send_proposal_share_email"]
         SendReminder["send_proposal_reminder"]
         SendUrgency["send_urgency_reminder"]
         ExpireStale["expire_stale_proposals (periodic)"]
@@ -1812,6 +1814,7 @@ flowchart TD
         BlogPublish["Blog, additional-modules, explainer-video, video-resource or Partnership Program change"]
     end
 
+    ClientAction -->|once the request commits| ClientActionEmails
     SendAction -->|schedule delay| SendReminder
     SendAction -->|schedule delay| SendUrgency
     DailyCron --> ExpireStale

@@ -207,8 +207,9 @@ def verify_view(request):
     # First-ever platform login (password just set): notify the team.
     if not was_onboarded:
         from accounts.tasks import notify_team_client_first_login_task
-
-        notify_team_client_first_login_task(user.id)
+        transaction.on_commit(
+            lambda: notify_team_client_first_login_task(user.id), robust=True,
+        )
 
     tokens = get_tokens_for_user(user)
     return Response({
