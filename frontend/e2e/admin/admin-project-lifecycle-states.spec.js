@@ -577,7 +577,7 @@ test.describe('Admin project lifecycle dates', () => {
     tag: [...ADMIN_PROJECT_LIFECYCLE_STATES, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
     // 20:30 in Bogotá, already the next day for the server.
-    await page.clock.setFixedTime(new Date('2026-08-21T01:30:00Z'));
+    await page.clock.install({ time: new Date('2026-08-21T01:30:00Z') });
     await setAuthLocalStorage(page, {
       token: 'e2e-token',
       userAuth: { id: 9001, role: 'admin', is_staff: true },
