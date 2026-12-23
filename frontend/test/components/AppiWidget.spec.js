@@ -240,6 +240,50 @@ describe('AppiWidget', () => {
     expect(api.delete).toHaveBeenCalledTimes(1)
   })
 
+  it('sends a typed question on its own after the dictation fails', async () => {
+    // Falla si un dictado que no terminó viaja como recibo: el servidor rechaza también la pregunta escrita a mano.
+    const read = api.get.getMockImplementation()
+    const write = api.post.getMockImplementation()
+    api.get.mockImplementation((url) => (url === '/api/platform/ai/transcriptions/receipt-7/'
+      ? Promise.resolve({ data: { id: 'receipt-7', status: 'failed' } }) : read(url)))
+    api.post.mockImplementation((url) => (url === '/api/platform/ai/transcriptions/'
+      ? Promise.resolve({ data: { id: 'receipt-7', status: 'pending' } }) : write(url)))
+    await renderOpenWidget()
+    jest.useFakeTimers()
+    await completeReadyTranscription()
+    jest.advanceTimersByTime(1500)
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toBe(APPI_COPY.es.voiceError)
+    await wrapper.get('[data-testid="appi-question"]').setValue('¿Qué bloquea Atlas?')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(api.post).toHaveBeenLastCalledWith('/api/platform/chatbot/conversations/conversation-7/messages/', {
+      request_id: 'request-appi-7', question: '¿Qué bloquea Atlas?',
+    }, { baseURL: '' })
+    expect(wrapper.get('[data-testid="appi-answer"]').text()).toBe('Falta la aprobación.')
+  })
+
+  it('asks for a new transcription when a failed dictation is retried', async () => {
+    // Falla si reintentar repite el pedido: el servidor contesta siempre con el mismo trabajo fallido.
+    const write = api.post.getMockImplementation()
+    const jobs = [{ id: 'job-1', status: 'failed' }, { id: 'job-2', status: 'ready', transcript: '¿Qué bloquea Atlas?' }]
+    const requests = []
+    global.crypto.randomUUID.mockReturnValueOnce('dictation-1').mockReturnValueOnce('dictation-2')
+    api.post.mockImplementation((url, body) => {
+      if (url !== '/api/platform/ai/transcriptions/') return write(url)
+      requests.push(body.get('request_id'))
+      return Promise.resolve({ data: jobs.shift() })
+    })
+    await renderOpenWidget()
+    await completeReadyTranscription()
+    await completeReadyTranscription()
+
+    expect(requests).toEqual(['dictation-1', 'dictation-2'])
+    expect(chatbot.draft).toBe('¿Qué bloquea Atlas?')
+  })
+
   it('keeps an unsent question when another help surface closes Appi', async () => {
     // Falla si abrir otra ayuda descarta una pregunta que la persona todavía no envió.
     await renderOpenWidget()

@@ -291,7 +291,7 @@ test.describe('Platform Appi', () => {
     await setupAppi(page, { appiCapabilities: capabilities({ chatbot: { enabled: true, available: true, voice_available: true } }), request: ({ apiPath, method, route }) => {
       if (apiPath === 'platform/ai/transcriptions/' && method === 'POST') return json({ id: 'transcription-2', status: 'pending' })
       if (apiPath === 'platform/ai/transcriptions/transcription-2/' && method === 'GET') return json({ id: 'transcription-2', status: 'failed' })
-      if (apiPath === 'platform/chatbot/conversations/42/messages/' && method === 'POST') { const body = JSON.parse(route.request().postData() || '{}'); requestIds.push(body.request_id); sends += 1; return sends === 1 ? json({ detail: 'Sin conexión' }, 503) : json(readyMessage({ answer: { text: 'Reintento confirmado.', verified_at: '2026-10-24T12:00:00Z', sources: [], actions: [] } })) }
+      if (apiPath === 'platform/chatbot/conversations/42/messages/' && method === 'POST') { const body = JSON.parse(route.request().postData() || '{}'); if (body.transcription_id) return json({ detail: 'La transcripción no está disponible para esta consulta.' }, 409); requestIds.push(body.request_id); sends += 1; return sends === 1 ? json({ detail: 'Sin conexión' }, 503) : json(readyMessage({ answer: { text: 'Reintento confirmado.', verified_at: '2026-10-24T12:00:00Z', sources: [], actions: [] } })) }
       return null
     } })
     await visitClientProject(page); await openAppi(page)
