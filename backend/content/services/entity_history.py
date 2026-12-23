@@ -60,14 +60,25 @@ def changes_between(before, after, path=''):
     return changes
 
 
+def _actor(op):
+    from content.mcp.context import current_mcp_context
+    context = current_mcp_context()
+    if context:
+        return context.actor
+    return op.actor() if callable(op.actor) else op.actor
+
+
+def current_history_actor():
+    """Who is behind the active write, for a record made where no user is at hand."""
+    op = _operation.get()
+    return _actor(op) if op is not None else None
+
+
 def _identity(op):
     from content.mcp.context import current_mcp_context
     context = current_mcp_context()
-    actor = op.actor() if callable(op.actor) else op.actor
-    source = op.source
-    if context:
-        actor = context.actor
-        source = f'mcp:{context.connector.slug}'
+    actor = _actor(op)
+    source = f'mcp:{context.connector.slug}' if context else op.source
     authenticated = getattr(actor, 'is_authenticated', False)
     return {
         'actor_id_snapshot': actor.pk if authenticated else None,

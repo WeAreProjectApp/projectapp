@@ -18,9 +18,11 @@ Modes (the operator chooses every time; there is no default):
   to the project, but the new client does not see them. The project's resources
   are archived, with every file inside: only the team opens or restores them.
 """
-from content.services.entity_history import historical_write
+from content.services.entity_history import current_history_actor, historical_write
 import logging
 from collections import Counter
+from itertools import groupby
+from operator import attrgetter
 
 from content.models import (
     AccountingChangeLog,
@@ -482,7 +484,7 @@ def _keep_proposal(proposal, profile, project):
     _log_proposal_client(proposal, project, old='', new=_profile_payload(profile)['name'])
 
 
-def _archive_resources(resources, project, user):
+def _archive_resources(resources, project, user, *, state='Archivado', other_changes=()):
     """Archive what the previous client leaves in the project, and write down which ones.
 
     No file is touched. The audit row is the project's, and it is also the list
@@ -492,15 +494,47 @@ def _archive_resources(resources, project, user):
 
     for resource in resources:
         archive_record(resource, extra_update_fields=('updated_at',))
-    if resources:
+    changes = [{
+        'field': f'resource_{resource.pk}', 'label': f'Recurso «{resource.title}»',
+        'old': 'En el proyecto', 'new': state,
+    } for resource in resources]
+    changes.extend(other_changes)
+    if changes:
         accounting_service.log_accounting_change(
             entity_type=EntityType.PROJECT, object_id=project.pk,
             object_repr=accounting_service.object_repr(EntityType.PROJECT, project),
-            action=Action.UPDATED, actor=user,
-            changes=[{
-                'field': f'resource_{resource.pk}', 'label': f'Recurso «{resource.title}»',
-                'old': 'En el proyecto', 'new': 'Archivado',
-            } for resource in resources],
+            action=Action.UPDATED, actor=user, changes=changes,
+        )
+
+
+def retire_what_a_proposal_leaves(proposal):
+    """Keep hidden what a proposal about to be deleted left in a project of another client.
+
+    Only the proposal says whose those resources and hosting prices are. Without
+    it they would count as the project's own, and the project's client would see
+    them.
+    """
+    from accounts.models import Deliverable, Project
+    from accounts.services.archive import proposal_is_from_project_client
+    from accounts.services.project_phases import list_phases_of_own_client
+
+    resources = Deliverable.objects.filter(
+        Q(business_proposal=proposal) | Q(source_proposal=proposal), project__isnull=False,
+    ).select_related('project').order_by('project_id', 'pk')
+    for project, rows in groupby(resources, key=attrgetter('project')):
+        if proposal_is_from_project_client(proposal, project):
+            continue
+        # The project keeps a copy of the prices, shown while its client has no phase.
+        copied_prices = bool(project.hosting_tiers) and not list_phases_of_own_client(project).exists()
+        if copied_prices:
+            Project.objects.filter(pk=project.pk).update(hosting_tiers=[])
+        _archive_resources(
+            [row for row in rows if not row.is_archived], project, current_history_actor(),
+            state='Archivado al borrar su propuesta',
+            other_changes=[{
+                'field': 'hosting_tiers', 'label': 'Precios de hosting de esa propuesta',
+                'old': 'En el proyecto', 'new': 'Quitados al borrar la propuesta',
+            }] if copied_prices else (),
         )
 
 
