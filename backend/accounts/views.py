@@ -2299,11 +2299,11 @@ def _generate_next_payment(subscription):
     Generate the next Payment record for a subscription's billing cycle.
     Called after a payment is completed (auto-renewal) or when a subscription
     is first created.
-    Skips if a pending/processing payment already exists for the next period.
+    Skips if an open payment already exists for the next period.
     """
     from dateutil.relativedelta import relativedelta
 
-    from accounts.services.hosting_subscription_lifecycle import is_manually_paused
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES, is_manually_paused
 
     # Refresh lifecycle guards without discarding the caller's billing state.
     guard_subscription = HostingSubscription.objects.filter(
@@ -2316,17 +2316,20 @@ def _generate_next_payment(subscription):
     ):
         return None
 
-    # Check if there's already a pending/processing payment
-    existing = Payment.objects.filter(
-        subscription=subscription,
-        status__in=[Payment.STATUS_PENDING, Payment.STATUS_PROCESSING],
-        is_archived=False,
-    ).exists()
-    if existing:
-        return None
-
     billing_start = subscription.next_billing_date
     if not billing_start:
+        return None
+
+    # Check if there's already an open payment that reaches that date. A failed
+    # one counts: it is still collected. One that ends before it (a prorated
+    # phase, for instance) is another debt.
+    existing = Payment.objects.filter(
+        subscription=subscription,
+        status__in=OPEN_STATUSES,
+        is_archived=False,
+        billing_period_end__gte=billing_start,
+    ).exists()
+    if existing:
         return None
 
     months = subscription.billing_months
@@ -2410,7 +2413,11 @@ def _handle_payment_approved(payment, payment_history_source=''):
 
         # Retained subscriptions receive historical settlement only.
         if not historical_settlement and not sub.retention_context_id and sub.project_id:
-            sub.next_billing_date = current.billing_period_end + relativedelta(days=1)
+            following = current.billing_period_end + relativedelta(days=1)
+            # Settling an earlier period never moves the date back over a later
+            # one that is already paid.
+            if not sub.next_billing_date or following > sub.next_billing_date:
+                sub.next_billing_date = following
             if sub.status == HostingSubscription.STATUS_PENDING:
                 sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status', 'updated_at'])
@@ -2863,17 +2870,104 @@ def project_payments_view(request, project_id):
     return Response(serializer.data)
 
 
+def _charges_paid_by_hand(subscription, payments, period_start, period_end, amount, *, renews):
+    """
+    Return the open charges that a manual payment settles, and whether they have
+    to be paid exactly. In that case they give the period of the payment.
+
+    The amount of a charge that starts that day pays for that charge alone,
+    whatever length was chosen. With another amount, the chosen length counts
+    only against a single charge of the current cycle, because billing resumes
+    after it. Nothing bills later what is left uncovered of an earlier charge (a
+    prorated phase, an old debt), of several together, or of a subscription that
+    does not renew.
+    """
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES
+
+    charges = [
+        payment for payment in payments
+        if payment.status in OPEN_STATUSES and not payment.is_archived
+        and payment.billing_period_start <= period_end
+        and payment.billing_period_end >= period_start
+    ]
+    for charge in charges:
+        if charge.billing_period_start == period_start and charge.amount == amount:
+            return [charge], True
+    if len(charges) != 1:
+        return charges, bool(charges)
+    # A first charge also ends before the next billing date, but nothing has been
+    # paid yet and the cycle still depends on it.
+    scheduled = subscription.next_billing_date
+    is_earlier = bool(scheduled) and charges[0].billing_period_end < scheduled and any(
+        payment.status == Payment.STATUS_PAID for payment in payments
+    )
+    return charges, is_earlier or not renews
+
+
+def _manual_payment_conflict(open_charges, period_start, period_end, amount, *, exact):
+    """
+    Explain why a manual payment cannot settle these open charges. When they are
+    not paid exactly, it has to cover the charge entirely, or start with it: in
+    that case billing resumes the day after the paid period and no month is lost.
+    """
+    from content.utils import format_cop_email
+
+    for charge in open_charges:
+        if charge.status == Payment.STATUS_PROCESSING and charge.wompi_transaction_id:
+            return {
+                'code': 'payment_in_flight',
+                'detail': (
+                    'Hay un cobro en proceso en Wompi para este periodo. '
+                    'Espera su resultado antes de registrar el pago.'
+                ),
+            }
+        starts_later = charge.billing_period_start > period_start
+        if charge.billing_period_start < period_start or (
+            starts_later and charge.billing_period_end > period_end and not exact
+        ):
+            return {
+                'code': 'open_charge_period_mismatch',
+                'detail': (
+                    f'Hay un cobro abierto del {charge.billing_period_start} al '
+                    f'{charge.billing_period_end} y este pago cubre sólo una parte. '
+                    'Ajusta el inicio o la duración del periodo.'
+                ),
+            }
+    owed = sum(
+        charge.amount for charge in open_charges
+        if exact or charge.billing_period_end <= period_end
+    )
+    if amount < owed or (exact and amount != owed):
+        advice = (
+            'Registra ese valor exacto, o un solo cobro con su fecha de inicio y su valor.'
+            if exact else 'Revisa el monto o el periodo.'
+        )
+        return {
+            'code': 'open_charge_amount_mismatch',
+            'detail': (
+                f'El pago es de ${format_cop_email(amount)} COP y los cobros abiertos de ese '
+                f'periodo suman ${format_cop_email(owed)} COP. {advice}'
+            ),
+        }
+    return None
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 @transaction.atomic
 def register_manual_payment_view(request, project_id):
-    """Admin registers a manual (off-platform) hosting payment for a project."""
+    """
+    Admin registers a manual (off-platform) hosting payment for a project. The
+    payment settles its whole period: an open charge for it is voided, so the
+    stored card is not charged too, and the renewal continues after the period.
+    """
     from decimal import Decimal
 
     from dateutil.relativedelta import relativedelta
     from django.utils import timezone
 
     from accounts.serializers import ManualPaymentSerializer as _ManualSer
+    from accounts.services.payment_history import record_payment_status_change
 
     proj, err = _get_project_or_403(request, project_id)
     if err:
@@ -2894,13 +2988,36 @@ def register_manual_payment_view(request, project_id):
     billing_period_end = billing_period_start + relativedelta(months=billing_months) - relativedelta(days=1)
     next_billing = billing_period_end + relativedelta(days=1)
 
+    open_charges = []
     try:
         sub = HostingSubscription.objects.select_for_update().get(project=proj)
         from accounts.services.hosting_subscription_lifecycle import is_manually_paused
-        if sub.status != HostingSubscription.STATUS_CANCELLED and not is_manually_paused(sub, lock=True) and (
-            not sub.next_billing_date or next_billing > sub.next_billing_date
-        ):
-            sub.next_billing_date = next_billing
+        payments = list(
+            Payment.objects.select_for_update().filter(subscription=sub)
+            .order_by('billing_period_start', 'pk')
+        )
+        renews = sub.status != HostingSubscription.STATUS_CANCELLED and not is_manually_paused(sub, lock=True)
+        open_charges, exact = _charges_paid_by_hand(
+            sub, payments, billing_period_start, billing_period_end, amount, renews=renews,
+        )
+        conflict = _manual_payment_conflict(
+            open_charges, billing_period_start, billing_period_end, amount, exact=exact,
+        )
+        if conflict:
+            return Response(conflict, status=status.HTTP_409_CONFLICT)
+
+        scheduled = sub.next_billing_date
+        if exact:
+            billing_period_start = open_charges[0].billing_period_start
+            billing_period_end = max(charge.billing_period_end for charge in open_charges)
+            next_billing = billing_period_end + relativedelta(days=1)
+        elif open_charges and scheduled == open_charges[0].billing_period_end + relativedelta(days=1):
+            # A first charge already moved the date past its own period. Once it
+            # is settled by hand, billing resumes right after the paid period.
+            scheduled = None
+        if renews and (exact or not scheduled or next_billing > scheduled):
+            # An earlier charge never moves the date back.
+            sub.next_billing_date = max(scheduled or next_billing, next_billing)
             sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status'])
     except HostingSubscription.DoesNotExist:
@@ -2935,6 +3052,19 @@ def register_manual_payment_view(request, project_id):
         source=PaymentHistory.SOURCE_MANUAL,
         metadata={'registered_by': request.user.email},
     )
+
+    for charge in open_charges:
+        old_status = charge.status
+        charge.status = Payment.STATUS_VOIDED
+        archive_record(charge, extra_update_fields=('status',))
+        record_payment_status_change(
+            charge, old_status, charge.status, PaymentHistory.SOURCE_MANUAL,
+            {'settled_by_payment_id': payment.pk},
+        )
+    if open_charges:
+        # A charge schedules the next one only when it is approved, so the
+        # renewal would stop at the one that was just voided.
+        _generate_next_payment(sub)
 
     return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
 
