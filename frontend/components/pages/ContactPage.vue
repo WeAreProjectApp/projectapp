@@ -88,14 +88,10 @@
             </BaseButton>
           </div>
 
-          <p
-            v-if="submitError"
-            role="alert"
-            data-testid="contact-submit-error"
+          <ContactSubmitError
+            :error="submitError"
             class="text-xl lg:text-2xl font-light text-danger-strong"
-          >
-            {{ t('contact.form.error') }}
-          </p>
+          />
 
         </form>
 
@@ -112,6 +108,7 @@ import { useLanguageStore } from '~/stores/language'
 import { useContactsStore } from '~/stores/contacts'
 import { useGtagConversions } from '~/composables/useGtagConversions'
 import gsap from 'gsap'
+import ContactSubmitError from '~/components/ContactSubmitError.vue'
 import CompanyDetails from '~/components/legal/CompanyDetails.vue'
 import { waveEmoji as waveEmojiAnimation } from '~/animations'
 
@@ -121,7 +118,8 @@ const languageStore = useLanguageStore()
 const { currentLocale } = storeToRefs(languageStore)
 
 const contactsStore = useContactsStore()
-const { isSubmitting, submitError } = storeToRefs(contactsStore)
+const { isSubmitting } = storeToRefs(contactsStore)
+const submitError = ref(null)
 const hasSubmitted = ref(false)
 const submitDisabled = computed(() => isSubmitting.value || hasSubmitted.value)
 const { trackFormSubmission } = useGtagConversions()
@@ -153,7 +151,9 @@ const selectBudget = (option) => {
 const handleSubmit = async () => {
   if (submitDisabled.value) return
 
+  submitError.value = null
   const result = await contactsStore.sendContact(form.value)
+  submitError.value = result.success ? null : result.error
   
   if (result.success) {
     hasSubmitted.value = true
