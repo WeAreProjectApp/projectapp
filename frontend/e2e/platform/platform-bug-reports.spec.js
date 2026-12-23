@@ -220,7 +220,7 @@ test.describe('Platform Bug Reports — Admin', () => {
         return { status: 200, data: ticket };
       },
     });
-    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    await page.goto('/es-co/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
     const opened = page.waitForResponse((response) => response.url().endsWith('/bug-reports/2/'));
     await page.getByRole('button', { name: 'Error 500 al buscar' }).click();
     await opened;
