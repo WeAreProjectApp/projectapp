@@ -116,6 +116,32 @@ test.describe('Proposal Section — Dirty Guard', () => {
     await expect(page.getByTestId('section-dirty-badge-greeting')).toHaveCount(0);
   });
 
+  test('discarding to refresh keeps the edits when the refresh fails', {
+    // Bug this catches: losing what was typed although nothing came to replace it.
+    tag: [...ADMIN_PROPOSAL_SECTION_DIRTY_GUARD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const detail = `proposals/${PROPOSAL_ID}/detail/`;
+    const answer = buildHandler();
+    let failing = false;
+    await mockApi(page, (request) => (failing && request.apiPath === detail
+      ? { status: 503, contentType: 'application/json', body: '{}' }
+      : answer(request)));
+    await page.goto(`/es-co/panel/proposals/${PROPOSAL_ID}/edit`);
+    const title = page.getByLabel('Título', { exact: true });
+    await expect(title).toHaveValue(mockProposal.title);
+    await title.fill('Título sin guardar');
+    failing = true;
+
+    const refresh = page.getByRole('button', { name: 'Actualizar datos', exact: true });
+    const failed = page.waitForResponse((response) => response.url().includes(detail) && response.status() === 503);
+    await refresh.click();
+    await page.getByRole('button', { name: 'Descartar y actualizar', exact: true }).click();
+    await failed;
+
+    await expect(refresh).toBeEnabled();
+    await expect(title).toHaveValue('Título sin guardar');
+  });
+
   test('collapsing a clean section needs no confirmation', {
     tag: [...ADMIN_PROPOSAL_SECTION_DIRTY_GUARD, '@role:admin'],
   }, async ({ page }) => {
