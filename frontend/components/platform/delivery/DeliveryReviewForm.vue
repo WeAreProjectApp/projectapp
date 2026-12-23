@@ -45,13 +45,16 @@ const decisionOptions = () => [
 function submit() {
   validationError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
-  const selected = props.stage.requirements.filter((requirement) => requirement.review_status === 'in_review' && decisions[requirement.id].decision)
-  if (!selected.length) { validationError.value = t('platformDelivery.chooseDecision'); return }
-  selected.forEach((requirement) => {
+  const open = props.stage.requirements.filter((requirement) => requirement.review_status === 'in_review')
+  const selected = open.filter((requirement) => decisions[requirement.id].decision)
+  open.forEach((requirement) => {
     const result = decisions[requirement.id]
-    if (result.decision !== 'approved' && !result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.reasonRequired')
+    // Only a result travels, so an observation without one would be lost.
+    if (!result.decision && result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.observationNeedsResult')
+    if (result.decision && result.decision !== 'approved' && !result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.reasonRequired')
   })
   if (Object.keys(fieldErrors).length) return
+  if (!selected.length) { validationError.value = t('platformDelivery.chooseDecision'); return }
   if (props.historical) {
     if (!evidence.client_statement || !message.value.trim()) {
       validationError.value = t('platformDelivery.evidenceRequired'); return
@@ -93,7 +96,7 @@ function submit() {
           <BaseChoiceSelect :id="`review-decision-${requirement.id}`" v-model="decisions[requirement.id].decision" :options="decisionOptions()" :data-testid="`delivery-review-decision-${requirement.id}`" />
         </BaseFormField>
         <VoiceReportInput v-if="!historical" :project-id="projectId" :stage-id="stage.id" :requirement-id="requirement.id" scenario="stage_observation" @apply="decisions[requirement.id].message = $event.message" />
-        <template v-if="decisions[requirement.id].decision">
+        <template v-if="decisions[requirement.id].decision || decisions[requirement.id].message">
           <BaseFormField :label="t('platformDelivery.reviewEnvironment')" :for="`review-environment-${requirement.id}`">
             <BaseInput :id="`review-environment-${requirement.id}`" v-model="decisions[requirement.id].environment" />
           </BaseFormField>
