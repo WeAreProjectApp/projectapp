@@ -4615,6 +4615,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     Returns ``(proposal, updated_sections, unmapped_keys)``.
     """
     from accounts.services import proposal_client_service
+    from content.api_errors import ProposalActionError
     from content.models import ProposalChangeLog, ProposalSection
     from content.serializers.proposal import SECTION_KEY_MAP, SECTION_TYPE_TO_KEY
     from content.services.module_requirements_catalog import (
@@ -4628,6 +4629,10 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
 
     data = dict(validated_data)
     sections_data = data.pop('sections')
+    # Read before the payload is written over the proposal.
+    previous_client = proposal.client
+    keeps_client = proposal_client_service.payload_keeps_client(proposal, data)
+    typed_copy = proposal_client_service.typed_client_copy(proposal, data) if keeps_client else {}
     explicit_client = data.pop('client', None)
     old_status = proposal.status
 
@@ -4654,12 +4659,21 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     elif data.get('client_name') or data.get('client_email'):
         client_profile = proposal_client_service.get_or_create_client_for_proposal(
             name=data.get('client_name', '') or proposal.client_name,
-            email=data.get('client_email', ''),
+            email='' if keeps_client else data.get('client_email', ''),
             phone=data.get('client_phone', ''),
             company=data.get('client_company', ''),
             current=proposal.client,
         )
         proposal.client = client_profile
+
+    if proposal.deliverable_id and previous_client and proposal.client_id != previous_client.pk:
+        # The project, its hosting and its access stay with the previous client.
+        raise ProposalActionError(
+            'La propuesta ya tiene proyecto y el JSON trae otro cliente u otro correo. '
+            'Cambia su propietario mediante Cambiar cliente en Proyectos, o el correo de su cliente en la edición. '
+            'Para actualizar solo el contenido, quita esos datos del JSON.',
+            code='proposal_has_project',
+        )
 
     reopened_status = ProposalService.reopen_if_unexpired(
         proposal, old_status=old_status,
@@ -4668,6 +4682,10 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     proposal.save()
     if proposal.client_id:
         proposal_client_service.sync_snapshot(proposal)
+    if any(getattr(proposal, name) != value for name, value in typed_copy.items()):
+        for name, value in typed_copy.items():
+            setattr(proposal, name, value)
+        proposal.save(update_fields=[*typed_copy])
 
     if reopened_status:
         ProposalChangeLog.objects.create(

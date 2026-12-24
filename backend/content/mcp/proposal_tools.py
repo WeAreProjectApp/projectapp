@@ -135,6 +135,8 @@ def update_proposal(arguments):
     serializer = ProposalFromJSONSerializer(data=data, context={'proposal': proposal})
     if not serializer.is_valid():
         raise ToolError(_serializer_errors_to_message(serializer.errors))
+    from accounts.services import proposal_client_service
+    unused_name = proposal_client_service.unused_client_name_warning(proposal, serializer.validated_data)
     try:
         proposal, _updated, unmapped_keys = proposal_service.apply_proposal_json_update(
             proposal, serializer.validated_data,
@@ -144,8 +146,6 @@ def update_proposal(arguments):
     payload = _detail(proposal)
     if unmapped_keys:
         payload['warnings'] = [f'Claves de sección ignoradas: {", ".join(unmapped_keys)}.']
-    from accounts.services import proposal_client_service
-    unused_name = proposal_client_service.unused_client_name_warning(proposal.client, serializer.validated_data)
     if unused_name:
         payload.setdefault('warnings', []).append(unused_name)
     return payload

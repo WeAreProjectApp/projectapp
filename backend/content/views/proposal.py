@@ -1005,6 +1005,7 @@ def update_proposal_from_json(request, proposal_id):
     from accounts.services import proposal_client_service
     from content.services.proposal_service import apply_proposal_json_update
 
+    unused_name = proposal_client_service.unused_client_name_warning(proposal, serializer.validated_data)
     try:
         proposal, updated_sections, unmapped_keys = apply_proposal_json_update(
             proposal, serializer.validated_data, actor=request.user,
@@ -1021,9 +1022,6 @@ def update_proposal_from_json(request, proposal_id):
             f'Unknown section keys ignored: {", ".join(unmapped_keys)}. '
             f'Valid keys: {", ".join(sorted(SECTION_KEY_MAP.keys()))}.'
         ]
-    unused_name = proposal_client_service.unused_client_name_warning(
-        proposal.client, serializer.validated_data,
-    )
     if unused_name:
         response_data.setdefault('warnings', []).append(unused_name)
     return Response(response_data, status=status.HTTP_200_OK)

@@ -64,19 +64,51 @@ def build_client_display_name(profile):
     return user.email or 'Cliente'
 
 
-def unused_client_name_warning(profile, data):
-    """Say that a proposal payload named a client and the proposal stayed with another.
+def _comparable(value):
+    """One spelling to compare two names or two addresses."""
+    return ' '.join(str(value or '').split()).casefold()
 
-    ``data`` is the validated payload and ``profile`` the client the proposal
-    ended up with. A name alone never moves a proposal, so an answer without this
-    would read as if the client had changed.
+
+def payload_keeps_client(proposal, data):
+    """Whether a JSON payload leaves a proposal with the client it already has.
+
+    The JSON tab sends back the address the proposal has and the assistant may
+    send none: neither asks for another client. Only a client id or a different
+    address does. A proposal without a client still takes one from its payload.
+    """
+    if proposal.client_id is None or data.get('client'):
+        return False
+    email = _comparable(data.get('client_email'))
+    return not email or email == _comparable(proposal.client_email)
+
+
+def typed_client_copy(proposal, data):
+    """Client data written on a proposal that its JSON payload repeats or leaves out.
+
+    A proposal copies its client's record, and the panel lets the team edit that
+    copy for one proposal. Copying the record again would undo the edit.
+    """
+    typed = {name: getattr(proposal, name) for name in ('client_name', 'client_email', 'client_phone')}
+    return {
+        name: value for name, value in typed.items()
+        if value and _comparable(data.get(name) or value) == _comparable(value)
+    }
+
+
+def unused_client_name_warning(proposal, data):
+    """Say that a JSON payload names someone else and the proposal stays with its client.
+
+    A name alone never moves a proposal, so an answer without this would read as
+    if the client had changed. Call it before the update: it reads the name the
+    greeting has now, which is the one an export of the proposal brings back.
     """
     name = ' '.join((data.get('client_name') or '').split())
-    if not name or profile is None or data.get('client') or data.get('client_email'):
+    if not name or not payload_keeps_client(proposal, data):
         return ''
-    current = build_client_display_name(profile)
-    own_names = {' '.join(value.split()).casefold() for value in (current, profile.company_name or '')}
-    if name.casefold() in own_names:
+    current = build_client_display_name(proposal.client)
+    greeting = proposal.sections.filter(section_type='greeting').values_list('content_json', flat=True).first() or {}
+    known = (current, proposal.client.company_name, proposal.client_name, greeting.get('clientName'))
+    if _comparable(name) in {_comparable(value) for value in known}:
         return ''
     return (
         f'La propuesta sigue a nombre de {current}. '

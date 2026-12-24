@@ -344,10 +344,12 @@ function handleApplyImportJson() {
       } else {
         const errors = result.errors;
         const discovery = errors?.sections?.requirementsDiscovery;
+        // A reason the server wrote for the reader goes alone, without its field names.
+        const written = discovery || errors?.error || errors?.detail;
         notify.error({
           title: 'Error al aplicar el JSON.',
-          detail: discovery || result.code === 'stale_requirements_discovery'
-            ? result.message
+          detail: written || result.code === 'stale_requirements_discovery'
+            ? [result.message, result.hint].filter(Boolean).join(' ')
             : errors
             ? (typeof errors === 'object'
               ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')

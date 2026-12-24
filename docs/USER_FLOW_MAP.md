@@ -4705,7 +4705,9 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   - [Branch A — happy path] Valid JSON → 200 with refreshed proposal payload.
   - [Branch B — unknown section keys] Payload includes unrecognized keys → 200 + `warnings` listing them.
   - [Branch C — invalid `expires_at`] New value in the past → 400 from `validate_expires_at` (unless the value matches the proposal's stored `expires_at`).
-- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
+  - [Branch D — same client] The payload repeats the proposal's address, or leaves it out → the proposal keeps its client and the contact written on it; if the payload names someone else, a warning says who keeps it.
+  - [Branch E — another client on a proposal with a project] The payload brings another client id or another address → 400 with the reason, and nothing is saved.
+- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). The JSON tab shows the API's `warnings` and the reason of a refusal as the server wrote them.
 - **E2E Spec:** `e2e/admin/admin-proposal-update-from-json.spec.js`
 
 ### FLOW: `admin-proposal-prompt`
