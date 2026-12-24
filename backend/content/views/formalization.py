@@ -1,4 +1,5 @@
 """Administrative endpoints for formal proposal documents and delivery review."""
+from django.db import transaction
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -108,6 +109,7 @@ def formalization_attachment(request, proposal_id, preparation_id, file_id):
     return response
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_formalization(request, proposal_id, preparation_id):

@@ -1992,6 +1992,7 @@ def accounting_email_log_body(request, log_id):
     return email_body_response(log)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsSuperUser])
 def retry_accounting_email_log(request, log_id):
