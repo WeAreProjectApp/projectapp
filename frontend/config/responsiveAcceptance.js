@@ -261,8 +261,9 @@ const ALL_MODULES_PATHS = Object.freeze([
   '.testquality.yml',
   '.github/workflows/responsive-acceptance.yml',
   'docs/RESPONSIVE_QA_TEST_SCRIPT.md',
-  // Every page is built from these three.
+  // Every page is built from these four.
   'frontend/app.vue',
+  'frontend/config/responsive.js',
   'frontend/nuxt.config.ts',
   'frontend/package-lock.json',
   'frontend/config/responsiveAcceptance.js',
