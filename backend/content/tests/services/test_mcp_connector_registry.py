@@ -55,9 +55,16 @@ def _accounting_contract(area):
     return _contract_tools(normalize_tools([*domain, *common], slug))
 
 
+def _literal(node):
+    """What the printed line evaluates to; with no names left, frozenset({}) holds the literal of a dict."""
+    if isinstance(node, ast.Call):
+        return frozenset(ast.literal_eval(node.args[0]))
+    return ast.literal_eval(node)
+
+
 def _backlog_values(source):
     assignments = [node for node in ast.parse(source).body if isinstance(node, ast.Assign)]
-    return {node.targets[0].id: ast.literal_eval(node.value.args[0] if isinstance(node.value, ast.Call) else node.value) for node in assignments}
+    return {node.targets[0].id: _literal(node.value) for node in assignments}
 
 
 @pytest.mark.parametrize('slug', sorted(CONNECTORS))
