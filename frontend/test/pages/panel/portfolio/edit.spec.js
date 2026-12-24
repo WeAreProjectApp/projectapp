@@ -205,6 +205,25 @@ describe('portfolio work edit page', () => {
     wrapper.unmount();
   });
 
+  // Fails if the answer of a save brings back the text that was corrected while it was on its way.
+  it('keeps as not saved what is typed while a save is answering', async () => {
+    const answer = heldAnswer();
+    get_request.mockResolvedValueOnce({ data: AURORA });
+    patch_request.mockReturnValueOnce(answer.promise);
+    const wrapper = await openWork(1);
+    await wrapper.get('#portfolio-edit-title-es').setValue('Tienda Aurora renovada');
+    await wrapper.get('form').trigger('submit');
+    await wrapper.get('#portfolio-edit-title-es').setValue('Tienda Aurora 2027');
+
+    answer.arrive({ ...AURORA, title_es: 'Tienda Aurora renovada', title_en: 'Aurora Store, as stored' });
+    await flushPromises();
+
+    expect(titleOf(wrapper)).toBe('Tienda Aurora 2027');
+    expect(wrapper.get('#portfolio-edit-title-en').element.value).toBe('Aurora Store, as stored');
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('Título (ES) sin guardar');
+    wrapper.unmount();
+  });
+
   // Fails if the cover that was just uploaded only appears after opening the work again.
   it('shows the cover that was just uploaded', async () => {
     get_request.mockResolvedValueOnce({ data: AURORA });

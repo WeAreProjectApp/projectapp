@@ -6,9 +6,10 @@
  *         warning naming the fields it holds, the three exits offered when
  *         leaving with pending changes (guardar / descartar / seguir
  *         editando), the panel refresh button asking before it overwrites, a
- *         create form arriving from a folder not being born dirty, and the
- *         client and folder pickers not manufacturing a warning while they are
- *         only searching.
+ *         create form arriving from a folder not being born dirty, the client
+ *         and folder pickers not manufacturing a warning while they are only
+ *         searching, and what changes while a save is answering staying on
+ *         screen and pending, even when it goes back to its previous value.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -125,6 +126,62 @@ test.describe('Admin Document — Unsaved Changes Guard', () => {
 
       await expect(page).toHaveURL(/\/panel\/documents(\?|$)/, { timeout: 60_000 });
       expect(patchCalled).toBe(true);
+    });
+
+    // Falla si un campo que vuelve a lo de antes mientras el guardado contesta queda como
+    // guardado: en el servidor está el otro, y el siguiente guardado no lo mandaría.
+    test('a field put back while a save is answering is still pending, and the next save sends it', {
+      tag: [...ADMIN_DOCUMENT_UNSAVED_GUARD, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      const titles = [];
+      let answer;
+      const held = new Promise((resolve) => { answer = resolve; });
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await mockApi(page, baseHandler(async ({ apiPath, method, route }) => {
+        if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+          titles.push(route.request().postDataJSON().title);
+          if (titles.length === 1) await held;
+        } else if (apiPath !== 'documents/1/detail/' || !titles.length) {
+          return null;
+        }
+        return json({ ...mockDocument, title: titles.at(-1) });
+      }));
+      await page.goto('/panel/documents/1/edit');
+      await titleField(page).fill('Contrato Actualizado');
+      await page.getByTestId('doc-save').click();
+      await titleField(page).fill('Contrato de Servicios');
+      answer();
+
+      await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+      await expect(notice(page)).toContainText('Título sin guardar');
+      await page.getByTestId('doc-save').click();
+      await expect.poll(() => titles).toEqual(['Contrato Actualizado', 'Contrato de Servicios']);
+    });
+
+    // Falla si el nombre que trae la respuesta tapa al del cliente elegido mientras venía:
+    // se vería uno y el siguiente guardado mandaría el otro.
+    test('a client chosen while a save is answering keeps its name, still pending', {
+      tag: [...ADMIN_DOCUMENT_UNSAVED_GUARD, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      let answer;
+      const held = new Promise((resolve) => { answer = resolve; });
+      // quality: allow-deep-link (el editor se alcanza por URL en todo el spec)
+      await mockApi(page, baseHandler(async ({ apiPath, method }) => {
+        if (apiPath.startsWith('proposals/client-profiles/search/')) return json([{ id: 702, name: 'Aurora SAS' }]);
+        if (apiPath !== 'documents/1/update/' || method !== 'PATCH') return null;
+        await held;
+        return json({ ...mockDocument, title: 'Contrato Actualizado' });
+      }));
+      await page.goto('/panel/documents/1/edit');
+      await titleField(page).fill('Contrato Actualizado');
+      await page.getByTestId('doc-save').click();
+      await page.getByTestId('doc-client-autocomplete').fill('Aurora');
+      await page.getByTestId('client-autocomplete-option-702').click();
+      answer();
+
+      await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+      await expect(notice(page)).toContainText('Cliente sin guardar');
+      await expect(page.getByTestId('doc-client-autocomplete')).toHaveValue('Aurora SAS');
     });
 
     test('discarding pending changes navigates without saving them', {

@@ -189,6 +189,30 @@ test.describe('Admin Blog Edit', () => {
     await expect(slug).toHaveValue('otro-post');
   });
 
+  // Falla si lo que se corrige mientras un guardado contesta pasa por guardado: al irse, se perdería sin preguntar.
+  test('what is typed while a save is answering is still not saved', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await setupMock(page);
+    await page.route('**/api/blog/admin/1/update/', async (route) => {
+      await held;
+      await route.fulfill(json(updatedPost));
+    });
+    await page.goto('/panel/blog/1/edit');
+    const title = page.getByLabel('Título (ES)', { exact: true });
+    await title.fill('Post Actualizado');
+    await page.getByRole('button', { name: /Guardar Cambios/ }).click();
+
+    await title.fill('Post Corregido');
+    answer();
+
+    await expect(page.getByText('Post actualizado correctamente')).toBeVisible();
+    await expect(page.getByTestId('blog-unsaved-notice')).toContainText('Título (ES) sin guardar');
+    await expect(title).toHaveValue('Post Corregido');
+  });
+
   // Falla si, cuando no se puede leer un artículo, la pantalla ofrece un formulario vacío o el enlace del abierto antes.
   test('a post that cannot be read never shows the one opened before', {
     tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
