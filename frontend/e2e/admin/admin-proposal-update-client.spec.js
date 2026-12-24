@@ -57,6 +57,39 @@ test.describe('Admin Proposal Update Client', () => {
     });
   });
 
+  // Falla si el teléfono y la empresa del cliente anterior se guardan en la ficha del que se acaba de elegir.
+  test('leaves blank the contact data that the new client lacks', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const bareClient = { ...reassignedClient, phone: '', company: '' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let saved = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(initialProposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([bareClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saved = route.request().postDataJSON();
+        return json({ ...initialProposal, client_name: bareClient.name, client_phone: '', client: bareClient });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+
+    await expect(page.getByTestId('edit-client-name')).toHaveValue('Cliente Nuevo');
+    await expect(page.getByTestId('edit-client-phone')).toHaveValue('');
+    await expect(page.getByTestId('edit-client-company')).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Cambios guardados.');
+    expect(saved).toMatchObject({ client_id: 702, client_phone: '', client_company: '' });
+  });
+
   test('reassigns the proposal to a different client and syncs snapshot fields', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

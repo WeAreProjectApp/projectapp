@@ -468,6 +468,7 @@
 </template>
 
 <script setup>
+import { clientContactFields } from '~/utils/clientContact';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 import DashboardRadarDestination from '~/components/panel/dashboard/DashboardRadarDestination.vue';
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
@@ -964,12 +965,7 @@ function onClientSelected(client) {
   if (!client) return;
   generalClientSelection.value = null;
   creatingNewClient.value = false;
-  form.client_id = client.id;
-  form.client_name = client.name || form.client_name;
-  // Empty input is friendlier than a fake placeholder address; the badge already signals it.
-  form.client_email = client.is_email_placeholder ? '' : client.email || '';
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
+  Object.assign(form, clientContactFields(client), { client_id: client.id });
 }
 
 function onCreateInlineClient(typedName) {
