@@ -243,11 +243,15 @@ function handleFileUpload(event) {
 async function copyTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
   templateError.value = result.success ? '' : t('platformDataModel.template.error')
-  if (result.success) {
+  if (!result.success) return
+  try {
     await navigator.clipboard.writeText(JSON.stringify(result.data, null, 2))
-    templateCopied.value = true
-    setTimeout(() => { templateCopied.value = false }, 2000)
+  } catch {
+    templateError.value = t('platformDataModel.template.copyError')
+    return
   }
+  templateCopied.value = true
+  setTimeout(() => { templateCopied.value = false }, 2000)
 }
 
 async function downloadTemplate() {

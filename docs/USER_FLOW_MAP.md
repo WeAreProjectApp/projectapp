@@ -1183,7 +1183,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** admin
 - **Priority:** P1
 - **Routes:** `/panel/proposals/:id/edit` (Documents tab)
-- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`.
+- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`. From the list (`/panel/proposals`), choosing "En negociación" opens the same modal with the contract already saved for the last proposal chosen; if it cannot be read, a notice says so and nothing opens.
 - **Steps:**
   1. Admin navigates to `/panel/proposals/:id/edit` for a proposal with status `negotiating`/`accepted`/`rejected`.
   2. Admin clicks the "Documentos" tab.
@@ -4630,7 +4630,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   4. The scorecard checks client data, commercial readiness, and a nonblank personalized message. A missing message appears as a blocker with "Completar en Correos"; no send request is made.
   5. Once all checks pass, admin confirms → `POST /api/proposals/:id/send/`.
   6. Backend validates the message again before snapshots or state changes, changes status to `sent`, renders predefined body → personalized message → commercial blocks, attaches the PDF, sends, and returns `email_delivery`.
-  7. `email_delivery.ok=true` shows "Propuesta enviada al cliente"; a delivery failure shows its detail/reason instead of false success.
+  7. `email_delivery.ok=true` shows "Propuesta enviada al cliente"; a delivery failure shows its detail/reason instead of false success. Both name the proposal, because the mail may leave when another one is on screen; from there the failure offers to open it, not to resend.
 - **Branches:**
   - [Error — Missing message] The scorecard and backend return the `missing_email_intro` blocker before any send side effect.
   - [Failure — Delivery] SMTP/template failure leaves an explicit warning even if the proposal state was advanced.

@@ -538,6 +538,7 @@ const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const route = useRoute();
+const router = useRouter();
 const proposalStore = useProposalStore();
 const {
   confirmState, requestConfirm, handleConfirmed, handleSecondaryAction, handleCancelled,
@@ -677,18 +678,18 @@ async function handleContractConfirm(params) {
 
 async function handleStatusChange(newStatus) {
   if (newStatus === 'accepted') return changeStatus(proposal.value, newStatus);
-  const result = await proposalStore.updateProposalStatus(proposal.value.id, newStatus);
+  const changed = proposal.value;
+  const result = await proposalStore.updateProposalStatus(changed.id, newStatus);
   if (result.success) {
-    proposal.value = result.data;
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Estado actualizado',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
+        detail: `${changed.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
       });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo actualizar el estado');
+    notifyProposalFailure(result, 'No se pudo actualizar el estado', changed.title);
   }
 }
 
@@ -777,7 +778,7 @@ async function handleApplyTechnicalJson() {
   const result = await proposalStore.updateSection(sid, { content_json: parsed });
   if (result.success) {
     notify.success({ title: 'Detalle técnico actualizado.' });
-    await proposalStore.fetchProposal(proposal.value.id);
+    await proposalStore.fetchProposal(proposal.value.id, { refresh: true });
     refreshTechnicalJsonFromProposal();
   } else {
     notify.error({ title: 'No se pudo guardar.' });
@@ -789,10 +790,10 @@ const notify = usePanelNotify();
 useClientLinkNotice(proposal);
 
 // Notify a failed proposal action using the store's normalized error fields.
-function notifyProposalFailure(result, fallbackTitle) {
+function notifyProposalFailure(result, fallbackTitle, about = '') {
   notify.error({
     title: result?.message || fallbackTitle,
-    detail: result?.hint || '',
+    detail: [about, result?.hint].filter(Boolean).join(': '),
   });
 }
 const isLaunching = ref(false);
@@ -943,11 +944,12 @@ async function openDiscountOfferModal() {
 async function confirmSendDiscountOffer() {
   if (!proposal.value?.id) return;
   discountSending.value = true;
-  const result = await proposalStore.sendDiscountOffer(proposal.value.id);
+  const offered = proposal.value;
+  const result = await proposalStore.sendDiscountOffer(offered.id);
   discountSending.value = false;
   if (result.success) {
     showDiscountModal.value = false;
-    notify.success({ title: 'Oferta de descuento enviada al cliente.' });
+    notify.success({ title: 'Oferta de descuento enviada al cliente.', detail: offered.title });
   } else {
     notify.error({ title: result.message || 'No se pudo enviar la oferta.' });
   }
@@ -1202,7 +1204,11 @@ async function refreshData({ discard = false } = {}) {
 
 usePanelRefresh(guardedReload);
 
+// A mail takes seconds to leave, and by then this page may be gone: what is said about it names its proposal.
+let pageLeft = false;
+
 onBeforeUnmount(() => {
+  pageLeft = true;
   if (cancelOnboardingPoll) cancelOnboardingPoll();
 });
 
@@ -1406,20 +1412,24 @@ async function handleSend() {
 
 async function confirmSend() {
   showSendChecklist.value = false;
-  const result = await proposalStore.sendProposal(proposal.value.id);
+  const sent = proposal.value;
+  const result = await proposalStore.sendProposal(sent.id);
   if (result.success) {
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Propuesta marcada como enviada',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
-        action: { label: 'Reenviar', handler: () => handleResend() },
+        detail: `${sent.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
+        action: {
+          label: pageLeft ? 'Abrir la propuesta' : 'Reenviar',
+          handler: () => (pageLeft ? router.push(localePath(`/panel/proposals/${sent.id}/edit`)) : handleResend()),
+        },
       });
     } else {
-      notify.success({ title: 'Propuesta enviada al cliente' });
+      notify.success({ title: 'Propuesta enviada al cliente', detail: sent.title });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo enviar la propuesta');
+    notifyProposalFailure(result, 'No se pudo enviar la propuesta', sent.title);
   }
 }
 

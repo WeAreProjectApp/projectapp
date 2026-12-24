@@ -24,6 +24,7 @@
       :saving="contractSaving"
       :save-error="contractSaveError"
       :proposal="contractModalProposal || {}"
+      :initial-params="contractModalParams"
       @confirm="handleContractConfirmFromList"
       @cancel="showContractModal = false; contractModalProposal = null"
     />
@@ -147,6 +148,7 @@
               <BaseButton
                 variant="primary"
                 size="md"
+                :loading="isCreatingAlert"
                 :disabled="Boolean(newAlertBlockReasons.length)"
                 :disabled-reason="newAlertBlockReasons.join(' ')"
                 :aria-describedby="describedBy"
@@ -647,6 +649,7 @@ const quickLogError = ref('');
 const isQuickLogging = ref(false);
 const searchQuery = ref('');
 const showAlertForm = ref(false);
+const isCreatingAlert = ref(false);
 const alertError = ref('');
 const newAlert = reactive({
   proposal: '',
@@ -1095,6 +1098,26 @@ const contractSaving = ref(false);
 const contractSaveError = ref(null);
 watch(showContractModal, () => { contractSaveError.value = null; });
 const contractModalProposal = ref(null);
+const contractModalParams = ref({});
+let lastContractRead = 0;
+
+// The list does not carry the contract that was already saved. The window has to start from it:
+// opened empty, it would put the default contract in the place of the one written for this client.
+async function openContractModal(proposal) {
+  const read = ++lastContractRead;
+  const result = await proposalStore.fetchProposal(proposal.id, { background: true });
+  // The list stays in use meanwhile, and the window fills its form only when it opens: a late
+  // answer would leave the contract of one proposal on screen and save it into the other.
+  if (read !== lastContractRead) return;
+  if (!result.success) {
+    notify.error({ title: 'No se pudo abrir el contrato', detail: 'Inténtalo de nuevo.' });
+    return;
+  }
+  contractModalParams.value = result.data.contract_params || {};
+  // What was just read, not the row: its client may have changed since the list was loaded.
+  contractModalProposal.value = result.data;
+  showContractModal.value = true;
+}
 
 // Shared confirm + PATCH + notify flow for the status selects (inline cell
 // and actions modal). Natural negotiating opens the contract modal instead.
@@ -1106,10 +1129,7 @@ const { approvalText, approvalProposal, approvalAccept, approvalReturnFocus, ope
 const { updatingId: updatingStatusId, changeStatus } = useProposalStatusChange({
   requestConfirm,
   onAccept: (record) => openApproval(record, true),
-  onNegotiate: (p) => {
-    contractModalProposal.value = p;
-    showContractModal.value = true;
-  },
+  onNegotiate: openContractModal,
   resend: (proposalId) => handleResend(proposalId),
 });
 
@@ -1157,7 +1177,8 @@ async function handleContractConfirmFromList(params) {
   contractSaving.value = true;
   contractSaveError.value = null;
   try {
-    const result = await proposalStore.saveContractAndNegotiate(contractModalProposal.value.id, params);
+    const proposal = contractModalProposal.value;
+    const result = await proposalStore.saveContractAndNegotiate(proposal.id, params, proposal);
     if (result.success) {
       showContractModal.value = false;
       contractModalProposal.value = null;
@@ -1232,6 +1253,7 @@ function alertBorderClass(priority) {
 }
 
 async function handleCreateAlert() {
+  if (isCreatingAlert.value) return;
   alertError.value = '';
   const payload = {
     proposal: newAlert.proposal,
@@ -1241,7 +1263,9 @@ async function handleCreateAlert() {
       ? new Date(newAlert.alert_date).toISOString()
       : new Date().toISOString(),
   };
+  isCreatingAlert.value = true;
   const result = await proposalStore.createAlert(payload);
+  isCreatingAlert.value = false;
   if (result.success) {
     showAlertForm.value = false;
     newAlert.proposal = '';
