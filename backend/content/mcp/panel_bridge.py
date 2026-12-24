@@ -87,9 +87,12 @@ def _artifact_payload(response, operation, route_kwargs=None):
 
 
 def _impact_for(operation, arguments):
+    data = arguments.get('data')
+    values = {**(data if isinstance(data, dict) else {}), **arguments}
+    shown = {'action', 'mode', *_required_even_if_null(operation['payload_schema'] or {})}
     identifiers = {
-        key: value for key, value in arguments.items()
-        if key.endswith(('_id', '_ids')) or key in {'action', 'mode'}
+        key: value for key, value in values.items()
+        if key.endswith(('_id', '_ids')) or key in shown
     }
     return {
         'summary': operation['confirmation_message'],
@@ -210,6 +213,12 @@ def _allows_null(schema):
     )
 
 
+def _required_even_if_null(schema):
+    """The fields where null is an order of its own, as in taking the client away, and a missing one is a mistake."""
+    fields = schema.get('properties', {})
+    return [name for name in schema.get('required', []) if _allows_null(fields.get(name, {}))]
+
+
 def _check_payload(operation, arguments):
     """Refuse what a Panel view would not: a field that it drops inside a list, or a missing one that it takes for none."""
     schema = operation['payload_schema']
@@ -218,7 +227,7 @@ def _check_payload(operation, arguments):
         _field_error('data', 'query y data deben ser objetos JSON.')
     values = {**values, **{name: arguments[name] for name in schema['properties'] if name in arguments}}
     _refuse_unknown_fields(set(_unknown_inside(values, schema)))
-    _require([name for name in schema.get('required', []) if _allows_null(schema['properties'].get(name, {}))], values)
+    _require(_required_even_if_null(schema), values)
     return arguments
 
 

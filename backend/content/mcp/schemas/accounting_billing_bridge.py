@@ -35,7 +35,11 @@ EMAIL_LOG_FILTERS = {
 ACCOUNTING_BILLING_BRIDGE_SCHEMAS = {
     'bulk_assign_hosting_client': writes({
         'hosting_ids': _HOSTINGS,
-        'client': number('Id del perfil de cliente que se les pone; null los deja sin cliente.', type=['integer', 'null']),
+        'client': number(
+            'Id del perfil de cliente que se les pone; null los deja sin cliente. Si su proyecto no es de ese cliente, también '
+            'se les quita.',
+            type=['integer', 'null'],
+        ),
     }, ('hosting_ids', 'client')),
     'bulk_assign_hosting_project': writes({
         'hosting_ids': _HOSTINGS,

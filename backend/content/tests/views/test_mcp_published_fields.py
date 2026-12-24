@@ -109,7 +109,10 @@ def call_connector(api_client, db):
         connector, _ = McpConnector.objects.get_or_create(slug=slug, defaults={'name': slug})
         connector.is_active = True
         connector.save(update_fields=['is_active'])
-        response = api_client.post(f'/api/mcp/{slug}/{connector.generate_token()}/', {
+        token = connector.generate_token()
+        # A first credential gets the older catalog, where accounting does not have most of these tools.
+        connector.credentials.filter(label='Default').update(catalog='canonical')
+        response = api_client.post(f'/api/mcp/{slug}/{token}/', {
             'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': arguments},
         }, format='json')
         return response.data['result']
@@ -358,16 +361,19 @@ def test_a_bulk_assignment_is_not_offered_without_its_client(call_connector, mak
     assert not McpActionIntent.objects.exists()
 
 
-def test_a_bulk_assignment_still_removes_the_client(call_connector, make_client_profile):
-    """Fails if asking for the client also refuses the null that leaves the hostings without one."""
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_a_bulk_assignment_still_removes_the_client(call_connector, make_client_profile, envelope):
+    """Fails if null is refused as if the client were missing, or if somebody confirms it without seeing it."""
     hosting = HostingRecord.objects.create(client=make_client_profile(), client_name='Ana', monthly_value=1000)
+    fields = {'hosting_ids': [hosting.pk], 'client': None}
 
-    offered = call_connector('accounting', 'bulk_assign_hosting_client', {'hosting_ids': [hosting.pk], 'client': None})
+    offered = call_connector('accounting', 'bulk_assign_hosting_client', {'data': fields} if envelope else fields)
     done = call_connector('accounting', 'confirm_action', {
         'confirmation_id': offered['structuredContent']['confirmation_id'],
     })
 
     hosting.refresh_from_db()
+    assert offered['structuredContent']['impact']['resources'] == fields
     assert done['isError'] is False
     assert hosting.client is None
 

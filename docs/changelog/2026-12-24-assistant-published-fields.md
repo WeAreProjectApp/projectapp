@@ -39,7 +39,8 @@ de campos, cada uno con su descripción:
   recibe y no la guarda.
 - **Ingresos y cobros:** asignar un cliente o un proyecto a varios ingresos u
   hostings pide decir cuál, y `null` para quitarlo. Antes, si el campo faltaba o
-  iba con otro nombre, los dejaba a todos sin cliente.
+  iba con otro nombre, los dejaba a todos sin cliente. La confirmación muestra
+  cuál se les va a poner, o que van a quedar sin ninguno.
 - **Exportaciones:** `export_accounting_records` publica las secciones que sabe
   escribir, y cada filtro dice en cuáles cuenta. Con otro nombre se rechaza:
   antes salía el archivo completo, con los registros de todos los clientes.

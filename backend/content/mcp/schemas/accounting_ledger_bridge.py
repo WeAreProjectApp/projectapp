@@ -107,8 +107,9 @@ ACCOUNTING_LEDGER_BRIDGE_SCHEMAS = {
     'bulk_assign_income_client': writes({
         'income_ids': _INCOMES,
         'client': number(
-            'Id del perfil de cliente que se les pone; null los deja sin cliente. Si uno ya tiene otro cliente y una cuenta '
-            'de cobro activa, no cambia ninguno.',
+            'Id del perfil de cliente que se les pone; null los deja sin cliente. Si su proyecto no es de ese cliente, también '
+            'se les quita, y los abonos de un ingreso esperado cambian con él. Si uno ya tiene otro cliente y una cuenta de '
+            'cobro activa, no cambia ninguno.',
             type=['integer', 'null'],
         ),
     }, ('income_ids', 'client')),

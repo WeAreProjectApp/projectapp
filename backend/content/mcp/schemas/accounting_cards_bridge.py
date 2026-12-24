@@ -72,7 +72,10 @@ ACCOUNTING_CARDS_BRIDGE_SCHEMAS = {
     }, ('match_text', 'merchant_name')),
     'learn_merchant_alias': writes({
         'raw_description': text('Descripción exacta, como sale en el extracto.', minLength=1),
-        'merchant_name': text('Comercio al que corresponde; reemplaza al que tenía.', minLength=1, maxLength=150),
+        'merchant_name': text(
+            'Comercio al que corresponde; reemplaza al que tenía. Si estaba marcado como pasarela, deja de estarlo y se aplica solo.',
+            minLength=1, maxLength=150,
+        ),
         'category': choice('Categoría que se le pone. Omitida, other.', *TransactionCategory.values),
         'statement_id': number('Extracto en borrador en el que además se aplica a las líneas sin identificar.', type=['integer', 'null']),
     }, ('raw_description', 'merchant_name')),
