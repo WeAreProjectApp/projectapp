@@ -27,12 +27,16 @@
     </div>
 
     <!-- Loading -->
-    <div v-if="blogStore.isLoading" class="flex justify-center py-12">
+    <div v-if="blogStore.isLoading || (!loaded && !loadError)" class="flex justify-center py-12">
       <div class="w-6 h-6 border-2 border-focus-ring/30 border-t-focus-ring rounded-full animate-spin" />
     </div>
 
+    <div v-else-if="!loaded" class="py-16 text-center text-danger-strong text-sm">
+      {{ loadError }}
+    </div>
+
     <!-- Main layout: form + optional preview -->
-    <div v-else-if="loaded" class="flex gap-6" :class="showPreview ? 'lg:flex-row flex-col' : ''">
+    <div v-else class="flex gap-6" :class="showPreview ? 'lg:flex-row flex-col' : ''">
       <!-- Form column -->
       <form
         class="space-y-6 flex-1 min-w-0"
@@ -456,8 +460,11 @@ definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 const route = useRoute();
 const blogStore = useBlogStore();
 const linkedInStore = useLinkedInStore();
-const post = computed(() => blogStore.currentPost);
+// The store keeps the post opened last, which may be another one or this one as it was on a previous visit: under this
+// address only its own is shown, and the form only once it was read on this visit.
+const post = computed(() => (blogStore.currentPost?.id === Number(route.params.id) ? blogStore.currentPost : null));
 const loaded = ref(false);
+const loadError = ref('');
 const errorMsg = ref('');
 const successMsg = ref('');
 const imgError = ref(false);
@@ -576,12 +583,17 @@ const linkedinError = ref('');
 const isPublishingLinkedIn = ref(false);
 
 async function reloadPost() {
+  loadError.value = '';
   const [result, liStatus] = await Promise.all([
     blogStore.fetchAdminPost(route.params.id),
     linkedInStore.fetchLinkedInStatus(),
   ]);
   if (result.success && result.data) {
     populateForm(result.data);
+    loaded.value = true;
+  } else {
+    // An empty form under this address would be saved over the post.
+    loadError.value = result.status === 404 ? 'No se encontró el artículo.' : 'No se pudo cargar el artículo.';
   }
   if (liStatus.success) {
     linkedinStatus.value = liStatus.data;
@@ -596,7 +608,6 @@ onMounted(async () => {
   blogStore.fetchCategories();
 
   await reloadPost();
-  loaded.value = true;
 });
 
 function handleLinkedInMessage(event) {

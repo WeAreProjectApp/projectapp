@@ -5,6 +5,15 @@ import { get_request, create_request, patch_request, delete_request } from './se
 // arrive after a newer one, and must not replace it.
 let latestPostsRequest = 0;
 
+// The posts opened for editing one after the other: how many, and which of them is on screen.
+let asked = 0;
+let shown = 0;
+
+/** Show what a change left, unless another post was opened meanwhile: the answer can take seconds. */
+function showSaved(store, data) {
+  if (!store.currentPost || store.currentPost.id === data.id) store.currentPost = data;
+}
+
 export const useBlogStore = defineStore('blog', {
   /**
    * State of the Blog store.
@@ -173,20 +182,26 @@ export const useBlogStore = defineStore('blog', {
     },
 
     /**
-     * fetchAdminPost: Retrieve full post detail for admin editing.
+     * fetchAdminPost: Retrieve full post detail for admin editing. The answer of
+     * a post left behind is returned, but not shown.
      * @param {number} id - Post ID.
      */
     async fetchAdminPost(id) {
+      asked += 1;
+      const opening = asked;
       this.isLoading = true;
       this.error = null;
       try {
         const response = await get_request(`blog/admin/${id}/detail/`);
-        this.currentPost = response.data;
+        if (opening >= shown) {
+          shown = opening;
+          this.currentPost = response.data;
+        }
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'fetch_failed';
         console.error('Error fetching blog post:', error);
-        return { success: false };
+        return { success: false, status: error.response?.status };
       /* c8 ignore next 3 */
       } finally {
         this.isLoading = false;
@@ -224,7 +239,7 @@ export const useBlogStore = defineStore('blog', {
       this.error = null;
       try {
         const response = await patch_request(`blog/admin/${id}/update/`, payload);
-        this.currentPost = response.data;
+        showSaved(this, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'update_failed';
@@ -303,7 +318,7 @@ export const useBlogStore = defineStore('blog', {
         });
         if (!response.ok) throw new Error('Upload failed');
         const data = await response.json();
-        this.currentPost = data;
+        showSaved(this, data);
         return { success: true, data };
       } catch (error) {
         this.error = 'upload_failed';
