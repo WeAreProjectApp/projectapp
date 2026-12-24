@@ -90,6 +90,45 @@ test.describe('Admin Proposal Update Client', () => {
     expect(saved).toMatchObject({ client_id: 702, client_phone: '', client_company: '' });
   });
 
+  // Falla si, al quitar al cliente, lo que se escribe se guarda en su ficha; o si volver a él trae datos distintos de los guardados.
+  test('asks for a client before saving and restores what was saved for the linked one', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const proposal = { ...initialProposal, client_email: 'solo-esta-propuesta@example.com' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let saves = 0;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(proposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([initialProposal.client]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saves += 1;
+        return json(proposal);
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    const picker = page.getByTestId('proposal-edit-client-autocomplete');
+    const email = page.getByTestId('edit-client-email');
+    await expect(email).toHaveValue('solo-esta-propuesta@example.com');
+
+    await page.getByRole('button', { name: /^(Limpiar selección de cliente|Clear client selection)$/ }).click();
+    await picker.press('Escape');
+    await expect(picker).toHaveValue('');
+    await expect(email).toHaveValue('');
+
+    await email.fill('otra-persona@example.com');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Elige un cliente antes de guardar.' })).toBeVisible();
+    expect(saves).toBe(0);
+
+    await picker.fill('actual');
+    await page.getByTestId('client-autocomplete-option-701').click();
+    await expect(email).toHaveValue('solo-esta-propuesta@example.com');
+  });
+
   test('reassigns the proposal to a different client and syncs snapshot fields', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

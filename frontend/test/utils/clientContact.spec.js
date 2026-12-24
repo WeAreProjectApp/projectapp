@@ -18,4 +18,11 @@ describe('clientContactFields', () => {
       client_name: 'Beto Ruiz', client_email: '', client_phone: '', client_company: '',
     });
   });
+
+  it('leaves everything blank when the client is removed', () => {
+    // Falla si al quitar al cliente sus datos siguen en el formulario.
+    expect(clientContactFields(null)).toEqual({
+      client_name: '', client_email: '', client_phone: '', client_company: '',
+    });
+  });
 });
