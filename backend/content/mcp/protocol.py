@@ -49,10 +49,9 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 RESOURCE_NOT_FOUND = -32002
-# Other connectors opt in here or with strict_arguments=True on a tool.
+# Where the shared check also answers for a missing field. Others opt in here or
+# with strict_arguments=True on a tool; an unknown field is named in all of them.
 STRICT_ARGUMENT_CONNECTORS = frozenset({'documents', 'projects', 'data-integrity'})
-# In any connector, a tool that saves must not answer "done" to a field it drops.
-WRITE_RISKS = frozenset({'write', 'sensitive'})
 
 
 class ToolError(Exception):
@@ -98,17 +97,14 @@ def _text_result(msg_id, payload, is_error=False, *, error=None, meta=None):
 
 
 def _validate_top_level_arguments(tool, arguments):
-    strict_arguments = (
-        tool['strict_arguments'] if 'strict_arguments' in tool
-        else tool.get('connector') in STRICT_ARGUMENT_CONNECTORS
-    )
-    writes = tool.get('strict_arguments') is not False and tool.get('risk') in WRITE_RISKS
-    if not strict_arguments and not writes:
+    """Name a field that a closed tool would drop, so no answer looks saved, or filtered, when it is not."""
+    if tool.get('strict_arguments') is False:
         return
     schema = tool.get('accepted_arguments_schema') or tool.get('input_schema', {})
     if schema.get('additionalProperties') is not False:
         return
     unknown = set(arguments) - set(schema.get('properties', {}))
+    strict_arguments = tool.get('strict_arguments') or tool.get('connector') in STRICT_ARGUMENT_CONNECTORS
     if not strict_arguments and not unknown:
         return  # The handler keeps its own message for what is missing.
     missing = [name for name in schema.get('required', []) if name not in arguments]

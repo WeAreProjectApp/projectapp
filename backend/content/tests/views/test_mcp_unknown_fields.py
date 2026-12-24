@@ -1,4 +1,4 @@
-"""A tool that saves names the field it does not know; it never answers "done" and drops it."""
+"""A tool names the field it does not know; it never answers as if that field had counted."""
 from unittest.mock import Mock
 
 import pytest
@@ -36,22 +36,40 @@ def call_connector(api_client, db):
 
 
 @pytest.mark.parametrize('catalog', [TOOLS_BY_SLUG, LEGACY_TOOLS_BY_SLUG], ids=['public', 'legacy'])
-def test_every_closed_tool_that_saves_names_an_unknown_field(catalog):
+def test_every_closed_tool_names_an_unknown_field(catalog):
     """Fails if any connector, current or legacy, runs a tool that drops a field without saying so."""
-    writers = {
+    closed = {
         f'{slug}.{tool["name"]}': tool for slug, tools in catalog.items() for tool in tools
-        if tool['risk'] != 'read' and tool['input_schema'].get('additionalProperties') is False
+        if tool['input_schema'].get('additionalProperties') is False
     }
     silent = []
-    for key, tool in writers.items():
+    for key, tool in closed.items():
         handler = Mock(side_effect=ToolError('The tool ran.'))
         result = _dispatch({**tool, 'handler': handler}, {UNKNOWN: True})
         errors = result['structuredContent']['error']['details'].get('errors', [])
         if {'field': UNKNOWN, 'code': 'unknown_field', 'message': MESSAGE} not in errors:
             silent.append(key)
 
-    assert {'tasks.create_task', 'diagnostics.update_diagnostic', 'accounting.create_expense'} <= set(writers)
+    assert {
+        'tasks.create_task', 'tasks.list_tasks', 'diagnostics.update_diagnostic', 'accounting.create_expense',
+    } <= set(closed)
     assert silent == []
+
+
+def test_a_filter_nobody_published_does_not_return_the_whole_ledger(call_connector, make_expense):
+    """Fails if the assistant gets every expense, and adds them up, when it asked for one supplier."""
+    make_expense(concept='Servidor')
+    make_expense(concept='Publicidad')
+
+    result = call_connector('accounting', 'list_expense', {'supplier': 'Servidor'})
+
+    assert result['isError'] is True
+    assert result['structuredContent'] == {'ok': False, 'error': {
+        'code': 'unknown_field', 'message': f'supplier: {MESSAGE}',
+        'details': {'supplier': [MESSAGE], 'errors': [
+            {'field': 'supplier', 'code': 'unknown_field', 'message': MESSAGE},
+        ]},
+    }}
 
 
 def test_a_task_is_not_created_without_the_person_it_was_for(call_connector):

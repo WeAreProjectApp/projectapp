@@ -313,13 +313,14 @@ def test_dispatcher_accepts_a_private_legacy_argument():
 
 
 @pytest.mark.parametrize('scope', [
-    {'connector': 'documents'}, {'connector': 'projects'},
+    {}, {'connector': 'documents'}, {'connector': 'projects'}, {'connector': 'communications'},
     {'connector': 'communications', 'strict_arguments': True},
+    {'connector': 'communications', 'risk': 'read'},
     {'connector': 'communications', 'risk': 'write'},
     {'connector': 'communications', 'risk': 'sensitive'},
-], ids=['documents-default', 'projects-default', 'other-connector-opt-in',
-        'other-connector-write', 'other-connector-sensitive'])
-def test_closed_tool_rejects_unknown_arguments_in_its_strict_scope(scope):
+], ids=['no-connector-default', 'documents-default', 'projects-default', 'other-connector-default',
+        'other-connector-opt-in', 'other-connector-read', 'other-connector-write', 'other-connector-sensitive'])
+def test_closed_tool_rejects_unknown_arguments_in_any_scope(scope):
     received = []
     tool = {
         'name': 'scoped_echo', **scope,
@@ -338,14 +339,11 @@ def test_closed_tool_rejects_unknown_arguments_in_its_strict_scope(scope):
 
 
 @pytest.mark.parametrize('scope', [
-    {'connector': 'communications'}, {},
     {'connector': 'documents', 'strict_arguments': False},
     {'connector': 'projects', 'strict_arguments': False},
-    {'connector': 'communications', 'risk': 'read'},
     {'connector': 'communications', 'risk': 'write', 'strict_arguments': False},
-], ids=['other-connector-default', 'no-connector-default', 'documents-opt-out', 'projects-opt-out',
-        'other-connector-read', 'other-connector-write-opt-out'])
-def test_closed_tool_keeps_handler_validation_outside_its_strict_scope(scope):
+], ids=['documents-opt-out', 'projects-opt-out', 'other-connector-write-opt-out'])
+def test_closed_tool_that_opts_out_keeps_its_handler_validation(scope):
     received = []
     arguments = {'legacy_value': 'Legacy'}
 
