@@ -46,12 +46,12 @@ a{text-decoration:none}
 
 <tr><td class="px-40" style="padding:40px 40px 8px 40px;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;line-height:14px;letter-spacing:2.5px;color:#FF4D6A;text-transform:uppercase;margin-bottom:24px;">◆ &nbsp;Oferta especial · -{{ discount_percent }}%</div>
-<div class="display-xl" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:42px;line-height:48px;letter-spacing:-0.8px;color:#001713;">Si decides esta semana, ajustamos la inversión<span style="color:#FF4D6A;">.</span></div>
+<div class="display-xl" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:42px;line-height:48px;letter-spacing:-0.8px;color:#001713;">Si decides antes de que expire, ajustamos la inversión<span style="color:#FF4D6A;">.</span></div>
 </td></tr>
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;">
 <div style="margin:0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#001713;">{% editorial_email_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %}</div>
-<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Tu propuesta está por vencer. Queremos que arranquemos juntos, así que apartamos cupo en nuestro calendario y aplicamos un descuento si confirmas antes del cierre de la semana." "body" %}</div>
+<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Tu propuesta está por vencer. Queremos que arranquemos juntos, así que apartamos cupo en nuestro calendario y aplicamos un descuento si confirmas antes de que la propuesta expire." "body" %}</div>
 </td></tr>
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#001713;border-radius:16px;">

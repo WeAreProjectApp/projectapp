@@ -10,6 +10,8 @@ from pathlib import Path
 import pytest
 from django.template.loader import render_to_string
 
+from content.services.email_template_registry import resolve_field_values
+
 BACKEND_DIR = Path(__file__).resolve().parents[3]
 
 FULL_MONTHS = (
@@ -124,6 +126,20 @@ def test_the_duration_is_shown_only_when_the_proposal_has_one(name, label):
     assert '6 semanas' in with_duration
     assert label in with_duration
     assert label not in without_duration
+
+
+@pytest.mark.parametrize('suffix', ['html', 'txt'])
+def test_the_discount_deadline_is_the_proposal_expiry(suffix):
+    stored = resolve_field_values('proposal_urgency')
+    for context in (PROPOSAL_CONTEXT, {**PROPOSAL_CONTEXT, **stored}):
+        body = render_to_string(f'emails/proposal_urgency.{suffix}', {**context, 'days_remaining': 4})
+
+        assert 'antes de que' in body
+        assert 'esta semana' not in body
+        assert 'cierre de la semana' not in body
+        assert 'accedes hoy' not in body
+
+    assert 'accedes hoy' not in stored['subject']
 
 
 def test_the_scheduled_follow_up_states_no_pause_length():
