@@ -22,6 +22,10 @@ class DisabledAccountError(Exception):
     """The account is turned off, so an emailed password would not open it."""
 
 
+class AlreadyOnboardedError(Exception):
+    """The person already got in, so a new temporary password would replace their access."""
+
+
 def generate_temp_password():
     """Generate a secure temporary password."""
     alphabet = string.ascii_letters + string.digits + '!@#$%'
@@ -75,17 +79,25 @@ def resend_invitation(user):
     """
     Reset the user's password to a new temp and resend invitation.
 
-    A disabled account is left as it is: the new password would be rejected, and
-    enabling it here could undo a deactivation that the team made on purpose.
+    Only a pending invitation is sent again. A disabled account is left as it
+    is: the new password would be rejected, and enabling it here could undo a
+    deactivation that the team made on purpose. Someone who already got in is
+    left as they are too; they recover a lost password themselves.
     """
     if not user.is_active:
         raise DisabledAccountError('Su acceso está desactivado. Reactívalo antes de reenviar la invitación.')
+
+    profile = user.profile
+    if profile.is_onboarded:
+        raise AlreadyOnboardedError(
+            'Ya ingresó a la plataforma: no necesita otra invitación. '
+            'Si perdió la contraseña, la recupera en «¿Olvidaste tu contraseña?».'
+        )
 
     temp_password = generate_temp_password()
     user.set_password(temp_password)
     user.save(update_fields=['password'])
 
-    profile = user.profile
     profile.is_onboarded = False
     profile.save(update_fields=['is_onboarded'])
 

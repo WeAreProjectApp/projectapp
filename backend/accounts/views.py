@@ -46,6 +46,7 @@ from accounts.services.impersonation import (
     impersonate,
 )
 from accounts.services.onboarding import (
+    AlreadyOnboardedError,
     DisabledAccountError,
     create_admin,
     create_client,
@@ -583,10 +584,10 @@ def client_detail_view(request, user_id):
 
 
 def _resend_invitation_response(user):
-    """Resend the invitation, or say why a disabled account does not get one."""
+    """Resend the invitation, or say why this account does not get one."""
     try:
         resend_invitation(user)
-    except DisabledAccountError as e:
+    except (AlreadyOnboardedError, DisabledAccountError) as e:
         return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     return Response({'detail': 'Invitación reenviada.'})
 
