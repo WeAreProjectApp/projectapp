@@ -191,6 +191,21 @@ test.describe('Admin Clients Drag Reassign', () => {
     await expect(page.getByText('El saludo sigue a nombre de «Equipo de Carlos».')).toBeVisible();
   });
 
+  // Falla si soltar una propuesta archiva un contrato sin firmante y nadie dice que deshacer no lo devuelve.
+  test('a moved proposal whose contract has no signer says that undoing does not bring it back', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMock(page, { carlosProposal: { contract_signer_on_client_change: 'generate_again' } });
+    await gotoClientsAndExpandCarlos(page);
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Mover "Propuesta Alpha" a Ana Martínez' });
+
+    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
+    await expect(dialog).toContainText('El contrato generado es del cliente anterior');
+    await dialog.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('Deshacer no devuelve el contrato: hay que generarlo de nuevo')).toBeVisible();
+  });
+
   // Falla si soltar una propuesta le saca a su contrato los datos de quien firma sin preguntar antes.
   test('dropping a proposal with contract data asks before it moves', {
     tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
