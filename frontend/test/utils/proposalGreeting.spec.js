@@ -29,6 +29,24 @@ describe('greetingNotice', () => {
     expect(greetingNotice(proposalGreeting(clientName))).toBeNull();
   });
 
+  // Falla si se corrige el nombre del cliente y nadie dice que el saludo quedó con el anterior.
+  it.each([
+    ['a letter', 'Veto Ruiz'],
+    ['only an accent', 'Béto Ruiz'],
+  ])('says that the greeting keeps the name before %s was corrected', (_label, previousName) => {
+    expect(greetingNotice(proposalGreeting(previousName), previousName)).toMatchObject({
+      title: `El saludo sigue a nombre de «${previousName}».`,
+    });
+  });
+
+  // Falla si avisa de un saludo escrito a propósito, o cuando se guardó otro dato y el nombre es el mismo.
+  it('warns only about the name that was corrected', () => {
+    const saved = [['Equipo de Ana', 'Veto Ruiz'], ['BETO RUIZ', 'Beto Ruiz'], ['Veto Ruiz', 'Veto Ruiz']];
+
+    expect(saved.map(([written, previousName]) => greetingNotice(proposalGreeting(written), previousName)?.title))
+      .toEqual([undefined, undefined, 'El saludo sigue a nombre de «Veto Ruiz».']);
+  });
+
   // Falla si una propuesta sin sección de saludo rompe el guardado que acaba de salir bien.
   it('stays quiet without a greeting section', () => {
     const withoutGreeting = [{ client_name: 'Beto Ruiz', sections: [] }, { client_name: 'Beto Ruiz' }];

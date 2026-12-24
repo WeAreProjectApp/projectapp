@@ -1285,8 +1285,8 @@ async function saveFormFields(fields, extra = {}) {
   }
   return result.success;
 }
-function warnAboutGreeting() {
-  const notice = greetingNotice(proposal.value);
+function warnAboutGreeting(correctedName) {
+  const notice = greetingNotice(proposal.value, correctedName);
   if (notice) notify.warning(notice);
 }
 
@@ -1297,9 +1297,10 @@ async function saveClientData() {
     return;
   }
   const previousClientId = proposal.value.client?.id;
+  const previousName = proposal.value.client_name;
   const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
   if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
-  if (success && proposal.value.client?.id !== previousClientId) warnAboutGreeting();
+  if (success) warnAboutGreeting(proposal.value.client?.id === previousClientId ? previousName : undefined);
 }
 async function saveEmailSettings() { await saveFormFields(EMAIL_FIELDS); }
 
