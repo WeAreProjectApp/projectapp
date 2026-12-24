@@ -1,6 +1,6 @@
 # El asistente ve qué campos acepta cada herramienta
 
-91 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
+118 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
 de campos, cada uno con su descripción:
 
 | Conector | Herramientas |
@@ -12,6 +12,7 @@ de campos, cada uno con su descripción:
 | `accounting` y `accounting-cards` | 12 de tarjetas, extractos y alias de comercio |
 | `accounting` y `accounting-billing` | 16 de hosting, cuentas de cobro, correos y ajustes |
 | `accounting` y `accounting-ledger` | 15 de ingresos, pagos recurrentes, historial y exportaciones |
+| `commercial` | 7 de clientes y 20 de diagnósticos |
 
 - Un campo que no existe se rechaza con su nombre y no se guarda ni se envía
   nada. Antes, un correo pedido con un documento bajo otro nombre salía sin él.
@@ -46,6 +47,10 @@ de campos, cada uno con su descripción:
   antes salía el archivo completo, con los registros de todos los clientes.
 - **Historial:** los filtros de correos y de cambios que admiten varios valores
   los reciben como lista; un texto separado por comas se sigue aceptando.
+- **Diagnósticos:** cambiar o restaurar los valores base pide `language`. Antes,
+  con otro nombre, cambiaban o se borraban los de español. Los datos del acuerdo
+  de confidencialidad van dentro de `confidentiality_params`, todos los que tenga
+  que llevar: el que falta queda en blanco. Sueltos se rechazan.
 - Las herramientas que suben un archivo piden `asset_id` como obligatorio.
 - Un id de tarjeta QR, de Linktree o de enlace compartido mal escrito se nombra.
   Antes contestaba un error interno.

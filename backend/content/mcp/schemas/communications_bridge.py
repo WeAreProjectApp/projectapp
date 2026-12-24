@@ -5,7 +5,7 @@ from content.mcp.schema_policy import closed_object
 from content.mcp.schemas.panel_inputs import choice, flag, number, numbers, reads, text, writes
 
 _EMAIL = {'type': 'string', 'format': 'email'}
-_RECIPIENTS = {
+EMAIL_RECIPIENTS = {
     'recipient_emails': {
         'type': 'array', 'items': _EMAIL, 'minItems': 1, 'maxItems': 10,
         'description': 'Direcciones en Para. Con las de cc_emails suman 10 como máximo, sin repetir.',
@@ -16,7 +16,7 @@ _RECIPIENTS = {
     },
     'recipient_email': {**_EMAIL, 'description': 'Alias obsoleto de recipient_emails; se sigue aceptando, y si va, recipient_emails no hace falta.'},
 }
-_BODY = {
+EMAIL_BODY = {
     'subject': text('Asunto del correo.', minLength=1),
     'greeting': text('Saludo inicial del correo.'),
     'sections': {
@@ -66,7 +66,7 @@ COMMUNICATIONS_BRIDGE_SCHEMAS = {
         attachment_id={'description': 'Id del adjunto dentro de ese correo.'},
     ),
     'preview_email': writes({
-        **_BODY,
+        **EMAIL_BODY,
         'attachment_names': {
             'type': 'array', 'items': {'type': 'string'},
             'description': 'Nombres que la vista previa muestra como adjuntos. No adjunta nada: eso se hace al enviar.',
@@ -74,11 +74,11 @@ COMMUNICATIONS_BRIDGE_SCHEMAS = {
         'proposal_id': number('Id de la propuesta con cuya firma se muestra el correo.'),
     }),
     'send_email': writes({
-        **_RECIPIENTS, **_BODY,
+        **EMAIL_RECIPIENTS, **EMAIL_BODY,
         'document_ids': numbers('Ids de documentos del Gestor que se adjuntan. Si uno no existe o no se puede adjuntar, el correo no sale.'),
     }, ('recipient_emails', 'subject', 'sections')),
     'resend_email': writes(
-        _RECIPIENTS, ('recipient_emails',), log_id={'description': 'Id del correo que se reenvía, de list_email_history.'},
+        EMAIL_RECIPIENTS, ('recipient_emails',), log_id={'description': 'Id del correo que se reenvía, de list_email_history.'},
     ),
     'list_email_copy_recipients': reads(),
     'create_email_copy_recipient': writes(_COPY_RECIPIENT, ('email',)),

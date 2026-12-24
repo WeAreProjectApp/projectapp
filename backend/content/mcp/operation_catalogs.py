@@ -41,8 +41,10 @@ from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRI
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_ledger_bridge import ACCOUNTING_LEDGER_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
+from content.mcp.schemas.clients_bridge import CLIENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
+from content.mcp.schemas.diagnostics_bridge import DIAGNOSTICS_BRIDGE_SCHEMAS
 from content.mcp.schemas.documents_bridge import DOCUMENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.projects_bridge import PROJECTS_BRIDGE_SCHEMAS
 from content.services.document_write_service import DOCUMENT_WRITE_SCHEMA
@@ -292,37 +294,37 @@ COMMUNICATION_EMAIL_TOOLS = [
 
 COMMERCIAL_PARITY_TOOLS = [
     # Client lifecycle and evidence.
-    _op('get_client_status_counts', 'Obtiene conteos de clientes por estado.', 'proposal-client-status-counts'),
-    _op('preview_client_archive', 'Calcula el impacto de archivar un cliente.', 'preview-client-archive', path=('client_id',)),
-    _op('archive_client', 'Archiva el cliente y aplica la cascada confirmada.', 'archive-proposal-client', 'POST', ('client_id',), 'sensitive', True),
-    _op('unarchive_client', 'Restaura un cliente archivado.', 'unarchive-proposal-client', 'POST', ('client_id',), 'write'),
-    _op('list_client_emails', 'Lista el historial de correos de un cliente.', 'list-client-emails', path=('client_id',)),
-    _op('read_client_email_body', 'Abre el cuerpo de un correo autorizado por cliente.', 'client-email-body', path=('client_id', 'log_id')),
-    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True, durable=True),
+    _op('get_client_status_counts', 'Obtiene conteos de clientes por estado.', 'proposal-client-status-counts', **CLIENTS_BRIDGE_SCHEMAS['get_client_status_counts']),
+    _op('preview_client_archive', 'Calcula el impacto de archivar un cliente.', 'preview-client-archive', path=('client_id',), **CLIENTS_BRIDGE_SCHEMAS['preview_client_archive']),
+    _op('archive_client', 'Archiva el cliente y aplica la cascada confirmada.', 'archive-proposal-client', 'POST', ('client_id',), 'sensitive', True, **CLIENTS_BRIDGE_SCHEMAS['archive_client']),
+    _op('unarchive_client', 'Restaura un cliente archivado.', 'unarchive-proposal-client', 'POST', ('client_id',), 'write', **CLIENTS_BRIDGE_SCHEMAS['unarchive_client']),
+    _op('list_client_emails', 'Lista el historial de correos de un cliente.', 'list-client-emails', path=('client_id',), **CLIENTS_BRIDGE_SCHEMAS['list_client_emails']),
+    _op('read_client_email_body', 'Abre el cuerpo de un correo autorizado por cliente.', 'client-email-body', path=('client_id', 'log_id'), **CLIENTS_BRIDGE_SCHEMAS['read_client_email_body']),
+    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True, durable=True, **CLIENTS_BRIDGE_SCHEMAS['retry_client_email']),
 ] + PROPOSAL_PARITY_TOOLS + [
     # Diagnostics administration.
-    _op('bulk_action_diagnostics', 'Aplica una acción masiva a diagnósticos.', 'bulk-diagnostic-action', 'POST', risk='sensitive', confirm=True),
-    _op('get_diagnostic_scorecard', 'Obtiene el scorecard del diagnóstico.', 'diagnostic-scorecard', path=('diagnostic_id',)),
-    _op('list_diagnostic_activity', 'Lista actividad atribuida del diagnóstico.', 'list-diagnostic-activity', path=('diagnostic_id',)),
-    _op('create_diagnostic_activity', 'Registra una actividad en el diagnóstico.', 'create-diagnostic-activity', 'POST', ('diagnostic_id',), 'write'),
-    _op('get_diagnostic_analytics', 'Obtiene analítica del diagnóstico.', 'diagnostic-analytics', path=('diagnostic_id',)),
-    _op('reset_diagnostic_section', 'Restaura una sección diagnóstica.', 'reset-diagnostic-section', 'POST', ('diagnostic_id', 'section_id'), 'sensitive', True),
-    _op('list_diagnostic_attachments', 'Lista adjuntos del diagnóstico.', 'list-diagnostic-attachments', path=('diagnostic_id',)),
+    _op('bulk_action_diagnostics', 'Aplica una acción masiva a diagnósticos.', 'bulk-diagnostic-action', 'POST', risk='sensitive', confirm=True, **DIAGNOSTICS_BRIDGE_SCHEMAS['bulk_action_diagnostics']),
+    _op('get_diagnostic_scorecard', 'Obtiene el scorecard del diagnóstico.', 'diagnostic-scorecard', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['get_diagnostic_scorecard']),
+    _op('list_diagnostic_activity', 'Lista actividad atribuida del diagnóstico.', 'list-diagnostic-activity', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['list_diagnostic_activity']),
+    _op('create_diagnostic_activity', 'Registra una actividad en el diagnóstico.', 'create-diagnostic-activity', 'POST', ('diagnostic_id',), 'write', **DIAGNOSTICS_BRIDGE_SCHEMAS['create_diagnostic_activity']),
+    _op('get_diagnostic_analytics', 'Obtiene analítica del diagnóstico.', 'diagnostic-analytics', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['get_diagnostic_analytics']),
+    _op('reset_diagnostic_section', 'Restaura una sección diagnóstica.', 'reset-diagnostic-section', 'POST', ('diagnostic_id', 'section_id'), 'sensitive', True, **DIAGNOSTICS_BRIDGE_SCHEMAS['reset_diagnostic_section']),
+    _op('list_diagnostic_attachments', 'Lista adjuntos del diagnóstico.', 'list-diagnostic-attachments', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['list_diagnostic_attachments']),
     _op('upload_diagnostic_attachment', 'Adjunta un asset validado al diagnóstico.', 'upload-diagnostic-attachment', 'POST', ('diagnostic_id',), 'write', assets={
         'asset_id': {'field': 'file'},
-    }),
-    _op('delete_diagnostic_attachment', 'Elimina un adjunto diagnóstico.', 'delete-diagnostic-attachment', 'DELETE', ('diagnostic_id', 'attachment_id'), 'sensitive', True),
-    _op('send_diagnostic_attachments', 'Envía adjuntos del diagnóstico.', 'send-diagnostic-attachments', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True),
-    _op('update_diagnostic_confidentiality', 'Actualiza parámetros de confidencialidad.', 'diagnostic-update-confidentiality-params', 'PATCH', ('diagnostic_id',), 'write'),
-    _op('generate_diagnostic_confidentiality', 'Genera el documento de confidencialidad.', 'diagnostic-generate-confidentiality', 'POST', ('diagnostic_id',), 'write'),
-    _op('render_diagnostic_confidentiality_pdf', 'Genera el acuerdo vigente como asset temporal.', 'diagnostic-download-confidentiality', path=('diagnostic_id',)),
-    _op('render_diagnostic_draft_confidentiality_pdf', 'Genera el borrador de confidencialidad como asset temporal.', 'diagnostic-download-draft-confidentiality', path=('diagnostic_id',)),
-    _op('get_diagnostic_email_defaults', 'Obtiene defaults del correo diagnóstico.', 'diagnostic-email-defaults', path=('diagnostic_id',)),
-    _op('list_diagnostic_emails', 'Lista correos enviados para el diagnóstico.', 'list-diagnostic-emails', path=('diagnostic_id',)),
-    _op('send_diagnostic_email', 'Envía un correo manual del diagnóstico con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-diagnostic-email', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True),
-    _op('get_diagnostic_defaults', 'Obtiene defaults de diagnósticos.', 'diagnostic-defaults'),
-    _op('update_diagnostic_defaults', 'Actualiza defaults de diagnósticos.', 'diagnostic-defaults', 'PUT', risk='write'),
-    _op('reset_diagnostic_defaults', 'Restaura defaults de diagnósticos.', 'reset-diagnostic-defaults', 'POST', risk='sensitive', confirm=True),
+    }, **DIAGNOSTICS_BRIDGE_SCHEMAS['upload_diagnostic_attachment']),
+    _op('delete_diagnostic_attachment', 'Elimina un adjunto diagnóstico.', 'delete-diagnostic-attachment', 'DELETE', ('diagnostic_id', 'attachment_id'), 'sensitive', True, **DIAGNOSTICS_BRIDGE_SCHEMAS['delete_diagnostic_attachment']),
+    _op('send_diagnostic_attachments', 'Envía adjuntos del diagnóstico.', 'send-diagnostic-attachments', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True, **DIAGNOSTICS_BRIDGE_SCHEMAS['send_diagnostic_attachments']),
+    _op('update_diagnostic_confidentiality', 'Actualiza parámetros de confidencialidad.', 'diagnostic-update-confidentiality-params', 'PATCH', ('diagnostic_id',), 'write', **DIAGNOSTICS_BRIDGE_SCHEMAS['update_diagnostic_confidentiality']),
+    _op('generate_diagnostic_confidentiality', 'Genera el documento de confidencialidad.', 'diagnostic-generate-confidentiality', 'POST', ('diagnostic_id',), 'write', **DIAGNOSTICS_BRIDGE_SCHEMAS['generate_diagnostic_confidentiality']),
+    _op('render_diagnostic_confidentiality_pdf', 'Genera el acuerdo vigente como asset temporal.', 'diagnostic-download-confidentiality', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['render_diagnostic_confidentiality_pdf']),
+    _op('render_diagnostic_draft_confidentiality_pdf', 'Genera el borrador de confidencialidad como asset temporal.', 'diagnostic-download-draft-confidentiality', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['render_diagnostic_draft_confidentiality_pdf']),
+    _op('get_diagnostic_email_defaults', 'Obtiene defaults del correo diagnóstico.', 'diagnostic-email-defaults', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['get_diagnostic_email_defaults']),
+    _op('list_diagnostic_emails', 'Lista correos enviados para el diagnóstico.', 'list-diagnostic-emails', path=('diagnostic_id',), **DIAGNOSTICS_BRIDGE_SCHEMAS['list_diagnostic_emails']),
+    _op('send_diagnostic_email', 'Envía un correo manual del diagnóstico con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-diagnostic-email', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True, **DIAGNOSTICS_BRIDGE_SCHEMAS['send_diagnostic_email']),
+    _op('get_diagnostic_defaults', 'Obtiene defaults de diagnósticos.', 'diagnostic-defaults', **DIAGNOSTICS_BRIDGE_SCHEMAS['get_diagnostic_defaults']),
+    _op('update_diagnostic_defaults', 'Actualiza defaults de diagnósticos.', 'diagnostic-defaults', 'PUT', risk='write', **DIAGNOSTICS_BRIDGE_SCHEMAS['update_diagnostic_defaults']),
+    _op('reset_diagnostic_defaults', 'Restaura defaults de diagnósticos.', 'reset-diagnostic-defaults', 'POST', risk='sensitive', confirm=True, **DIAGNOSTICS_BRIDGE_SCHEMAS['reset_diagnostic_defaults']),
     # Additional modules, hour packages and financing.
     _op('get_additional_modules_catalog', 'Obtiene categorías, módulos y configuración comercial.', 'admin-additional-module-catalog', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['get_additional_modules_catalog']),
     _op('create_additional_module_category', 'Crea una categoría de módulos.', 'create-additional-module-category', 'POST', risk='write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['create_additional_module_category']),

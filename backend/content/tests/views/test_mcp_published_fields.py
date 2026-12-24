@@ -12,15 +12,18 @@ from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRI
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_ledger_bridge import ACCOUNTING_LEDGER_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
+from content.mcp.schemas.clients_bridge import CLIENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
+from content.mcp.schemas.diagnostics_bridge import DIAGNOSTICS_BRIDGE_SCHEMAS
 from content.models import (
     AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, CreditCard, CreditCardStatement,
-    EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector, McpUpload, QRCard,
-    RecurringPayment,
+    DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector,
+    McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
+from content.serializers.diagnostic import ConfidentialityParamsSerializer, DiagnosticDefaultConfigSerializer
 from content.serializers.linktree import LinktreeButtonWriteSerializer
 from content.services.accounting_export_service import EXPORT_SECTIONS
 from content.services.accounting_history_service import (
@@ -58,12 +61,18 @@ def _filters_of(kind):
 TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tools}
 PUBLISHED = sorted({
     *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ACCOUNTING_LEDGER_BRIDGE_SCHEMAS,
-    *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS,
-    'get_operations_dashboard',
+    *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *CLIENTS_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS,
+    *CONTENT_BRIDGE_SCHEMAS, *DIAGNOSTICS_BRIDGE_SCHEMAS, 'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _CARD = CreditCardCreateUpdateSerializer().fields
 _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
+
+
+def _written_by(serializer):
+    return {name for name, field in serializer().fields.items() if not field.read_only}
+
+
 # The view hands all its data to another function, and that one reads these.
 READ_ELSEWHERE = {
     'create_credit_card': set(_CARD),
@@ -72,16 +81,20 @@ READ_ELSEWHERE = {
     ),
     'list_accounting_change_logs': {*_asked_by(change_log_queryset), 'page'},
     'list_accounting_email_logs': {*_asked_by(email_log_queryset), 'page'},
+    'list_client_emails': {'page'},
     'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
     'resend_email': _RECIPIENTS,
+    'send_diagnostic_email': {*_RECIPIENTS, 'doc_refs'},
     'send_email': _RECIPIENTS,
     'update_additional_module_category': {'slug', 'name_es', 'name_en'},
     'update_credit_card': set(_CARD),
+    'update_diagnostic_defaults': _written_by(DiagnosticDefaultConfigSerializer),
 }
 # What a view refuses to go without, when it is not in a serializer of its own.
 ASKED_ELSEWHERE = {
     'create_credit_card': {name for name, field in _CARD.items() if field.required},
+    'create_diagnostic_activity': {'description'},
     'create_statement_transaction_batch': {'transactions'},
 }
 NOT_OFFERED = {
@@ -93,13 +106,19 @@ NOT_OFFERED = {
     # The file of a cover goes through upload_portfolio_cover.
     'create_portfolio_work': {'cover_image'},
     'update_portfolio_work': {'cover_image'},
+    # The language goes where its values go: in the query to read them, and beside them to change them.
+    'get_diagnostic_defaults': {'language'},
+    'update_diagnostic_defaults': {'lang'},
 }
 
 
 def _asked_by_the_view(name):
     if name in ASKED_ELSEWHERE:
         return ASKED_ELSEWHERE[name]
-    [serializer] = inventory_tool('panel', TOOLS[name], definitions={})['serializers']
+    view = inventory_tool('panel', TOOLS[name], definitions={})
+    if not view['query_reads'] and not view['data_reads']:
+        return set()
+    [serializer] = view['serializers']
     return {field for field, detail in serializer['fields'].items() if detail['required']}
 
 
@@ -166,13 +185,14 @@ def test_a_bulk_assignment_asks_for_everything_that_its_view_reads(name):
 
 @pytest.mark.parametrize('name, field, serializer', [
     ('create_statement_transaction_batch', 'transactions', CreditCardTransactionWriteSerializer),
+    ('update_diagnostic_confidentiality', 'confidentiality_params', ConfidentialityParamsSerializer),
     ('update_linktree', 'buttons', LinktreeButtonWriteSerializer),
 ])
-def test_an_item_of_a_list_takes_what_its_serializer_writes(name, field, serializer):
-    """Fails if the Panel starts to save one more field of each item, and the assistant is refused when it sends it."""
-    published = TOOLS[name]['input_schema']['properties'][field]['items']['properties']
+def test_an_object_inside_takes_what_its_serializer_writes(name, field, serializer):
+    """Fails if the Panel starts to save one more field inside, and the assistant is refused when it sends it."""
+    published = TOOLS[name]['input_schema']['properties'][field]
 
-    assert set(published) == {item for item, detail in serializer().fields.items() if not detail.read_only}
+    assert set(published.get('items', published)['properties']) == _written_by(serializer)
 
 
 def test_a_count_takes_the_filters_of_both_histories():
@@ -431,3 +451,28 @@ def test_a_recurring_payment_keeps_its_place(call_connector):
     payment.refresh_from_db()
     assert refused['structuredContent']['error']['message'] == f'items.0.position: {MESSAGE}'
     assert payment.order == 3
+
+
+def test_the_texts_of_the_other_language_are_not_lost(call_connector):
+    """Fails if somebody confirms to go back to the original English texts, and the Spanish ones are deleted."""
+    DiagnosticDefaultConfig.objects.create(language='es', default_duration_label='4 semanas')
+
+    refused = call_connector('commercial', 'reset_diagnostic_defaults', {'lang': 'en'})
+
+    assert refused['structuredContent']['error']['message'] == f'lang: {MESSAGE}'
+    assert not McpActionIntent.objects.exists()
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_an_agreement_does_not_have_a_blank_where_its_client_goes(call_connector, make_client_profile, envelope):
+    """Fails if the agreement is printed without the name of the client, because the assistant called it another way."""
+    diagnostic = WebAppDiagnostic.objects.create(client=make_client_profile(), title='Diagnóstico')
+    fields = {'confidentiality_params': {'client_name': 'Ana Ruiz', 'contractor_nit': '900123456'}}
+
+    refused = call_connector('commercial', 'update_diagnostic_confidentiality', {
+        'diagnostic_id': diagnostic.pk, **({'data': fields} if envelope else fields),
+    })
+
+    diagnostic.refresh_from_db()
+    assert refused['structuredContent']['error']['message'] == f'confidentiality_params.client_name: {MESSAGE}'
+    assert diagnostic.confidentiality_params == {}
