@@ -24,6 +24,7 @@
       :saving="contractSaving"
       :save-error="contractSaveError"
       :proposal="contractModalProposal || {}"
+      :initial-params="contractModalParams"
       @confirm="handleContractConfirmFromList"
       @cancel="showContractModal = false; contractModalProposal = null"
     />
@@ -1095,6 +1096,20 @@ const contractSaving = ref(false);
 const contractSaveError = ref(null);
 watch(showContractModal, () => { contractSaveError.value = null; });
 const contractModalProposal = ref(null);
+const contractModalParams = ref({});
+
+// The list does not carry the contract that was already saved. The window has to start from it:
+// opened empty, it would put the default contract in the place of the one written for this client.
+async function openContractModal(proposal) {
+  const result = await proposalStore.fetchProposal(proposal.id, { background: true });
+  if (!result.success) {
+    notify.error({ title: 'No se pudo abrir el contrato', detail: 'Inténtalo de nuevo.' });
+    return;
+  }
+  contractModalParams.value = result.data.contract_params || {};
+  contractModalProposal.value = proposal;
+  showContractModal.value = true;
+}
 
 // Shared confirm + PATCH + notify flow for the status selects (inline cell
 // and actions modal). Natural negotiating opens the contract modal instead.
@@ -1106,10 +1121,7 @@ const { approvalText, approvalProposal, approvalAccept, approvalReturnFocus, ope
 const { updatingId: updatingStatusId, changeStatus } = useProposalStatusChange({
   requestConfirm,
   onAccept: (record) => openApproval(record, true),
-  onNegotiate: (p) => {
-    contractModalProposal.value = p;
-    showContractModal.value = true;
-  },
+  onNegotiate: openContractModal,
   resend: (proposalId) => handleResend(proposalId),
 });
 

@@ -210,11 +210,12 @@ export const useProposalStore = defineStore('proposals', {
      * The open section editors keep their unsaved drafts, because other actions
      * (uploading a document, for one) fetch too. `discardDrafts` resets them:
      * ProposalSectionsTab listens for it, and it needs the user's confirmation.
+     * `background` leaves `isLoading` alone, so a page that shows a list keeps it on screen.
      * @param {number} id - Proposal ID.
-     * @param {{ discardDrafts?: boolean }} [_options]
+     * @param {{ discardDrafts?: boolean, background?: boolean }} [options]
      */
-    async fetchProposal(id, _options = {}) {
-      this.isLoading = true;
+    async fetchProposal(id, options = {}) {
+      if (!options.background) this.isLoading = true;
       this.error = null;
       try {
         const response = await get_request(`proposals/${id}/detail/`);
@@ -228,7 +229,7 @@ export const useProposalStore = defineStore('proposals', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        if (!options.background) this.isLoading = false;
       }
     },
 
