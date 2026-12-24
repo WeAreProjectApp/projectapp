@@ -137,7 +137,8 @@ def test_a_file_saved_before_keeps_its_place(credential, folder, alias):
         assert source.read() == SIGNED_PDF
 
 
-def test_a_file_that_cannot_be_removed_does_not_hold_the_others(credential, monkeypatch):
+def test_a_file_that_cannot_be_removed_does_not_hold_the_others(call_projects, credential, monkeypatch):
+    """Neither the ones that expired with it nor one that starts afterwards."""
     stuck, other = (McpUpload.objects.get(pk=store(credential)['asset_id']) for _ in range(2))
     remove = McpUploadStorage.delete
 
@@ -152,3 +153,7 @@ def test_a_file_that_cannot_be_removed_does_not_hold_the_others(credential, monk
 
     assert clean() == 1
     assert [where(upload.file.name) for upload in (stuck, other)] == [['private'], []]
+    begun = call_projects('begin_upload', {
+        'filename': 'nuevo.pdf', 'content_type': 'application/pdf', 'size': len(SIGNED_PDF), 'sha256': SHA256,
+    })
+    assert McpUpload.objects.get(pk=begun['asset_id']).status == McpUpload.STATUS_PENDING

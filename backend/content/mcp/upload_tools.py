@@ -118,10 +118,11 @@ def _discard_uploads(queryset):
 
 
 def _purge_expired_uploads():
+    # purge_expired_temporary_files removes the rest, so a new upload never waits for them.
     _discard_uploads(McpUpload.objects.filter(
         expires_at__lte=timezone.now(),
         status__in=[McpUpload.STATUS_PENDING, McpUpload.STATUS_COMPLETE],
-    ))
+    ).exclude(file__startswith=TEMPORARY_FILE_PREFIX))
 
 
 def purge_expired_document_pdf_deliveries():
