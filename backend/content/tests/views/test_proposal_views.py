@@ -1399,6 +1399,24 @@ class TestUpdateProposalFromJSON:
         assert proposal.title == 'Updated Title'
         assert proposal.client_id == diag_client_profile.pk
         assert proposal.client_email == 'diag@example.com'
+        assert response.data['warnings'] == [
+            'La propuesta sigue a nombre de Ana Cliente. '
+            'Para pasarla a Updated Client, cámbiale el cliente en la edición.',
+        ]
+
+    @pytest.mark.parametrize('name', ['ana  cliente', 'ACME'], ids=['name', 'company'])
+    def test_update_is_quiet_when_the_name_is_of_its_own_client(
+        self, admin_client, proposal, proposal_section, diag_client_profile, name,
+    ):
+        proposal.client = diag_client_profile
+        proposal.save(update_fields=['client'])
+
+        response = admin_client.put(
+            self._url(proposal.id), {**self._minimal_payload(), 'client_name': name}, format='json',
+        )
+
+        assert response.status_code == 200
+        assert 'warnings' not in response.data
 
     def test_updates_personalized_email_message(
         self, admin_client, proposal, proposal_section,

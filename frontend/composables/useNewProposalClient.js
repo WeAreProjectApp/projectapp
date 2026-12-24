@@ -18,9 +18,11 @@ export function useNewProposalClient(form) {
   }
 
   function pickClient(client) {
-    // Clearing the picker already released the id through its v-model.
-    if (!client) return;
     undoPick();
+    if (!client) {
+      form.client_id = null;
+      return;
+    }
     const values = {
       client_name: client.name || form.client_name,
       client_email: client.is_email_placeholder ? '' : client.email || '',

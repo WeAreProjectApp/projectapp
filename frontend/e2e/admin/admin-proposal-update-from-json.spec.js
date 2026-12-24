@@ -100,7 +100,7 @@ const invalidAmountImports = [
   { name: 'invalid thousands grouping', fields: { investment: { totalInvestment: 'COP 2.48.000' } } },
 ];
 
-async function openAmountImport(page, fields, writes) {
+async function openAmountImport(page, fields, writes, answer = {}) {
   await mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
@@ -114,7 +114,7 @@ async function openAmountImport(page, fields, writes) {
       return {
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...mockDraftProposal, total_investment: body.total_investment }),
+        body: JSON.stringify({ ...mockDraftProposal, total_investment: body.total_investment, ...answer }),
       };
     }
     return null;
@@ -162,6 +162,19 @@ test.describe('Admin Proposal Update From JSON', () => {
       expect(writes).toHaveLength(0);
     });
   }
+
+  // Would catch the screen saying only "updated" when the JSON named another client.
+  test('says that the proposal keeps its client when the JSON only brings another name', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:success', '@role:admin'],
+  }, async ({ page }) => {
+    const notice = 'La propuesta sigue a nombre de Ana Vega. Para pasarla a Beto Gil, cámbiale el cliente en la edición.';
+    await openAmountImport(page, amountImports[0].fields, [], { warnings: [notice] });
+
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('Propuesta actualizada desde JSON.')).toBeVisible();
+    await expect(page.getByText(notice)).toBeVisible();
+  });
 
   test('pasting JSON and confirming calls PUT update-from-json and shows success toast', {
     tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@role:admin'],

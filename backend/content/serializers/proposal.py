@@ -34,9 +34,9 @@ from content.serializers.proposal_clients import (
 from content.utils import validate_editable_slug, validate_email_domain_mx
 
 
-# Sample addresses this system hands out itself: the one the import form used to
-# start with and the one in the JSON template. They belong to nobody, and looking
-# a client up by one files every proposal that keeps it under the same client.
+# Sample addresses this system used to hand out: the import form started with one
+# and the JSON template carried the other. They belong to nobody, and looking a
+# client up by one files every proposal that keeps it under the same client.
 SAMPLE_CLIENT_EMAILS = frozenset({'usuario@temp.example.com', 'client@example.com'})
 
 

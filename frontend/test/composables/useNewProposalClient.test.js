@@ -93,14 +93,14 @@ describe('useNewProposalClient', () => {
     }));
   });
 
-  it('keeps the form as it is when the picker is cleared', () => {
-    const form = emptyForm();
+  it('takes the client and their data back when the picker is cleared', () => {
+    const form = emptyForm({ client_name: 'Beto Gil' });
     const { pickClient } = useNewProposalClient(form);
     pickClient(ANA);
 
     pickClient(null);
 
-    expect(form.client_email).toBe('ana@vega.co');
+    expect(form).toEqual(emptyForm({ client_name: 'Beto Gil' }));
   });
 
   // Would catch the email of the first JSON coming back after a second one.

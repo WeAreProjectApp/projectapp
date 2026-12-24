@@ -64,6 +64,26 @@ def build_client_display_name(profile):
     return user.email or 'Cliente'
 
 
+def unused_client_name_warning(profile, data):
+    """Say that a proposal payload named a client and the proposal stayed with another.
+
+    ``data`` is the validated payload and ``profile`` the client the proposal
+    ended up with. A name alone never moves a proposal, so an answer without this
+    would read as if the client had changed.
+    """
+    name = ' '.join((data.get('client_name') or '').split())
+    if not name or profile is None or data.get('client') or data.get('client_email'):
+        return ''
+    current = build_client_display_name(profile)
+    own_names = {' '.join(value.split()).casefold() for value in (current, profile.company_name or '')}
+    if name.casefold() in own_names:
+        return ''
+    return (
+        f'La propuesta sigue a nombre de {current}. '
+        f'Para pasarla a {name}, cámbiale el cliente en la edición.'
+    )
+
+
 def _create_user_shell(*, username, email, first_name, last_name):
     """Create an inactive ``User`` with an unusable password."""
     user = User(
