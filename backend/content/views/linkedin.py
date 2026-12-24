@@ -20,6 +20,7 @@ from rest_framework.response import Response
 
 from content.models import BlogPost, LinkedInPost
 from content.serializers.linkedin_post import LinkedInPostSerializer
+from content.services.blog_service import send_to_linkedin_once
 from content.services.linkedin_post_service import (
     apply_schedule_transition,
     publish_linkedin_post_now,
@@ -130,7 +131,8 @@ def publish_to_linkedin(request, post_id):
     Publish a blog post summary to LinkedIn.
 
     Rate-limited to one publish per post every 10 minutes to prevent
-    accidental duplicate posts.
+    accidental duplicate posts. A publish that LinkedIn never confirmed
+    counts: the post may be out there.
     """
     post = BlogPost.objects.filter(pk=post_id).first()
     if not post:
@@ -146,7 +148,7 @@ def publish_to_linkedin(request, post_id):
             remaining_seconds = (post.linkedin_published_at - threshold).total_seconds()
             remaining_minutes = math.ceil(remaining_seconds / 60)
             return Response(
-                {'error': f'This post was published to LinkedIn recently. Wait {remaining_minutes} min.'},
+                {'error': f'This post was sent to LinkedIn recently. Wait {remaining_minutes} min.'},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
@@ -174,25 +176,28 @@ def publish_to_linkedin(request, post_id):
     description = post.excerpt_es if lang == 'es' else post.excerpt_en
 
     try:
-        result = publish_blog_to_linkedin(
+        result = send_to_linkedin_once(post, lambda: publish_blog_to_linkedin(
             summary=summary,
             blog_url=blog_url,
             title=title,
             cover_image_url=cover_image_url,
             description=description,
-        )
+        ))
     except ValueError as exc:
         return Response(
             {'error': str(exc)},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    if result is None:
+        return Response(
+            {'error': 'Este artículo ya se está enviando a LinkedIn.'},
+            status=status.HTTP_409_CONFLICT,
+        )
     if result['success']:
-        post.linkedin_post_id = result['post_id']
-        post.linkedin_published_at = tz.now()
-        post.save(update_fields=['linkedin_post_id', 'linkedin_published_at'])
-
-    return Response(result, status=status.HTTP_200_OK if result['success'] else status.HTTP_502_BAD_GATEWAY)
+        return Response(result)
+    # The panel shows 'error'.
+    return Response({**result, 'error': result['message']}, status=status.HTTP_502_BAD_GATEWAY)
 
 
 # ---------------------------------------------------------------------------
@@ -260,10 +265,10 @@ def publish_linkedin_post(request, post_id):
     post.refresh_from_db()
     payload = LinkedInPostSerializer(post).data
     payload['message'] = result['message']
-    return Response(
-        payload,
-        status=status.HTTP_200_OK if result['success'] else status.HTTP_502_BAD_GATEWAY,
-    )
+    if result['success']:
+        return Response(payload)
+    # The panel shows 'error'.
+    return Response({**payload, 'error': result['message']}, status=status.HTTP_502_BAD_GATEWAY)
 
 
 @api_view(['DELETE'])

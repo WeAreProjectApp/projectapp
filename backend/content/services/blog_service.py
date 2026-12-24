@@ -20,12 +20,51 @@ BASE_URL = 'https://projectapp.co'
 BLOG_PUBLIC_BASE = f'{BASE_URL}/es-co/blog'
 
 
+def send_to_linkedin_once(post, send):
+    """
+    Call `send` to publish a blog post on LinkedIn unless someone else is
+    doing it, and record how it ended. Two clicks, or a click while the
+    automatic publication is on its way, send it once.
+
+    What is written before sending is what remains if the answer never comes
+    or the server is cut halfway: a date without a LinkedIn id, which reads
+    «sent, not confirmed».
+
+    Returns the result of `send`, or None when someone else took the turn.
+    """
+    before = {
+        'linkedin_published_at': post.linkedin_published_at,
+        'linkedin_post_id': post.linkedin_post_id,
+    }
+    sent = {'linkedin_published_at': tz.now(), 'linkedin_post_id': ''}
+    row = BlogPost.objects.filter(pk=post.pk)
+    if not row.filter(**before).update(**sent):
+        return None
+
+    try:
+        result = send()
+    except Exception:
+        # Raised before the post left: once it is on its way, the service always answers.
+        row.update(**before)
+        raise
+
+    outcome = before
+    if result['success']:
+        outcome = {**sent, 'linkedin_post_id': result['post_id']}
+    elif result.get('unconfirmed'):
+        outcome = sent
+    row.update(**outcome)
+    for field, value in outcome.items():
+        setattr(post, field, value)
+    return result
+
+
 def auto_publish_blog_to_linkedin(post):
     """
     Publish a blog post to LinkedIn if conditions are met:
     - Post is published (is_published=True)
     - Has a linkedin_summary (en preferred, es fallback)
-    - Has not been published to LinkedIn yet (no linkedin_post_id)
+    - Has not been sent to LinkedIn yet, confirmed or not
 
     Runs silently — logs errors but never raises.
     """
@@ -41,6 +80,9 @@ def auto_publish_blog_to_linkedin(post):
         return
     if post.linkedin_post_id:
         logger.info('[LinkedIn] skip: post "%s" already has linkedin_post_id=%s', post.slug, post.linkedin_post_id)
+        return
+    if post.linkedin_published_at:
+        logger.info('[LinkedIn] skip: post "%s" was sent at %s and never confirmed', post.slug, post.linkedin_published_at)
         return
 
     # English first: LinkedIn content targets the US market.
@@ -66,13 +108,13 @@ def auto_publish_blog_to_linkedin(post):
         from content.services.linkedin_service import publish_blog_to_linkedin
 
         try:
-            result = publish_blog_to_linkedin(
+            result = send_to_linkedin_once(post, lambda: publish_blog_to_linkedin(
                 summary=summary,
                 blog_url=blog_url,
                 title=title,
                 cover_image_url=cover_image_url,
                 description=post.excerpt_es if lang == 'es' else post.excerpt_en,
-            )
+            ))
         except ValueError as exc:
             logger.error(
                 '[LinkedIn] not connected / no credentials for blog "%s": %s',
@@ -80,10 +122,9 @@ def auto_publish_blog_to_linkedin(post):
             )
             return
 
-        if result['success']:
-            post.linkedin_post_id = result['post_id']
-            post.linkedin_published_at = tz.now()
-            post.save(update_fields=['linkedin_post_id', 'linkedin_published_at'])
+        if result is None:
+            logger.info('[LinkedIn] skip: post "%s" is already being sent', post.slug)
+        elif result['success']:
             logger.info('[LinkedIn] auto-published blog "%s": post_id=%s', post.slug, result['post_id'])
         else:
             logger.warning('[LinkedIn] publish failed for "%s": %s', post.slug, result['message'])
