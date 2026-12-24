@@ -476,6 +476,37 @@ def sync_snapshot(proposal):
     return proposal
 
 
+def _same_name(one, other):
+    return (one or '').strip().casefold() == (other or '').strip().casefold()
+
+
+def follow_client_in_greeting(proposal, previous_client_id, previous_name):
+    """
+    Address the greeting to the client a proposal was just handed to.
+
+    The greeting section keeps its own copy of the name, and that copy is what
+    the public page and the PDF show. It follows the new client only while it
+    still says ``previous_name``: any other text was written on purpose.
+
+    Returns the text left in place when it names someone else, so the caller
+    can tell the operator, or '' when there is nothing to review.
+    """
+    if proposal.client_id == previous_client_id:
+        return ''
+    greeting = proposal.sections.filter(section_type='greeting').first()
+    if greeting is None:
+        return ''
+    written = str((greeting.content_json or {}).get('clientName') or '').strip()
+    # A blank greeting already shows the client of the proposal.
+    if not written or _same_name(written, proposal.client_name):
+        return ''
+    if not _same_name(written, previous_name):
+        return written
+    greeting.content_json = {**greeting.content_json, 'clientName': proposal.client_name}
+    greeting.save(update_fields=['content_json'])
+    return ''
+
+
 def sync_diagnostic_snapshot(diagnostic):
     """
     Mirror the canonical client identity onto the snapshot fields of a

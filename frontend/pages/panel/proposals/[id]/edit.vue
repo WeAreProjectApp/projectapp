@@ -520,6 +520,7 @@ import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { buildProposalItemLinkOptions, buildProposalModuleLinkOptions } from '~/utils/proposalModuleLinkOptions';
 import { getProposalNextAction } from '~/utils/proposalNextAction';
+import { greetingNotice } from '~/utils/proposalGreeting';
 import { JSON_TEXTAREA_ROWS, makeJsonStats } from '~/utils/proposalJsonStats';
 const DevChecklistTab = lazyTab(() => import('~/components/panel/proposal/DevChecklistTab.vue'));
 const ProposalActivityTab = lazyTab(() => import('~/components/panel/proposal/ProposalActivityTab.vue'));
@@ -1282,14 +1283,21 @@ async function saveFormFields(fields, extra = {}) {
   }
   return result.success;
 }
+function warnAboutGreeting() {
+  const notice = greetingNotice(proposal.value);
+  if (notice) notify.warning(notice);
+}
+
 async function saveClientData() {
   if (clientRemoved.value) {
     // The server would keep the linked client and write these data in its record.
     notify.error({ title: 'Elige un cliente antes de guardar.', detail: 'Búscalo en la lista o crea uno nuevo.' });
     return;
   }
+  const previousClientId = proposal.value.client?.id;
   const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
   if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
+  if (success && proposal.value.client?.id !== previousClientId) warnAboutGreeting();
 }
 async function saveEmailSettings() { await saveFormFields(EMAIL_FIELDS); }
 
@@ -1326,6 +1334,7 @@ async function handleUpdate() {
     form.source_hash = result.data?.proposal_source_hash;
     savedForm.value.source_hash = form.source_hash;
     notify.success({ title: 'Propuesta actualizada.' });
+    if (selectedClient) warnAboutGreeting();
   } else if (result.code === 'stale_source') {
     notifyProposalFailure(result, 'La propuesta cambió. Revisa la versión vigente antes de guardar.');
   } else {

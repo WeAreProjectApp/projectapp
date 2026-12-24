@@ -36,6 +36,7 @@ from content.services.document_folder_service import document_portal_audience
 from content.services.document_ownership_planner import (
     OwnershipPlanError,
     apply_ownership_plan,
+    follow_client_in_copies,
     plan_ownership,
 )
 from content.services.entity_history import capture_instance, historical_write
@@ -542,7 +543,8 @@ def apply_folder_migration(plan_token, reason, request_id, *, actor, credential=
     data = plan['input']
     tracked = {('content.documentfolder', pk): _state(row) for pk in plan['baseline']['folder_ids']
                if (row := DocumentFolder.objects.filter(pk=pk).first()) is not None}
-    tracked.update({('content.document', pk): {**_state(row), 'portal_audience': document_portal_audience(row, lock=True)}
+    tracked.update({('content.document', pk): {**_state(row), 'client_name': row.client_name,
+                                               'portal_audience': document_portal_audience(row, lock=True)}
                     for pk in plan['baseline']['document_ids']
                     if (row := Document.objects.filter(pk=pk).first()) is not None})
     source = DocumentFolder.objects.get(pk=data['source_folder_id'])
@@ -730,6 +732,17 @@ def _restore_values(model, pk, state):
     model.objects.filter(pk=pk).update(**{key: value for key, value in state.items() if key in fields})
 
 
+def _restore_client_copies(document, item):
+    """Name again the client the document had before the migration handed it over."""
+    printed = item['before'].get('client_name')
+    if printed is None or item['before']['client_user_id'] == item['after']['client_user_id']:
+        # Migrations from before the name was recorded left those copies alone.
+        return
+    follow_client_in_copies(document, document.client_user)  # A draft account goes back to its client.
+    document.client_name = printed
+    document.save(update_fields=['client_name'])
+
+
 def _delete_created_folders(ids):
     pending = set(ids)
     while pending:
@@ -787,7 +800,10 @@ def undo_migration(operation_id, expected_impact_hash, reason, request_id, *, ac
             if blocker:
                 raise FolderMigrationError('No se puede deshacer la migración.', code='undo_blocked', blockers=[blocker])
         _restore_values(model, item['id'], item['before'])
-        undo_items.append({'model': item['model'], 'id': item['id'], 'before': item['after'], 'after': _state(model.objects.get(pk=item['id']))})
+        restored = model.objects.get(pk=item['id'])
+        if model is Document:
+            _restore_client_copies(restored, item)
+        undo_items.append({'model': item['model'], 'id': item['id'], 'before': item['after'], 'after': _state(restored)})
     _delete_created_folders(operation.created_folder_ids)
     if operation.created_project_id:
         clear_project_creation_extras(operation)

@@ -1095,6 +1095,8 @@ import { formatDate } from '~/utils/formatDate';
 import { documentStatusLabel } from '~/utils/documentStatus';
 import { formatMoney as formatMoneyRaw } from '~/utils/formatMoney';
 import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { greetingNotice } from '~/utils/proposalGreeting';
+import { contractSignerNotice } from '~/utils/contractSigner';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import ClientFilterPanel from '~/components/clients/ClientFilterPanel.vue';
 import ClientArchiveModal from '~/components/clients/ClientArchiveModal.vue';
@@ -1885,7 +1887,7 @@ async function refreshClientDetail(clientId) {
 // Drag & drop: reassign proposals/diagnostics between clients
 // -------------------------------------------------------------------
 
-const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName }
+const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName, contractSigner }
 const dragOverClientId = ref(null);
 const dragOverZoneKey = ref(null); // `${clientId}:${type}` for the proposals/diagnostics zones
 const touchReassignItem = ref(null);
@@ -1904,6 +1906,7 @@ function openTouchReassign(client, type, item) {
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    contractSigner: item.contract_signer_on_client_change,
   };
 }
 
@@ -1923,6 +1926,7 @@ function onRowDragStart(event, client, type, item) {
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    contractSigner: item.contract_signer_on_client_change,
   };
   // Sin setData, Firefox no inicia el drag nativo (no dispara dragover/drop).
   event.dataTransfer.setData('text/plain', `${type}:${item.id}`);
@@ -1952,6 +1956,15 @@ async function onClientDrop(targetClient) {
   const dragged = draggingItem.value;
   draggingItem.value = null;
   if (!dragged || dragged.sourceClientId === targetClient.id) return;
+  // A drop saves at once, so what it does to the contract is asked first.
+  const signerNotice = contractSignerNotice(dragged.contractSigner);
+  const confirmed = !signerNotice || await requestConfirm({
+    title: `Mover "${dragged.title}" a ${targetClient.name}`,
+    message: signerNotice,
+    confirmText: 'Mover a otro cliente',
+    cancelText: 'Cancelar',
+  });
+  if (!confirmed) return;
   await reassignItem(dragged, { targetClientId: targetClient.id, targetName: targetClient.name });
 }
 
@@ -1990,14 +2003,19 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
   await refreshAfterReassign(dragged.sourceClientId, targetClientId);
   notify.success({
     title: `"${dragged.title}" movido a ${targetName}.`,
+    detail: dragged.contractSigner === 'ask_again'
+      ? 'Deshacer no devuelve los datos del contrato: están en el Historial de la propuesta.'
+      : '',
     action: {
       label: 'Deshacer',
       handler: () => reassignItem(
-        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName },
+        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName, contractSigner: '' },
         { targetClientId: dragged.sourceClientId, targetName: dragged.sourceClientName },
       ),
     },
   });
+  const greeting = dragged.type === 'proposal' ? greetingNotice(result.data) : null;
+  if (greeting) notify.warning(greeting);
 }
 
 // Unlike refreshClientDetail, this refreshes BOTH affected clients and the
