@@ -228,6 +228,34 @@ test.describe('Admin Proposal Update Client', () => {
     await expect(page.getByText('El saludo sigue a nombre de «Equipo de Cliente Actual».')).toBeVisible();
   });
 
+  // Falla si se corrige el nombre del cliente y nadie avisa que la página y el PDF siguen saludando al anterior.
+  test('says that the greeting keeps the name before it was corrected', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const greeted = {
+      ...initialProposal,
+      sections: [{
+        id: 9, section_type: 'greeting', title: 'Saludo', order: 0, is_enabled: true,
+        content_json: { clientName: 'Cliente Actual' },
+      }],
+    };
+    const corrected = { client_name: 'Clienta Actual', client: { ...initialProposal.client, name: 'Clienta Actual' } };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(greeted);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') return json({ ...greeted, ...corrected });
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('edit-client-name').fill('Clienta Actual');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByText('El saludo sigue a nombre de «Cliente Actual».')).toBeVisible();
+  });
+
   // Falla si «Guardar cliente» le saca al contrato los datos de quien firma sin decirlo antes.
   test('says before saving that the contract data will be asked again', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
