@@ -48,8 +48,9 @@ de campos, cada uno con su descripción:
   antes salía el archivo completo, con los registros de todos los clientes.
 - **Historial:** los filtros de correos y de cambios que admiten varios valores
   los reciben como lista; un texto separado por comas se sigue aceptando.
-- **Diagnósticos:** cambiar o restaurar los valores base pide `language`. Antes,
-  con otro nombre, cambiaban o se borraban los de español. Los datos del acuerdo
+- **Diagnósticos:** cambiar o restaurar los valores base pide `language`, y la
+  confirmación lo muestra. Antes, si faltaba o iba con otro nombre, cambiaban o
+  se borraban los de español. Los datos del acuerdo
   de confidencialidad van dentro de `confidentiality_params`, todos los que tenga
   que llevar: el que falta queda en blanco. Sueltos se rechazan.
 - **Propuestas:** `toggle_proposal_active` no recibe un estado: pasa al contrario

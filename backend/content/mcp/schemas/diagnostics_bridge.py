@@ -2,7 +2,7 @@
 from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
 from content.mcp.schema_policy import closed_object, open_object
 from content.mcp.schemas.communications_bridge import EMAIL_BODY, EMAIL_RECIPIENTS
-from content.mcp.schemas.panel_inputs import choice, flag, money, number, numbers, reads, text, writes
+from content.mcp.schemas.panel_inputs import asked, choice, flag, money, number, numbers, reads, text, writes
 from content.models import DiagnosticAttachment, DiagnosticChangeLog, DiagnosticDefaultConfig, DiagnosticSection
 from content.views.diagnostic_template import TEMPLATES
 
@@ -126,7 +126,7 @@ DIAGNOSTICS_BRIDGE_SCHEMAS = {
     }, ('recipient_emails', 'subject', 'sections'), diagnostic_id=_DIAGNOSTIC_ID),
     'get_diagnostic_defaults': reads({'lang': choice('Idioma de los valores.', *_LANGUAGES, default='es')}),
     'update_diagnostic_defaults': writes({
-        'language': choice('Idioma de los valores que cambian. Sin él, cambian los de español.', *_LANGUAGES),
+        'language': asked(choice('Idioma de los valores que cambian.', *_LANGUAGES)),
         'sections_json': {
             'type': 'array', 'items': _DEFAULT_SECTION,
             'description': (
@@ -147,6 +147,6 @@ DIAGNOSTICS_BRIDGE_SCHEMAS = {
         ),
     }, ('language',)),
     'reset_diagnostic_defaults': writes({
-        'language': choice('Idioma que vuelve a los valores originales. Sin él, vuelve el español.', *_LANGUAGES),
+        'language': asked(choice('Idioma que vuelve a los valores originales.', *_LANGUAGES)),
     }, ('language',)),
 }

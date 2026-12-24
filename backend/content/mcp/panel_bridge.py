@@ -17,6 +17,7 @@ from content.mcp.actor import mcp_actor
 from content.mcp.context import current_mcp_context
 from content.mcp.errors import normalize_error
 from content.mcp.protocol import ToolError
+from content.mcp.schema_policy import ASKED_KEY
 from content.mcp.upload_tools import consume_upload, store_artifact
 from content.models import McpUpload
 from content.services.uploaded_pdf_service import pdf_bridge_artifacts
@@ -89,7 +90,7 @@ def _artifact_payload(response, operation, route_kwargs=None):
 def _impact_for(operation, arguments):
     data = arguments.get('data')
     values = {**(data if isinstance(data, dict) else {}), **arguments}
-    shown = {'action', 'mode', *_required_even_if_null(operation['payload_schema'] or {})}
+    shown = {'action', 'mode', *_never_assumed(operation['payload_schema'] or {})}
     identifiers = {
         key: value for key, value in values.items()
         if key.endswith(('_id', '_ids')) or key in shown
@@ -213,21 +214,21 @@ def _allows_null(schema):
     )
 
 
-def _required_even_if_null(schema):
-    """The fields where null is an order of its own, as in taking the client away, and a missing one is a mistake."""
-    fields = schema.get('properties', {})
-    return [name for name in schema.get('required', []) if _allows_null(fields.get(name, {}))]
+def _never_assumed(schema):
+    """The required fields that a view takes for an order when they are missing: for none, as a client, or for its default."""
+    fields = {name: schema.get('properties', {}).get(name, {}) for name in schema.get('required', [])}
+    return [name for name, field in fields.items() if field.get(ASKED_KEY) or _allows_null(field)]
 
 
 def _check_payload(operation, arguments):
-    """Refuse what a Panel view would not: a field that it drops inside a list, or a missing one that it takes for none."""
+    """Refuse what a Panel view would not: a field that it drops inside a list, or a missing one that it fills in by itself."""
     schema = operation['payload_schema']
     values = arguments.get('data') or {}
     if not isinstance(values, dict):
         _field_error('data', 'query y data deben ser objetos JSON.')
     values = {**values, **{name: arguments[name] for name in schema['properties'] if name in arguments}}
     _refuse_unknown_fields(set(_unknown_inside(values, schema)))
-    _require(_required_even_if_null(schema), values)
+    _require(_never_assumed(schema), values)
     return arguments
 
 

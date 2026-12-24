@@ -462,14 +462,27 @@ def test_a_recurring_payment_keeps_its_place(call_connector):
     assert payment.order == 3
 
 
-def test_the_texts_of_the_other_language_are_not_lost(call_connector):
-    """Fails if somebody confirms to go back to the original English texts, and the Spanish ones are deleted."""
+@pytest.mark.parametrize('name, fields, message', [
+    ('reset_diagnostic_defaults', {'lang': 'en'}, f'lang: {MESSAGE}'),
+    ('reset_diagnostic_defaults', {}, 'language es obligatorio.'),
+    ('update_diagnostic_defaults', {'default_duration_label': '4 weeks'}, 'language es obligatorio.'),
+], ids=['renamed', 'missing-to-reset', 'missing-to-update'])
+def test_the_texts_of_the_other_language_are_not_lost(call_connector, name, fields, message):
+    """Fails if the Spanish texts are deleted or replaced by an order that was about the English ones."""
     DiagnosticDefaultConfig.objects.create(language='es', default_duration_label='4 semanas')
 
-    refused = call_connector('commercial', 'reset_diagnostic_defaults', {'lang': 'en'})
+    refused = call_connector('commercial', name, fields)
 
-    assert refused['structuredContent']['error']['message'] == f'lang: {MESSAGE}'
+    assert refused['structuredContent']['error']['message'] == message
+    assert DiagnosticDefaultConfig.objects.get(language='es').default_duration_label == '4 semanas'
     assert not McpActionIntent.objects.exists()
+
+
+def test_who_confirms_sees_which_texts_are_about_to_be_deleted(call_connector):
+    """Fails if somebody confirms to go back to the original texts without knowing in which language."""
+    offered = call_connector('commercial', 'reset_diagnostic_defaults', {'language': 'en'})
+
+    assert offered['structuredContent']['impact']['resources'] == {'language': 'en'}
 
 
 @pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])

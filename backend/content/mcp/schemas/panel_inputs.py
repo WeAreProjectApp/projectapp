@@ -5,7 +5,7 @@ Files, ETags and confirmations belong to ``panel_operation``, and so do the olde
 """
 from copy import deepcopy
 
-from content.mcp.schema_policy import closed_object
+from content.mcp.schema_policy import ASKED_KEY, closed_object
 
 
 def reads(filters=None, required=(), **path_schemas):
@@ -18,6 +18,11 @@ def writes(fields=None, required=(), **path_schemas):
         'query_schema': closed_object({}),
         'path_schemas': path_schemas,
     }
+
+
+def asked(schema):
+    """A required field that its view fills in by itself when it is missing: the connector refuses instead."""
+    return {**schema, ASKED_KEY: True}
 
 
 def text(description, **limits):
