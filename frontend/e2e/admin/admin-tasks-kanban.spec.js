@@ -342,6 +342,31 @@ test.describe('Admin Kanban Tasks', () => {
     await expect(cardOn('standard', 'Revisar copias del lunes')).toHaveCount(0);
   });
 
+  test('the macro list says when each task is due the way the panel does', {
+    // Bug this catches: the list printed the stored date («2027-01-15»).
+    tag: [...ADMIN_KANBAN_TASKS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    const task = {
+      id: 7, title: 'Renovar el contrato de soporte', description: '', status: 'todo', board_type: 'macro',
+      priority: 'medium', assignee: null, assignee_name: null, due_date: '2027-01-15', is_overdue: false, position: 0,
+    };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, route }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'tasks/') {
+        const wanted = new URL(route.request().url()).searchParams.get('board');
+        return json(wanted === 'macro' ? { items: [task] } : board());
+      }
+      return apiPath.startsWith('tasks/') ? json([]) : null;
+    });
+    await openTasksFromMenu(page);
+
+    await page.getByRole('button', { name: /^Macro-Tareas/ }).click();
+
+    await expect(page.getByRole('listitem').filter({ hasText: 'Renovar el contrato de soporte' }))
+      .toContainText('Vie, 15 ene 2027');
+  });
+
   test('creates a task with description, priority and due_date — all sent in POST body', {
     tag: [...ADMIN_KANBAN_TASKS, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

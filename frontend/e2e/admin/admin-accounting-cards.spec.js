@@ -407,6 +407,8 @@ test.describe('Admin Accounting Cards', () => {
 
     const row = page.getByTestId('accounting-row-1');
     await expect(row).toContainText('T.C 0064');
+    // Bug caught: the date column printed the stored date («2026-06-17»).
+    await expect(row).toContainText('Mié, 17 jun 2026');
     // The actions track leads the table and names itself only for assistive tech.
     const actionsHeader = page.getByRole('columnheader', { name: 'Acciones' });
     await expect(actionsHeader).toHaveText('');
