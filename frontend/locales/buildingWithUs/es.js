@@ -1,7 +1,7 @@
 export default {
   title: 'Building with Us',
   tagline: 'Construye con nosotros, construimos para ti',
-  metaTitle: 'Building with Us | Incuba tu producto con Project App.',
+  metaTitle: "Building with Us {'|'} Incuba tu producto con Project App.",
   metaDescription: 'Convierte un problema de tu industria en un producto con Project App.: alcance definido, incubación y participación ganada por hitos. Conversemos.',
   serviceType: 'Alianza de incubación y desarrollo de productos de software',
   spanish: 'Español',
