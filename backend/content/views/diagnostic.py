@@ -439,17 +439,17 @@ def _send_and_transition(diagnostic, kind: str):
             errors={'blockers': [c['key'] for c in scorecard['blockers']]},
         )
 
-    try:
-        diagnostic_service.transition_status(
-            diagnostic, target,
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
-    except ValueError as exc:
+    if DiagnosticEmailService.is_switched_off(kind):
         return False, error_response(
-            'No se puede cambiar el estado del diagnóstico desde su estado actual.',
-            code=str(exc).split(':')[0],
-            hint='Recarga la página para ver el estado vigente.',
+            'El correo de este envío está apagado en las plantillas de email.',
+            code='email_template_disabled',
+            hint='Enciéndelo en Plantillas de Email y vuelve a enviar.',
         )
+
+    status_error = 'No se puede cambiar el estado del diagnóstico desde su estado actual.'
+    reload_hint = 'Recarga la página para ver el estado vigente.'
+    if not diagnostic.can_transition_to(target):
+        return False, error_response(status_error, code='invalid_transition', hint=reload_hint)
 
     try:
         email_ok = email_fn(diagnostic)
@@ -458,9 +458,18 @@ def _send_and_transition(diagnostic, kind: str):
                          diagnostic.uuid, kind)
         email_ok = False
 
+    # The status says "sent" only once the email has actually left.
     if email_ok:
-        diagnostic_service.log_email_sent(
+        try:
+            diagnostic_service.transition_status(
+                diagnostic, target,
+                actor_type=DiagnosticChangeLog.ActorType.SELLER,
+            )
+        except ValueError as exc:
+            return False, error_response(status_error, code=str(exc).split(':')[0], hint=reload_hint)
+        diagnostic_service.log_change(
             diagnostic,
+            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente.',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )

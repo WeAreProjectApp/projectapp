@@ -35,11 +35,8 @@ CARD_RULE = {'2 días'}  # team notice: accounting card reminder rule
 STATEMENT_RULE = {'8 días'}  # team notice: accounting statement reminder rule
 DIGEST_RULES = {'3 días', '5 días'}  # team digest: its follow-up thresholds
 STAGE_RULE = {'3 días'}  # team notice: stage overdue reminder frequency
-# Still hand-written: it should be the diagnostic's configured duration (follow-up).
-DIAGNOSTIC_LEAD_TIME = {'5–7 días'}
 
 ALLOWED = {
-    'content/templates/emails/diagnostic_initial_sent.html': DIAGNOSTIC_LEAD_TIME,
     'content/templates/emails/proposal_finished_client.html': SUPPORT_PERIOD,
     'content/templates/emails/proposal_reengagement.html': OFFER_WINDOW,
     'content/templates/emails/proposal_reengagement.txt': OFFER_WINDOW,
@@ -148,6 +145,31 @@ def test_the_scheduled_follow_up_states_no_pause_length():
     assert 'Retomamos' in body
     assert 'Pausa' not in body
     assert 'Próximo cupo' not in body
+
+
+def test_the_investment_email_states_only_the_reading_time_it_was_given():
+    measured = render_to_string(
+        'emails/proposal_investment_interest_followup.html',
+        {**PROPOSAL_CONTEXT, 'time_on_investment': '2m 5s'},
+    )
+    unknown = render_to_string('emails/proposal_investment_interest_followup.html', PROPOSAL_CONTEXT)
+
+    assert '2m 5s' in measured
+    assert '4 min 32 s' not in measured
+    assert '1.000.000' in unknown
+    assert 'Tiempo invertido' not in unknown
+
+
+def test_the_initial_diagnostic_email_shows_the_configured_duration():
+    with_duration = render_to_string(
+        'emails/diagnostic_initial_sent.html',
+        {'client_name': 'Ana', 'duration_label': '2 semanas'},
+    )
+    without_duration = render_to_string('emails/diagnostic_initial_sent.html', {'client_name': 'Ana'})
+
+    assert '2 semanas' in with_duration
+    assert 'Reporte completo' in without_duration
+    assert 'Duración' not in without_duration
 
 
 def test_the_final_diagnostic_email_states_no_sample_metrics():

@@ -58,10 +58,10 @@ a{text-decoration:none}
 <tr><td class="px-40" style="padding:32px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="meta-row" style="border-top:1px solid #ece8db;border-bottom:1px solid #ece8db;"><tr><td valign="top" style="padding:18px 12px 18px 0;width:33%;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Inversión total</div>
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">$ {{ total_investment }} <span style="color:#809490;font-size:12px;font-weight:300;">{{ currency|default:"COP" }}</span></div>
-</td><td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
+</td>{% if time_on_investment %}<td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Tiempo invertido en revisar</div>
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">4 min 32 s</div>
-</td></tr></table></td></tr>
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">{{ time_on_investment }}</div>
+</td>{% endif %}</tr></table></td></tr>
 
 <tr><td class="px-40" align="center" style="padding:40px 40px 12px 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>

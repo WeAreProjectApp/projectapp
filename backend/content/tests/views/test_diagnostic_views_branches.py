@@ -5,7 +5,63 @@ from unittest.mock import patch
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from content.models import DiagnosticAttachment, WebAppDiagnostic
+from content.models import DiagnosticAttachment, EmailTemplateConfig, WebAppDiagnostic
+from content.services import diagnostic_service
+
+# -- send actions: "sent" only when the email leaves --------------------------
+
+
+@pytest.mark.django_db
+@patch(
+    'content.services.diagnostic_email_service.DiagnosticEmailService.send_initial_to_client',
+    return_value=False,
+)
+def test_an_email_that_does_not_leave_keeps_the_status(
+    _mock_send, admin_client, diagnostic,  # noqa: PT019
+):
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
+
+    assert response.status_code == 200
+    assert response.json()['email_ok'] is False
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.DRAFT
+    assert diagnostic.initial_sent_at is None
+
+
+@pytest.mark.django_db
+def test_a_switched_off_final_email_is_refused_and_nothing_changes(
+    admin_client, diagnostic, mailoutbox,
+):
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.NEGOTIATING)
+    EmailTemplateConfig.objects.create(template_key='diagnostic_final_sent', is_active=False)
+
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-final/', {}, format='json')
+
+    assert response.status_code == 400
+    assert response.json()['code'] == 'email_template_disabled'
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.NEGOTIATING
+    assert len(mailoutbox) == 0
+
+
+@pytest.mark.django_db
+def test_the_final_email_uses_the_greeting_saved_in_the_panel(
+    admin_client, diagnostic, mailoutbox,
+):
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.NEGOTIATING)
+    EmailTemplateConfig.objects.create(
+        template_key='diagnostic_final_sent', content_overrides={'greeting': 'Buen día'},
+    )
+
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-final/', {}, format='json')
+
+    assert response.status_code == 200
+    assert mailoutbox[0].body.startswith('Buen día,')
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.SENT
+
 
 # -- list_diagnostic_sections ------------------------------------------------
 

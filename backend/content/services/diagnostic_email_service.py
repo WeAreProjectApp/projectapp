@@ -35,6 +35,12 @@ class DiagnosticEmailService:
     TEMPLATE_DOCUMENTS = 'diagnostic_documents_sent'
 
     @classmethod
+    def is_switched_off(cls, kind: str) -> bool:
+        """Whether the panel turned off the email of this kind of send."""
+        template_key = cls.TEMPLATE_INITIAL if kind == 'initial' else cls.TEMPLATE_FINAL
+        return not ProposalEmailService._is_template_active(template_key)
+
+    @classmethod
     def _send(cls, diagnostic: WebAppDiagnostic, template_key: str,
               subject: str) -> bool:
         recipient = (diagnostic.client.user.email or '').strip()
@@ -43,6 +49,9 @@ class DiagnosticEmailService:
                 'Cannot send %s: no usable client email for diagnostic %s',
                 template_key, diagnostic.uuid,
             )
+            return False
+        if not ProposalEmailService._is_template_active(template_key):
+            logger.info('Skipping %s: template disabled', template_key)
             return False
 
         from content.services.proposal_email_service import _build_design_context
@@ -57,6 +66,10 @@ class DiagnosticEmailService:
         }
         # Diagnostics no tienen Proposal asociada — usa firmante por defecto.
         context.update(_build_design_context())
+        # Texts saved in the panel; empty for the templates it does not list.
+        resolved = ProposalEmailService._resolve_content(template_key, context)
+        context.update(resolved)
+        subject = resolved.get('subject', subject)
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'team@projectapp.co')
 
         # Bound before the try: the failure path logs from the except, and a

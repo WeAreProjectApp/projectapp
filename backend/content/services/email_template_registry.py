@@ -707,6 +707,41 @@ EMAIL_TEMPLATE_REGISTRY = {
         },
     },
 
+    'diagnostic_final_sent': {
+        'name': 'Diagnóstico final',
+        'description': 'Se envía al cliente desde su diagnóstico, con el envío final.',
+        'category': 'client',
+        'html_template': 'emails/diagnostic_final_sent.html',
+        'txt_template': 'emails/diagnostic_final_sent.txt',
+        'editable_fields': [
+            {
+                'key': 'subject',
+                'label': 'Asunto del correo',
+                'type': 'text',
+                'default': '\U0001f4ca {client_name}, tu diagnóstico está listo — Project App',
+            },
+            {
+                'key': 'greeting',
+                'label': 'Saludo',
+                'type': 'text',
+                'default': 'Hola {client_name}',
+            },
+            {
+                'key': 'cta_text',
+                'label': 'Texto del botón',
+                'type': 'text',
+                'default': 'Revisar diagnóstico completo',
+            },
+        ],
+        'available_variables': ['client_name', 'title'],
+        'sample_context': {
+            **_client_sample(),
+            'diagnostic_url': 'https://projectapp.co/diagnostic/ejemplo/',
+            'investment_amount': format_cop_email(5000000),
+            'duration_label': '3 semanas',
+        },
+    },
+
     'proposal_negotiation_confirmation': {
         'name': 'Confirmación de Negociación',
         'description': 'Se envía al cliente cuando elige "Aceptar con cambios".',
