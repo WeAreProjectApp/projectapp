@@ -130,7 +130,7 @@ describe('language of a request', () => {
   it('leaves the language of the browser when the address names none', async () => {
     await get_request('products/');
 
-    expect(mockAxios.get.mock.calls[0][1].headers).not.toHaveProperty('Accept-Language');
+    expect(Object.keys(mockAxios.get.mock.calls[0][1].headers)).toEqual(['X-CSRFToken', 'Content-Type']);
   });
 });
 

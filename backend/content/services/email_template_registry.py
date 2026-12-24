@@ -12,8 +12,10 @@ Each entry defines:
 Note: sample_context values for monetary fields use format_cop_email()
 so previews always match the live email formatting.
 - available_variables: List of variable names the admin can use in text.
-- sample_context: Dict of sample values for preview rendering.
+- sample_context: Dict of sample values for preview rendering. A date is a date, as in the live email.
 """
+from datetime import date, datetime, timezone
+
 from content.utils import format_cop_email
 
 
@@ -815,7 +817,7 @@ EMAIL_TEMPLATE_REGISTRY = {
         'sample_context': {
             **_internal_sample(),
             'client_email': 'carlos@empresa.com',
-            'viewed_at': '2026-03-13 14:30',
+            'viewed_at': datetime(2026, 3, 13, 19, 30, tzinfo=timezone.utc),
         },
     },
 
@@ -1053,7 +1055,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 {'client_name': 'Ana', 'title': 'App Móvil', 'days_inactive': 5},
             ],
             'expiring_soon': [
-                {'client_name': 'Luis', 'title': 'SaaS', 'expires_at': '2026-03-18'},
+                {'client_name': 'Luis', 'title': 'SaaS', 'expires_at': date(2026, 3, 18)},
             ],
         },
     },
