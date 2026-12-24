@@ -69,6 +69,7 @@ from content.models import (
     ProposalDefaultConfig,
 )
 from content.serializers.proposal import (
+    PROPOSAL_LIST_RELATED,
     ContractParamsSerializer,
     ProposalAlertSerializer,
     ProposalCreateUpdateSerializer,
@@ -374,7 +375,7 @@ def list_proposals(request):
     Supports ?status= and ?client_id= query parameters for filtering.
     Includes heat_score (1-10) for active non-draft proposals.
     """
-    qs = BusinessProposal.objects.select_related('client__user', 'deliverable__project__client__profile').all()
+    qs = BusinessProposal.objects.select_related(*PROPOSAL_LIST_RELATED)
     status_filter = request.query_params.get('status')
     if status_filter:
         qs = qs.filter(status=status_filter)
