@@ -321,10 +321,12 @@ def render_slug_pattern(pattern, instance, fallback):
     The rendered string is then passed through :func:`safe_slug`.
     """
     pattern = (pattern or '').strip() or '{client_name}'
+    # The link is built before the first save, so a new record takes today's year.
+    created_on = to_bogota_date(getattr(instance, 'created_at', None)) or today_bogota()
     mapping = {
         'client_name': getattr(instance, 'client_name', '') or '',
         'project_type': instance.get_project_type_display() if getattr(instance, 'project_type', '') else '',
-        'year': str(instance.created_at.year) if getattr(instance, 'created_at', None) else '',
+        'year': created_on.year,
     }
     rendered = pattern
     for key, val in mapping.items():
