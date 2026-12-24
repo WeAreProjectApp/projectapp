@@ -776,7 +776,7 @@ async function handleApplyTechnicalJson() {
   const result = await proposalStore.updateSection(sid, { content_json: parsed });
   if (result.success) {
     notify.success({ title: 'Detalle técnico actualizado.' });
-    await proposalStore.fetchProposal(proposal.value.id);
+    await proposalStore.fetchProposal(proposal.value.id, { refresh: true });
     refreshTechnicalJsonFromProposal();
   } else {
     notify.error({ title: 'No se pudo guardar.' });
