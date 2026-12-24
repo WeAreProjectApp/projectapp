@@ -9,6 +9,7 @@ import ClientFormFields from '~/components/clients/ClientFormFields.vue';
 import { emptyClientForm, clientFormPayload } from '~/utils/billingCode';
 import { useProposalStore } from '~/stores/proposals';
 import { useProjectStateStore } from '~/stores/project_states';
+import { CONTRACT_VARIANTS, contractVariantsFor } from '~/stores/proposals_constants';
 import { get_request } from '~/stores/services/request_http';
 import es from '~/locales/proposalApproval/es';
 import en from '~/locales/proposalApproval/en';
@@ -55,12 +56,21 @@ const clientErrors = computed(() => errors.value.new_client || {});
 const anotherClient = computed(() => !linked.value && !!preview.value?.client && (
   createClient.value || (!!clientId.value && Number(clientId.value) !== Number(preview.value.client.profile_id))
 ));
+// A contract with its own text says the name somebody wrote in it, not the one in the contract data.
+const hasOwnText = computed(() => {
+  const { modality, service_contract_approved: service } = preview.value?.contracts || {};
+  return contractVariantsFor({ contract_modality: modality }).some((key) => (
+    (key !== 'service' || service !== false)
+    && props.proposal.contract_params?.[CONTRACT_VARIANTS[key].sourceKey] === 'custom'
+  ));
+});
 // The stored contract is approved as it was generated, whoever the client is.
 const contractOwner = computed(() => {
   if (!useContracts.value || !preview.value?.contracts?.documents?.length) return '';
+  if (hasOwnText.value) return text.value.contractOwnText;
   const signer = props.proposal.contract_params?.client_full_name;
-  if (anotherClient.value) return text.value.contractOfAnother.replace('{name}', () => signer || preview.value.client.name);
-  return signer ? text.value.contractOwner.replace('{name}', () => signer) : '';
+  if (!signer) return anotherClient.value ? text.value.contractAsIs : '';
+  return (anotherClient.value ? text.value.contractOfAnother : text.value.contractOwner).replace('{name}', () => signer);
 });
 function customError(index) {
   const details = errors.value.custom_documents?.[index];
@@ -216,7 +226,7 @@ function close() { if (!saving.value) emit('close'); }
             </button>
             <p v-if="useContracts" class="text-sm text-text-muted">{{ preview.contracts?.modality === 'split' ? (preview.contracts?.service_contract_approved === false ? text.productOnly : text.split) : text.combined }}</p>
             <ul v-if="useContracts" class="space-y-2"><li v-for="file in preview.contracts?.documents || []" :key="file.id"><PanelDownloadLink v-if="file.download_url" :url="file.download_url" :filename="file.filename" :label="`${text.download}: ${file.title}`" expected-type="" /></li></ul>
-            <p v-if="contractOwner" role="status" class="break-words text-sm" :class="anotherClient ? 'text-warning-strong' : 'text-text-muted'" data-testid="approval-contract-owner">{{ contractOwner }}</p>
+            <p v-if="contractOwner" role="status" class="break-words text-sm" :class="anotherClient || hasOwnText ? 'text-warning-strong' : 'text-text-muted'" data-testid="approval-contract-owner">{{ contractOwner }}</p>
             <p v-if="useContracts && !preview.contracts?.available" role="status" class="text-sm text-warning-strong">{{ preview.contracts?.error || text.unavailable }}</p>
             <div v-if="!useContracts" class="space-y-3">
               <p class="text-sm text-text-muted">{{ text.customHint }}</p>
