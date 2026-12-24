@@ -17,6 +17,7 @@ export default {
   template: {
     copy: 'Copiar plantilla', copied: 'Copiado', download: 'Descargar plantilla',
     error: 'No pudimos obtener la plantilla.',
+    copyError: 'No pudimos copiar la plantilla. Puedes descargarla.',
   },
   validation: {
     json: 'JSON inválido: {reason}',
