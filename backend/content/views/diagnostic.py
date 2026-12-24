@@ -413,18 +413,12 @@ def export_diagnostic_analytics_csv(request, diagnostic_id):
 # Admin — send actions
 # ──────────────────────────────────────────────────────────────────────────
 
-def _send_and_transition(diagnostic, kind: str):
+def _send_and_transition(diagnostic, kind: str, *, resend: bool = False):
     from content.services.diagnostic_email_service import (
         DiagnosticEmailService,
     )
 
-    if kind == 'initial':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_initial_to_client
-    elif kind == 'final':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_final_to_client
-    else:
+    if kind not in ('initial', 'final'):
         return False, error_response(
             'Tipo de envío desconocido.',
             code='unknown_kind',
@@ -442,38 +436,27 @@ def _send_and_transition(diagnostic, kind: str):
     if DiagnosticEmailService.is_switched_off(kind):
         return False, error_response(
             'El correo de este envío está apagado en las plantillas de email.',
-            code='email_template_disabled',
+            code='template_disabled',
             hint='Enciéndelo en Plantillas de Email y vuelve a enviar.',
         )
 
-    status_error = 'No se puede cambiar el estado del diagnóstico desde su estado actual.'
-    reload_hint = 'Recarga la página para ver el estado vigente.'
-    if not diagnostic.can_transition_to(target):
-        return False, error_response(status_error, code='invalid_transition', hint=reload_hint)
-
     try:
-        email_ok = email_fn(diagnostic)
-    except Exception:
-        logger.exception('Email send failed for diagnostic %s (%s)',
-                         diagnostic.uuid, kind)
-        email_ok = False
-
-    # The status says "sent" only once the email has actually left.
-    if email_ok:
-        try:
-            diagnostic_service.transition_status(
-                diagnostic, target,
-                actor_type=DiagnosticChangeLog.ActorType.SELLER,
-            )
-        except ValueError as exc:
-            return False, error_response(status_error, code=str(exc).split(':')[0], hint=reload_hint)
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
-            description=f'Email «{kind}» enviado al cliente.',
-            actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+        delivery = diagnostic_service.send_to_client(diagnostic, kind, resend=resend)
+    except ValueError as exc:
+        return False, error_response(
+            'No se puede cambiar el estado del diagnóstico desde su estado actual.',
+            code=str(exc).split(':')[0],
+            hint='Recarga la página para ver el estado vigente.',
         )
-    return True, email_ok
+    return True, delivery
+
+
+def _sent_response(diagnostic, delivery):
+    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
+    body = DiagnosticDetailSerializer(diagnostic).data
+    body['email_ok'] = delivery['ok']
+    body['email_delivery'] = delivery
+    return Response(body)
 
 
 @api_view(['GET'])
@@ -488,14 +471,14 @@ def diagnostic_scorecard(request, diagnostic_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_initial(request, diagnostic_id):
+    """Send the initial email; ``{"resend": true}`` repeats it without changing the status."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
-    ok, email_ok = _send_and_transition(diagnostic, 'initial')
+    ok, outcome = _send_and_transition(
+        diagnostic, 'initial', resend=request.data.get('resend') is True,
+    )
     if not ok:
-        return email_ok
-    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
-    body = DiagnosticDetailSerializer(diagnostic).data
-    body['email_ok'] = bool(email_ok)
-    return Response(body)
+        return outcome
+    return _sent_response(diagnostic, outcome)
 
 
 @api_view(['POST'])
@@ -523,13 +506,10 @@ def mark_in_analysis(request, diagnostic_id):
 @permission_classes([IsAdminUser])
 def send_final(request, diagnostic_id):
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
-    ok, email_ok = _send_and_transition(diagnostic, 'final')
+    ok, outcome = _send_and_transition(diagnostic, 'final')
     if not ok:
-        return email_ok
-    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
-    body = DiagnosticDetailSerializer(diagnostic).data
-    body['email_ok'] = bool(email_ok)
-    return Response(body)
+        return outcome
+    return _sent_response(diagnostic, outcome)
 
 
 # ──────────────────────────────────────────────────────────────────────────

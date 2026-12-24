@@ -23,6 +23,7 @@ from content.services.proposal_email_service import (
     ProposalEmailService,
     _is_unsendable_client_email,
 )
+from content.utils import format_cop_email
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,11 @@ class DiagnosticEmailService:
         """Whether the panel turned off the email of this kind of send."""
         template_key = cls.TEMPLATE_INITIAL if kind == 'initial' else cls.TEMPLATE_FINAL
         return not ProposalEmailService._is_template_active(template_key)
+
+    @classmethod
+    def has_client_email(cls, diagnostic: WebAppDiagnostic) -> bool:
+        """Whether there is a real address to write to: a generated placeholder is not one."""
+        return not _is_unsendable_client_email((diagnostic.client.user.email or '').strip())
 
     @classmethod
     def _send(cls, diagnostic: WebAppDiagnostic, template_key: str,
@@ -60,7 +66,7 @@ class DiagnosticEmailService:
             'client_name': build_client_display_name(diagnostic.client),
             'diagnostic_url': diagnostic.public_url,
             'title': diagnostic.title,
-            'investment_amount': diagnostic.investment_amount,
+            'investment_amount': format_cop_email(diagnostic.investment_amount),
             'currency': diagnostic.currency,
             'duration_label': diagnostic.duration_label,
         }

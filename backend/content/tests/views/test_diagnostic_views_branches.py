@@ -5,10 +5,11 @@ from unittest.mock import patch
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from accounts.models import UserProfile
 from content.models import DiagnosticAttachment, EmailTemplateConfig, WebAppDiagnostic
 from content.services import diagnostic_service
 
-# -- send actions: "sent" only when the email leaves --------------------------
+# -- send actions: saved before the email leaves, given back if it does not ----
 
 
 @pytest.mark.django_db
@@ -29,6 +30,85 @@ def test_an_email_that_does_not_leave_keeps_the_status(
 
 
 @pytest.mark.django_db
+@patch(
+    'content.services.diagnostic_email_service.DiagnosticEmailService.send_final_to_client',
+    return_value=False,
+)
+def test_a_final_email_that_does_not_leave_gives_back_the_negotiation(
+    _mock_send, admin_client, diagnostic,  # noqa: PT019
+):
+    # Bug caught: it stays as sent with a final date, and the button to send it is gone.
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.NEGOTIATING)
+
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-final/', {}, format='json')
+
+    assert response.status_code == 200
+    assert response.json()['email_delivery']['reason'] == 'send_failed'
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.NEGOTIATING
+    assert diagnostic.final_sent_at is None
+    assert diagnostic.change_logs.filter(description__startswith='El correo no salió').count() == 1
+
+
+@pytest.mark.django_db
+def test_a_client_without_an_address_is_left_as_sent_and_told_so(admin_client, diagnostic, mailoutbox):
+    # Bug caught: the panel announces a delivery that never happened, or the link can never be shared.
+    user = diagnostic.client.user
+    user.email = f'cliente-1{UserProfile.PLACEHOLDER_EMAIL_DOMAIN}'
+    user.save(update_fields=['email'])
+
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
+
+    assert response.status_code == 200
+    assert response.json()['email_delivery'] == {
+        'ok': False,
+        'reason': 'placeholder_email',
+        'detail': 'El cliente no tiene correo: compártele el enlace.',
+    }
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.SENT
+    assert mailoutbox == []
+
+
+@pytest.mark.django_db
+def test_a_resend_repeats_the_email_without_touching_the_status(admin_client, diagnostic, mailoutbox):
+    # Bug caught: «Re-enviar al cliente» always answers 400.
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+    first_sent_at = diagnostic.initial_sent_at
+
+    response = admin_client.post(
+        f'/api/diagnostics/{diagnostic.id}/send-initial/', {'resend': True}, format='json',
+    )
+
+    assert response.status_code == 200
+    assert response.json()['email_delivery']['ok'] is True
+    assert [message.to for message in mailoutbox] == [['diag@example.com']]
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.SENT
+    assert diagnostic.initial_sent_at == first_sent_at
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('already_sent', 'body'), [
+    (True, {}),
+    (False, {'resend': True}),
+], ids=['send-on-sent', 'resend-on-draft'])
+def test_a_send_that_does_not_fit_the_status_is_refused(
+    admin_client, diagnostic, mailoutbox, already_sent, body,
+):
+    # Bug caught: a second tab sends the same diagnostic again, or a resend sends one that never left.
+    if already_sent:
+        diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+
+    response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', body, format='json')
+
+    assert response.status_code == 400
+    assert response.json()['code'] == 'invalid_transition'
+    assert mailoutbox == []
+
+
+@pytest.mark.django_db
 def test_a_switched_off_final_email_is_refused_and_nothing_changes(
     admin_client, diagnostic, mailoutbox,
 ):
@@ -39,7 +119,7 @@ def test_a_switched_off_final_email_is_refused_and_nothing_changes(
     response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-final/', {}, format='json')
 
     assert response.status_code == 400
-    assert response.json()['code'] == 'email_template_disabled'
+    assert response.json()['code'] == 'template_disabled'
     diagnostic.refresh_from_db()
     assert diagnostic.status == WebAppDiagnostic.Status.NEGOTIATING
     assert len(mailoutbox) == 0
@@ -59,6 +139,7 @@ def test_the_final_email_uses_the_greeting_saved_in_the_panel(
 
     assert response.status_code == 200
     assert mailoutbox[0].body.startswith('Buen día,')
+    assert "Inversión: $ 1'000.000 COP" in mailoutbox[0].body
     diagnostic.refresh_from_db()
     assert diagnostic.status == WebAppDiagnostic.Status.SENT
 

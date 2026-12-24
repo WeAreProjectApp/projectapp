@@ -192,38 +192,15 @@ def _prepare_send(arguments):
 def _send(diagnostic, kind):
     from content.services.diagnostic_email_service import DiagnosticEmailService
     _require_ready(diagnostic)
-    if kind == 'initial':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_initial_to_client
-    else:
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_final_to_client
     if DiagnosticEmailService.is_switched_off(kind):
         raise ToolError(f'No se puede enviar ({kind}): ese correo está apagado en las plantillas de email.')
-    if not diagnostic.can_transition_to(target):
-        raise ToolError(
-            f'No se puede enviar ({kind}): invalid_transition: {diagnostic.status} → {target}'
-        )
     try:
-        email_ok = email_fn(diagnostic)
-    except Exception:
-        email_ok = False
-    # The status says "sent" only once the email has actually left.
-    if email_ok:
-        try:
-            diagnostic_service.transition_status(
-                diagnostic, target, actor_type=DiagnosticChangeLog.ActorType.SELLER,
-            )
-        except ValueError as exc:
-            raise ToolError(f'No se puede enviar ({kind}): {exc}')
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
-            description=f'Email «{kind}» enviado al cliente (vía MCP).',
-            actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
-        )
+        delivery = diagnostic_service.send_to_client(diagnostic, kind, via=' (vía MCP)')
+    except ValueError as exc:
+        raise ToolError(f'No se puede enviar ({kind}): {exc}')
     payload = _detail(diagnostic)
-    payload['email_ok'] = bool(email_ok)
+    payload['email_ok'] = delivery['ok']
+    payload['email_delivery'] = delivery
     return payload
 
 

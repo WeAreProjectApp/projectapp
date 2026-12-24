@@ -223,6 +223,61 @@ test.describe('Admin Diagnostic — Send Flows', () => {
     await expect(page.getByLabel('Vigencia de la propuesta')).toHaveValue('');
   });
 
+  test('an initial send that reached no inbox says so instead of «entregado»', {
+    // Bug this catches: the panel announces a delivery for a client without an
+    // address, and the seller never shares the link.
+    tag: [...ADMIN_DIAGNOSTIC_SEND_INITIAL, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const diagnostic = buildMockDiagnostic({ status: 'draft' });
+
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === 'diagnostics/7/detail/') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(diagnostic) };
+      }
+      if (apiPath === 'diagnostics/7/scorecard/') {
+        return {
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            score: 9,
+            checks: [{ key: 'client_email', label: 'Email del cliente', passed: true, blocker: true }],
+            blockers: [],
+            can_send: true,
+            total_checks: 1,
+            passed_checks: 1,
+          }),
+        };
+      }
+      if (apiPath === 'diagnostics/7/send-initial/' && method === 'POST') {
+        Object.assign(diagnostic, { status: 'sent' });
+        return {
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ...diagnostic,
+            email_ok: false,
+            email_delivery: {
+              ok: false,
+              reason: 'placeholder_email',
+              detail: 'El cliente no tiene correo: compártele el enlace.',
+            },
+          }),
+        };
+      }
+      return null;
+    });
+
+    await page.goto('/panel/diagnostics/7/edit');
+    await page.getByRole('button', { name: /enviar envío inicial/i }).click();
+    await page.getByTestId('scorecard-send-btn').click();
+
+    const toast = page.getByRole('alert').filter({ hasText: 'El correo no salió' });
+    await expect(toast).toContainText('compártele el enlace');
+    await expect(page.getByText('Envío inicial entregado.')).toHaveCount(0);
+    await expect(page.getByTestId('diagnostic-scorecard-modal')).not.toBeVisible();
+  });
+
   test('"Marcar en análisis" button POSTs to mark-in-analysis/ when initial has been sent', {
     tag: [...ADMIN_DIAGNOSTIC_MARK_IN_ANALYSIS, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

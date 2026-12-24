@@ -264,6 +264,13 @@ describe('useDiagnosticsStore', () => {
     expect(result.success).toBe(true)
   })
 
+  it('resendInitial asks the server to repeat the initial email', async () => {
+    create_request.mockResolvedValueOnce({ data: mockDiagnostic({ status: 'sent' }) })
+    const result = await store.resendInitial(1)
+    expect(create_request).toHaveBeenCalledWith('diagnostics/1/send-initial/', { resend: true })
+    expect(result.success).toBe(true)
+  })
+
   it('markInAnalysis falls back to a Spanish message on failure', async () => {
     create_request.mockRejectedValueOnce({ response: { data: {} } })
     const result = await store.markInAnalysis(1)
