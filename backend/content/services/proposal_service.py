@@ -4575,6 +4575,7 @@ def build_proposal_from_json(validated_data, *, actor=None):
             'section_type': section_type,
             'title': section_cfg['title'],
             'order': section_cfg['order'],
+            'is_enabled': section_cfg.get('is_enabled', True),
             'is_wide_panel': section_cfg.get('is_wide_panel', False),
             'content_json': content_json,
             'text_formats': section_formats,
