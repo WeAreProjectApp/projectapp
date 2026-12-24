@@ -91,11 +91,11 @@
       </template>
     </BaseModal>
 
-    <div v-if="store.isLoading && !store.current" class="py-16 text-center text-text-subtle text-sm">
+    <div v-if="!isOpen && !loadFailed" class="py-16 text-center text-text-subtle text-sm">
       Cargando…
     </div>
 
-    <div v-else-if="!store.current" class="py-16 text-center text-danger-strong text-sm">
+    <div v-else-if="!isOpen" class="py-16 text-center text-danger-strong text-sm">
       No se encontró el diagnóstico.
     </div>
 
@@ -691,6 +691,9 @@ function formatDate(iso) {
 }
 
 const id = computed(() => Number(route.params.id));
+// The store keeps the last diagnostic that was open. Under this address, only its own can be seen and saved.
+const isOpen = computed(() => store.current?.id === id.value);
+const loadFailed = ref(false);
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -986,11 +989,12 @@ async function handleUpdate() {
   }
 }
 
-function notifyResult(result, successTitle, failTitle) {
+/** `about` names the diagnostic when the answer takes long, because another one may be on screen by then. */
+function notifyResult(result, successTitle, failTitle, about = '') {
   if (result?.success) {
-    notify.success(successTitle);
+    notify.success({ title: successTitle, detail: about });
   } else {
-    notify.error({ title: result?.message || failTitle, detail: result?.hint || '' });
+    notify.error({ title: result?.message || failTitle, detail: [about, result?.hint].filter(Boolean).join(': ') });
   }
 }
 
@@ -1079,8 +1083,10 @@ function repaintSection(sectionId) {
  * on top of it would overwrite whatever changed since.
  */
 async function loadDiagnostic() {
+  loadFailed.value = false;
   const result = await store.fetchDetail(id.value);
-  if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
+  loadFailed.value = !result.success;
+  if (result.success) result.data.sections?.forEach((section) => repaintSection(section.id));
 }
 
 /** Take away the edits waiting to be saved, because other content replaces them. */
@@ -1418,6 +1424,7 @@ async function confirmScorecardSend() {
   const kind = scorecardKind.value;
   if (!kind) return;
   scorecardSending.value = true;
+  const { title } = store.current;
   try {
     const r = kind === 'final'
       ? await store.sendFinal(id.value)
@@ -1426,6 +1433,7 @@ async function confirmScorecardSend() {
       r,
       kind === 'final' ? 'Diagnóstico final enviado.' : 'Envío inicial entregado.',
       'Error al enviar.',
+      title,
     );
     if (r?.success) {
       if (kind === 'initial') {

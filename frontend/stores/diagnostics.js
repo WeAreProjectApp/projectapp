@@ -9,6 +9,15 @@ import {
 import { normalizeApiError } from './services/normalize_api_error';
 import { isUuid } from '~/utils/slugify';
 
+// The diagnostics opened one after the other: how many, and which of them is on screen.
+let asked = 0;
+let shown = 0;
+
+/** Show what a change left, unless another diagnostic was opened meanwhile: sending takes seconds. */
+function showSaved(store, id, data) {
+  if (!store.current || store.current.id === id) store.current = data;
+}
+
 export const useDiagnosticsStore = defineStore('diagnostics', {
   state: () => ({
     diagnostics: [],
@@ -76,12 +85,18 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
       }
     },
 
+    /** Open a diagnostic. The answer of one left behind is returned, but not shown. */
     async fetchDetail(id) {
+      asked += 1;
+      const opening = asked;
       this.isLoading = true;
       this.error = null;
       try {
         const response = await get_request(`diagnostics/${id}/detail/`);
-        this.current = response.data;
+        if (opening >= shown) {
+          shown = opening;
+          this.current = response.data;
+        }
         return { success: true, data: response.data };
       } catch (error) {
         const failure = this._fail(error, 'No se pudo cargar el diagnóstico.');
@@ -116,7 +131,7 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
           `diagnostics/${id}/update/`,
           payload
         );
-        this.current = response.data;
+        showSaved(this, id, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         const failure = this._fail(error, 'No se pudo guardar el diagnóstico.');
@@ -192,7 +207,7 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
           `diagnostics/${diagnosticId}/sections/bulk-update/`,
           { sections }
         );
-        this.current = response.data;
+        showSaved(this, diagnosticId, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         const failure = this._fail(error, 'No se pudieron guardar las secciones.');
@@ -274,7 +289,7 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
       this.isUpdating = true;
       try {
         const response = await create_request(`diagnostics/${id}/${slug}/`, {});
-        this.current = response.data;
+        showSaved(this, id, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         const failure = this._fail(error, fallbackMessage);
