@@ -21,9 +21,14 @@ function requestWasCancelled(error) {
   return error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
 }
 
+/** Si en pantalla está ese documento, o ninguno. */
+function isOnScreen(store, id) {
+  return !store.currentDocument || Number(store.currentDocument.id) === Number(id);
+}
+
 /** Muestra lo que dejó un cambio, salvo que mientras tanto se haya abierto otro documento. */
 function showChanged(store, id, data) {
-  if (!store.currentDocument || Number(store.currentDocument.id) === Number(id)) store.currentDocument = data;
+  if (isOnScreen(store, id)) store.currentDocument = data;
 }
 
 export const useDocumentStore = defineStore('documents', {
@@ -622,7 +627,9 @@ export const useDocumentStore = defineStore('documents', {
     async fetchDocument(id, { refresh = false } = {}) {
       if (!refresh) asked += 1;
       const opening = asked;
-      this.isLoading = true;
+      // Reading again the one left behind does not cover the editor of the one on screen.
+      const covers = !refresh || isOnScreen(this, id);
+      if (covers) this.isLoading = true;
       this.error = null;
       try {
         const response = await get_request(`documents/${id}/detail/`);
@@ -643,7 +650,7 @@ export const useDocumentStore = defineStore('documents', {
         };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        if (covers) this.isLoading = false;
       }
     },
 
