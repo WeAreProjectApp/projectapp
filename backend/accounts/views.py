@@ -45,7 +45,12 @@ from accounts.services.impersonation import (
     create_exchange_code,
     impersonate,
 )
-from accounts.services.onboarding import create_admin, create_client, resend_invitation
+from accounts.services.onboarding import (
+    DisabledAccountError,
+    create_admin,
+    create_client,
+    resend_invitation,
+)
 from accounts.services.password_reset import (
     PasswordResetError,
     confirm_password_reset,
@@ -577,6 +582,15 @@ def client_detail_view(request, user_id):
     return Response(ClientListSerializer(profile, context={'request': request}).data)
 
 
+def _resend_invitation_response(user):
+    """Resend the invitation, or say why a disabled account does not get one."""
+    try:
+        resend_invitation(user)
+    except DisabledAccountError as e:
+        return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({'detail': 'Invitación reenviada.'})
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def client_resend_invite_view(request, user_id):
@@ -589,8 +603,7 @@ def client_resend_invite_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    resend_invitation(profile.user)
-    return Response({'detail': 'Invitación reenviada.'})
+    return _resend_invitation_response(profile.user)
 
 
 # ==========================================================================
@@ -742,8 +755,7 @@ def admin_resend_invite_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    resend_invitation(profile.user)
-    return Response({'detail': 'Invitación reenviada.'})
+    return _resend_invitation_response(profile.user)
 
 
 @api_view(['POST'])

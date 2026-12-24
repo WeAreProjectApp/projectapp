@@ -248,23 +248,24 @@ async function handleSave() {
   }
 }
 
+// loadClient() clears the message, so the result of an action goes after it.
+function showResult(result, successMessage) {
+  pageMessageVariant.value = result.success ? 'success' : 'error'
+  pageMessage.value = result.success ? successMessage : result.message
+}
+
 async function handleResendInvite() {
   pageMessage.value = ''
   const result = await platformClientsStore.resendInvite(clientId.value)
-  pageMessageVariant.value = result.success ? 'success' : 'error'
-  pageMessage.value = result.success ? result.message : result.message
   await loadClient()
+  showResult(result, result.message)
 }
 
 async function handleReactivate() {
   pageMessage.value = ''
   const result = await platformClientsStore.updateClient(clientId.value, { is_active: true })
-  pageMessageVariant.value = result.success ? 'success' : 'error'
-  pageMessage.value = result.success
-    ? 'Cliente reactivado correctamente.'
-    : result.message
-
   await loadClient()
+  showResult(result, 'Cliente reactivado correctamente.')
 }
 
 function requestDeactivate() {
@@ -275,12 +276,8 @@ function requestDeactivate() {
     variant: 'danger',
     onConfirm: async () => {
       const result = await platformClientsStore.deactivateClient(clientId.value)
-      pageMessageVariant.value = result.success ? 'success' : 'error'
-      pageMessage.value = result.success
-        ? 'Cliente desactivado correctamente.'
-        : result.message
-
       await loadClient()
+      showResult(result, 'Cliente desactivado correctamente.')
     },
   })
 }

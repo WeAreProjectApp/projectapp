@@ -18,6 +18,10 @@ User = get_user_model()
 TEMP_PASSWORD_LENGTH = 16
 
 
+class DisabledAccountError(Exception):
+    """The account is turned off, so an emailed password would not open it."""
+
+
 def generate_temp_password():
     """Generate a secure temporary password."""
     alphabet = string.ascii_letters + string.digits + '!@#$%'
@@ -28,9 +32,16 @@ def generate_temp_password():
 def create_client(*, email, first_name, last_name, company_name='', phone='', created_by=None):
     """
     Create a new client user with a temporary password and send an invitation email.
+
+    The account starts enabled because the invitation carries its password, and
+    a disabled account rejects it. An enabled account needs an address of its
+    own, the same rule that ``change_access`` applies.
     Returns (user, temp_password).
     """
     email = email.lower().strip()
+
+    if email.endswith(UserProfile.PLACEHOLDER_EMAIL_DOMAIN):
+        raise ValueError('Escribe el correo del cliente: a esta dirección no le llega la invitación.')
 
     if User.objects.filter(Q(email=email) | Q(username=email)).exists():
         raise ValueError(f'Ya existe un usuario con el email {email}')
@@ -43,7 +54,7 @@ def create_client(*, email, first_name, last_name, company_name='', phone='', cr
         password=temp_password,
         first_name=first_name,
         last_name=last_name,
-        is_active=False,
+        is_active=True,
     )
 
     UserProfile.objects.create(
@@ -61,7 +72,15 @@ def create_client(*, email, first_name, last_name, company_name='', phone='', cr
 
 
 def resend_invitation(user):
-    """Reset the user's password to a new temp and resend invitation."""
+    """
+    Reset the user's password to a new temp and resend invitation.
+
+    A disabled account is left as it is: the new password would be rejected, and
+    enabling it here could undo a deactivation that the team made on purpose.
+    """
+    if not user.is_active:
+        raise DisabledAccountError('Su acceso está desactivado. Reactívalo antes de reenviar la invitación.')
+
     temp_password = generate_temp_password()
     user.set_password(temp_password)
     user.save(update_fields=['password'])
