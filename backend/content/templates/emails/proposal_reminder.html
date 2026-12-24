@@ -39,7 +39,7 @@ a{text-decoration:none}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr>
 <td align="left" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:700;font-size:18px;line-height:20px;color:#001713;letter-spacing:-0.2px;">Project<br>App.</td>
-<td align="right" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;line-height:14px;letter-spacing:2px;color:#809490;text-transform:uppercase;">Recordatorio · 7 días</td>
+<td align="right" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;line-height:14px;letter-spacing:2px;color:#809490;text-transform:uppercase;">Recordatorio</td>
 </tr></table>
 </td></tr>
 <tr><td style="padding:0 40px;"><div style="height:1px;background:#ece8db;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
@@ -51,26 +51,26 @@ a{text-decoration:none}
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;">
 <div style="margin:0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#001713;">{% editorial_email_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %}</div>
-<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Sabemos que las decisiones técnicas toman tiempo. Te recordamos que tu propuesta para automatizar despachos sigue disponible — sin cambios, sin presión." "body" %}</div>
+<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Sabemos que las decisiones técnicas toman tiempo. Te recordamos que tu propuesta sigue disponible — sin cambios, sin presión." "body" %}</div>
 </td></tr>
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="meta-row" style="border-top:1px solid #ece8db;border-bottom:1px solid #ece8db;"><tr><td valign="top" style="padding:18px 12px 18px 0;width:33%;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Inversión</div>
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">$ {{ total_investment }} <span style="color:#809490;font-size:12px;font-weight:300;">{{ currency|default:"COP" }}</span></div>
-</td><td valign="top" style="padding:18px 12px;width:33%;border-left:1px solid #ece8db;border-right:1px solid #ece8db;">
+</td>{% if total_duration %}<td valign="top" style="padding:18px 12px;width:33%;border-left:1px solid #ece8db;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Tiempo</div>
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">{{ total_duration|default:"32 días" }}</div>
-</td><td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">{{ total_duration }}</div>
+</td>{% endif %}{% if days_remaining %}<td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Vence</div>
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">18 nov <span style="color:#809490;font-size:12px;font-weight:300;">2026</span></div>
-</td></tr></table></td></tr>
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">en {{ days_remaining }} día{{ days_remaining|pluralize }}</div>
+</td>{% endif %}</tr></table></td></tr>
 
-<tr><td class="px-40" align="center" style="padding:32px 40px 0 40px;">
+{% if days_remaining %}<tr><td class="px-40" align="center" style="padding:32px 40px 0 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:#faf7ee;border:1px solid #ece8db;border-radius:999px;"><tr>
 <td style="padding:10px 18px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:13px;line-height:16px;color:#001713;">
-<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en 7 días
+<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en {{ days_remaining }} día{{ days_remaining|pluralize }}
 </td></tr></table>
-</td></tr>
+</td></tr>{% endif %}
 
 <tr><td class="px-40" align="center" style="padding:40px 40px 12px 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
