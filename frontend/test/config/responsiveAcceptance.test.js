@@ -107,6 +107,16 @@ describe('responsive acceptance registry', () => {
     );
   });
 
+  // Falla si un cambio que toca todas las páginas se aprueba sin abrirlas todas en un teléfono.
+  it.each([
+    'frontend/app.vue',
+    'frontend/config/responsive.js',
+    'frontend/nuxt.config.ts',
+    'frontend/package-lock.json',
+  ])('runs every module for %s, which every page is built from', (file) => {
+    expect(modulesForChangedFiles([file])).toEqual(RESPONSIVE_MODULE_NAMES);
+  });
+
   it.each([
     'frontend/e2e/global-setup.js',
     'frontend/e2e/helpers/api.js',
