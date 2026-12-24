@@ -11,6 +11,7 @@ jest.mock('../../utils/diagnosticNextAction', () => ({
 
 import { mount } from '@vue/test-utils';
 import { getDiagnosticNextAction } from '../../utils/diagnosticNextAction';
+import BaseRichTextContent from '../../components/base/BaseRichTextContent.vue';
 import DiagnosticActionsModal from '../../components/WebAppDiagnostic/DiagnosticActionsModal.vue';
 
 const draftDiagnostic = {
@@ -33,6 +34,8 @@ function mountModal(props = {}) {
   return mount(DiagnosticActionsModal, {
     props: { visible: true, diagnostic: draftDiagnostic, ...props },
     global: {
+      // It draws the description of each action.
+      components: { BaseRichTextContent },
       stubs: {
         Teleport: { template: '<div><slot /></div>' },
         Transition: { template: '<div><slot /></div>' },
