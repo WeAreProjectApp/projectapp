@@ -37,6 +37,7 @@ from content.views.project_administration import AddCommercialPhaseSerializer, R
 from accounts.serializers import UpdateProjectPhaseSerializer
 from content.serializers.project_brand import ProjectBrandAssetUploadSerializer
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
+from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
@@ -480,20 +481,20 @@ BILLING_PARITY_TOOLS = [
 
 
 CARD_PARITY_TOOLS = [
-    _op('list_credit_cards', 'Lista el catálogo de tarjetas de crédito.', 'list-credit-cards'),
-    _op('get_credit_card', 'Abre una tarjeta de crédito.', 'retrieve-credit-card', path=('record_id',)),
-    _op('create_credit_card', 'Crea una tarjeta sin almacenar credenciales bancarias.', 'create-credit-card', 'POST', risk='write'),
-    _op('update_credit_card', 'Actualiza metadatos y cupo de una tarjeta.', 'update-credit-card', 'PATCH', ('record_id',), 'write'),
-    _op('delete_credit_card', 'Elimina una tarjeta permitida.', 'delete-credit-card', 'DELETE', ('record_id',), 'sensitive', True),
-    _op('create_statement_transaction_batch', 'Crea un lote de transacciones del extracto.', 'batch-create-statement-transactions', 'POST', ('record_id',), 'write'),
-    _op('delete_statement_transaction', 'Elimina una transacción de un extracto abierto.', 'delete-statement-transaction', 'DELETE', ('record_id', 'tx_id'), 'sensitive', True),
+    _op('list_credit_cards', 'Lista el catálogo de tarjetas de crédito.', 'list-credit-cards', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['list_credit_cards']),
+    _op('get_credit_card', 'Abre una tarjeta de crédito.', 'retrieve-credit-card', path=('record_id',), **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['get_credit_card']),
+    _op('create_credit_card', 'Crea una tarjeta sin almacenar credenciales bancarias.', 'create-credit-card', 'POST', risk='write', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['create_credit_card']),
+    _op('update_credit_card', 'Actualiza metadatos y cupo de una tarjeta.', 'update-credit-card', 'PATCH', ('record_id',), 'write', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['update_credit_card']),
+    _op('delete_credit_card', 'Elimina una tarjeta permitida.', 'delete-credit-card', 'DELETE', ('record_id',), 'sensitive', True, **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['delete_credit_card']),
+    _op('create_statement_transaction_batch', 'Crea un lote de transacciones del extracto.', 'batch-create-statement-transactions', 'POST', ('record_id',), 'write', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['create_statement_transaction_batch']),
+    _op('delete_statement_transaction', 'Elimina una transacción de un extracto abierto.', 'delete-statement-transaction', 'DELETE', ('record_id', 'tx_id'), 'sensitive', True, **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['delete_statement_transaction']),
     _op('upload_statement_pdf', 'Adjunta un PDF validado al extracto.', 'upload-statement-pdf', 'POST', ('record_id',), 'write', assets={
         'asset_id': {'field': 'file', 'content_types': ['application/pdf']},
-    }),
-    _op('delete_statement_pdf', 'Elimina el PDF adjunto de un extracto abierto.', 'delete-statement-pdf', 'DELETE', ('record_id',), 'sensitive', True),
-    _op('create_merchant_alias', 'Crea un alias de comercio.', 'create-merchant-alias', 'POST', risk='write'),
-    _op('learn_merchant_alias', 'Aprende un alias desde una transacción revisada.', 'learn-merchant-alias', 'POST', risk='write'),
-    _op('resolve_merchant_aliases', 'Resuelve descriptores contra el catálogo de alias.', 'resolve-merchant-aliases', 'POST'),
+    }, **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['upload_statement_pdf']),
+    _op('delete_statement_pdf', 'Elimina el PDF adjunto de un extracto abierto.', 'delete-statement-pdf', 'DELETE', ('record_id',), 'sensitive', True, **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['delete_statement_pdf']),
+    _op('create_merchant_alias', 'Crea un alias de comercio.', 'create-merchant-alias', 'POST', risk='write', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['create_merchant_alias']),
+    _op('learn_merchant_alias', 'Aprende un alias desde una transacción revisada.', 'learn-merchant-alias', 'POST', risk='write', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['learn_merchant_alias']),
+    _op('resolve_merchant_aliases', 'Resuelve descriptores contra el catálogo de alias.', 'resolve-merchant-aliases', 'POST', **ACCOUNTING_CARDS_BRIDGE_SCHEMAS['resolve_merchant_aliases']),
 ]
 
 

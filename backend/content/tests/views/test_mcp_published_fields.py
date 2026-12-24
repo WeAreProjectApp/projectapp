@@ -1,39 +1,81 @@
 """A Panel adapter publishes the fields that its view reads: one more is dropped in silence, one less is refused."""
 from copy import deepcopy
+from datetime import date
 from unittest.mock import patch
 
 import pytest
 
 from content.mcp.connectors import TOOLS_BY_SLUG
+from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.models import (
-    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, EmailCopyRecipient, Linktree, McpConnector,
-    QRCard,
+    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, CreditCard, CreditCardStatement,
+    EmailCopyRecipient, Linktree, McpConnector, QRCard,
 )
+from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.tests.mcp_view_inventory import inventory_tool
+from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
+
+
+class _Asked(dict):
+    """A request without filters that remembers every one that it is asked for."""
+
+    def __init__(self):
+        super().__init__()
+        self.names = set()
+
+    def get(self, name, default=None):
+        self.names.add(name)
+        return default
+
+
+def _filters_of(kind):
+    """The accounting lists share one function, which reads other filters for each kind of record."""
+    asked = _Asked()
+    _apply_filters(base_queryset(_ENTITIES[kind]), asked, _ENTITIES[kind])
+    return asked.names
+
 
 TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tools}
 PUBLISHED = sorted({
-    *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+    *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS,
+    *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
+_CARD = CreditCardCreateUpdateSerializer().fields
 _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
 # The view hands all its data to another function, and that one reads these.
 READ_ELSEWHERE = {
+    'create_credit_card': set(_CARD),
+    'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
     'resend_email': _RECIPIENTS,
     'send_email': _RECIPIENTS,
     'update_additional_module_category': {'slug', 'name_es', 'name_en'},
+    'update_credit_card': set(_CARD),
+}
+# What a view refuses to go without, when it is not in a serializer of its own.
+ASKED_ELSEWHERE = {
+    'create_credit_card': {name for name, field in _CARD.items() if field.required},
+    'create_statement_transaction_batch': {'transactions'},
 }
 NOT_OFFERED = {
     'create_additional_module_category': {'is_active'},  # The view always creates it active.
+    'create_merchant_alias': {'notes'},  # The view takes them and does not save them.
     'download_email_attachment': {'inline'},  # It only tells a browser how to open the file.
     # The file of a cover goes through upload_portfolio_cover.
     'create_portfolio_work': {'cover_image'},
     'update_portfolio_work': {'cover_image'},
 }
+
+
+def _asked_by_the_view(name):
+    if name in ASKED_ELSEWHERE:
+        return ASKED_ELSEWHERE[name]
+    [serializer] = inventory_tool('panel', TOOLS[name], definitions={})['serializers']
+    return {field for field, detail in serializer['fields'].items() if detail['required']}
 
 
 @pytest.fixture
@@ -67,11 +109,9 @@ def test_a_tool_publishes_exactly_what_its_view_reads(name):
 def test_a_tool_asks_for_what_its_view_cannot_do_without(name):
     """Fails if the assistant learns that a field was missing only from the refusal."""
     tool = TOOLS[name]
-    [serializer] = inventory_tool('panel', tool, definitions={})['serializers']
+    path = set(tool['_panel_operation']['path_params'])
 
-    assert set(tool['input_schema']['required']) == {
-        field for field, detail in serializer['fields'].items() if detail['required']
-    }
+    assert set(tool['input_schema']['required']) - path == _asked_by_the_view(name)
 
 
 @pytest.mark.parametrize('name', [name for name in PUBLISHED if name.startswith('upload_')])
@@ -217,3 +257,28 @@ def test_the_portfolio_template_is_accepted_as_it_comes(call_connector):
 
     assert created['isError'] is False
     assert created['structuredContent']['content_json_es'] == template['content_json_es']
+
+
+def test_a_retired_card_is_told_apart(call_connector):
+    """Fails if a filter is published with a value that its view does not understand, and every card comes back."""
+    CreditCard.objects.create(name='Visa en uso', credit_limit=1000)
+    CreditCard.objects.create(name='Visa retirada', credit_limit=1000, is_active=False)
+
+    listed = call_connector('accounting', 'list_credit_cards', {'is_active': False, 'q': 'visa'})
+
+    assert [card['name'] for card in listed['structuredContent']['results']] == ['Visa retirada']
+
+
+def test_a_refund_is_not_added_to_the_purchases(call_connector):
+    """Fails if a refund counts as one more purchase, because the assistant marked it another way."""
+    statement = CreditCardStatement.objects.create(card_name='Visa', period_date=date(2026, 9, 1), purchases_total=0)
+
+    refused = call_connector('accounting', 'create_statement_transaction_batch', {
+        'record_id': statement.pk,
+        'transactions': [{
+            'transaction_date': '2026-09-10', 'raw_description': 'TIENDA', 'amount': -1000, 'is_refund': True,
+        }],
+    })
+
+    assert refused['structuredContent']['error']['message'] == f'transactions.0.is_refund: {MESSAGE}'
+    assert not statement.transactions.exists()

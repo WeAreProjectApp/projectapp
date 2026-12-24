@@ -36,5 +36,9 @@ def numbers(description, **limits):
     return {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}, 'description': description, **limits}
 
 
+def money(description, **limits):
+    return {'type': ['number', 'string'], 'description': description, **limits}
+
+
 def choice(description, *values, **limits):
     return {'type': 'string', 'enum': list(values), 'description': description, **limits}
