@@ -98,6 +98,37 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByTestId('diagnostic-edit-client-company')).toHaveValue('Ruiz SAS');
   });
 
+  // Falla si guardar los datos generales da por guardado lo que no se mandó: la URL, que tiene su botón, o lo escrito mientras contestaba.
+  test('saving the general data keeps as not saved what it did not send', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const diagnostic = buildDiagnostic({ slug: 'acmecorp' });
+    let answerSave;
+    const held = new Promise((resolve) => { answerSave = resolve; });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        await held;
+        return json({ ...diagnostic, title: route.request().postDataJSON().title });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    await page.getByTestId('diagnostic-slug-input').fill('otra-url', { timeout: 15000 });
+    await title.fill('Título enviado');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await title.fill('Título escrito después');
+    answerSave();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Diagnóstico actualizado.' })).toBeVisible();
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toContainText('Título y URL personalizada sin guardar');
+    await expect(title).toHaveValue('Título escrito después');
+  });
+
   test('edit page renders all navigation tabs', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {
