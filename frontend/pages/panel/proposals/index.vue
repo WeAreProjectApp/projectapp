@@ -148,6 +148,7 @@
               <BaseButton
                 variant="primary"
                 size="md"
+                :loading="isCreatingAlert"
                 :disabled="Boolean(newAlertBlockReasons.length)"
                 :disabled-reason="newAlertBlockReasons.join(' ')"
                 :aria-describedby="describedBy"
@@ -648,6 +649,7 @@ const quickLogError = ref('');
 const isQuickLogging = ref(false);
 const searchQuery = ref('');
 const showAlertForm = ref(false);
+const isCreatingAlert = ref(false);
 const alertError = ref('');
 const newAlert = reactive({
   proposal: '',
@@ -1244,6 +1246,7 @@ function alertBorderClass(priority) {
 }
 
 async function handleCreateAlert() {
+  if (isCreatingAlert.value) return;
   alertError.value = '';
   const payload = {
     proposal: newAlert.proposal,
@@ -1253,7 +1256,9 @@ async function handleCreateAlert() {
       ? new Date(newAlert.alert_date).toISOString()
       : new Date().toISOString(),
   };
+  isCreatingAlert.value = true;
   const result = await proposalStore.createAlert(payload);
+  isCreatingAlert.value = false;
   if (result.success) {
     showAlertForm.value = false;
     newAlert.proposal = '';
