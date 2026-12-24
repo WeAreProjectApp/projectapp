@@ -1454,8 +1454,9 @@ export const useProposalStore = defineStore('proposals', {
      * saveContractAndNegotiate: Save contract params, generate PDF, move to negotiating.
      * @param {number} proposalId
      * @param {Object} contractParams
+     * @param {Object|null} [read] - The proposal the form started from, when it may not be the open one.
      */
-    async saveContractAndNegotiate(proposalId, contractParams) {
+    async saveContractAndNegotiate(proposalId, contractParams, read = null) {
       this.isUpdating = true;
       this.error = null;
       try {
@@ -1464,6 +1465,7 @@ export const useProposalStore = defineStore('proposals', {
           create_request,
           `proposals/${proposalId}/contract/save-and-negotiate/`,
           { contract_params: contractParams },
+          read,
         );
         if (this.currentProposal?.id === proposalId) {
           this.currentProposal = response.data;

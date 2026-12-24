@@ -1099,17 +1099,23 @@ const contractSaveError = ref(null);
 watch(showContractModal, () => { contractSaveError.value = null; });
 const contractModalProposal = ref(null);
 const contractModalParams = ref({});
+let lastContractRead = 0;
 
 // The list does not carry the contract that was already saved. The window has to start from it:
 // opened empty, it would put the default contract in the place of the one written for this client.
 async function openContractModal(proposal) {
+  const read = ++lastContractRead;
   const result = await proposalStore.fetchProposal(proposal.id, { background: true });
+  // The list stays in use meanwhile, and the window fills its form only when it opens: a late
+  // answer would leave the contract of one proposal on screen and save it into the other.
+  if (read !== lastContractRead) return;
   if (!result.success) {
     notify.error({ title: 'No se pudo abrir el contrato', detail: 'Inténtalo de nuevo.' });
     return;
   }
   contractModalParams.value = result.data.contract_params || {};
-  contractModalProposal.value = proposal;
+  // What was just read, not the row: its client may have changed since the list was loaded.
+  contractModalProposal.value = result.data;
   showContractModal.value = true;
 }
 
@@ -1171,7 +1177,8 @@ async function handleContractConfirmFromList(params) {
   contractSaving.value = true;
   contractSaveError.value = null;
   try {
-    const result = await proposalStore.saveContractAndNegotiate(contractModalProposal.value.id, params);
+    const proposal = contractModalProposal.value;
+    const result = await proposalStore.saveContractAndNegotiate(proposal.id, params, proposal);
     if (result.success) {
       showContractModal.value = false;
       contractModalProposal.value = null;
