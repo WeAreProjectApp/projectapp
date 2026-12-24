@@ -892,7 +892,8 @@ function syncFormGeneral() {
   form.expires_at = expiryInputValue(c.expires_at);
   // El watcher del slug se declara ANTES que éste, así que para cuando corre
   // esto `slugDraft` ya refleja lo guardado y la baseline sale consistente.
-  commitBaseline();
+  // Después se fija sólo lo general: una URL a medio escribir sigue sin guardar.
+  commitBaseline(Object.keys(form));
 }
 
 const isSavingGeneral = ref(false);
@@ -974,18 +975,24 @@ async function handleUpdate() {
   if (form.client_id && form.client_id !== store.current?.client?.id) {
     payload.client_id = form.client_id;
   }
+  // Se puede seguir escribiendo mientras el servidor contesta.
+  const sent = { ...form };
   isSavingGeneral.value = true;
   try {
     const result = await store.update(id.value, payload);
     notifyResult(result, 'Diagnóstico actualizado.', 'Error al actualizar.');
     // syncFormGeneral no vuelve a correr acá (su watcher va por id), así que la
-    // baseline se re-fija a mano. Sólo en éxito: un guardado fallido deja el
-    // aviso puesto.
+    // baseline se re-fija a mano, y sólo la de lo que se mandó y no se volvió a
+    // tocar. Sólo en éxito: un guardado fallido deja el aviso puesto.
     if (result?.success) {
+      const untouched = Object.keys(sent).filter((key) => form[key] === sent[key]);
       // Con otro cliente, el servidor completa los datos con los de su ficha:
       // se muestra lo que quedó guardado, que puede no ser lo que se mandó.
-      if (payload.client_id) Object.assign(form, savedClientFields());
-      commitBaseline();
+      if (payload.client_id && form.client_id === sent.client_id) {
+        const saved = savedClientFields();
+        untouched.filter((key) => key in saved).forEach((key) => { form[key] = saved[key]; });
+      }
+      commitBaseline(untouched);
     }
   } finally {
     isSavingGeneral.value = false;
