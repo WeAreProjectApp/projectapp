@@ -24,7 +24,11 @@ class McpRequestLog(models.Model):
         ('sensitive', 'Sensitive'),
     ]
 
+    # A rejected request needs no credential, so it goes on its own, shorter, trail:
+    # it never takes the place of what a credential did.
+    REJECTED_EVENTS = ('auth_error', 'origin_rejected')
     KEEP_PER_CONNECTOR = 200
+    KEEP_REJECTED_PER_CONNECTOR = 50
 
     connector = models.ForeignKey(
         'content.McpConnector',
@@ -78,7 +82,7 @@ class McpRequestLog(models.Model):
         duration_ms=None,
         object_refs=None,
     ):
-        """Append an event and prune the trail to the newest KEEP_PER_CONNECTOR."""
+        """Append an event and prune its trail to the newest ones."""
         entry = cls.objects.create(
             connector=connector,
             credential=credential,
@@ -92,10 +96,12 @@ class McpRequestLog(models.Model):
             duration_ms=duration_ms,
             object_refs=object_refs or [],
         )
-        stale_ids = list(
-            cls.objects.filter(connector=connector)
-            .values_list('id', flat=True)[cls.KEEP_PER_CONNECTOR:]
-        )
+        trail = cls.objects.filter(connector=connector)
+        if event in cls.REJECTED_EVENTS:
+            trail, keep = trail.filter(event__in=cls.REJECTED_EVENTS), cls.KEEP_REJECTED_PER_CONNECTOR
+        else:
+            trail, keep = trail.exclude(event__in=cls.REJECTED_EVENTS), cls.KEEP_PER_CONNECTOR
+        stale_ids = list(trail.values_list('id', flat=True)[keep:])
         if stale_ids:
             cls.objects.filter(id__in=stale_ids).delete()
         return entry
