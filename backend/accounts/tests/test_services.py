@@ -12,6 +12,7 @@ from accounts.models import UserProfile, VerificationCode
 from accounts.services.image_utils import MAX_DIMENSION, optimize_avatar
 from accounts.services.onboarding import (
     TEMP_PASSWORD_LENGTH,
+    AlreadyOnboardedError,
     create_client,
     generate_temp_password,
     resend_invitation,
@@ -137,15 +138,20 @@ class TestResendInvitation:
         assert client_user.check_password(new_temp) is True
         assert len(mailoutbox) == 1
 
-    def test_sets_is_onboarded_to_false(self, client_user, mailoutbox):
+    def test_leaves_the_password_of_someone_who_already_got_in(self, client_user, mailoutbox):
         profile = client_user.profile
         profile.is_onboarded = True
         profile.save(update_fields=['is_onboarded'])
+        old_password_hash = client_user.password
 
-        resend_invitation(client_user)
+        with pytest.raises(AlreadyOnboardedError):
+            resend_invitation(client_user)
 
+        client_user.refresh_from_db()
         profile.refresh_from_db()
-        assert profile.is_onboarded is False
+        assert client_user.password == old_password_hash
+        assert profile.is_onboarded is True
+        assert mailoutbox == []
 
 
 # =========================================================================

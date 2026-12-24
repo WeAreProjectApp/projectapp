@@ -318,7 +318,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Branches:**
   - [Branch A — Save changes] Admin edits fields and clicks "Guardar cambios" → `PATCH` API updates client → success message.
   - [Branch B — Reset form] Admin clicks "Restablecer" → form reverts to server values.
-  - [Branch C — Resend invite] The button shows only while the invitation is pending (the client has not entered yet and the access is active). Admin clicks "Reenviar invitación" → API resends → success/error message. If the access was disabled meanwhile, no email goes out: the message asks to reactivate it first.
+  - [Branch C — Resend invite] The button shows only while the invitation is pending (the client has not entered yet and the access is active). Admin clicks "Reenviar invitación" → API resends → success/error message. If the access was disabled or the client got in meanwhile, the server refuses: no email goes out and the message says why.
   - [Branch D — Deactivate] Admin clicks "Desactivar acceso" → confirm modal → `DELETE` API deactivates → success message.
   - [Branch E — Reactivate] For inactive clients, admin clicks "Reactivar acceso" → `PATCH` with `is_active: true` → success message.
   - [Branch F — Not found] Invalid client ID → "No encontramos el cliente solicitado" message.
