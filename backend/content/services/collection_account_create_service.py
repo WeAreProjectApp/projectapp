@@ -90,6 +90,20 @@ def customer_snapshot_defaults(profile):
     }
 
 
+def refresh_draft_customer(account, profile):
+    """Address a draft account to ``profile``, the client it was just handed to.
+
+    Only the provisional customer_* snapshot is rewritten — a draft has not
+    been emitted, so there is no history to preserve; ``customer_project_name``
+    stays, the project itself did not change.
+    """
+    defaults = customer_snapshot_defaults(profile)
+    fields = ('name', 'email', 'identification', 'identification_type', 'contact_name', 'address')
+    for field in fields:
+        setattr(account, f'customer_{field}', defaults[field] or '')
+    account.save(update_fields=[f'customer_{field}' for field in fields])
+
+
 def _resolve_customer(profile, overrides):
     customer = customer_snapshot_defaults(profile)
     for key, value in (overrides or {}).items():

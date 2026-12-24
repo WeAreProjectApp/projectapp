@@ -18,6 +18,10 @@
         </p>
       </div>
 
+      <BaseAlert v-if="signerNotice" variant="warning" data-testid="proposal-contract-signer-notice">
+        {{ signerNotice }}
+      </BaseAlert>
+
       <!-- Placeholder warning badge -->
       <div
         v-if="proposal?.client?.is_email_placeholder"
@@ -80,8 +84,18 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
+import BaseAlert from '~/components/base/BaseAlert.vue';
+import { contractSignerNotice } from '~/utils/contractSigner';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 const props = defineProps({ proposal: { type: Object, required: true }, form: { type: Object, required: true } });
 const emit = defineEmits(['client-selected', 'create-inline-client']);
 const form = props.form;
+
+// Said before saving, while the client can still be put back.
+const signerNotice = computed(() => (
+  form.client_id === props.proposal.client?.id
+    ? ''
+    : contractSignerNotice(props.proposal.contract_signer_on_client_change)
+));
 </script>

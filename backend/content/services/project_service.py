@@ -37,7 +37,7 @@ from content.models import (
 from content.serializers.accounting import month_label
 from content.services import accounting_service
 from content.services.collection_account_create_service import (
-    customer_snapshot_defaults,
+    refresh_draft_customer,
 )
 from content.services.document_type_codes import COLLECTION_ACCOUNT
 from content.services.proposal_audit import log_proposal_change
@@ -424,12 +424,7 @@ def _detach_draft(document, user):
 
 
 def _move_draft(document, new_profile, user):
-    """A project-only draft follows the project: new client, fresh snapshot.
-
-    Only the provisional customer_* snapshot is rewritten — a draft has not
-    been emitted, so there is no history to preserve; ``customer_project_name``
-    stays, the project itself did not change.
-    """
+    """A project-only draft follows the project: new client, fresh snapshot."""
     old_values = accounting_service.snapshot_values(
         document, EntityType.COLLECTION_ACCOUNT,
     )
@@ -437,20 +432,7 @@ def _move_draft(document, new_profile, user):
     document.save(update_fields=['client_user', 'updated_at'])
     account = getattr(document, 'collection_account', None)
     if account is not None:
-        defaults = customer_snapshot_defaults(new_profile)
-        account.customer_name = defaults['name'] or ''
-        account.customer_email = defaults['email'] or ''
-        account.customer_identification = defaults['identification'] or ''
-        account.customer_identification_type = (
-            defaults['identification_type'] or ''
-        )
-        account.customer_contact_name = defaults['contact_name'] or ''
-        account.customer_address = defaults['address'] or ''
-        account.save(update_fields=[
-            'customer_name', 'customer_email', 'customer_identification',
-            'customer_identification_type', 'customer_contact_name',
-            'customer_address',
-        ])
+        refresh_draft_customer(account, new_profile)
     _log_diff(EntityType.COLLECTION_ACCOUNT, document, old_values, user)
 
 
@@ -466,15 +448,17 @@ def _move_proposal(proposal, new_profile, project):
 
     Its contact data is refreshed like in the proposal editor: the previous
     client's address never stays behind, because reminders are sent to it.
+    Returns the greeting somebody wrote for another name, or ''.
     """
-    from accounts.services.proposal_client_service import sync_snapshot
+    from accounts.services.proposal_client_service import follow_client_in_greeting, sync_snapshot
 
-    old_name = proposal.client_name
+    old_client_id, old_name = proposal.client_id, proposal.client_name
     proposal.client = new_profile
     proposal.client_email = '' if new_profile.is_email_placeholder else (new_profile.user.email or '')
     proposal.save(update_fields=['client', 'client_email', 'updated_at'])
     sync_snapshot(proposal)
     _log_proposal_client(proposal, project, old=old_name, new=proposal.client_name)
+    return follow_client_in_greeting(proposal, old_client_id, old_name)
 
 
 def _keep_proposal(proposal, profile, project):
@@ -609,9 +593,12 @@ def change_client_apply(project, new_profile, mode, user):
     project.save(update_fields=['client', 'updated_at'])
     _log_diff(EntityType.PROJECT, project, old_project_values, user)
 
+    greetings_to_review = []
     for proposal in sets['proposals']:
         if proposal.pk in records['proposals_move']:
-            _move_proposal(proposal, new_profile, project)
+            greeting = _move_proposal(proposal, new_profile, project)
+            if greeting:
+                greetings_to_review.append({'proposal': proposal.title, 'greeting': greeting})
         elif proposal.client_id is None and old_profile is not None:
             _keep_proposal(proposal, old_profile, project)
     for record in sets['hostings']:
@@ -656,6 +643,7 @@ def change_client_apply(project, new_profile, mode, user):
         'detached': detached,
         'detached_communications': detached_communications,
         'archived_resources': plan['archived_resources'],
+        'greetings_to_review': greetings_to_review,
         'skipped': skipped,
     }
 
