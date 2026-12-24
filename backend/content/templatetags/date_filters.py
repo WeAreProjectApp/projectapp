@@ -9,9 +9,10 @@ register = template.Library()
 def bogota_year():
     """The current year in Bogotá, for the notice at the foot of the emails.
 
-    ``{% now "Y" %}`` would follow the active time zone, which is UTC.
+    ``{% now "Y" %}`` would follow the active time zone, which is UTC. It is text
+    because Django does not convert it inside ``{% autoescape off %}``.
     """
-    return today_bogota().year
+    return str(today_bogota().year)
 
 
 @register.filter

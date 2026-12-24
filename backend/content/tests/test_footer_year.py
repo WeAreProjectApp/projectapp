@@ -23,6 +23,14 @@ def test_year_changes_at_midnight_in_bogota():
     assert Template('© {% bogota_year %}').render(Context()) == '© 2027'
 
 
+@freeze_time('2027-01-01 05:00:00')
+def test_year_is_written_with_autoescape_off_too():
+    """Fails if the tag returns a number: Django cannot join it there, and the email is not sent."""
+    source = '{% autoescape off %}© {% bogota_year %}{% endautoescape %}'
+
+    assert Template(source).render(Context()) == '© 2027'
+
+
 def test_no_email_template_writes_the_year_by_hand():
     templates = [
         path
