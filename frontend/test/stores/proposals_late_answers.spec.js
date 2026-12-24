@@ -140,4 +140,21 @@ describe('A proposal opened while another one is being saved', () => {
     expect(store.currentProposal).toEqual(brisa());
     expect(result.success).toBe(true);
   });
+
+  // Falla si una sección que se guarda recién después de abrir otra propuesta (antes se pide su vista previa) le cambia el total a esa otra.
+  it.each([
+    ['updateSection', patch_request, [10, { title: 'Alcance final' }], { section: { id: 10, title: 'Alcance final' } }],
+    ['deleteSection', delete_request, [10], { deleted: true }],
+  ])('keeps its own total when %s is asked for a section it does not have', async (action, request, args, answer) => {
+    const store = useProposalStore();
+    store.currentProposal = brisa();
+    request.mockResolvedValueOnce({
+      data: { ...answer, proposal_totals: { total_investment: '150', effective_total_investment: '150' } },
+    });
+
+    const result = await store[action](...args);
+
+    expect(store.currentProposal).toEqual(brisa());
+    expect(result.success).toBe(true);
+  });
 });
