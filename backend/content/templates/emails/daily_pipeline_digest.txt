@@ -1,4 +1,4 @@
-{% load date_filters %}
+{% load date_filters %}{% autoescape off %}
 📊 PIPELINE DIARIO — {{ date }}
 {{ total_active }} propuestas activas
 
@@ -18,4 +18,4 @@
 {% endfor %}
 
 ---
-Resumen diario automático — ProjectApp.co
+Resumen diario automático — ProjectApp.co{% endautoescape %}

@@ -1,4 +1,4 @@
-🔥 HOT LEAD — {{ client_name }} revisó la propuesta {{ visit_count }} veces
+{% autoescape off %}🔥 HOT LEAD — {{ client_name }} revisó la propuesta {{ visit_count }} veces
 
 Propuesta: {{ proposal_title }}
 Cliente: {{ client_name }}
@@ -13,4 +13,4 @@ Señales de interés:
 Un cliente que vuelve múltiples veces está evaluando seriamente la propuesta.
 
 ---
-Notificación automática — ProjectApp.co
+Notificación automática — ProjectApp.co{% endautoescape %}

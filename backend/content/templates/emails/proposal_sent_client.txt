@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }}{% endif %},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }}{% endif %},
 
 {% if body %}{% editorial_plain_value body "body" %}
 
@@ -26,4 +26,4 @@ Válida por {{ days_remaining }} día{{ days_remaining|pluralize }} más.{% endi
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

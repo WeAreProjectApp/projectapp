@@ -1,4 +1,4 @@
-🔗 Propuesta compartida
+{% autoescape off %}🔗 Propuesta compartida
 
 {{ client_name }} ha compartido la propuesta "{{ proposal_title }}" con alguien más.
 
@@ -9,4 +9,4 @@ Detalles:
 Esto es una señal positiva: el cliente está involucrando a más personas en la decisión.
 
 ---
-© {% bogota_year %} ProjectApp.co | Notificación interna del equipo
+© {% bogota_year %} ProjectApp.co | Notificación interna del equipo{% endautoescape %}

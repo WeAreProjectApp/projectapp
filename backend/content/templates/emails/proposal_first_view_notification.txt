@@ -1,4 +1,4 @@
-{% load date_filters %}
+{% load date_filters %}{% autoescape off %}
 👁️ PROPUESTA ABIERTA — {{ proposal_title }}
 
 {{ client_name }} acaba de abrir la propuesta por primera vez.
@@ -15,4 +15,4 @@ Detalles:
 ⚡ Acaba de abrirla: es buen momento para escribirle.
 
 ---
-Notificación automática — ProjectApp.co
+Notificación automática — ProjectApp.co{% endautoescape %}

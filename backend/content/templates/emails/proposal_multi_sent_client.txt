@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
 
 {% editorial_plain_value body|default:"Armamos varias opciones para que elijas la que mejor encaja con tu equipo, calendario y presupuesto." "body" %}
 {% for phase in phases %}
@@ -16,4 +16,4 @@ Propuesta {{ forloop.counter }} de {{ phases_count }} — {{ phase.title }}
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}
