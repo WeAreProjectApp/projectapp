@@ -496,6 +496,30 @@ def _audit(item, row, actor, old_values):
             changes=changes, actor=actor)
 
 
+def follow_client_in_copies(document, client_user):
+    """Name the client a document was just handed to in the copies it keeps.
+
+    The PDF prints ``client_name`` on the cover and the footer, and a draft
+    collection account carries the customer it would be issued to: moving only
+    ``client_user`` leaves the previous client on paper. Same rule as saving
+    the document from its editor. Returns the document fields left to save.
+    """
+    from accounts.services.proposal_client_service import build_client_display_name
+    from content.services.collection_account_create_service import refresh_draft_customer
+
+    profile = getattr(client_user, 'profile', None)
+    if profile is None:
+        # Unlinking keeps the name: it says who the document was issued to.
+        return []
+    account = getattr(document, 'collection_account', None)
+    if account is None:
+        document.client_name = build_client_display_name(profile)
+    else:
+        refresh_draft_customer(account, profile)
+        document.client_name = account.customer_name
+    return ['client_name']
+
+
 @historical_write
 @transaction.atomic
 def apply_ownership_plan(plan_input, *, actor, expected_plan_hash=None):

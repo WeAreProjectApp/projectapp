@@ -37,7 +37,7 @@ from content.models import (
 from content.serializers.accounting import month_label
 from content.services import accounting_service
 from content.services.collection_account_create_service import (
-    customer_snapshot_defaults,
+    refresh_draft_customer,
 )
 from content.services.document_type_codes import COLLECTION_ACCOUNT
 from content.services.proposal_audit import log_proposal_change
@@ -424,12 +424,7 @@ def _detach_draft(document, user):
 
 
 def _move_draft(document, new_profile, user):
-    """A project-only draft follows the project: new client, fresh snapshot.
-
-    Only the provisional customer_* snapshot is rewritten — a draft has not
-    been emitted, so there is no history to preserve; ``customer_project_name``
-    stays, the project itself did not change.
-    """
+    """A project-only draft follows the project: new client, fresh snapshot."""
     old_values = accounting_service.snapshot_values(
         document, EntityType.COLLECTION_ACCOUNT,
     )
@@ -437,20 +432,7 @@ def _move_draft(document, new_profile, user):
     document.save(update_fields=['client_user', 'updated_at'])
     account = getattr(document, 'collection_account', None)
     if account is not None:
-        defaults = customer_snapshot_defaults(new_profile)
-        account.customer_name = defaults['name'] or ''
-        account.customer_email = defaults['email'] or ''
-        account.customer_identification = defaults['identification'] or ''
-        account.customer_identification_type = (
-            defaults['identification_type'] or ''
-        )
-        account.customer_contact_name = defaults['contact_name'] or ''
-        account.customer_address = defaults['address'] or ''
-        account.save(update_fields=[
-            'customer_name', 'customer_email', 'customer_identification',
-            'customer_identification_type', 'customer_contact_name',
-            'customer_address',
-        ])
+        refresh_draft_customer(account, new_profile)
     _log_diff(EntityType.COLLECTION_ACCOUNT, document, old_values, user)
 
 

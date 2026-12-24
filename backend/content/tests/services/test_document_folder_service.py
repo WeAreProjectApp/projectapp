@@ -164,6 +164,39 @@ class TestChangeClientApply:
         assert document.client_user == ana.user
         assert sub.client_user == ana.user
 
+    @pytest.mark.parametrize(('mode', 'printed'), [
+        (document_folder_service.MODE_PROPAGATE, 'Ana Pérez'),
+        (document_folder_service.MODE_FOLDER_ONLY, 'Kore SAS'),
+    ])
+    def test_a_document_prints_the_name_of_the_client_it_belongs_to(
+        self, folder, kore, ana, admin_user, mode, printed,
+    ):
+        """El PDF pone este nombre en la portada y en el pie: el del anterior no puede llegarle al nuevo."""
+        document = Document.objects.create(
+            title='A', folder=folder, client_user=kore.user, client_name='Kore SAS',
+        )
+
+        document_folder_service.change_client_apply(folder, ana, mode, admin_user)
+
+        document.refresh_from_db()
+        assert document.client_name == printed
+
+    def test_a_draft_account_that_moves_is_addressed_to_the_new_client(
+        self, folder, kore, ana, admin_user,
+    ):
+        """Un borrador que ya es de Ana no puede seguir cobrándole a Kore."""
+        draft = make_cuenta(folder, kore, status=Document.CommercialStatus.DRAFT)
+
+        document_folder_service.change_client_apply(
+            folder, ana, document_folder_service.MODE_PROPAGATE, admin_user,
+        )
+
+        account = DocumentCollectionAccount.objects.get(document=draft)
+        assert (account.customer_name, account.customer_email, account.customer_identification) == (
+            'Ana Pérez', 'ana@example.com', '1049654583',
+        )
+        assert account.document.client_name == 'Ana Pérez'
+
     def test_folder_only_leaves_the_content_where_it_was(
         self, folder, kore, ana, admin_user,
     ):
