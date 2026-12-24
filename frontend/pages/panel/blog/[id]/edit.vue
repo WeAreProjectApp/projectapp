@@ -31,9 +31,9 @@
       <div class="w-6 h-6 border-2 border-focus-ring/30 border-t-focus-ring rounded-full animate-spin" />
     </div>
 
-    <div v-else-if="!loaded" class="py-16 text-center text-danger-strong text-sm">
-      {{ loadError }}
-    </div>
+    <BaseAlert v-else-if="!loaded" variant="danger" :title="loadError" data-testid="blog-load-error">
+      <BaseButton class="mt-3" variant="secondary" size="sm" @click="reloadPost">Reintentar</BaseButton>
+    </BaseAlert>
 
     <!-- Main layout: form + optional preview -->
     <div v-else class="flex gap-6" :class="showPreview ? 'lg:flex-row flex-col' : ''">
@@ -451,6 +451,7 @@ const localePath = useLocalePath();
 import BlogContentRenderer from '~/components/blog/BlogContentRenderer.vue';
 import { resolveBlogPublishMode } from '~/utils/blogPublishMode.js';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import { useIsMobile } from '~/composables/useIsMobile';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
@@ -465,6 +466,8 @@ const linkedInStore = useLinkedInStore();
 const post = computed(() => (blogStore.currentPost?.id === Number(route.params.id) ? blogStore.currentPost : null));
 const loaded = ref(false);
 const loadError = ref('');
+const notify = usePanelNotify();
+let pageLeft = false;
 const errorMsg = ref('');
 const successMsg = ref('');
 const imgError = ref(false);
@@ -584,17 +587,19 @@ const isPublishingLinkedIn = ref(false);
 
 async function reloadPost() {
   loadError.value = '';
-  const [result, liStatus] = await Promise.all([
-    blogStore.fetchAdminPost(route.params.id),
-    linkedInStore.fetchLinkedInStatus(),
-  ]);
+  const linkedin = linkedInStore.fetchLinkedInStatus();
+  // The form is filled as soon as the post arrives: what is typed while LinkedIn answers stays.
+  const result = await blogStore.fetchAdminPost(route.params.id);
   if (result.success && result.data) {
     populateForm(result.data);
     loaded.value = true;
+  } else if (loaded.value) {
+    if (!pageLeft) notify.error({ title: 'No se pudo volver a leer el artículo', detail: 'La pantalla no cambió.' });
   } else {
     // An empty form under this address would be saved over the post.
     loadError.value = result.status === 404 ? 'No se encontró el artículo.' : 'No se pudo cargar el artículo.';
   }
+  const liStatus = await linkedin;
   if (liStatus.success) {
     linkedinStatus.value = liStatus.data;
   }
@@ -621,6 +626,7 @@ function handleLinkedInMessage(event) {
 }
 
 onUnmounted(() => {
+  pageLeft = true;
   window.removeEventListener('message', handleLinkedInMessage);
 });
 

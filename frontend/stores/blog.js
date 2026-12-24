@@ -14,6 +14,21 @@ function showSaved(store, data) {
   if (!store.currentPost || store.currentPost.id === data.id) store.currentPost = data;
 }
 
+// The reading that turned `isLoading` on last, by store. Only that one turns it off: what a screen
+// left behind had asked for does not mean that the one shown now has arrived.
+const loadings = new WeakMap();
+
+function startLoading(store) {
+  const loading = {};
+  loadings.set(store, loading);
+  store.isLoading = true;
+  return loading;
+}
+
+function stopLoading(store, loading) {
+  if (loadings.get(store) === loading) store.isLoading = false;
+}
+
 export const useBlogStore = defineStore('blog', {
   /**
    * State of the Blog store.
@@ -92,7 +107,7 @@ export const useBlogStore = defineStore('blog', {
     async fetchPosts(lang = 'es', page = 1, pageSize = 6, { search = '', category = '' } = {}) {
       latestPostsRequest += 1;
       const request = latestPostsRequest;
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       const params = new URLSearchParams({ lang, page, page_size: pageSize });
       if (search) params.set('search', search);
@@ -118,7 +133,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        if (request === latestPostsRequest) this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -128,7 +143,7 @@ export const useBlogStore = defineStore('blog', {
      * @param {string} lang - Language code ('es' or 'en').
      */
     async fetchPost(slug, lang = 'es') {
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/${slug}/?lang=${lang}`);
@@ -144,7 +159,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: false, error: this.error, status };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -158,7 +173,7 @@ export const useBlogStore = defineStore('blog', {
      * @param {number} pageSize - Items per page.
      */
     async fetchAdminPosts(page = 1, pageSize = 15) {
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/?page=${page}&page_size=${pageSize}`);
@@ -177,7 +192,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -189,7 +204,7 @@ export const useBlogStore = defineStore('blog', {
     async fetchAdminPost(id) {
       asked += 1;
       const opening = asked;
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/${id}/detail/`);
@@ -204,7 +219,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: false, status: error.response?.status };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
