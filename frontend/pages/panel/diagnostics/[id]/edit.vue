@@ -654,6 +654,7 @@ import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
+import { clientContactFields } from '~/utils/clientContact';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
 import { toSlug } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
@@ -833,12 +834,10 @@ const showActionsModal = ref(false);
 
 function onClientSelected(client) {
   if (!client) return;
-  form.client_id = client.id;
-  form.client_label = client.name || form.client_label;
-  form.client_name = client.name || form.client_name;
-  form.client_email = client.is_email_placeholder ? '' : (client.email || '');
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
+  Object.assign(form, clientContactFields(client), {
+    client_id: client.id,
+    client_label: client.name || '',
+  });
 }
 
 function pctOrNull(v) {

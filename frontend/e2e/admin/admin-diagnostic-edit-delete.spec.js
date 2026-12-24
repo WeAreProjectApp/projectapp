@@ -123,6 +123,41 @@ test.describe('Admin Diagnostic — Edit page', () => {
 
     await expect(() => expect(patchCalled).toBe(true)).toPass({ timeout: 5000 });
   });
+
+  // Falla si el teléfono y la empresa del cliente anterior siguen en el diagnóstico del que se acaba de elegir.
+  test('picking another client leaves blank the contact data it lacks', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const diagnostic = buildDiagnostic({ client_phone: '+57 300 000 0001', client_company: 'Acme SAS' });
+    let saved = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) {
+        return json([{
+          id: 702, name: 'Beto Ruiz', email: 'beto@example.com', phone: '', company: '', is_email_placeholder: false,
+        }]);
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        saved = route.request().postDataJSON();
+        return json(diagnostic);
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await expect(page.getByTestId('diagnostic-edit-client-phone')).toHaveValue('+57 300 000 0001');
+    await page.getByTestId('diagnostic-edit-client-autocomplete').fill('beto');
+    await page.getByTestId('client-autocomplete-option-702').click();
+
+    await expect(page.getByTestId('diagnostic-edit-client-name')).toHaveValue('Beto Ruiz');
+    await expect(page.getByTestId('diagnostic-edit-client-phone')).toHaveValue('');
+    await expect(page.getByTestId('diagnostic-edit-client-company')).toHaveValue('');
+
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await expect.poll(() => saved).toMatchObject({ client_id: 702, client_phone: '', client_company: '' });
+  });
 });
 
 // ── Delete flow ───────────────────────────────────────────────────────────────
