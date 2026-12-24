@@ -245,6 +245,10 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         validated_data.pop('propagate_client_updates', None)
         new_client = validated_data.get('client')
         client_changed = new_client is not None and new_client.pk != instance.client_id
+        if client_changed:
+            # The address of the previous client never stays behind. The sync
+            # below fills in the one of the new client, when it has one.
+            validated_data.setdefault('client_email', '')
         diagnostic = super().update(instance, validated_data)
         if client_changed:
             # Reassignment: rebuild the snapshot from the new profile so the
