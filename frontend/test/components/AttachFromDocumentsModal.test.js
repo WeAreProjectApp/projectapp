@@ -106,6 +106,18 @@ describe('AttachFromDocumentsModal', () => {
       expect(wrapper.text()).toContain('Contrato de desarrollo (borrador)');
     });
 
+    // Falla si se ofrece el contrato archivado del cliente anterior, que el servidor no deja enviar.
+    it('does not offer a contract that is archived', () => {
+      const [contract, amendment] = proposalWithContract.proposal_documents;
+      const wrapper = mountModal({
+        entity: { ...baseProposal, proposal_documents: [{ ...contract, is_archived: true }, amendment] },
+        source: 'proposal',
+      });
+
+      const offered = wrapper.findAll('input[type="checkbox"]').map((input) => input.element.value);
+      expect(offered).toEqual(['commercial_pdf', 'technical_pdf', 'proposal_document:11']);
+    });
+
     it('does not show contract items when no contract doc exists', () => {
       const wrapper = mountModal({ entity: baseProposal, source: 'proposal' });
       expect(wrapper.text()).not.toContain('Contrato de desarrollo (PDF)');

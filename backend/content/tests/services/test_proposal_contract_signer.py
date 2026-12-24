@@ -40,6 +40,11 @@ def beto(make_client_profile):
 
 
 @pytest.fixture
+def carla(make_client_profile):
+    return make_client_profile(company='', first_name='Carla', last_name='Ruiz', email='carla@example.com')
+
+
+@pytest.fixture
 def ana_proposal(ana):
     return BusinessProposal.objects.create(
         title='Tienda', client=ana, client_name='Ana Vega', client_email='ana@example.com',
@@ -80,6 +85,25 @@ def _generated_contract(proposal, document_type, **params):
     )
     document.file.save('contrato.pdf', ContentFile(b'%PDF-1.4 Ana Vega'))
     return document
+
+
+@pytest.fixture
+def beto_contract(admin_client, ana_proposal, beto, monkeypatch):
+    """The contract of the second client: joining the contracts made it from its own text, without a signer."""
+    monkeypatch.setattr(
+        'content.services.contract_pdf_service.generate_contract_pdf', lambda *_args, **_kwargs: b'%PDF-1.4 Beto Gil',
+    )
+    ana_proposal.contract_modality = 'split'
+    _generated_contract(
+        ana_proposal, 'contract_product', contract_date='2026-12-01',
+        product_contract_source='custom', product_custom_contract_markdown=OWN_TEXT,
+    )
+    _move(admin_client, ana_proposal, beto)
+    admin_client.patch(
+        reverse('update-contract-modality', args=[ana_proposal.pk]), {'contract_modality': 'single'}, format='json',
+    )
+    ana_proposal.refresh_from_db()
+    return ana_proposal.proposal_documents.get(document_type='contract', is_archived=False)
 
 
 def _by_hand(document):
@@ -184,6 +208,46 @@ def test_another_modality_does_not_bring_back_the_previous_contract(admin_client
     contract = ana_proposal.proposal_documents.get(document_type='contract', is_archived=False)
     assert contract.content_markdown == OWN_TEXT
     assert contract.file.read() == b'%PDF-1.4 nuevo'
+
+
+def test_a_contract_without_a_signer_does_not_reach_the_next_client(admin_client, ana_proposal, beto_contract, carla):
+    """Fails if a second change of client leaves in force the contract made for the one before."""
+    assert contract_attachments(ana_proposal, ['contract']) == [('contract', beto_contract)]
+    assert _outcome(admin_client, ana_proposal) == 'generate_again'
+
+    response = _move(admin_client, ana_proposal, carla)
+
+    assert response.data['contract_signer_on_client_change'] == ''
+    ana_proposal.refresh_from_db()
+    assert ana_proposal.client_id == carla.pk
+    with pytest.raises(FormalizationError) as refused:
+        contract_attachments(ana_proposal, ['contract'])
+    assert refused.value.code == 'contract_missing'
+
+
+def test_a_version_saved_without_a_signer_does_not_come_back(admin_client, ana_proposal, beto_contract, carla):
+    """Fails if the third client can get back what was saved for the second one."""
+    saved = ProposalContractSnapshot.objects.get(proposal=ana_proposal)
+    _move(admin_client, ana_proposal, carla)
+
+    response = admin_client.post(reverse('preview-contract-change', args=[ana_proposal.pk]), {
+        'snapshot_id': saved.pk, 'change_note': 'Volver a la versión anterior',
+    }, format='json')
+
+    assert response.data['code'] == 'PREVIOUS_CLIENT_SNAPSHOT'
+    entry = ana_proposal.change_logs.filter(field_name='contract_params').order_by('-pk').first()
+    assert entry.description.startswith('Contrato: se archivó el que estaba generado')
+
+
+def test_a_contract_without_a_signer_stays_once_it_was_sent(admin_client, ana_proposal, beto_contract, carla):
+    """Fails if a change of client archives a contract the previous one already received."""
+    _email_with(ana_proposal, 'Contrato_Desarrollo_Software_Tienda.pdf', 'contract')
+    assert _outcome(admin_client, ana_proposal) == 'kept'
+
+    _move(admin_client, ana_proposal, carla)
+
+    beto_contract.refresh_from_db()
+    assert beto_contract.is_archived is False
 
 
 @pytest.mark.parametrize(('filename', 'kind'), [

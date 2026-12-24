@@ -14,10 +14,17 @@ from content.services.proposal_audit import log_proposal_change
 SIGNER_KEYS = ('client_full_name', 'client_cedula', 'client_email')
 
 ASK_AGAIN = 'ask_again'
+GENERATE_AGAIN = 'generate_again'
 KEPT = 'kept'
 
 # Marks the release in the change log; no other entry uses it.
 LOG_FIELD = 'contract_params'
+RELEASED = {
+    ASK_AGAIN: 'Contrato: se sacaron el nombre, la cédula y el correo de quien firmaba, '
+               'porque la propuesta cambió de cliente. Hay que generarlo de nuevo.',
+    GENERATE_AGAIN: 'Contrato: se archivó el que estaba generado, '
+                    'porque la propuesta cambió de cliente. Hay que generarlo de nuevo.',
+}
 
 # Both send contracts, and nothing tells what they carried before deliveries were captured.
 CONTRACT_TEMPLATES = ('proposal_documents_sent', 'proposal_formalization')
@@ -53,19 +60,35 @@ def _with_contract_sent(proposal_ids):
     )
 
 
-def signer_outlook(proposals):
-    """What a new client would do to the signer of each contract, by proposal id.
+def _with_generated_contract(proposal_ids):
+    """The proposals with a contract in force, with or without a signer."""
+    return set(
+        ProposalDocument.objects.filter(
+            proposal_id__in=proposal_ids, is_generated=True, is_archived=False,
+            document_type__in=ProposalDocument.CONTRACT_DOC_TYPES,
+        ).values_list('proposal_id', flat=True)
+    )
 
-    ``ask_again`` drops the signer. ``kept`` leaves it, because that contract was
-    signed or sent. A proposal without a client, or whose contract names nobody,
-    is left out.
+
+def signer_outlook(proposals):
+    """What a new client would do to the contract of each proposal, by proposal id.
+
+    ``ask_again`` drops the signer and archives what was generated. ``generate_again``
+    only archives: a contract with its own text has no signer when a change of
+    modality made it. ``kept`` leaves both, because that contract was signed or
+    sent. A proposal without a client, or with neither a signer nor a generated
+    contract, is left out.
     """
-    named = [proposal for proposal in proposals if proposal.client_id and _names_signer(proposal)]
-    kept = {proposal.pk for proposal in named if _deal_closed(proposal)}
-    still_open = {proposal.pk for proposal in named} - kept
+    started = [proposal for proposal in proposals if proposal.client_id and proposal.contract_params]
+    outcomes = {proposal.pk: ASK_AGAIN for proposal in started if _names_signer(proposal)}
+    without_signer = [proposal.pk for proposal in started if proposal.pk not in outcomes]
+    if without_signer:
+        outcomes |= dict.fromkeys(_with_generated_contract(without_signer), GENERATE_AGAIN)
+    kept = {proposal.pk for proposal in started if proposal.pk in outcomes and _deal_closed(proposal)}
+    still_open = outcomes.keys() - kept
     if still_open:
         kept |= _with_contract_sent(still_open)
-    return {proposal.pk: KEPT if proposal.pk in kept else ASK_AGAIN for proposal in named}
+    return outcomes | dict.fromkeys(kept, KEPT)
 
 
 def release_signer(proposal, previous_client_id):
@@ -78,7 +101,8 @@ def release_signer(proposal, previous_client_id):
     """
     if previous_client_id is None or proposal.client_id == previous_client_id:
         return
-    if signer_outlook([proposal]).get(proposal.pk) != ASK_AGAIN:
+    outcome = signer_outlook([proposal]).get(proposal.pk)
+    if outcome not in RELEASED:
         return
     proposal.contract_params = {
         key: value for key, value in proposal.contract_params.items() if key not in SIGNER_KEYS
@@ -87,11 +111,7 @@ def release_signer(proposal, previous_client_id):
     proposal.proposal_documents.filter(
         is_generated=True, document_type__in=ProposalDocument.CONTRACT_DOC_TYPES,
     ).update(is_archived=True)
-    log_proposal_change(
-        proposal, 'updated', field_name=LOG_FIELD,
-        description='Contrato: se sacaron el nombre, la cédula y el correo de quien firmaba, '
-                    'porque la propuesta cambió de cliente. Hay que generarlo de nuevo.',
-    )
+    log_proposal_change(proposal, 'updated', field_name=LOG_FIELD, description=RELEASED[outcome])
 
 
 def signer_released_at(proposal):

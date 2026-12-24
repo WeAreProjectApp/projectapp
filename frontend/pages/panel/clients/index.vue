@@ -2007,9 +2007,10 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
   await refreshAfterReassign(dragged.sourceClientId, targetClientId);
   notify.success({
     title: `"${dragged.title}" movido a ${targetName}.`,
-    detail: dragged.contractSigner === 'ask_again'
-      ? 'Deshacer no devuelve los datos del contrato: están en el Historial de la propuesta.'
-      : '',
+    detail: {
+      ask_again: 'Deshacer no devuelve los datos del contrato: están en el Historial de la propuesta.',
+      generate_again: 'Deshacer no devuelve el contrato: hay que generarlo de nuevo en Documentos.',
+    }[dragged.contractSigner] || '',
     action: {
       label: 'Deshacer',
       handler: () => reassignItem(
