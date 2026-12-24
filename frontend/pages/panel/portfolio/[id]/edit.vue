@@ -169,7 +169,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { usePortfolioWorksStore } from '~/stores/portfolio_works';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
@@ -272,6 +272,11 @@ function populateForm(w) {
   commitBaseline();
 }
 
+// El aviso es de todo el panel: si la respuesta llega con esta página ya dejada,
+// hablaría de lo que se ve en la siguiente.
+let hasLeft = false;
+onBeforeUnmount(() => { hasLeft = true; });
+
 async function reloadWork() {
   const id = Number(route.params.id);
   isLoading.value = true;
@@ -279,7 +284,7 @@ async function reloadWork() {
   isLoading.value = false;
   if (result.success) {
     work.value = result.data;
-  } else if (work.value) {
+  } else if (work.value && !hasLeft) {
     notify.error({
       title: 'No se pudo volver a cargar el proyecto',
       detail: 'Lo que ves es lo último que se había cargado.',
