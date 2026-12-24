@@ -208,6 +208,21 @@ class TestCoverGalleryView:
 # ===========================================================================
 
 class TestAdminResendInviteView:
+    def test_resending_to_a_disabled_admin_changes_nothing(self, api_client, staff_headers, mailoutbox):
+        """Fails if a disabled administrator is emailed a password that the sign-in rejects."""
+        disabled = User.objects.create_user(
+            username='off@cgap.com', email='off@cgap.com', password='before-1234', is_active=False,
+        )
+        UserProfile.objects.create(user=disabled, role=UserProfile.ROLE_ADMIN, is_onboarded=True)
+
+        resp = api_client.post(f'/api/accounts/admins/{disabled.pk}/resend-invite/', **staff_headers)
+
+        disabled.refresh_from_db()
+        assert resp.status_code == 400
+        assert resp.json()['detail'].startswith('Su acceso está desactivado.')
+        assert disabled.check_password('before-1234') is True
+        assert mailoutbox == []
+
     @patch('accounts.views.resend_invitation')
     def test_staff_user_resends_admin_invitation(
         self, mock_resend, api_client, staff_headers, staff_admin,
