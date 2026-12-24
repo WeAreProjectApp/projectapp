@@ -267,6 +267,23 @@ class TestProjectDataModelEntitiesGet:
 
 @pytest.mark.django_db
 class TestProjectDataModelEntitiesPost:
+    def test_a_relationship_too_long_names_its_entity_and_keeps_the_model(self, api_client, admin_headers, project):
+        """Fails if the server takes a text that its column cannot store, or does not say whose it is."""
+        ProjectDataModelEntity.objects.create(project=project, name='Current')
+        payload = {'entities': [
+            {'name': 'User', 'relationship': 'x' * 500},
+            {'name': 'Order', 'relationship': 'x' * 501},
+        ]}
+
+        resp = api_client.post(_proj_entity_url(project.id), payload, format='json', **admin_headers)
+
+        # Only the refused entity comes back, under its position from 0. The screen reads this to say which one.
+        assert resp.status_code == 400
+        assert resp.json() == {
+            'entities': {'1': {'relationship': ['Ensure this field has no more than 500 characters.']}},
+        }
+        assert ProjectDataModelEntity.objects.get(project=project).name == 'Current'
+
     def test_admin_uploads_entities_returns_201(
         self, api_client, admin_headers, project,
     ):
