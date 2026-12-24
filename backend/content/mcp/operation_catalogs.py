@@ -37,6 +37,8 @@ from content.views.project_administration import AddCommercialPhaseSerializer, R
 from accounts.serializers import UpdateProjectPhaseSerializer
 from content.serializers.project_brand import ProjectBrandAssetUploadSerializer
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
+from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
+from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.documents_bridge import DOCUMENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.projects_bridge import PROJECTS_BRIDGE_SCHEMAS
 from content.services.document_write_service import DOCUMENT_WRITE_SCHEMA
@@ -132,7 +134,7 @@ OPERATIONS_TOOLS = [
     _op(
         'get_operations_dashboard',
         'Obtiene el dashboard transversal del Panel con indicadores y alertas.',
-        'panel-dashboard',
+        'panel-dashboard', query_schema=closed_object({}),
     ),
 ]
 
@@ -267,20 +269,20 @@ DOCUMENT_PARITY_TOOLS = [
 
 
 COMMUNICATION_EMAIL_TOOLS = [
-    _op('get_email_defaults', 'Obtiene saludo, firma y defaults del centro de correos.', 'standalone-email-defaults'),
-    _op('update_email_defaults', 'Actualiza los defaults del centro de correos.', 'standalone-email-defaults', 'PUT', risk='write'),
-    _op('list_email_history', 'Lista el historial global de correos con filtros y paginación.', 'list-standalone-emails'),
-    _op('read_email_body', 'Abre el cuerpo conservado de un correo del historial.', 'standalone-email-body', path=('log_id',)),
-    _op('download_email_attachment', 'Conserva un adjunto histórico como asset temporal.', 'standalone-email-attachment', path=('log_id', 'attachment_id')),
-    _op('preview_email', 'Renderiza un correo y sus adjuntos sin enviarlo.', 'preview-composed-email', 'POST'),
+    _op('get_email_defaults', 'Obtiene saludo, firma y defaults del centro de correos.', 'standalone-email-defaults', **COMMUNICATIONS_BRIDGE_SCHEMAS['get_email_defaults']),
+    _op('update_email_defaults', 'Actualiza los defaults del centro de correos.', 'standalone-email-defaults', 'PUT', risk='write', **COMMUNICATIONS_BRIDGE_SCHEMAS['update_email_defaults']),
+    _op('list_email_history', 'Lista el historial global de correos con filtros y paginación.', 'list-standalone-emails', **COMMUNICATIONS_BRIDGE_SCHEMAS['list_email_history']),
+    _op('read_email_body', 'Abre el cuerpo conservado de un correo del historial.', 'standalone-email-body', path=('log_id',), **COMMUNICATIONS_BRIDGE_SCHEMAS['read_email_body']),
+    _op('download_email_attachment', 'Conserva un adjunto histórico como asset temporal.', 'standalone-email-attachment', path=('log_id', 'attachment_id'), **COMMUNICATIONS_BRIDGE_SCHEMAS['download_email_attachment']),
+    _op('preview_email', 'Renderiza un correo y sus adjuntos sin enviarlo.', 'preview-composed-email', 'POST', **COMMUNICATIONS_BRIDGE_SCHEMAS['preview_email']),
     _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, durable=True, assets={
         'attachment_asset_id': {'field': 'attachments'},
-    }),
-    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True, durable=True),
-    _op('list_email_copy_recipients', 'Lista destinatarios de copia por familia de correo.', 'client-email-copy-recipients'),
-    _op('create_email_copy_recipient', 'Crea un destinatario de copia administrable.', 'client-email-copy-recipients', 'POST', risk='write'),
-    _op('update_email_copy_recipient', 'Actualiza un destinatario de copia.', 'client-email-copy-recipient-detail', 'PATCH', ('recipient_id',), 'write'),
-    _op('delete_email_copy_recipient', 'Elimina un destinatario de copia.', 'client-email-copy-recipient-detail', 'DELETE', ('recipient_id',), 'sensitive', True),
+    }, **COMMUNICATIONS_BRIDGE_SCHEMAS['send_email']),
+    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True, durable=True, **COMMUNICATIONS_BRIDGE_SCHEMAS['resend_email']),
+    _op('list_email_copy_recipients', 'Lista destinatarios de copia por familia de correo.', 'client-email-copy-recipients', **COMMUNICATIONS_BRIDGE_SCHEMAS['list_email_copy_recipients']),
+    _op('create_email_copy_recipient', 'Crea un destinatario de copia administrable.', 'client-email-copy-recipients', 'POST', risk='write', **COMMUNICATIONS_BRIDGE_SCHEMAS['create_email_copy_recipient']),
+    _op('update_email_copy_recipient', 'Actualiza un destinatario de copia.', 'client-email-copy-recipient-detail', 'PATCH', ('recipient_id',), 'write', **COMMUNICATIONS_BRIDGE_SCHEMAS['update_email_copy_recipient']),
+    _op('delete_email_copy_recipient', 'Elimina un destinatario de copia.', 'client-email-copy-recipient-detail', 'DELETE', ('recipient_id',), 'sensitive', True, **COMMUNICATIONS_BRIDGE_SCHEMAS['delete_email_copy_recipient']),
 ]
 
 
@@ -318,21 +320,21 @@ COMMERCIAL_PARITY_TOOLS = [
     _op('update_diagnostic_defaults', 'Actualiza defaults de diagnósticos.', 'diagnostic-defaults', 'PUT', risk='write'),
     _op('reset_diagnostic_defaults', 'Restaura defaults de diagnósticos.', 'reset-diagnostic-defaults', 'POST', risk='sensitive', confirm=True),
     # Additional modules, hour packages and financing.
-    _op('get_additional_modules_catalog', 'Obtiene categorías, módulos y configuración comercial.', 'admin-additional-module-catalog'),
-    _op('create_additional_module_category', 'Crea una categoría de módulos.', 'create-additional-module-category', 'POST', risk='write'),
-    _op('update_additional_module_category', 'Actualiza una categoría de módulos.', 'update-additional-module-category', 'PATCH', ('category_id',), 'write'),
-    _op('set_additional_module_category_status', 'Activa, archiva o restaura una categoría.', 'set-additional-module-category-status', 'POST', ('category_id', 'action'), 'write'),
+    _op('get_additional_modules_catalog', 'Obtiene categorías, módulos y configuración comercial.', 'admin-additional-module-catalog', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['get_additional_modules_catalog']),
+    _op('create_additional_module_category', 'Crea una categoría de módulos.', 'create-additional-module-category', 'POST', risk='write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['create_additional_module_category']),
+    _op('update_additional_module_category', 'Actualiza una categoría de módulos.', 'update-additional-module-category', 'PATCH', ('category_id',), 'write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['update_additional_module_category']),
+    _op('set_additional_module_category_status', 'Activa, archiva o restaura una categoría.', 'set-additional-module-category-status', 'POST', ('category_id', 'action'), 'write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['set_additional_module_category_status']),
     _editorial_catalog_op('create_additional_module', 'Crea un módulo adicional bilingüe.', 'create-additional-module', AdditionalModuleAdminSerializer),
     _editorial_catalog_op('update_additional_module', 'Actualiza un módulo adicional.', 'update-additional-module', AdditionalModuleAdminSerializer, partial=True, path=('module_id',)),
-    _op('set_additional_module_status', 'Activa, archiva o restaura un módulo.', 'set-additional-module-status', 'POST', ('module_id', 'action'), 'write'),
-    _op('reorder_additional_modules', 'Reordena categorías y módulos.', 'reorder-additional-module-catalog', 'POST', risk='write'),
-    _op('list_additional_module_shares', 'Lista enlaces compartidos del catálogo.', 'admin-additional-module-shares'),
-    _op('create_additional_module_share', 'Crea un enlace compartido del catálogo.', 'admin-additional-module-shares', 'POST', risk='write'),
-    _op('set_additional_module_share_status', 'Activa, archiva o restaura un enlace compartido.', 'set-additional-module-share-status', 'POST', ('share_uuid', 'action'), 'write'),
-    _op('update_additional_module_share', 'Muestra u oculta el video explicativo en un enlace compartido del catálogo (show_explainer_video).', 'update-additional-module-share', 'PATCH', ('share_uuid',), 'write'),
+    _op('set_additional_module_status', 'Activa, archiva o restaura un módulo.', 'set-additional-module-status', 'POST', ('module_id', 'action'), 'write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['set_additional_module_status']),
+    _op('reorder_additional_modules', 'Reordena categorías y módulos.', 'reorder-additional-module-catalog', 'POST', risk='write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['reorder_additional_modules']),
+    _op('list_additional_module_shares', 'Lista enlaces compartidos del catálogo.', 'admin-additional-module-shares', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['list_additional_module_shares']),
+    _op('create_additional_module_share', 'Crea un enlace compartido del catálogo.', 'admin-additional-module-shares', 'POST', risk='write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['create_additional_module_share']),
+    _op('set_additional_module_share_status', 'Activa, archiva o restaura un enlace compartido.', 'set-additional-module-share-status', 'POST', ('share_uuid', 'action'), 'write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['set_additional_module_share_status']),
+    _op('update_additional_module_share', 'Muestra u oculta el video explicativo en un enlace compartido del catálogo (show_explainer_video).', 'update-additional-module-share', 'PATCH', ('share_uuid',), 'write', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['update_additional_module_share']),
     _op('get_explainer_video_settings', 'Obtiene si el catálogo y el Programa de Alianza muestran su video explicativo a los clientes.', 'explainer-video-settings'),
     _op('update_explainer_video_settings', 'Muestra u oculta el video explicativo del catálogo o del Programa de Alianza en la vista pública.', 'update-explainer-video-settings', 'PATCH', risk='write'),
-    _op('render_additional_modules_pdf', 'Genera el catálogo de módulos como asset temporal.', 'admin-additional-module-catalog-pdf', 'POST'),
+    _op('render_additional_modules_pdf', 'Genera el catálogo de módulos como asset temporal.', 'admin-additional-module-catalog-pdf', 'POST', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['render_additional_modules_pdf']),
     _op('list_hour_packages', 'Lista paquetes de requerimientos y sus precios.', 'list-admin-hour-packages'),
     _op('get_hour_package', 'Abre un paquete de requerimientos.', 'retrieve-admin-hour-package', path=('package_id',)),
     _editorial_catalog_op('create_hour_package', 'Crea un paquete de requerimientos.', 'create-hour-package', HourPackageCreateUpdateSerializer),

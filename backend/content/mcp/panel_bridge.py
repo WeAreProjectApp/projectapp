@@ -115,7 +115,7 @@ _PATH_DESCRIPTIONS = {
 }
 
 
-def _path_properties(path_params, *, explicit=False):
+def _path_properties(path_params, *, explicit=False, schemas=None):
     properties = {}
     for name in path_params:
         if name.endswith('_id'):
@@ -131,6 +131,7 @@ def _path_properties(path_params, *, explicit=False):
                 'Id del recurso que se consulta o modifica; entero positivo.'
                 if name.endswith('_id') else f'Valor de {name} en la ruta del Panel, como texto.',
             )
+            properties[name].update((schemas or {}).get(name, {}))
     return properties
 
 
@@ -410,6 +411,7 @@ def panel_operation(
     query_schema=None,
     envelope_aliases=True,
     durable=False,
+    path_schemas=None,
 ):
     # A durable tool spends its confirmation and its files first and then runs
     # outside any transaction, for endpoints that save before they send something out.
@@ -450,11 +452,13 @@ def panel_operation(
         },
     }
     explicit = payload_schema is not None or query_schema is not None
-    if explicit and (not envelope_aliases or query_schema is not None):
+    # These tools publish their fields one by one, each with what it is for.
+    flat = not envelope_aliases or query_schema is not None
+    if explicit and flat:
         properties = {
             **(payload_schema.get('properties', {}) if payload_schema is not None else {}),
             **(query_schema.get('properties', {}) if query_schema is not None else {}),
-            **_path_properties(path_params, explicit=True),
+            **_path_properties(path_params, explicit=True, schemas=path_schemas),
             'if_match': properties['if_match'],
         }
     elif payload_schema is not None:
@@ -466,12 +470,12 @@ def panel_operation(
         properties.pop('query', None)
     for argument_name, config in operation['asset_fields'].items():
         asset_schema = {'type': 'string', 'format': 'uuid'}
-        if not envelope_aliases:
+        if flat:
             asset_schema['description'] = 'UUID del asset temporal subido; aporta su archivo validado al Panel.'
         properties[argument_name] = (
             {'type': 'array', 'items': asset_schema, 'minItems': 1, 'uniqueItems': True,
              **({'description': 'UUIDs de los assets temporales subidos; al menos uno y sin repetir.'}
-                if not envelope_aliases else {})}
+                if flat else {})}
             if config.get('many') else asset_schema
         )
     tool = {

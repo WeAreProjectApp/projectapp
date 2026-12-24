@@ -58,18 +58,6 @@ GENERIC_ADAPTER_BACKLOG = frozenset({
     'reorder_recurring_payments',
     'suggest_income_period',
     'update_recurring_category',
-    # additional-modules
-    'create_additional_module_category',
-    'create_additional_module_share',
-    'get_additional_modules_catalog',
-    'list_additional_module_shares',
-    'render_additional_modules_pdf',
-    'reorder_additional_modules',
-    'set_additional_module_category_status',
-    'set_additional_module_share_status',
-    'set_additional_module_status',
-    'update_additional_module_category',
-    'update_additional_module_share',
     # commercial
     'archive_client',
     'bulk_action_diagnostics',
@@ -155,19 +143,6 @@ GENERIC_ADAPTER_BACKLOG = frozenset({
     'update_partnership_agreement',
     'upload_diagnostic_attachment',
     'upload_partnership_signed_pdf',
-    # communications
-    'create_email_copy_recipient',
-    'delete_email_copy_recipient',
-    'download_email_attachment',
-    'get_email_defaults',
-    'list_email_copy_recipients',
-    'list_email_history',
-    'preview_email',
-    'read_email_body',
-    'resend_email',
-    'send_email',
-    'update_email_copy_recipient',
-    'update_email_defaults',
     # content
     'create_linktree',
     'create_portfolio_from_json',
@@ -193,8 +168,6 @@ GENERIC_ADAPTER_BACKLOG = frozenset({
     'upload_linktree_avatar',
     'upload_linktree_logo',
     'upload_portfolio_cover',
-    # operations
-    'get_operations_dashboard',
 })
 
 UNDESCRIBED_ARGUMENT_BACKLOG = frozenset({
