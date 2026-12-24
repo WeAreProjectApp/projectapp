@@ -186,6 +186,18 @@ describe('usePlatformClientsStore', () => {
       expect(result.success).toBe(false)
       expect(store.error).toBe('Email duplicado.')
     })
+
+    it('shows the reason the server gives for a known email', async () => {
+      // Bug caught: the reason of a rejected field was replaced by the generic message.
+      mockPost.mockRejectedValueOnce({
+        response: { status: 400, data: { email: ['Ya existe un usuario con este email.'] } },
+      })
+
+      const result = await store.createClient({ email: 'dup@test.com', first_name: 'A', last_name: 'B' })
+
+      expect(result.message).toBe('Ya existe un usuario con este email.')
+      expect(store.error).toBe('Ya existe un usuario con este email.')
+    })
   })
 
   describe('updateClient', () => {
