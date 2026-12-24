@@ -1037,6 +1037,12 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
   `upload_asset_chunk`, `complete_upload` y `abort_upload`. Tamaño, MIME y
   SHA-256 se verifican antes de que un `asset_id` pueda consumirse; descargas y
   exports se entregan como artefactos firmados temporales.
+- Esos archivos se guardan en almacenamiento privado, en `mcp-temporary/`, hasta
+  que vencen: quince minutos, o una hora si es un video.
+  `cleanup_mcp_temporary_files` los retira cada cinco minutos, también los que
+  una herramienta ya usó, y conserva su registro. Hasta entonces, una petición
+  repetida se reconoce por el contenido del mismo asset. Los que se guardaron
+  antes con otro nombre no cambian de lugar.
 - La auditoría conserva las 200 entradas más recientes por conector con
   request ID, credencial, herramienta, riesgo, resultado/error, duración e IDs
   de objetos afectados. No persiste cuerpos completos ni secretos.
