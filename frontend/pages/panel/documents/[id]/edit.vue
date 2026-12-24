@@ -1403,44 +1403,6 @@ function handleSharedSourceUpdated(source) {
   documentStore.currentDocument = { ...document, proposal_source: source };
 }
 
-/** Los campos del formulario, como quedaron guardados en el servidor. */
-function savedFields(data) {
-  return {
-    title: data.title || '',
-    client: data.client ?? null,
-    project: data.project ?? null,
-    language: data.language || 'es',
-    include_portada: data.include_portada !== undefined ? data.include_portada : true,
-    include_subportada: data.include_subportada !== undefined ? data.include_subportada : true,
-    include_contraportada: data.include_contraportada !== undefined ? data.include_contraportada : true,
-    is_client_visible: Boolean(data.is_client_visible),
-    content_markdown: data.content_markdown || '',
-    client_email_subject: data.client_email_subject || '',
-    client_email_body: data.client_email_body || '',
-    text_formats: { ...data.text_formats },
-    client_whatsapp_message: data.client_whatsapp_message || '',
-    client_custom_notes: Array.isArray(data.client_custom_notes)
-      ? data.client_custom_notes.map((note) => ({ ...note }))
-      : [],
-    folder_id: data.folder || null,
-    template_style: data.template_style || 'professional',
-  };
-}
-
-/**
- * Deja sólo lo que cambió en esta pantalla. Lo demás pudo cambiarlo otra
- * persona, o un conector, desde que se abrió el documento: mandarlo lo pisaría.
- */
-function onlyChanged(payload) {
-  const changed = new Set(Object.keys(payload).filter(isFieldDirty));
-  // El servidor resuelve cliente, proyecto y carpeta como una sola decisión, y
-  // el texto viaja con el formato en que se escribió.
-  const association = ['client', 'project', 'folder_id'];
-  if (association.some((key) => changed.has(key))) association.forEach((key) => changed.add(key));
-  if (changed.has('content_markdown')) changed.add('text_formats');
-  return Object.fromEntries(Object.entries(payload).filter(([key]) => changed.has(key)));
-}
-
 async function reloadDocument() {
   const id = route.params.id;
   const revisionAtRequest = ++observationRevision;
@@ -1459,13 +1421,30 @@ async function reloadDocument() {
     ? emailUsageResult.data
     : { count: 0, results: [] };
   if (result.success && result.data) {
-    Object.assign(form, savedFields(result.data));
+    form.title = result.data.title || '';
+    form.client = result.data.client ?? null;
+    form.project = result.data.project ?? null;
     clientDisplayName.value = result.data.client_display_name || '';
     applyAssociationSnapshot(result.data);
+    form.language = result.data.language || 'es';
+    form.include_portada = result.data.include_portada !== undefined ? result.data.include_portada : true;
+    form.include_subportada = result.data.include_subportada !== undefined ? result.data.include_subportada : true;
+    form.include_contraportada = result.data.include_contraportada !== undefined ? result.data.include_contraportada : true;
+    form.is_client_visible = Boolean(result.data.is_client_visible);
+    form.content_markdown = result.data.content_markdown || '';
+    form.client_email_subject = result.data.client_email_subject || '';
+    form.client_email_body = result.data.client_email_body || '';
+    form.text_formats = { ...result.data.text_formats };
+    form.client_whatsapp_message = result.data.client_whatsapp_message || '';
+    form.client_custom_notes = Array.isArray(result.data.client_custom_notes)
+      ? result.data.client_custom_notes.map((note) => ({ ...note }))
+      : [];
+    form.folder_id = result.data.folder || null;
     workflowEpisodes.value = Array.isArray(result.data.active_states)
       ? result.data.active_states
       : [];
     applyObservationReadback(result.data, String(id), revisionAtRequest);
+    form.template_style = result.data.template_style || 'professional';
     lockedCuenta.value = (
       result.data.document_type_code === 'collection_account'
       && result.data.commercial_status !== 'draft'
@@ -1494,7 +1473,7 @@ async function handleSave() {
   }
   let payload = {
     title: form.title.trim(),
-    // Con null incluido: es lo que permite desvincular.
+    // Siempre presentes, null incluido: es lo que permite desvincular.
     client: form.client ?? null,
     project: form.project ?? null,
     language: form.language,
@@ -1526,14 +1505,10 @@ async function handleSave() {
       template_style: form.template_style,
       text_formats: { '/content_markdown': form.text_formats['/content_markdown'] || 'markdown_html_v1' },
     };
-  } else {
-    payload = onlyChanged(payload);
   }
 
-  // Se capturan ANTES de guardar: guardar limpia la lista, y se puede seguir
-  // escribiendo mientras el servidor contesta.
+  // Se capturan ANTES de guardar: guardar limpia la lista.
   const savedLabels = [...dirtyLabels.value];
-  const sent = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, JSON.stringify(value)]));
 
   const result = await documentStore.updateDocument(route.params.id, payload, { refreshDetail: true });
   if (result.success) {
@@ -1542,14 +1517,8 @@ async function handleSave() {
       form.change_note = '';
       moduleContractConflict.value = false;
     }
-    // Lo que se escribió mientras se guardaba sigue sin guardar.
-    commitBaseline(Object.keys(sent).filter((key) => JSON.stringify(form[key]) === sent[key]));
+    commitBaseline();
     if (result.data && !result.refreshFailed) {
-      // Lo que no se tocó acá muestra lo que hay guardado, aunque lo haya cambiado otra persona.
-      const saved = savedFields(result.data);
-      const untouched = Object.keys(saved).filter((key) => !(key in payload) && !isFieldDirty(key));
-      untouched.forEach((key) => { form[key] = saved[key]; });
-      commitBaseline(untouched);
       applyAssociationSnapshot(result.data);
       clientDisplayName.value = result.data.client_display_name || clientDisplayName.value;
     }

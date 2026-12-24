@@ -41,18 +41,6 @@ def build_content_json(document, markdown_text=None):
     }
 
 
-def resolve_meta(document):
-    """Return the meta the PDF prints: the document's own title and client.
-
-    ``content_json['meta']`` copies both when the text is parsed. Renaming the
-    document or handing it to another client does not parse the text again, so
-    that copy can still carry the previous ones. Whatever else it holds
-    (``subtitle``, ``date``) exists nowhere else and is returned as stored.
-    """
-    stored = (document.content_json or {}).get('meta') or {}
-    return {**stored, 'title': document.title, 'client_name': document.client_name}
-
-
 def resolve_blocks(document):
     """Return the document's blocks, deriving them from markdown when absent.
 

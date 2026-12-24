@@ -17,7 +17,7 @@ from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-from content.services.document_content import resolve_blocks, resolve_meta
+from content.services.document_content import resolve_blocks
 from content.services.pdf_theme import get_theme
 from content.services.pdf_utils import (
     _register_fonts, _font,
@@ -117,7 +117,7 @@ class DocumentPdfService:
             )
             theme = get_theme(style)
 
-            meta = resolve_meta(document)
+            meta = (document.content_json or {}).get('meta', {})
             blocks = resolve_blocks(document)
 
             if not blocks:
@@ -143,7 +143,7 @@ class DocumentPdfService:
 
             ps = {
                 'num': 1,
-                'client': meta['client_name'],
+                'client': meta.get('client_name', document.client_name or ''),
                 'total': None,
                 'theme': theme,
             }
@@ -266,7 +266,7 @@ class DocumentPdfService:
         c.restoreState()
 
         # Title
-        title = _sanitize_pdf_text(meta['title'] or 'Documento')
+        title = _sanitize_pdf_text(meta.get('title', document.title or 'Documento'))
         y = PAGE_H / 2 + 60
 
         # Subtitle label (above title)
@@ -296,7 +296,7 @@ class DocumentPdfService:
         c.circle(PAGE_W / 2 + div_w / 2 + 3, y, 3, fill=1, stroke=0)
 
         # Client name
-        client = meta['client_name']
+        client = meta.get('client_name', document.client_name or '')
         if client:
             y -= 30
             c.setFont(_font('regular'), 14)
@@ -478,12 +478,12 @@ class DocumentPdfService:
         _register_fonts()
         # Misma resolución de bloques que el pase real: si las dos pasadas no
         # ven exactamente el mismo contenido, los números del TOC se desfasan.
-        meta = resolve_meta(document)
+        meta = (document.content_json or {}).get('meta', {})
         blocks = resolve_blocks(document)
 
         buf = io.BytesIO()
         c = canvas.Canvas(buf, pagesize=A4)
-        ps = {'num': 1, 'client': meta['client_name'],
+        ps = {'num': 1, 'client': meta.get('client_name', document.client_name or ''),
               'total': None, 'theme': theme}
 
         _draw_header_bar(c, theme=theme)
