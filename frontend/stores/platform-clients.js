@@ -99,7 +99,8 @@ export const usePlatformClientsStore = defineStore('platformClients', {
           phone: `${payload?.phone || ''}`.trim(),
         })
 
-        if (this.activeFilter === 'all' || this.activeFilter === 'pending') {
+        // A new client is enabled and has not signed in yet.
+        if (!['inactive', 'onboarded'].includes(this.activeFilter)) {
           this.clients = [response.data, ...this.clients]
         }
 
