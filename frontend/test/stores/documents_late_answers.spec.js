@@ -80,6 +80,19 @@ describe('A document opened while another one is being changed', () => {
     expect(result).toMatchObject({ success: true, data: { id: 3, title: 'Contrato Atlas 2' } });
   });
 
+  // Falla si releer el documento anterior tapa el que está en pantalla: su editor se desmonta, y se pierde lo que se está escribiendo.
+  it('stays in sight while the one before is read again', async () => {
+    const store = useDocumentStore();
+    store.currentDocument = brisa();
+    const reading = pending(get_request);
+    const refresh = store.fetchDocument(3, { refresh: true });
+
+    expect(store.isLoading).toBe(false);
+    reading.answer(atlas());
+    await refresh;
+    expect(store.currentDocument).toEqual(brisa());
+  });
+
   // Falla si, por cuidar al que se abrió después, el refresco del que está en pantalla deja de mostrar lo guardado.
   it('shows what is stored now when the one on screen is refreshed', async () => {
     const store = useDocumentStore();
