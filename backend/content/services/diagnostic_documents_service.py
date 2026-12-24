@@ -48,28 +48,37 @@ def send_attachments_to_client(
     (e.g. the watermarked Acuerdo de Confidencialidad draft).
 
     Returns ``(ok, error_message)``. ``error_message`` is None on success or
-    a user-facing error string on failure.
+    a user-facing error string on failure. If one of the requested attachments
+    cannot be attached, no email goes out and the message says which one.
     """
     recipient = (diagnostic.client.user.email or '').strip()
     if _is_unsendable_client_email(recipient):
         return False, 'No hay email del cliente configurado.'
 
+    # All of them or no email: leaving one out would tell the team that the
+    # client received a document that never left.
+    chosen = {str(pk) for pk in attachment_ids or []}
     attachments_list = list(
-        DiagnosticAttachment.objects.filter(
-            diagnostic=diagnostic, pk__in=attachment_ids or [],
-        )
+        DiagnosticAttachment.objects.filter(diagnostic=diagnostic, pk__in=chosen)
     )
+    if len(attachments_list) != len(chosen):
+        return False, (
+            'Uno de los adjuntos elegidos ya no está en este diagnóstico. '
+            'El correo no se envió: vuelve a elegir los adjuntos.'
+        )
     files_payload = []
     for att in attachments_list:
-        if not att.file:
-            continue
+        try:
+            with att.file.open('rb') as fh:
+                content = fh.read()
+        except (OSError, ValueError):  # the file is gone, or the row never had one
+            logger.exception('Diagnostic attachment %s could not be read', att.pk)
+            return False, (
+                f'No se pudo adjuntar «{att.title}». '
+                'El correo no se envió: revisa ese adjunto o quítalo.'
+            )
         mime = mimetypes.guess_type(att.file.name)[0] or 'application/octet-stream'
-        with att.file.open('rb') as fh:
-            files_payload.append((
-                att.file.name.rsplit('/', 1)[-1],
-                fh.read(),
-                mime,
-            ))
+        files_payload.append((att.file.name.rsplit('/', 1)[-1], content, mime))
 
     for entry in extra_files or []:
         files_payload.append(entry)
