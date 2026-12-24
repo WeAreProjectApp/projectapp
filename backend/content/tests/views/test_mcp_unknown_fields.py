@@ -65,6 +65,16 @@ def test_a_task_is_not_created_without_the_person_it_was_for(call_connector):
     assert Task.objects.filter(title='Llamar al cliente').count() == 0
 
 
+@pytest.mark.parametrize('name', ['detail', 'code', 'requirements', 'results'])
+def test_a_field_called_like_a_part_of_the_answer_is_named_too(call_connector, name):
+    """Fails if the refusal of a field with a name the answer uses for itself does not say which one it was."""
+    result = call_connector('tasks', 'create_task', {'title': 'Llamar al cliente', name: 'algo'})
+
+    error = result['structuredContent']['error']
+    assert (error['code'], error['message']) == ('unknown_field', f'{name}: {MESSAGE}')
+    assert error['details']['errors'] == [{'field': name, 'code': 'unknown_field', 'message': MESSAGE}]
+
+
 def test_a_diagnostic_is_not_half_saved_when_a_field_is_unknown(call_connector, diagnostic):
     """Fails if the title is saved and the price, under a name that does not exist, is lost in silence."""
     title = diagnostic.title

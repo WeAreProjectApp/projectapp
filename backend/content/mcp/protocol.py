@@ -11,7 +11,7 @@ import json
 import logging
 import traceback
 
-from rest_framework.exceptions import APIException, ErrorDetail, ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 
 from content.mcp.errors import normalize_error
 from content.mcp.registry import public_tool, visible_tools
@@ -111,20 +111,26 @@ def _validate_top_level_arguments(tool, arguments):
     unknown = set(arguments) - set(schema.get('properties', {}))
     if not strict_arguments and not unknown:
         return  # The handler keeps its own message for what is missing.
-    errors = {
-        name: [ErrorDetail('Campo desconocido o de solo lectura.', code='unknown_field')]
-        for name in sorted(unknown)
-    }
     missing = [name for name in schema.get('required', []) if name not in arguments]
-    errors.update({
-        name: [ErrorDetail(f'{name} es obligatorio.', code='required')]
+    errors = [
+        {'field': name, 'code': 'unknown_field', 'message': 'Campo desconocido o de solo lectura.'}
+        for name in sorted(unknown)
+    ] + [
+        {'field': name, 'code': 'required', 'message': f'{name} es obligatorio.'}
         for name in missing
-    })
-    if errors:
-        if len(missing) == 1:
-            errors['detail'] = f'{missing[0]} es obligatorio.'
-        message, code, details = normalize_error(errors)
-        raise ToolError(message, code=code, details=details)
+    ]
+    if not errors:
+        return
+    # normalize_error sets aside names a caller can also send, such as "detail" or "requirements".
+    message = '; '.join(f'{error["field"]}: {error["message"]}' for error in errors)
+    details = {error['field']: [error['message']] for error in errors}
+    if len(missing) == 1:
+        message = details['detail'] = f'{missing[0]} es obligatorio.'
+    raise ToolError(
+        message,
+        code='VALIDATION_ERROR' if missing else 'unknown_field',
+        details={**details, 'errors': errors},
+    )
 
 
 def handle_message(message, tools, server_name=None, context=None, *, connector=None):

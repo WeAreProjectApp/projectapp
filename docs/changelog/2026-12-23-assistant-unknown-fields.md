@@ -13,5 +13,7 @@ catálogos anteriores.
 - Los esquemas publicados, las versiones y las huellas no cambian.
 - Lo que una herramienta acepta sin publicarlo (`accepted_arguments_schema`) se
   sigue aceptando.
+- Un campo que se llama como una parte de la respuesta (`detail`, `code`,
+  `requirements`) también sale con su nombre, en todos los conectores.
 - Un dato que falta lo sigue diciendo cada herramienta, con su mensaje.
 - Las consultas y los esquemas abiertos quedan como estaban.
