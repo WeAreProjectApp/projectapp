@@ -112,6 +112,9 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
+            # Every email footer uses {% bogota_year %}: a template that forgot
+            # to load it would fail when the email is sent.
+            'builtins': ['content.templatetags.date_filters'],
         },
     },
 ]

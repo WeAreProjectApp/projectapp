@@ -53,4 +53,12 @@ describe('LegalFooter', () => {
     expect(wrapper.find('[data-testid="legal-footer-link-deletion"]').exists()).toBe(true);
     expect(wrapper.text()).not.toContain('Waiter es un producto de ProjectApp.');
   });
+
+  it('writes the current year instead of a fixed one', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2031-06-15T12:00:00Z'));
+    const text = mountFooter().text();
+    jest.useRealTimers();
+
+    expect(text).toContain('© 2031 ProjectApp. Waiter es un producto de ProjectApp.');
+  });
 });

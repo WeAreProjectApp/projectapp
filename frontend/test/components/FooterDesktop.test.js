@@ -71,7 +71,7 @@ jest.mock('../../composables/useMessages', () => ({
       whatsapp: 'WhatsApp',
       email_address: 'team@projectapp.co',
       based_in: 'Based in Colombia',
-      copyright: '©2026 Project App.',
+      copyright: '©{year} Project App.',
       terms_and_conditions: 'Terms and Conditions',
       privacy_policy: 'Privacy Policy',
       solutions: { software: 'Custom Software', apps: 'App Development', web_developments: 'Our Work', blog: 'Blog' },
@@ -318,5 +318,13 @@ describe('FooterDesktop', () => {
 
     const strip = wrapper.get('[data-testid="legal-footer-stub"]');
     expect(strip.attributes('data-variant')).toBe('overlay');
+  });
+
+  it('writes the current year instead of a fixed one', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2031-06-15T12:00:00Z'));
+    const text = mountFooterDesktop().text();
+    jest.useRealTimers();
+
+    expect(text).toContain('©2031 Project App.');
   });
 });

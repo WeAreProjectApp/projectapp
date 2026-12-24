@@ -14,4 +14,4 @@ El cliente está interesado pero quiere ajustar alcance. ¡Momento ideal para co
 
 Ver propuesta: {{ edit_url }}
 
-© 2026 ProjectApp.co
+© {% bogota_year %} ProjectApp.co

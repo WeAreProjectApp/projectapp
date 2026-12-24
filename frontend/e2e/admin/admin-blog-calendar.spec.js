@@ -11,19 +11,19 @@ import { ADMIN_BLOG_CALENDAR } from '../helpers/flow-tags.js';
 
 const authCheck = { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
 
-function todayISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+// A fixed Wednesday, set in the browser too: against the real clock, a run that
+// crossed Sunday's midnight left the posts outside the week on screen.
+const TODAY = '2026-12-23';
 
 const mockCalendarPosts = [
-  { id: 1, title_es: 'Post Publicado', category: 'ai', date: todayISO(), calendar_status: 'published' },
-  { id: 2, title_es: 'Post Programado', category: 'design', date: todayISO(), calendar_status: 'scheduled' },
-  { id: 3, title_es: 'Post Borrador', category: null, date: todayISO(), calendar_status: 'draft' },
+  { id: 1, title_es: 'Post Publicado', category: 'ai', date: TODAY, calendar_status: 'published' },
+  { id: 2, title_es: 'Post Programado', category: 'design', date: TODAY, calendar_status: 'scheduled' },
+  { id: 3, title_es: 'Post Borrador', category: null, date: TODAY, calendar_status: 'draft' },
 ];
 
 test.describe('Admin Blog Calendar', () => {
   test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date(`${TODAY}T12:00:00Z`));
     await setAuthLocalStorage(page, {
       token: 'e2e-admin-token',
       userAuth: { id: 8100, role: 'admin', is_staff: true },

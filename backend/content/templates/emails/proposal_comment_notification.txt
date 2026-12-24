@@ -13,4 +13,4 @@ Mensaje del cliente:
 Este es un momento ideal para hacer un seguimiento personalizado.
 Responde por WhatsApp: https://wa.me/573238122373
 
-© 2026 ProjectApp.co
+© {% bogota_year %} ProjectApp.co
