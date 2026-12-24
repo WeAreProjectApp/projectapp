@@ -126,7 +126,6 @@ import LegacyFormatWarning from '~/components/panel/LegacyFormatWarning.vue';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useProposalStore } from '~/stores/proposals';
-import { contractSignerNotice } from '~/utils/contractSigner';
 import { detectLegacyTechnicalFormat, downloadMigratedProposalJson, LEGACY_FIELD_LABELS } from '~/utils/proposalJsonMigration';
 import { JSON_TEXTAREA_ROWS, makeJsonStats } from '~/utils/proposalJsonStats';
 import { normalizeProposalAmount, readProposalImportAmount } from '~/utils/proposalImportAmount';
@@ -270,15 +269,6 @@ function handleJsonFileUpload(event) {
   reader.readAsText(file);
 }
 
-/** An address that is neither the proposal's nor its client's hands it to someone else. */
-function importedClientNotice(address) {
-  const [imported, ...own] = [address, props.proposal.client_email, props.proposal.client?.email]
-    .map((value) => String(value || '').trim().toLowerCase());
-  if (!imported || own.includes(imported)) return '';
-  const notice = contractSignerNotice(props.proposal.contract_signer_on_client_change);
-  return notice && `El correo del JSON es de otro cliente. ${notice} `;
-}
-
 function handleApplyImportJson() {
   const imported = jsonImportParsed.value;
   if (!imported || !props.proposal?.id) return;
@@ -295,7 +285,7 @@ function handleApplyImportJson() {
 
   requestConfirm({
     title: 'Aplicar JSON',
-    message: `Esto reemplazará la metadata y todas las secciones de la propuesta. ${importedClientNotice(meta.client_email)}¿Continuar?`,
+    message: 'Esto reemplazará la metadata y todas las secciones de la propuesta. ¿Continuar?',
     variant: 'warning',
     confirmText: 'Aplicar',
     cancelText: 'Cancelar',

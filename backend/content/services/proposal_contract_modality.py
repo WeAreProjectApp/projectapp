@@ -16,7 +16,6 @@ from content.serializers.proposal_contract_modality import ContractModalitySeria
 from content.services import contract_variants as variants
 from content.services.entity_history import history_operation, link_evidence
 from content.services.proposal_audit import log_proposal_change
-from content.services.proposal_contract_signer import signer_released_at
 
 logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 18 * 1024 * 1024
@@ -44,16 +43,9 @@ def _read(doc):
 
 
 def _documents(proposal):
-    """At most three recovery files: the latest stored document of each variant.
-
-    The ones of a previous client stay archived as evidence, and no change starts from them.
-    """
-    stored = proposal.proposal_documents.filter(is_generated=True, document_type__in=variants.CONTRACT_DOC_TYPES)
-    released_at = signer_released_at(proposal)
-    if released_at:
-        stored = stored.filter(updated_at__gt=released_at)
+    """At most three recovery files: the latest stored document of each variant."""
     result = {}
-    for doc in stored.order_by('-updated_at', '-pk'):
+    for doc in proposal.proposal_documents.filter(is_generated=True, document_type__in=variants.CONTRACT_DOC_TYPES).order_by('-updated_at', '-pk'):
         key = variants.DOC_TYPE_VARIANTS[doc.document_type]
         if key not in result:
             result[key] = doc
@@ -109,10 +101,6 @@ def _restore_snapshot(proposal, snapshot_id):
     snapshot = ProposalContractSnapshot.objects.filter(proposal=proposal, pk=snapshot_id).first()
     if snapshot is None:
         raise ContractModalityError('No existe esa instantánea en esta propuesta.', 'NOT_FOUND', 404)
-    released_at = signer_released_at(proposal)
-    if released_at and snapshot.created_at <= released_at:
-        raise ContractModalityError('Esa versión es de cuando la propuesta era de otro cliente y lleva sus datos. '
-            'Genera el contrato de nuevo desde Documentos.', 'PREVIOUS_CLIENT_SNAPSHOT', 409)
     return snapshot
 
 

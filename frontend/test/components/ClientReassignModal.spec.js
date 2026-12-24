@@ -8,7 +8,7 @@ const ClientAutocompleteStub = {
   template: '<div data-testid="client-picker" />',
 };
 
-function mountModal(item = {}) {
+function mountModal() {
   return mount(ClientReassignModal, {
     props: {
       modelValue: true,
@@ -17,7 +17,6 @@ function mountModal(item = {}) {
         title: 'Propuesta Atlas',
         sourceClientId: 7,
         sourceClientName: 'Cliente actual',
-        ...item,
       },
     },
     global: {
@@ -63,17 +62,5 @@ describe('ClientReassignModal', () => {
     expect(wrapper.emitted('confirm')).toEqual([[
       { targetClientId: 9, targetName: 'Cliente destino' },
     ]]);
-  });
-
-  // Falla si el equipo mueve una propuesta sin saber antes que su contrato pierde a quien firma.
-  it('says what the move does to the contract once another client is picked', async () => {
-    const wrapper = mountModal({ contractSigner: 'ask_again' });
-    const notice = '[data-testid="client-reassign-contract-signer-notice"]';
-
-    await selectClient(wrapper, { id: 7, name: 'Cliente actual' });
-    expect(wrapper.find(notice).exists()).toBe(false);
-
-    await selectClient(wrapper, { id: 9, name: 'Cliente destino' });
-    expect(wrapper.get(notice).text()).toContain('Se van a pedir de nuevo los datos del contrato');
   });
 });

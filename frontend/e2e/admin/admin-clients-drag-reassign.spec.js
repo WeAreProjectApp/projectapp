@@ -86,9 +86,7 @@ const mockClientDetails = {
   },
 };
 
-function setupMock(page, {
-  onProposalUpdate = null, onDiagnosticUpdate = null, movedProposal = {}, carlosProposal = {},
-} = {}) {
+function setupMock(page, { onProposalUpdate = null, onDiagnosticUpdate = null, movedProposal = {} } = {}) {
   return mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') return authCheck;
 
@@ -99,14 +97,10 @@ function setupMock(page, {
     const detailMatch = apiPath.match(/^proposals\/client-profiles\/(\d+)\/$/);
     if (detailMatch) {
       const clientId = Number(detailMatch[1]);
-      const detail = mockClientDetails[clientId] || { ...mockClients[0], proposals: [], projects: [], diagnostics: [] };
       return {
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          ...detail,
-          proposals: detail.proposals.map((proposal) => ({ ...proposal, ...carlosProposal })),
-        }),
+        body: JSON.stringify(mockClientDetails[clientId] || { ...mockClients[0], proposals: [], projects: [], diagnostics: [] }),
       };
     }
 
@@ -189,32 +183,6 @@ test.describe('Admin Clients Drag Reassign', () => {
     await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
 
     await expect(page.getByText('El saludo sigue a nombre de «Equipo de Carlos».')).toBeVisible();
-  });
-
-  // Falla si soltar una propuesta le saca a su contrato los datos de quien firma sin preguntar antes.
-  test('dropping a proposal with contract data asks before it moves', {
-    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
-  }, async ({ page }) => {
-    const updates = [];
-    await setupMock(page, {
-      onProposalUpdate: (id, body) => updates.push({ id, body }),
-      carlosProposal: { contract_signer_on_client_change: 'ask_again' },
-    });
-    await gotoClientsAndExpandCarlos(page);
-    const dialog = page.getByRole('dialog').filter({ hasText: 'Mover "Propuesta Alpha" a Ana Martínez' });
-
-    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
-    await expect(dialog).toContainText('Se van a pedir de nuevo los datos del contrato');
-    await dialog.getByRole('button', { name: 'Cancelar' }).click();
-    await expect(dialog).toBeHidden();
-    expect(updates).toEqual([]);
-
-    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
-    await dialog.getByTestId('confirm-modal-confirm').click();
-
-    await expect(page.getByText('"Propuesta Alpha" movido a Ana Martínez.')).toBeVisible();
-    await expect(page.getByText('Deshacer no devuelve los datos del contrato')).toBeVisible();
-    expect(updates).toEqual([{ id: 1, body: { client_id: 102 } }]);
   });
 
   test('dropping a proposal on another client proposals zone PATCHes client_id', {

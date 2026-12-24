@@ -1,7 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue'
-import { contractSignerNotice } from '~/utils/contractSigner'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -29,10 +28,6 @@ const confirmBlockReason = computed(() => {
   if (isSameClient.value) return 'Elige un cliente distinto al actual.'
   return ''
 })
-
-const signerNotice = computed(() => (
-  targetClient.value ? contractSignerNotice(props.item?.contractSigner) : ''
-))
 
 watch(() => props.modelValue, (isOpen) => {
   if (!isOpen) return
@@ -83,9 +78,6 @@ const confirm = () => {
 
       <BaseAlert v-if="isSameClient" variant="warning">
         Elige un cliente distinto al actual.
-      </BaseAlert>
-      <BaseAlert v-else-if="signerNotice" variant="warning" data-testid="client-reassign-contract-signer-notice">
-        {{ signerNotice }}
       </BaseAlert>
     </div>
 

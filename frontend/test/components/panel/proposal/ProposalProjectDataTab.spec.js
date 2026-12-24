@@ -147,21 +147,6 @@ describe('ProposalProjectDataTab', () => {
     wrapper.unmount();
   });
 
-  // Falla si «Guardar cliente» cambia de cliente sin decir antes qué pasa con su contrato.
-  it.each([
-    ['another client is picked', 62, true],
-    ['a new client is being created', null, true],
-    ['the client is the same', 61, false],
-  ])('says what happens to the contract only when it changes hands: %s', async (_label, clientId, told) => {
-    const proposal = { ...unlinkedProposal('negotiating'), contract_signer_on_client_change: 'kept' };
-    const wrapper = mountTab({ proposal, form: { ...contactForm, client_id: clientId } });
-    await flushPromises();
-
-    expect(wrapper.find('[data-testid="proposal-contract-signer-notice"]').exists()).toBe(told);
-    expect(wrapper.text().includes('El contrato ya se firmó o se envió')).toBe(told);
-    wrapper.unmount();
-  });
-
   // Falla si Guardar permite editar un snapshot mientras la petición está en curso.
   it('disables the contact fieldset while saving', async () => {
     const wrapper = mountTab({ saving: true });

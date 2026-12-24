@@ -448,9 +448,6 @@
           <dd class="break-words">{{ client.company }}</dd>
         </div>
       </dl>
-      <BaseAlert v-if="signerNotice" variant="warning" class="mt-2" data-testid="proposal-general-contract-signer-notice">
-        {{ signerNotice }}
-      </BaseAlert>
     </div>
     <div>
       <div class="flex items-center gap-1.5 mb-1">
@@ -565,7 +562,6 @@
 </template>
 
 <script setup>
-import BaseAlert from '~/components/base/BaseAlert.vue';
 import BaseChoiceSelect from '~/components/base/BaseChoiceSelect.vue';
 import PanelDownloadLink from '~/components/panel/PanelDownloadLink.vue';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
@@ -580,7 +576,6 @@ import { useProposalStore } from '~/stores/proposals';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useTooltipTexts } from '~/composables/useTooltipTexts';
-import { contractSignerNotice } from '~/utils/contractSigner';
 import { toSlug } from '~/utils/slugify';
 import { getExpiryDays, expiryFromDays } from '~/utils/proposalExpiry';
 
@@ -689,12 +684,6 @@ const client = computed(() => {
   return props.proposal.linked_project ? savedClient : props.selectedClient ?? savedClient;
 });
 const registeredClientEmail = computed(() => client.value?.is_email_placeholder ? '' : client.value?.email);
-// Said before saving, while the client can still be put back.
-const signerNotice = computed(() => (
-  client.value?.id === props.proposal.client?.id
-    ? ''
-    : contractSignerNotice(props.proposal.contract_signer_on_client_change)
-));
 
 const investmentSection = computed(() =>
   (props.proposal?.sections || []).find(s => s.section_type === 'investment') || null

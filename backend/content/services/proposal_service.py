@@ -4677,7 +4677,6 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     from content.services.module_requirements_catalog import (
         seed_module_technical_requirements,
     )
-    from content.services.proposal_contract_signer import release_signer
     from content.services.proposal_module_links import (
         ensure_functional_requirements_item_ids,
         normalize_technical_document_module_links,
@@ -4774,7 +4773,6 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
                 description=f'JSON import — {field}: {old_val} → {new_val}',
             )
     follow_client_in_link(proposal, previous_client_id, tracked_old['client_name'])
-    release_signer(proposal, previous_client_id)
 
     updated_sections = []
     all_sections = list(proposal.sections.all())
