@@ -7,6 +7,7 @@ import pytest
 from accounts.services import proposal_client_service
 from content.models import (
     DiagnosticChangeLog,
+    EmailTemplateConfig,
     McpActionIntent,
     McpConnector,
     WebAppDiagnostic,
@@ -298,6 +299,26 @@ class TestDiagnosticsMcpHandlers:
             'diagnostic_id': diagnostic.id,
         })
         assert _payload(response)['email_ok'] is False
+
+    def test_a_switched_off_email_is_refused_and_changes_nothing(
+        self, api_client, diagnostics_connector, diagnostic, mailoutbox,
+    ):
+        # Bug caught: the assistant marks it sent although the panel turned that email off.
+        _, token = diagnostics_connector
+        arguments = {'diagnostic_id': diagnostic.id}
+        preview = _call(api_client, token, 'send_initial', arguments)
+        EmailTemplateConfig.objects.create(template_key='diagnostic_initial_sent', is_active=False)
+
+        confirmed = _call(api_client, token, 'confirm_action', {
+            'confirmation_id': _payload(preview)['confirmation_id'],
+        })
+        refused = _call(api_client, token, 'send_initial', arguments)
+
+        for response in (confirmed, refused):
+            assert 'apagado' in response.data['result']['structuredContent']['error']['message']
+        diagnostic.refresh_from_db()
+        assert diagnostic.status == 'draft'
+        assert mailoutbox == []
 
     @pytest.mark.parametrize('tool', ['send_initial', 'send_final'])
     def test_an_incomplete_diagnostic_is_refused_before_its_preview(

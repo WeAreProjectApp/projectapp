@@ -12,8 +12,7 @@ Detalles:
 {% else %}- Inversión: ${{ total_investment }} {{ currency }}
 {% endif %}- Abierta a las: {{ viewed_at|bogota_datetime }}
 
-💡 Tip: Los mejores resultados de cierre ocurren cuando contactas
-al cliente dentro de los primeros 5 minutos después de que abre la propuesta.
+⚡ Acaba de abrirla: es buen momento para escribirle.
 
 ---
 Notificación automática — ProjectApp.co

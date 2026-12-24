@@ -285,10 +285,10 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
     },
 
     // ── Status transitions ──────────────────────────────────────────
-    async _postTransition(id, slug, fallbackMessage) {
+    async _postTransition(id, slug, fallbackMessage, body = {}) {
       this.isUpdating = true;
       try {
-        const response = await create_request(`diagnostics/${id}/${slug}/`, {});
+        const response = await create_request(`diagnostics/${id}/${slug}/`, body);
         showSaved(this, id, response.data);
         return { success: true, data: response.data };
       } catch (error) {
@@ -302,7 +302,9 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
 
     markInAnalysis(id) { return this._postTransition(id, 'mark-in-analysis', 'No se pudo cambiar el estado.'); },
     sendInitial(id)    { return this._postTransition(id, 'send-initial',     'No se pudo enviar el diagnóstico.'); },
+    resendInitial(id)  { return this._postTransition(id, 'send-initial',     'No se pudo reenviar el diagnóstico.', { resend: true }); },
     sendFinal(id)      { return this._postTransition(id, 'send-final',       'No se pudo enviar el diagnóstico.'); },
+    resendFinal(id)    { return this._postTransition(id, 'send-final',       'No se pudo reenviar el diagnóstico.', { resend: true }); },
 
     // ── Attachments (file uploads) ──────────────────────────────────
     async fetchAttachments(id) {

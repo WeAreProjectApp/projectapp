@@ -22,7 +22,7 @@
       :diagnostic="store.current || {}"
       @close="showActionsModal = false"
       @send="onSendInitial"
-      @resend="onSendInitial"
+      @resend="onResend"
       @analyze="onMarkAnalysis"
       @send-final="onSendFinal"
       @delete="onDelete"
@@ -33,7 +33,7 @@
       <div class="p-6" data-testid="diagnostic-scorecard-modal">
         <div class="flex items-center justify-between gap-3">
           <h3 class="text-lg font-semibold text-text-default">
-            {{ scorecardKind === 'final' ? 'Enviar diagnóstico final' : 'Enviar envío inicial' }}
+            {{ scorecardTitle }}
           </h3>
           <BaseBadge v-if="scorecard" :variant="scorecard.can_send ? 'success' : 'warning'">
             {{ scorecard.score }}/10
@@ -85,7 +85,7 @@
             data-testid="scorecard-send-btn"
             @click="confirmScorecardSend"
           >
-            {{ scorecardKind === 'final' ? 'Enviar diagnóstico final' : 'Enviar envío inicial' }}
+            {{ scorecardTitle }}
           </BaseButton>
         </BaseModalActions>
       </template>
@@ -1444,15 +1444,21 @@ async function onLogActivity(payload, answer) {
 // ── Transitions ───────────────────────────────────────────────────────
 const scorecard = ref(null);
 const scorecardKind = ref(null); // 'initial' | 'final'
+const scorecardResend = ref(false); // repeats an email that already went
 const scorecardLoading = ref(false);
 const scorecardSending = ref(false);
 const scorecardOpen = computed({
   get: () => scorecardKind.value !== null,
   set: (open) => { if (!open) scorecardKind.value = null; },
 });
+const scorecardTitle = computed(() => {
+  const verb = scorecardResend.value ? 'Reenviar' : 'Enviar';
+  return scorecardKind.value === 'final' ? `${verb} diagnóstico final` : `${verb} envío inicial`;
+});
 
-async function openSendFlow(kind) {
+async function openSendFlow(kind, { resend = false } = {}) {
   if (!(await guardedExport('send'))) return;
+  scorecardResend.value = resend;
   scorecardKind.value = kind;
   scorecardLoading.value = true;
   scorecard.value = null;
@@ -1471,17 +1477,14 @@ async function confirmScorecardSend() {
   if (!kind) return;
   scorecardSending.value = true;
   const { title } = store.current;
+  const resend = scorecardResend.value;
   try {
-    const r = kind === 'final'
-      ? await store.sendFinal(id.value)
-      : await store.sendInitial(id.value);
-    notifyResult(
-      r,
-      kind === 'final' ? 'Diagnóstico final enviado.' : 'Envío inicial entregado.',
-      'Error al enviar.',
-      title,
-    );
-    if (r?.success) {
+    let r;
+    if (kind === 'final') r = resend ? await store.resendFinal(id.value) : await store.sendFinal(id.value);
+    else r = resend ? await store.resendInitial(id.value) : await store.sendInitial(id.value);
+    notifySend(r, kind, resend, title);
+    // An email that did not leave keeps the modal open to try again, as an error does.
+    if (r?.success && r.data?.email_delivery?.reason !== 'send_failed') {
       if (kind === 'initial') {
         const pendingExpiry = isFieldDirty('expires_at') ? form.expires_at : null;
         form.expires_at = toLocalDatetime(r.data.expires_at);
@@ -1495,8 +1498,25 @@ async function confirmScorecardSend() {
   }
 }
 
+/** A send that reached no inbox is a warning, never «entregado». */
+function notifySend(result, kind, resend, about) {
+  const delivery = result?.data?.email_delivery;
+  if (result?.success && delivery?.ok === false) {
+    notify.warning({ title: 'El correo no salió', detail: [about, delivery.detail].filter(Boolean).join(': ') });
+    return;
+  }
+  let sent = resend ? 'Envío inicial reenviado.' : 'Envío inicial entregado.';
+  if (kind === 'final') sent = resend ? 'Diagnóstico final reenviado.' : 'Diagnóstico final enviado.';
+  notifyResult(result, sent, 'Error al enviar.', about);
+}
+
 function onSendInitial() {
   openSendFlow('initial');
+}
+
+/** Repeats the last email that went out: the final one once it was sent. */
+function onResend() {
+  openSendFlow(store.current?.final_sent_at ? 'final' : 'initial', { resend: true });
 }
 
 function onMarkAnalysis() {

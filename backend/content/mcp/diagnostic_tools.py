@@ -19,6 +19,8 @@ Guardrails (mirror the panel by delegating to `diagnostic_service`):
 
 Each entry: {'name', 'description', 'input_schema', 'handler'}.
 """
+from functools import partial
+
 from accounts.models import UserProfile
 from content.api_errors import ProposalActionError
 from content.mcp.protocol import ToolError
@@ -183,39 +185,29 @@ def _require_ready(diagnostic):
         )
 
 
-def _prepare_send(arguments):
+def _require_switched_on(kind):
+    from content.services.diagnostic_email_service import DiagnosticEmailService
+    if DiagnosticEmailService.is_switched_off(kind):
+        raise ToolError(f'No se puede enviar ({kind}): ese correo está apagado en las plantillas de email.')
+
+
+def _prepare_send(arguments, *, kind):
     """Refuse it in the preview, before asking anyone to confirm a send that cannot happen."""
     _require_ready(_get_diagnostic_or_error(arguments.get('diagnostic_id')))
+    _require_switched_on(kind)
     return arguments
 
 
 def _send(diagnostic, kind):
-    from content.services.diagnostic_email_service import DiagnosticEmailService
     _require_ready(diagnostic)
-    if kind == 'initial':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_initial_to_client
-    else:
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_final_to_client
+    _require_switched_on(kind)
     try:
-        diagnostic_service.transition_status(
-            diagnostic, target, actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
+        delivery = diagnostic_service.send_to_client(diagnostic, kind, via=' (vía MCP)')
     except ValueError as exc:
         raise ToolError(f'No se puede enviar ({kind}): {exc}')
-    try:
-        email_ok = email_fn(diagnostic)
-    except Exception:
-        email_ok = False
-    if email_ok:
-        diagnostic_service.log_email_sent(
-            diagnostic,
-            description=f'Email «{kind}» enviado al cliente (vía MCP).',
-            actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
-        )
     payload = _detail(diagnostic)
-    payload['email_ok'] = bool(email_ok)
+    payload['email_ok'] = delivery['ok']
+    payload['email_delivery'] = delivery
     return payload
 
 
@@ -443,7 +435,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT y envía el documento inicial al cliente por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_initial,
-        'prepare_arguments': _prepare_send,
+        'prepare_arguments': partial(_prepare_send, kind='initial'),
         'durable_execution': True,
     },
     {
@@ -451,7 +443,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT (final, con pricing) y envía el documento final por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_final,
-        'prepare_arguments': _prepare_send,
+        'prepare_arguments': partial(_prepare_send, kind='final'),
         'durable_execution': True,
     },
     {

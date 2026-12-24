@@ -8,6 +8,7 @@ edits each section through the section editor.
 
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 
 from django.db import transaction
@@ -26,6 +27,7 @@ from content.seeds.diagnostic_template import default_sections
 from content.services.after_email import after_email
 from content.utils import format_cop_email
 
+logger = logging.getLogger(__name__)
 
 DEFAULT_PAYMENT_INITIAL_PCT = 60
 DEFAULT_PAYMENT_FINAL_PCT = 40
@@ -424,6 +426,107 @@ def log_email_sent(diagnostic: WebAppDiagnostic, *, description: str, actor_type
             diagnostic, change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=description, actor_type=actor_type,
         )
+
+
+# What a send stamps, given back when its email does not leave.
+SEND_STATE_FIELDS = ('status', 'initial_sent_at', 'final_sent_at', 'expires_at')
+
+# The last email can be repeated while the client has not moved past it.
+RESENDABLE_STATUSES = frozenset({
+    WebAppDiagnostic.Status.SENT,
+    WebAppDiagnostic.Status.VIEWED,
+})
+
+
+def last_sent_kind(diagnostic: WebAppDiagnostic) -> str:
+    """The email a resend repeats: the final one once it went out, the initial one before."""
+    return 'final' if diagnostic.final_sent_at else 'initial'
+
+
+def send_to_client(
+    diagnostic: WebAppDiagnostic,
+    kind: str,
+    *,
+    resend: bool = False,
+    via: str = '',
+) -> dict:
+    """Send the initial or final email of a diagnostic and report what happened.
+
+    The status is saved before the email leaves, so a second request for the
+    same send finds it taken. An email the server could not deliver gives the
+    diagnostic back the state it had; a client without an address keeps it as
+    sent, and the seller shares the link. ``resend`` repeats the last email of a
+    diagnostic already sent, without touching its state.
+
+    Returns ``{'ok', 'reason', 'detail'}``, as the proposal sends do. Raises
+    ``ValueError`` when the diagnostic cannot be sent from its status.
+    """
+    from content.services.diagnostic_email_service import DiagnosticEmailService
+
+    previous = {field: getattr(diagnostic, field) for field in SEND_STATE_FIELDS}
+    if not resend:
+        transition_status(
+            diagnostic, WebAppDiagnostic.Status.SENT,
+            actor_type=DiagnosticChangeLog.ActorType.SELLER,
+        )
+    elif diagnostic.status not in RESENDABLE_STATUSES or kind != last_sent_kind(diagnostic):
+        raise ValueError(f'invalid_transition: {diagnostic.status} → resend')
+
+    if not DiagnosticEmailService.has_client_email(diagnostic):
+        return {
+            'ok': False,
+            'reason': 'placeholder_email',
+            'detail': 'El cliente no tiene correo: compártele el enlace.',
+        }
+
+    send = (
+        DiagnosticEmailService.send_final_to_client
+        if kind == 'final'
+        else DiagnosticEmailService.send_initial_to_client
+    )
+    try:
+        sent = send(diagnostic)
+    except Exception:
+        logger.exception('Email send failed for diagnostic %s (%s)', diagnostic.uuid, kind)
+        sent = False
+
+    if not sent:
+        if resend:
+            detail = 'No se pudo reenviar el correo. Inténtalo de nuevo.'
+        else:
+            _restore_unsent(diagnostic, previous)
+            detail = 'No se pudo enviar el correo y el diagnóstico quedó como estaba. Inténtalo de nuevo.'
+        return {'ok': False, 'reason': 'send_failed', 'detail': detail}
+
+    verb = 'reenviado' if resend else 'enviado'
+    log_email_sent(
+        diagnostic,
+        description=f'Email «{kind}» {verb} al cliente{via}.',
+        actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+    )
+    return {'ok': True, 'reason': 'sent', 'detail': ''}
+
+
+@transaction.atomic
+def _restore_unsent(diagnostic: WebAppDiagnostic, previous: dict) -> None:
+    """Give back the state a send had stamped, unless it moved while the email was failing."""
+    current = WebAppDiagnostic.objects.select_for_update().get(pk=diagnostic.pk)
+    if current.status != diagnostic.status:
+        diagnostic.refresh_from_db(fields=SEND_STATE_FIELDS)
+        return
+    stamped = diagnostic.status
+    for field, value in previous.items():
+        setattr(diagnostic, field, value)
+    diagnostic.save(update_fields=[*SEND_STATE_FIELDS, 'updated_at'])
+    log_change(
+        diagnostic,
+        change_type=DiagnosticChangeLog.ChangeType.STATUS_CHANGE,
+        field_name='status',
+        old_value=stamped,
+        new_value=diagnostic.status,
+        description='El correo no salió: el diagnóstico vuelve a como estaba.',
+        actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+    )
 
 
 # Statuses whose sections are shown to the client on the public page.

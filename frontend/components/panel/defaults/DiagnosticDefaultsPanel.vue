@@ -233,9 +233,8 @@
       <div class="bg-surface rounded-xl shadow-sm border border-border-muted p-6 space-y-3">
         <h2 class="text-base font-medium text-text-default">Plantillas de email del diagnóstico</h2>
         <p class="text-sm text-text-muted">
-          Las plantillas <code class="text-xs">diagnostic_initial_sent</code>, <code class="text-xs">diagnostic_final_sent</code>,
-          <code class="text-xs">diagnostic_custom_email</code> y <code class="text-xs">diagnostic_documents_sent</code> se
-          editan desde el panel central de plantillas de email.
+          El correo del diagnóstico final (<code class="text-xs">diagnostic_final_sent</code>) se edita desde el panel
+          central de plantillas de email. Los demás correos del diagnóstico no se editan ahí.
         </p>
         <BaseButton
           as="NuxtLink"
