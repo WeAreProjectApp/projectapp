@@ -4,6 +4,7 @@ from rest_framework import serializers
 from accounts.models import UserProfile
 from accounts.services import proposal_client_service
 from content.serializers.service_contract_settings import ServiceTermField
+from content.services.client_link_service import follow_client_in_link
 from content.services.contract_variants import (
     COMBINED,
     MODALITY_VARIANTS,
@@ -661,6 +662,7 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         previous_client = instance.client_id, instance.client_name
         proposal = self._update_with_client(instance, validated_data)
         proposal_client_service.follow_client_in_greeting(proposal, *previous_client)
+        follow_client_in_link(proposal, *previous_client)
         release_signer(proposal, previous_client[0])
         return proposal
 

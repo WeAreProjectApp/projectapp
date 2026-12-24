@@ -17,6 +17,7 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.services import diagnostic_service
+from content.services.client_link_service import follow_client_in_link
 from content.services.diagnostic_agreement_signer import release_agreement_signer
 from content.services.editorial_format import validate_nested_formats
 from content.utils import validate_editable_slug
@@ -250,6 +251,7 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         validated_data.pop('propagate_client_updates', None)
         new_client = validated_data.get('client')
         client_changed = new_client is not None and new_client.pk != instance.client_id
+        previous_client = instance.client_id, instance.client_name
         written = {}
         if client_changed:
             # Sent with the new client and different from what the diagnostic
@@ -271,6 +273,7 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
                 setattr(diagnostic, name, value)
             if written:
                 diagnostic.save(update_fields=[*written])
+            follow_client_in_link(diagnostic, *previous_client)
             release_agreement_signer(diagnostic)
         return diagnostic
 
