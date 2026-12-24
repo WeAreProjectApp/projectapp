@@ -104,7 +104,7 @@ async function setupApi(page, scenario = {}) {
     if (apiPath.endsWith('/revoke/') && method === 'POST') return json(200, { ...trackedLink, is_active: false })
     if (apiPath === 'additional-modules/admin/pdf/' && method === 'POST') {
       scenario.pdfPayload = route.request().postDataJSON()
-      if (scenario.pdfFailure) return json(500, { detail: 'No se pudo generar el PDF.' })
+      if (scenario.pdfFailure) return scenario.pdfFailure
       return { status: 200, contentType: 'application/pdf', headers: { 'Content-Disposition': 'attachment; filename="catalogo.pdf"' }, body: '%PDF-1.4 demo' }
     }
     if (apiPath === 'additional-modules/public/pdf/' && method === 'GET') {
@@ -448,11 +448,17 @@ test.describe('Additional modules admin catalog', () => {
   test('shows PDF generation failures without closing the selection', {
     tag: [...ADMIN_ADDITIONAL_MODULES_PDF, '@role:admin', '@outcome:failure'],
   }, async ({ page }) => {
-    await setupApi(page, { pdfFailure: true })
+    const scenario = { pdfFailure: json(500, { detail: 'No se pudo generar el PDF.' }) }
+    await setupApi(page, scenario)
     await openCatalog(page)
     await openSelection(page, 'pdf')
     await page.getByTestId('additional-selection-submit').click()
     await expect(page.getByText('No se pudo generar el PDF.')).toBeVisible()
+
+    // Bug caught: the page of the proxy was shown whole where the reason goes.
+    scenario.pdfFailure = { status: 502, contentType: 'text/html', body: '<html><head><title>502 Bad Gateway</title></head></html>' }
+    await page.getByTestId('additional-selection-submit').click()
+    await expect(page.getByText('No pudimos generar el PDF. Vuelve a intentarlo.')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Preparar PDF' })).toBeVisible()
   })
   test('previews the catalog explainer video from the panel', {

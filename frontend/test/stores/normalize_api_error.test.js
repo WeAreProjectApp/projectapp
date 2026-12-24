@@ -4,6 +4,7 @@
  */
 
 import {
+  dropErrorPage,
   normalizeApiError,
   normalizeBlobApiError,
   numericIdsFromError,
@@ -163,5 +164,29 @@ describe('numericIdsFromError', () => {
 
   it('survives an error with no response at all', () => {
     expect(numericIdsFromError(new Error('network down'))).toEqual([]);
+  });
+});
+
+describe('dropErrorPage', () => {
+  it.each([
+    ['drops the page of a proxy', 'text/html', '<html>\r\n<head><title>502 Bad Gateway</title></head></html>', null],
+    ['drops a page that does not say what it is', undefined, '<!doctype html><h1>Server Error (500)</h1>', null],
+    ['drops the plain text of a proxy', 'text/plain; charset=UTF-8', 'error code: 502', null],
+    ['keeps the reasons of the API', 'application/json', { title: ['Muy largo.'] }, { title: ['Muy largo.'] }],
+    ['keeps a reason that the API sends as one text', 'application/json', 'Muy largo.', 'Muy largo.'],
+  ])('%s', (_name, contentType, data, expected) => {
+    const error = { response: { status: 502, data, headers: { 'content-type': contentType } } };
+
+    dropErrorPage(error);
+
+    expect(error.response.data).toEqual(expected);
+  });
+
+  it('leaves a failure without a response as it is', () => {
+    const error = new Error('network down');
+
+    dropErrorPage(error);
+
+    expect(error.response).toBeUndefined();
   });
 });
