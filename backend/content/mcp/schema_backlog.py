@@ -12,22 +12,6 @@ names, stale exemptions and growth beyond the initial sizes.
 """
 
 GENERIC_ADAPTER_BACKLOG = frozenset({
-    # accounting-ledger
-    'bulk_assign_income_client',
-    'bulk_assign_income_project',
-    'create_recurring_category',
-    'delete_recurring_category',
-    'duplicate_income_draft',
-    'export_accounting_records',
-    'export_accounting_workbook',
-    'get_accounting_history_counts',
-    'get_accounting_stats',
-    'list_accounting_change_logs',
-    'list_recurring_categories',
-    'reorder_recurring_categories',
-    'reorder_recurring_payments',
-    'suggest_income_period',
-    'update_recurring_category',
     # commercial
     'archive_client',
     'bulk_action_diagnostics',

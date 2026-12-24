@@ -1,6 +1,6 @@
 # El asistente ve qué campos acepta cada herramienta
 
-76 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
+91 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
 de campos, cada uno con su descripción:
 
 | Conector | Herramientas |
@@ -11,6 +11,7 @@ de campos, cada uno con su descripción:
 | `content` | 24 de artículos, portafolio, tarjetas QR y Linktree |
 | `accounting` y `accounting-cards` | 12 de tarjetas, extractos y alias de comercio |
 | `accounting` y `accounting-billing` | 16 de hosting, cuentas de cobro, correos y ajustes |
+| `accounting` y `accounting-ledger` | 15 de ingresos, pagos recurrentes, historial y exportaciones |
 
 - Un campo que no existe se rechaza con su nombre y no se guarda ni se envía
   nada. Antes, un correo pedido con un documento bajo otro nombre salía sin él.
@@ -36,10 +37,14 @@ de campos, cada uno con su descripción:
   sin ellos.
 - **Tarjetas:** `notes` no se publica al crear un alias de comercio: el Panel la
   recibe y no la guarda.
-- **Cobros:** asignar un cliente o un proyecto a varios hostings pide decir cuál,
-  y `null` para quitarlo. Antes, si el campo faltaba o iba con otro nombre, los
-  dejaba a todos sin cliente. Los filtros del historial de correos que admiten varios
-  valores los reciben como lista; un texto separado por comas se sigue aceptando.
+- **Ingresos y cobros:** asignar un cliente o un proyecto a varios ingresos u
+  hostings pide decir cuál, y `null` para quitarlo. Antes, si el campo faltaba o
+  iba con otro nombre, los dejaba a todos sin cliente.
+- **Exportaciones:** `export_accounting_records` publica las secciones que sabe
+  escribir, y cada filtro dice en cuáles cuenta. Con otro nombre se rechaza:
+  antes salía el archivo completo, con los registros de todos los clientes.
+- **Historial:** los filtros de correos y de cambios que admiten varios valores
+  los reciben como lista; un texto separado por comas se sigue aceptando.
 - Las herramientas que suben un archivo piden `asset_id` como obligatorio.
 - Un id de tarjeta QR, de Linktree o de enlace compartido mal escrito se nombra.
   Antes contestaba un error interno.

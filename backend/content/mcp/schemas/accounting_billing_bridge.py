@@ -19,9 +19,18 @@ def history_filters(kinds, happened):
         'project': numbers('Proyectos, uno o varios.'),
         'date_from': day(f'Primer día {happened}, incluido.'),
         'date_to': day(f'Último día {happened}, incluido.'),
-        'page': number('Página desde 1, con 20 resultados cada una.', default=1),
     }
 
+
+HISTORY_PAGE = {'page': number('Página desde 1, con 20 resultados cada una.', default=1)}
+EMAIL_LOG_FILTERS = {
+    'template_key': choices('Avisos, uno o varios.', *EMAIL_TEMPLATE_LABELS),
+    'status': choices('Estados del envío, uno o varios.', *EmailLog.Status.values),
+    'recipient': text('Dirección, o parte de ella, de quien recibió el correo.'),
+    'subject': text('Texto que se busca en el asunto.'),
+    'origin_action': choices('Qué le pasó al registro, en los avisos de cambio contable.', 'created', 'updated', 'deleted'),
+    **history_filters([kind for kind, _ in ENTITY_TYPE_CHOICES], 'del envío'),
+}
 
 ACCOUNTING_BILLING_BRIDGE_SCHEMAS = {
     'bulk_assign_hosting_client': writes({
@@ -57,14 +66,7 @@ ACCOUNTING_BILLING_BRIDGE_SCHEMAS = {
     'mark_collection_account_paid': writes(doc_id=_ACCOUNT_ID),
     'cancel_collection_account': writes(doc_id=_ACCOUNT_ID),
     'delete_collection_account_draft': writes(doc_id=_ACCOUNT_ID),
-    'list_accounting_email_logs': reads({
-        'template_key': choices('Avisos, uno o varios.', *EMAIL_TEMPLATE_LABELS),
-        'status': choices('Estados del envío, uno o varios.', *EmailLog.Status.values),
-        'recipient': text('Dirección, o parte de ella, de quien recibió el correo.'),
-        'subject': text('Texto que se busca en el asunto.'),
-        'origin_action': choices('Qué le pasó al registro, en los avisos de cambio contable.', 'created', 'updated', 'deleted'),
-        **history_filters([kind for kind, _ in ENTITY_TYPE_CHOICES], 'del envío'),
-    }),
+    'list_accounting_email_logs': reads({**EMAIL_LOG_FILTERS, **HISTORY_PAGE}),
     'read_accounting_email_body': reads(log_id={'description': 'Id del correo, de list_accounting_email_logs.'}),
     'retry_accounting_email': writes(log_id={
         'description': 'Id de un correo que falló, de list_accounting_email_logs, con is_retryable en true.',

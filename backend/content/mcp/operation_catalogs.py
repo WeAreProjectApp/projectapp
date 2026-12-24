@@ -39,6 +39,7 @@ from content.serializers.project_brand import ProjectBrandAssetUploadSerializer
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
 from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
+from content.mcp.schemas.accounting_ledger_bridge import ACCOUNTING_LEDGER_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
@@ -400,22 +401,22 @@ _INCOME_PAYMENT_CONFIRMATION['input_schema'] = closed_object({
 
 
 LEDGER_PARITY_TOOLS = [
-    _op('get_accounting_stats', 'Obtiene indicadores contables del año.', 'accounting-stats'),
-    _op('duplicate_income_draft', 'Obtiene un borrador duplicado de un ingreso.', 'duplicate-income-draft', path=('record_id',)),
-    _op('suggest_income_period', 'Sugiere el siguiente período para un ingreso.', 'suggest-income-period'),
+    _op('get_accounting_stats', 'Obtiene indicadores contables del año.', 'accounting-stats', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['get_accounting_stats']),
+    _op('duplicate_income_draft', 'Obtiene un borrador duplicado de un ingreso.', 'duplicate-income-draft', path=('record_id',), **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['duplicate_income_draft']),
+    _op('suggest_income_period', 'Sugiere el siguiente período para un ingreso.', 'suggest-income-period', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['suggest_income_period']),
     _INCOME_PAYMENT_CONFIRMATION,
-    _op('bulk_assign_income_client', 'Asigna cliente a una selección de ingresos.', 'bulk-assign-income-client', 'POST', risk='sensitive', confirm=True),
-    _op('bulk_assign_income_project', 'Asigna proyecto a una selección de ingresos.', 'bulk-assign-income-project', 'POST', risk='sensitive', confirm=True),
-    _op('reorder_recurring_payments', 'Reordena pagos recurrentes.', 'reorder-recurring-payments', 'POST', risk='write'),
-    _op('list_recurring_categories', 'Lista categorías de pagos recurrentes.', 'list-recurring-categories'),
-    _op('create_recurring_category', 'Crea una categoría recurrente.', 'create-recurring-category', 'POST', risk='write'),
-    _op('update_recurring_category', 'Actualiza una categoría recurrente.', 'update-recurring-category', 'PATCH', ('category_id',), 'write'),
-    _op('delete_recurring_category', 'Elimina una categoría recurrente permitida.', 'delete-recurring-category', 'DELETE', ('category_id',), 'sensitive', True),
-    _op('reorder_recurring_categories', 'Reordena categorías recurrentes.', 'reorder-recurring-categories', 'POST', risk='write'),
-    _op('list_accounting_change_logs', 'Lista la auditoría contable.', 'list-accounting-change-logs'),
-    _op('get_accounting_history_counts', 'Obtiene conteos de tabs del historial contable.', 'accounting-history-tab-counts', 'POST'),
-    _op('export_accounting_records', 'Genera una exportación filtrada como asset temporal.', 'export-accounting-records'),
-    _op('export_accounting_workbook', 'Genera el workbook contable como asset temporal.', 'export-accounting-workbook'),
+    _op('bulk_assign_income_client', 'Asigna cliente a una selección de ingresos.', 'bulk-assign-income-client', 'POST', risk='sensitive', confirm=True, **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['bulk_assign_income_client']),
+    _op('bulk_assign_income_project', 'Asigna proyecto a una selección de ingresos.', 'bulk-assign-income-project', 'POST', risk='sensitive', confirm=True, **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['bulk_assign_income_project']),
+    _op('reorder_recurring_payments', 'Reordena pagos recurrentes.', 'reorder-recurring-payments', 'POST', risk='write', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['reorder_recurring_payments']),
+    _op('list_recurring_categories', 'Lista categorías de pagos recurrentes.', 'list-recurring-categories', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['list_recurring_categories']),
+    _op('create_recurring_category', 'Crea una categoría recurrente.', 'create-recurring-category', 'POST', risk='write', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['create_recurring_category']),
+    _op('update_recurring_category', 'Actualiza una categoría recurrente.', 'update-recurring-category', 'PATCH', ('category_id',), 'write', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['update_recurring_category']),
+    _op('delete_recurring_category', 'Elimina una categoría recurrente permitida.', 'delete-recurring-category', 'DELETE', ('category_id',), 'sensitive', True, **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['delete_recurring_category']),
+    _op('reorder_recurring_categories', 'Reordena categorías recurrentes.', 'reorder-recurring-categories', 'POST', risk='write', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['reorder_recurring_categories']),
+    _op('list_accounting_change_logs', 'Lista la auditoría contable.', 'list-accounting-change-logs', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['list_accounting_change_logs']),
+    _op('get_accounting_history_counts', 'Obtiene conteos de tabs del historial contable.', 'accounting-history-tab-counts', 'POST', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['get_accounting_history_counts']),
+    _op('export_accounting_records', 'Genera una exportación filtrada como asset temporal.', 'export-accounting-records', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['export_accounting_records']),
+    _op('export_accounting_workbook', 'Genera el workbook contable como asset temporal.', 'export-accounting-workbook', **ACCOUNTING_LEDGER_BRIDGE_SCHEMAS['export_accounting_workbook']),
 ]
 
 

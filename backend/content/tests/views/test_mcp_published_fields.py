@@ -1,6 +1,8 @@
 """A Panel adapter publishes the fields that its view reads: one more is dropped in silence, one less is refused."""
+import csv
 from copy import deepcopy
 from datetime import date
+from io import StringIO
 from unittest.mock import patch
 
 import pytest
@@ -8,19 +10,25 @@ import pytest
 from content.mcp.connectors import TOOLS_BY_SLUG
 from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
+from content.mcp.schemas.accounting_ledger_bridge import ACCOUNTING_LEDGER_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.models import (
     AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, CreditCard, CreditCardStatement,
-    EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector, QRCard,
+    EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector, McpUpload, QRCard,
+    RecurringPayment,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
 from content.serializers.linktree import LinktreeButtonWriteSerializer
-from content.services.accounting_history_service import email_log_queryset
+from content.services.accounting_export_service import EXPORT_SECTIONS
+from content.services.accounting_history_service import (
+    CHANGES_FILTER_KEYS, SENDS_FILTER_KEYS, change_log_queryset, email_log_queryset,
+)
 from content.tests.mcp_view_inventory import inventory_tool
 from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
+from content.views.accounting_export import _HISTORY_SECTIONS
 
 
 class _Asked(dict):
@@ -49,8 +57,9 @@ def _filters_of(kind):
 
 TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tools}
 PUBLISHED = sorted({
-    *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ADDITIONAL_MODULES_BRIDGE_SCHEMAS,
-    *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+    *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ACCOUNTING_LEDGER_BRIDGE_SCHEMAS,
+    *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS,
+    'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _CARD = CreditCardCreateUpdateSerializer().fields
@@ -58,6 +67,10 @@ _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
 # The view hands all its data to another function, and that one reads these.
 READ_ELSEWHERE = {
     'create_credit_card': set(_CARD),
+    'export_accounting_records': set().union(
+        _asked_by(change_log_queryset), _asked_by(email_log_queryset), *map(_filters_of, _ENTITIES),
+    ),
+    'list_accounting_change_logs': {*_asked_by(change_log_queryset), 'page'},
     'list_accounting_email_logs': {*_asked_by(email_log_queryset), 'page'},
     'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
@@ -157,6 +170,20 @@ def test_an_item_of_a_list_takes_what_its_serializer_writes(name, field, seriali
     published = TOOLS[name]['input_schema']['properties'][field]['items']['properties']
 
     assert set(published) == {item for item, detail in serializer().fields.items() if not detail.read_only}
+
+
+def test_a_count_takes_the_filters_of_both_histories():
+    """Fails if the Panel counts by one more filter, and the assistant is refused when it sends it."""
+    tab = TOOLS['get_accounting_history_counts']['input_schema']['properties']['tabs']['items']['properties']
+
+    assert set(tab['filters']['properties']) == SENDS_FILTER_KEYS | CHANGES_FILTER_KEYS
+
+
+def test_an_export_offers_every_section_that_it_can_write():
+    """Fails if a section that is offered ends in an internal error, or if a new one cannot be asked for."""
+    offered = TOOLS['export_accounting_records']['input_schema']['properties']['section']['enum']
+
+    assert set(offered) == {*_ENTITIES, *_HISTORY_SECTIONS} & set(EXPORT_SECTIONS)
 
 
 def test_an_email_does_not_leave_without_the_document_it_was_for(call_connector):
@@ -355,3 +382,46 @@ def test_a_filter_takes_several_values(call_connector):
     listed = call_connector('accounting', 'list_accounting_email_logs', {'status': ['failed', 'bounced']})
 
     assert {row['status'] for row in listed['structuredContent']['results']} == {'failed', 'bounced'}
+
+
+def test_an_export_has_only_the_client_that_it_was_for(call_connector, make_client_profile, make_income, settings, tmp_path):
+    """Fails if a file goes out with the incomes of every client, because the assistant called that filter another way."""
+    settings.MEDIA_ROOT = tmp_path
+    owner = make_client_profile()
+    make_income(client=owner, concept='Sitio de Ana')
+    make_income(client=make_client_profile(), concept='Sitio de Luis')
+    wanted = {'section': 'income', 'kind': ['expected', 'lost']}
+
+    refused = call_connector('accounting', 'export_accounting_records', {**wanted, 'client_id': owner.pk})
+    call_connector('accounting', 'export_accounting_records', {**wanted, 'client': str(owner.pk)})
+
+    [exported] = McpUpload.objects.all()
+    rows = csv.DictReader(StringIO(exported.file.read().decode('utf-8-sig')))
+    assert refused['structuredContent']['error']['message'] == f'client_id: {MESSAGE}'
+    assert [row['Concepto'] for row in rows] == ['Sitio de Ana']
+
+
+def test_a_count_is_not_given_without_the_filter_that_it_was_for(call_connector):
+    """Fails if every email sent is counted as failed, because the assistant called that filter another way."""
+    EmailLog.objects.create(template_key='accounting_change', recipient='ana@example.com', status='sent')
+
+    def count(filters):
+        return call_connector('accounting', 'get_accounting_history_counts', {
+            'scope': 'sends', 'tabs': [{'id': 'fallidos', 'filters': filters}],
+        })['structuredContent']
+
+    refused, counted = count({'state': ['failed']}), count({'status': ['failed']})
+
+    assert refused['error']['message'] == f'tabs.0.filters.state: {MESSAGE}'
+    assert counted['counts'] == {'fallidos': 0}
+
+
+def test_a_recurring_payment_keeps_its_place(call_connector):
+    """Fails if a payment jumps to the top of its category, because the assistant called its new place another way."""
+    payment = RecurringPayment.objects.create(name='Servidor', price=1000, order=3)
+
+    refused = call_connector('accounting', 'reorder_recurring_payments', {'items': [{'id': payment.pk, 'position': 5}]})
+
+    payment.refresh_from_db()
+    assert refused['structuredContent']['error']['message'] == f'items.0.position: {MESSAGE}'
+    assert payment.order == 3
