@@ -42,6 +42,8 @@ const updatedPost = { ...existingPost, title_es: 'Post Actualizado' };
 
 const categoriesMock = { _available_categories: [{ slug: 'technology', label: 'Tecnología' }, { slug: 'design', label: 'Diseño' }] };
 
+const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
 function setupMock(page) {
   return mockApi(page, async ({ apiPath, route }) => {
     if (apiPath === 'auth/check/') return authCheck;
@@ -164,6 +166,111 @@ test.describe('Admin Blog Edit', () => {
 
     await expect(page.getByText('Post actualizado correctamente')).toBeVisible();
     expect(saved).toEqual([{ intro: 'Intro nueva' }]);
+  });
+
+  // Falla si el servidor rechaza un campo y la página no dice cuál.
+  test('a slug that is already taken is named, and what was typed stays', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await page.route('**/api/blog/admin/1/update/', (route) => route.fulfill(
+      json({ slug: ['Blog Post with this slug already exists.'] }, 400),
+    ));
+    await page.goto('/panel/blog/1/edit');
+    const slug = page.getByLabel('Slug');
+    await expect(slug).toHaveValue('post-existente');
+
+    await slug.fill('otro-post');
+    await page.getByRole('button', { name: /Guardar Cambios/ }).click();
+
+    await expect(page.getByText('No se pudo actualizar el post.')).toHaveText(
+      'No se pudo actualizar el post. En «slug»: Blog Post with this slug already exists.',
+    );
+    await expect(slug).toHaveValue('otro-post');
+  });
+
+  // Falla si, cuando no se puede leer un artículo, la pantalla ofrece un formulario vacío o el enlace del abierto antes.
+  test('a post that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const other = { ...existingPost, id: 2, title_es: 'Otro Post', title_en: 'Other Post', slug: 'otro-post' };
+    let otherReads = 0;
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'blog/admin/json-template/') return json(categoriesMock);
+      if (apiPath === 'blog/admin/') return json({ results: [existingPost, other], count: 2, page: 1, page_size: 15, total_pages: 1 });
+      if (apiPath === 'blog/admin/1/detail/') return json(existingPost);
+      if (apiPath !== 'blog/admin/2/detail/') return null;
+      otherReads += 1;
+      return otherReads === 1 ? json({ error: 'El servidor no pudo leer el artículo.' }, 500) : json(other);
+    });
+
+    await page.goto('/panel/blog');
+    const table = page.locator('table');
+    await table.getByRole('link', { name: 'Post Existente' }).click();
+    await expect(page.getByLabel('Título (ES)', { exact: true })).toHaveValue('Post Existente');
+    await page.getByRole('link', { name: 'Volver al blog' }).click();
+    await table.getByRole('link', { name: 'Otro Post' }).click();
+
+    await expect(page.getByText('No se pudo cargar el artículo.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ver en blog' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Guardar Cambios/ })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByLabel('Título (ES)', { exact: true })).toHaveValue('Otro Post');
+  });
+
+  // Falla si, cuando no se puede releer, no pasa nada y nadie lo dice, o se pierde lo escrito.
+  test('says it and keeps what was written when the post cannot be read again', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    let reads = 0;
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'blog/admin/json-template/') return json(categoriesMock);
+      if (apiPath !== 'blog/admin/1/detail/') return null;
+      reads += 1;
+      return reads === 1 ? json(existingPost) : json({ error: 'El servidor no pudo leer el artículo.' }, 500);
+    });
+
+    await page.goto('/panel/blog/1/edit');
+    const title = page.getByLabel('Título (ES)', { exact: true });
+    await title.fill('Borrador sin guardar');
+    await page.getByRole('button', { name: 'Actualizar datos' }).click();
+    // «Descartar y actualizar»: la relectura falla y lo escrito, que no se guardó, tiene que seguir.
+    await page.getByTestId('confirm-modal-secondary').click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo volver a leer el artículo' })).toBeVisible();
+    await expect(title).toHaveValue('Borrador sin guardar');
+  });
+
+  // Falla si el formulario se rellena recién cuando contesta LinkedIn, y pisa lo que se escribió mientras tanto.
+  test('keeps what is typed while LinkedIn is still answering after a refresh', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let statusReads = 0;
+    let answerStatus;
+    const held = new Promise((resolve) => { answerStatus = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'blog/admin/json-template/') return json(categoriesMock);
+      if (apiPath === 'blog/admin/1/detail/') return json(existingPost);
+      if (apiPath !== 'linkedin/status/') return null;
+      statusReads += 1;
+      if (statusReads === 1) return json({ connected: false });
+      await held;
+      return json({ connected: true, profile_name: 'Cuenta de prueba' });
+    });
+
+    await page.goto('/panel/blog/1/edit');
+    const title = page.getByLabel('Título (ES)', { exact: true });
+    await expect(title).toHaveValue('Post Existente');
+    await page.getByRole('button', { name: 'Actualizar datos' }).click();
+    await title.fill('Escrito mientras tanto');
+    answerStatus();
+
+    await expect(page.getByText('Conectado como')).toBeVisible();
+    await expect(title).toHaveValue('Escrito mientras tanto');
   });
 
   test('shows sources from existing post', {

@@ -296,6 +296,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 const localePath = useLocalePath();
 
@@ -337,6 +338,11 @@ const form = reactive({
 function addSource() { form.sources.push({ name: '', url: '' }); }
 function removeSource(idx) { form.sources.splice(idx, 1); }
 
+const CREATE_NOTICE = {
+  rejected: 'No se pudo crear el post.',
+  unknown: 'No llegó la respuesta del servidor y no sabemos si el post quedó creado. Antes de crearlo otra vez, revisa la lista de posts en otra pestaña.',
+};
+
 async function handleSubmit() {
   errorMsg.value = '';
   const payload = {
@@ -370,7 +376,7 @@ async function handleSubmit() {
     commitBaseline();
     navigateTo(localePath('/panel/blog'));
   } else {
-    errorMsg.value = 'Error al crear el post. Revisa los campos.';
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE, fieldLabels);
   }
 }
 
@@ -402,6 +408,7 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   commit: commitBaseline,
   confirmState,
   handleConfirmed,
@@ -563,7 +570,8 @@ async function handleJsonSubmit() {
     commitBaseline();
     navigateTo(localePath('/panel/blog'));
   } else {
-    errorMsg.value = 'Error al crear el post desde JSON. Revisa los campos.';
+    // Sin nombres de campo: lo que se corrige es el JSON, y sus claves son las del servidor.
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE);
   }
 }
 </script>

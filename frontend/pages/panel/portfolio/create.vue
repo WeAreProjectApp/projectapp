@@ -188,6 +188,7 @@ import { usePortfolioWorksStore } from '~/stores/portfolio_works';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 const localePath = useLocalePath();
 
@@ -206,6 +207,11 @@ const form = reactive({
   order: 0,
 });
 
+const CREATE_NOTICE = {
+  rejected: 'No se pudo crear el proyecto.',
+  unknown: 'No llegó la respuesta del servidor y no sabemos si el proyecto quedó creado. Antes de crearlo otra vez, revisa el portafolio en otra pestaña.',
+};
+
 async function handleSubmit() {
   errorMsg.value = '';
   const payload = { ...form, sources: [] };
@@ -218,7 +224,7 @@ async function handleSubmit() {
     commitBaseline();
     navigateTo(localePath(`/panel/portfolio/${result.data.id}/edit`));
   } else {
-    errorMsg.value = 'Error al crear el proyecto. Revisa los campos.';
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE, fieldLabels);
   }
 }
 
@@ -238,6 +244,7 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   commit: commitBaseline,
   confirmState,
   handleConfirmed,
@@ -328,7 +335,8 @@ async function handleJsonSubmit() {
     commitBaseline();
     navigateTo(localePath(`/panel/portfolio/${result.data.id}/edit`));
   } else {
-    errorMsg.value = 'Error al crear desde JSON. Revisa los campos.';
+    // Sin nombres de campo: lo que se corrige es el JSON, y sus claves son las del servidor.
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE);
   }
 }
 </script>

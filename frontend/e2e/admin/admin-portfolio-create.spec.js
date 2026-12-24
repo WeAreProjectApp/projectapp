@@ -2,7 +2,8 @@
  * E2E tests for admin portfolio work creation.
  *
  * Covers: Manual mode (form render, fill and submit), JSON import mode
- * (tab switch, template download button, paste valid JSON, paste invalid JSON, submit).
+ * (tab switch, template download button, paste valid JSON, paste invalid JSON, submit),
+ * what a rejected or cut creation says.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -32,6 +33,12 @@ function setupMock(page, { templateStatus = 200 } = {}) {
     return null;
   });
 }
+
+/** The server answers `response` to a new work; the rest of the panel, as usual. */
+const answerCreate = (page, response) => page.route(
+  /\/api\/portfolio\/admin\/create(-from-json)?\/$/,
+  (route) => route.fulfill(response),
+);
 
 test.describe('Admin Portfolio Create', () => {
   test.beforeEach(async ({ page }) => {
@@ -65,6 +72,23 @@ test.describe('Admin Portfolio Create', () => {
 
     // a successful create navigates away from the create form
     await expect(page).not.toHaveURL(/\/create/);
+  });
+
+  // Falla si, cuando el servidor se corta al crear, el aviso culpa a los campos: crearlo otra vez deja 2 proyectos.
+  test('manual mode: a work cut halfway asks to check the portfolio before repeating it', {
+    tag: [...ADMIN_PORTFOLIO_CREATE, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await answerCreate(page, { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' });
+    await page.goto('/panel/portfolio/create');
+
+    await page.getByPlaceholder('Título del proyecto en español').fill('Proyecto E2E');
+    await page.getByPlaceholder('Project title in English').fill('E2E Project');
+    await page.getByPlaceholder('https://example.com').fill('https://e2e-project.com');
+    await page.getByRole('button', { name: 'Crear Proyecto' }).click();
+
+    await expect(page.getByText(/no sabemos si el proyecto quedó creado/)).toContainText('revisa el portafolio en otra pestaña');
+    await expect(page.getByPlaceholder('Título del proyecto en español')).toHaveValue('Proyecto E2E');
   });
 
   test('switches to JSON import tab and shows template download', {
@@ -127,5 +151,31 @@ test.describe('Admin Portfolio Create', () => {
     await jsonTextarea.dispatchEvent('input');
 
     await expect(page.getByText('JSON inválido')).toContainText('JSON inválido');
+  });
+
+  // Falla si el servidor rechaza el JSON y la página no dice qué clave hay que corregir.
+  test('JSON mode: a rejected import names the key and the reason', {
+    tag: [...ADMIN_PORTFOLIO_CREATE, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await answerCreate(page, {
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ content_json_es: ['content_json must include a "solution" key.'] }),
+    });
+    await page.goto('/panel/portfolio/create');
+
+    await page.getByRole('button', { name: 'Importar JSON' }).click();
+    const jsonTextarea = page.getByPlaceholder(/title_es/);
+    await jsonTextarea.fill(JSON.stringify({
+      title_es: 'Proyecto JSON', title_en: 'JSON Project', project_url: 'https://json-project.com',
+      content_json_es: { problem: { title: 'P', description: 'D' } },
+    }));
+    await jsonTextarea.dispatchEvent('input');
+    await page.getByRole('button', { name: /Crear desde JSON/ }).click();
+
+    await expect(page.getByText('No se pudo crear el proyecto.')).toHaveText(
+      'No se pudo crear el proyecto. En «content_json_es»: content_json must include a "solution" key.',
+    );
   });
 });

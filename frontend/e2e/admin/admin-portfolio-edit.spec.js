@@ -103,6 +103,29 @@ test.describe('Admin Portfolio Edit', () => {
     await expect(page.getByText('Proyecto guardado correctamente')).toContainText('Proyecto guardado correctamente');
   });
 
+  // Falla si el servidor rechaza un campo y la página no dice cuál.
+  test('a slug that is already taken is named, and what was typed stays', {
+    tag: [...ADMIN_PORTFOLIO_EDIT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await page.route('**/api/portfolio/admin/1/update/', (route) => route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ slug: ['Portfolio Work with this slug already exists.'] }),
+    }));
+    await page.goto('/panel/portfolio/1/edit');
+    const slug = page.locator('label:has-text("Slug")').locator('..').locator('input');
+    await expect(slug).toHaveValue('proyecto-existente');
+
+    await slug.fill('otro-proyecto');
+    await page.getByRole('button', { name: /Guardar cambios/ }).click();
+
+    await expect(page.getByText('No se pudo guardar el proyecto.')).toHaveText(
+      'No se pudo guardar el proyecto. En «slug»: Portfolio Work with this slug already exists.',
+    );
+    await expect(slug).toHaveValue('otro-proyecto');
+  });
+
   test('SEO section shows meta fields', {
     tag: [...ADMIN_PORTFOLIO_EDIT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {

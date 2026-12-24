@@ -175,6 +175,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 const localePath = useLocalePath();
 
@@ -209,6 +210,7 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   canSaveNow,
   commit: commitBaseline,
   guardedReload,
@@ -322,7 +324,7 @@ async function handleSave() {
     setTimeout(() => { successMsg.value = ''; }, 3000);
     return true;
   }
-  errorMsg.value = 'Error al guardar. Revisa los campos.';
+  errorMsg.value = saveErrorNotice(result.errors, { rejected: 'No se pudo guardar el proyecto.' }, fieldLabels);
   // Sin re-baseline: un guardado fallido deja el aviso puesto.
   return false;
 }

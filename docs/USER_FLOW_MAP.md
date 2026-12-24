@@ -5283,7 +5283,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   6. API call to `POST /api/blog/admin/create/`.
   7. On success, admin is redirected to blog list.
 - **Branches:**
-  - [Branch A — Validation error] Form shows errors, admin corrects and resubmits.
+  - [Branch A — Validation error] The page names each rejected field and the reason; admin corrects and resubmits.
+  - [Branch B — No answer] The page says that nobody knows whether the post was created, and asks to check the list in another tab before creating it again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`
 
@@ -5304,6 +5305,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin saves changes.
   6. API call to `PATCH /api/blog/admin/:id/update/`.
   7. Success feedback displays.
+- **Error:** The page names each rejected field and the reason. Without an answer, it says that nobody knows whether the changes were saved, and asks to save again.
+- **Failure:** While a post loads, or when it cannot be read, the page says so, offers to try again and never shows the one opened before. If it cannot be read again, what is on screen stays and a notice says so.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-edit.spec.js`
 
@@ -5337,7 +5340,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   1. Admin navigates to `/panel/blog/create`.
   2. Admin clicks "Importar JSON" tab.
   3. Admin pastes or uploads a valid JSON payload.
-  4. Admin submits.
+  4. Admin submits. A rejected import names each key and the reason; without an answer, the page asks to check the list in another tab before creating it again.
   5. API call to `POST /api/blog/admin/create/` with structured content_json.
   6. On success, admin is redirected to blog list.
 - **Branches:**
@@ -5373,7 +5376,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   2. Page loads with Manual / Importar JSON tab toggle.
   3. Manual tab is active by default — form renders with ES/EN fieldsets.
   4. Admin fills title, tagline, project URL, cover image, content JSON, SEO fields.
-  5. Admin submits.
+  5. Admin submits. A rejected work names each field and the reason; without an answer, the page asks to check the portfolio in another tab before creating it again.
   6. API call to `POST /api/portfolio/admin/create/`.
   7. On success, admin is redirected to portfolio list.
 - **Branches:**
@@ -5400,6 +5403,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Branches:**
   - [Branch A] Admin uploads a new cover image via `POST /api/portfolio/admin/:id/upload-cover/`.
   - [Branch B] "Ver en público" link opens the public page in a new tab.
+  - [Error] The page names each rejected field and the reason. Without an answer, it says that nobody knows whether the changes were saved, and asks to save again.
   - [Failure] A work that cannot be read says so and offers nothing to edit, not even the one opened before; a failed refresh says so and keeps what it had.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-edit.spec.js`
@@ -6134,7 +6138,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-blog-create` | admin | P2 | display,success,error | 1 |
 | `admin-blog-create-from-json` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-delete` | admin | P3 | success | 1 |
-| `admin-blog-edit` | admin | P2 | display,success,error | 1 |
+| `admin-blog-edit` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-linkedin-connect` | admin | P2 | display,success,error | 1 |
 | `admin-blog-linkedin-publish` | admin | P2 | display,success,failure | 1 |
 | `admin-blog-list` | admin | P2 | display | 1 |
