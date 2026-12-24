@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import AgreementForm from '../../components/Financing/AgreementForm.vue'
+import { useFinancingAgreementsStore } from '../../stores/financing_agreements'
 
 jest.mock('../../stores/services/request_http', () => ({
   create_request: jest.fn(),
@@ -83,9 +84,11 @@ function answerContexts(answers = {}) {
   })
 }
 
-function mountForm() {
+/** `lastSeen` is what the store keeps of the client that was open before. */
+function mountForm(lastSeen = null) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  useFinancingAgreementsStore().clientContext = lastSeen
   return mount(AgreementForm, {
     global: {
       plugins: [pinia],
@@ -129,6 +132,15 @@ describe('AgreementForm, when the client changes', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     answerContexts()
+  })
+
+  // Falla si un otrosí nuevo, todavía sin cliente, ofrece las propuestas del último cliente que se vio.
+  it('offers no proposal before a client is chosen', async () => {
+    const wrapper = mountForm(CONTEXTS[5])
+    await flushPromises()
+
+    expect(offered(wrapper)).toContain('financing.agreement.form.noProposal')
+    expect(offered(wrapper)).not.toContain('Tienda de Ana')
   })
 
   // Falla si, por un corte de red, el contrato de un cliente sale con el documento y el correo del anterior.
