@@ -109,20 +109,24 @@ def _delete_file(upload):
 
 
 def _discard_uploads(queryset):
-    expired = list(queryset[:100])
-    for upload in expired:
-        _delete_file(upload)
+    discarded = 0
+    for upload in list(queryset[:100]):
+        try:
+            _delete_file(upload)
+        except OSError as exc:
+            logger.warning('[MCP] temporary file %s was not removed: %s', upload.pk, type(exc).__name__)
+            continue
         upload.status = McpUpload.STATUS_ABORTED
         upload.save(update_fields=['status', 'updated_at'])
-    return len(expired)
+        discarded += 1
+    return discarded
 
 
 def _purge_expired_uploads():
-    # purge_expired_temporary_files removes the rest, so a new upload never waits for them.
     _discard_uploads(McpUpload.objects.filter(
         expires_at__lte=timezone.now(),
         status__in=[McpUpload.STATUS_PENDING, McpUpload.STATUS_COMPLETE],
-    ).exclude(file__startswith=TEMPORARY_FILE_PREFIX))
+    ))
 
 
 def purge_expired_document_pdf_deliveries():
