@@ -22,7 +22,10 @@ from content.tests.mcp_schema_rules import CONNECTORS, schema_problems
 
 _CHANNELS = {'query_params': 'query', 'GET': 'query', 'data': 'data', 'FILES': 'files'}
 _MISSING = object()
-_PATH_SAMPLES = {'entity_type': 'project', 'share_uuid': '00000000-0000-4000-8000-000000000001'}
+_PATH_SAMPLES = {
+    'entity_type': 'project',
+    **dict.fromkeys(('share_uuid', 'card_id', 'linktree_id'), '00000000-0000-4000-8000-000000000001'),
+}
 
 
 def _literal(node, bindings):

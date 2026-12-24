@@ -2,6 +2,7 @@ import json
 import re
 from copy import deepcopy
 from urllib.parse import urlencode
+from uuid import UUID
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
@@ -115,10 +116,14 @@ _PATH_DESCRIPTIONS = {
 }
 
 
+def _is_uuid(schemas, name):
+    return (schemas or {}).get(name, {}).get('format') == 'uuid'
+
+
 def _path_properties(path_params, *, explicit=False, schemas=None):
     properties = {}
     for name in path_params:
-        if name.endswith('_id'):
+        if name.endswith('_id') and not _is_uuid(schemas, name):
             properties[name] = (
                 {'type': 'integer', 'minimum': 1}
                 if explicit else {'type': ['integer', 'string']}
@@ -146,13 +151,33 @@ def _field_error(field, message, *, code='invalid'):
     _validation_error({field: [serializers.ErrorDetail(message, code=code)]}, message=message)
 
 
-def _check_unknown_fields(values, properties):
-    unknown = set(values) - set(properties)
-    if unknown:
+def _refuse_unknown_fields(names):
+    if names:
         _validation_error({
             name: [serializers.ErrorDetail('Campo desconocido o de solo lectura.', code='unknown_field')]
-            for name in sorted(unknown)
+            for name in sorted(names)
         })
+
+
+def _check_unknown_fields(values, properties):
+    _refuse_unknown_fields(set(values) - set(properties))
+
+
+def _unknown_inside(value, schema, path=''):
+    """Where a closed object, also inside a list, gets a field that it does not publish: ``buttons.0.url``."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _unknown_inside(item, schema.get('items', {}), f'{path}{index}.')
+        return
+    closed = [option['properties'] for option in (schema, *schema.get('oneOf', ()))
+              if option.get('additionalProperties') is False and 'properties' in option]
+    if not isinstance(value, dict) or len(closed) != 1:
+        return
+    for name, item in value.items():
+        if name in closed[0]:
+            yield from _unknown_inside(item, closed[0][name], f'{path}{name}.')
+        else:
+            yield f'{path}{name}'
 
 
 def _merge_alias(values, arguments, alias):
@@ -308,7 +333,12 @@ def _call_panel(operation, arguments, *, spent=None):
         value = args.pop(name, None)
         if value in (None, ''):
             _field_error(name, f'{name} es obligatorio.', code='required')
-        if explicit and name.endswith('_id'):
+        if _is_uuid(operation.get('path_schemas'), name):
+            try:
+                value = UUID(str(value))
+            except ValueError:
+                _field_error(name, f'{name} debe ser un UUID válido.')
+        elif explicit and name.endswith('_id'):
             if isinstance(value, str) and re.fullmatch(r'[0-9]+', value):
                 try:
                     value = int(value)
@@ -352,6 +382,9 @@ def _call_panel(operation, arguments, *, spent=None):
         if payload_schema is not None:
             _check_unknown_fields(data, payload_schema.get('properties', {}))
             _merge_alias(data, args, 'data')
+            if envelope_aliases and query_schema is not None:
+                # Documents and projects still leave the inside of an object to their serializers.
+                _refuse_unknown_fields(set(_unknown_inside(data, payload_schema)))
         else:
             data.update(args)
     query = _encode_query(query, query_schema)
@@ -432,6 +465,7 @@ def panel_operation(
         'asset_fields': asset_fields or {},
         'payload_schema': payload_schema,
         'query_schema': query_schema,
+        'path_schemas': path_schemas or {},
         'envelope_aliases': envelope_aliases,
     }
     properties = {

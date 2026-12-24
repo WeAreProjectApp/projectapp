@@ -1,4 +1,5 @@
 """A Panel adapter publishes the fields that its view reads: one more is dropped in silence, one less is refused."""
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
@@ -6,13 +7,17 @@ import pytest
 from content.mcp.connectors import TOOLS_BY_SLUG
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
+from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.models import (
-    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, EmailCopyRecipient, McpConnector,
+    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, EmailCopyRecipient, Linktree, McpConnector,
+    QRCard,
 )
 from content.tests.mcp_view_inventory import inventory_tool
 
 TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tools}
-PUBLISHED = sorted({*ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS, 'get_operations_dashboard'})
+PUBLISHED = sorted({
+    *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+})
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
 # The view hands all its data to another function, and that one reads these.
@@ -25,6 +30,9 @@ READ_ELSEWHERE = {
 NOT_OFFERED = {
     'create_additional_module_category': {'is_active'},  # The view always creates it active.
     'download_email_attachment': {'inline'},  # It only tells a browser how to open the file.
+    # The file of a cover goes through upload_portfolio_cover.
+    'create_portfolio_work': {'cover_image'},
+    'update_portfolio_work': {'cover_image'},
 }
 
 
@@ -64,6 +72,20 @@ def test_a_tool_asks_for_what_its_view_cannot_do_without(name):
     assert set(tool['input_schema']['required']) == {
         field for field, detail in serializer['fields'].items() if detail['required']
     }
+
+
+@pytest.mark.parametrize('name', [name for name in PUBLISHED if name.startswith('upload_')])
+def test_an_upload_asks_for_the_file_that_its_view_reads(name):
+    """Fails if the file can be left out, and the refusal names it as the Panel does and not as the assistant sends it."""
+    tool = TOOLS[name]
+    files = inventory_tool('panel', tool, definitions={})['files_reads']
+
+    carriers = {
+        argument for argument, file in tool['_panel_operation']['asset_fields'].items() if file['field'] in files
+    }
+
+    assert carriers
+    assert carriers <= set(tool['input_schema']['required'])
 
 
 def test_an_email_does_not_leave_without_the_document_it_was_for(call_connector):
@@ -123,3 +145,75 @@ def test_the_published_actions_are_the_ones_that_work(call_connector, catalog, n
     ]
 
     assert states == [False, True]
+
+
+def test_a_code_is_not_ready_without_the_address_it_was_for(call_connector):
+    """Fails if a code is printed that leads nowhere, because the assistant called its address another way."""
+    refused = call_connector('content', 'create_qr_card', {'name': 'Feria', 'url': 'https://example.com/feria'})
+
+    assert refused['structuredContent']['error']['message'] == f'url: {MESSAGE}'
+    assert not QRCard.objects.filter(name='Feria').exists()
+
+
+def test_a_printed_code_changes_where_it_leads(call_connector):
+    """Fails if the id of a card, which is not a number, is refused before its Panel view sees it."""
+    card = QRCard.objects.create(name='Feria')
+
+    done = call_connector('content', 'update_qr_card', {
+        'card_id': str(card.pk), 'destination_url': 'https://example.com/feria',
+    })
+
+    card.refresh_from_db()
+    assert done['isError'] is False
+    assert card.destination_url == 'https://example.com/feria'
+
+
+@pytest.mark.parametrize('slug, name, target', [
+    ('content', 'update_qr_card', 'card_id'),
+    ('content', 'get_linktree', 'linktree_id'),
+    ('additional-modules', 'update_additional_module_share', 'share_uuid'),
+])
+def test_an_id_with_a_typo_is_named(call_connector, slug, name, target):
+    """Fails if the answer is an internal error, and nobody knows what to correct."""
+    refused = call_connector(slug, name, {target: '0b1c-4d'})
+
+    assert refused['structuredContent']['error']['message'] == f'{target} debe ser un UUID válido.'
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_a_button_is_not_saved_without_the_address_it_was_for(call_connector, envelope):
+    """Fails if the page shows a button as pending while the assistant says that it already leads somewhere."""
+    tree = Linktree.objects.create(handle='ana-ruiz', name='Ana')
+    tree.buttons.create(label='Sitio', tier='primary', href='https://example.com')
+    fields = {'buttons': [{'label': 'Catálogo', 'tier': 'primary', 'url': 'https://example.com/catalogo'}]}
+
+    refused = call_connector('content', 'update_linktree', {
+        'linktree_id': str(tree.pk), **({'data': fields} if envelope else fields),
+    })
+
+    assert refused['structuredContent']['error']['message'] == f'buttons.0.url: {MESSAGE}'
+    assert list(tree.buttons.values_list('label', 'href')) == [('Sitio', 'https://example.com')]
+
+
+def test_a_portfolio_page_does_not_lose_a_part_of_its_text(call_connector, published_portfolio_work):
+    """Fails if a part of the page disappears, because the assistant called it another way."""
+    content = deepcopy(published_portfolio_work.content_json_es)
+    content['results']['points'] = content['results'].pop('highlights')
+
+    refused = call_connector('content', 'update_portfolio_work', {
+        'work_id': published_portfolio_work.pk, 'content_json_es': content,
+    })
+
+    published_portfolio_work.refresh_from_db()
+    assert refused['structuredContent']['error']['message'] == f'content_json_es.results.points: {MESSAGE}'
+    assert published_portfolio_work.content_json_es['results']['highlights'] == ['R1']
+
+
+def test_the_portfolio_template_is_accepted_as_it_comes(call_connector):
+    """Fails if the assistant fills in the template that it was given and one of its fields is refused."""
+    template = call_connector('content', 'get_portfolio_template', {})['structuredContent']
+
+    created = call_connector('content', 'create_portfolio_from_json', template)
+
+    assert created['isError'] is False
+    assert created['structuredContent']['content_json_es'] == template['content_json_es']

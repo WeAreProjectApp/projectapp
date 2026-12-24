@@ -39,6 +39,7 @@ from content.serializers.project_brand import ProjectBrandAssetUploadSerializer
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
+from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.mcp.schemas.documents_bridge import DOCUMENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.projects_bridge import PROJECTS_BRIDGE_SCHEMAS
 from content.services.document_write_service import DOCUMENT_WRITE_SCHEMA
@@ -349,36 +350,36 @@ COMMERCIAL_PARITY_TOOLS = [
 
 
 CONTENT_PARITY_TOOLS = [
-    _op('duplicate_blog_post', 'Duplica un blog post como borrador.', 'duplicate-blog-post', 'POST', ('post_id',), 'write'),
-    _op('publish_blog_to_linkedin', 'Publica el resumen del blog en LinkedIn.', 'publish-to-linkedin', 'POST', ('post_id',), 'sensitive', True),
+    _op('duplicate_blog_post', 'Duplica un blog post como borrador.', 'duplicate-blog-post', 'POST', ('post_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['duplicate_blog_post']),
+    _op('publish_blog_to_linkedin', 'Publica el resumen del blog en LinkedIn.', 'publish-to-linkedin', 'POST', ('post_id',), 'sensitive', True, **CONTENT_BRIDGE_SCHEMAS['publish_blog_to_linkedin']),
     _op('upload_blog_cover', 'Asigna un asset de portada al blog.', 'upload-blog-cover-image', 'POST', ('post_id',), 'write', assets={
         'asset_id': {'field': 'cover_image'},
-    }),
-    _op('list_portfolio_works', 'Lista trabajos administrables de portafolio.', 'list-admin-portfolio-works'),
-    _op('get_portfolio_work', 'Abre el contenido editable de un trabajo.', 'retrieve-admin-portfolio-work', path=('work_id',)),
-    _op('get_portfolio_template', 'Obtiene el template JSON de portafolio.', 'portfolio-json-template'),
-    _op('create_portfolio_work', 'Crea un trabajo de portafolio.', 'create-portfolio-work', 'POST', risk='write'),
-    _op('create_portfolio_from_json', 'Crea un trabajo desde el contrato JSON.', 'create-portfolio-work-from-json', 'POST', risk='write'),
-    _op('update_portfolio_work', 'Actualiza un trabajo de portafolio.', 'update-portfolio-work', 'PATCH', ('work_id',), 'write'),
-    _op('duplicate_portfolio_work', 'Duplica un trabajo como borrador.', 'duplicate-portfolio-work', 'POST', ('work_id',), 'write'),
-    _op('delete_portfolio_work', 'Elimina un trabajo permitido.', 'delete-portfolio-work', 'DELETE', ('work_id',), 'sensitive', True),
+    }, **CONTENT_BRIDGE_SCHEMAS['upload_blog_cover']),
+    _op('list_portfolio_works', 'Lista trabajos administrables de portafolio.', 'list-admin-portfolio-works', **CONTENT_BRIDGE_SCHEMAS['list_portfolio_works']),
+    _op('get_portfolio_work', 'Abre el contenido editable de un trabajo.', 'retrieve-admin-portfolio-work', path=('work_id',), **CONTENT_BRIDGE_SCHEMAS['get_portfolio_work']),
+    _op('get_portfolio_template', 'Obtiene el template JSON de portafolio.', 'portfolio-json-template', **CONTENT_BRIDGE_SCHEMAS['get_portfolio_template']),
+    _op('create_portfolio_work', 'Crea un trabajo de portafolio.', 'create-portfolio-work', 'POST', risk='write', **CONTENT_BRIDGE_SCHEMAS['create_portfolio_work']),
+    _op('create_portfolio_from_json', 'Crea un trabajo desde el contrato JSON.', 'create-portfolio-work-from-json', 'POST', risk='write', **CONTENT_BRIDGE_SCHEMAS['create_portfolio_from_json']),
+    _op('update_portfolio_work', 'Actualiza un trabajo de portafolio.', 'update-portfolio-work', 'PATCH', ('work_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['update_portfolio_work']),
+    _op('duplicate_portfolio_work', 'Duplica un trabajo como borrador.', 'duplicate-portfolio-work', 'POST', ('work_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['duplicate_portfolio_work']),
+    _op('delete_portfolio_work', 'Elimina un trabajo permitido.', 'delete-portfolio-work', 'DELETE', ('work_id',), 'sensitive', True, **CONTENT_BRIDGE_SCHEMAS['delete_portfolio_work']),
     _op('upload_portfolio_cover', 'Asigna un asset de portada al trabajo.', 'upload-portfolio-cover-image', 'POST', ('work_id',), 'write', assets={
         'asset_id': {'field': 'cover_image'},
-    }),
-    _op('list_qr_cards', 'Lista tarjetas QR.', 'list-admin-qr-cards'),
-    _op('create_qr_card', 'Crea una tarjeta QR.', 'create-qr-card', 'POST', risk='write'),
-    _op('update_qr_card', 'Actualiza una tarjeta QR.', 'update-qr-card', 'PATCH', ('card_id',), 'write'),
-    _op('delete_qr_card', 'Elimina una tarjeta QR.', 'delete-qr-card', 'DELETE', ('card_id',), 'sensitive', True),
-    _op('list_linktrees', 'Lista Linktrees administrables.', 'list-admin-linktrees'),
-    _op('get_linktree', 'Abre un Linktree completo.', 'retrieve-admin-linktree', path=('linktree_id',)),
-    _op('create_linktree', 'Crea un Linktree y sus botones; project permite asociarlo a un proyecto.', 'create-linktree', 'POST', risk='write'),
-    _op('update_linktree', 'Actualiza un Linktree y sus botones; project asigna un proyecto y null lo desvincula.', 'update-linktree', 'PATCH', ('linktree_id',), 'write'),
-    _op('delete_linktree', 'Elimina un Linktree.', 'delete-linktree', 'DELETE', ('linktree_id',), 'sensitive', True),
-    _op('upload_linktree_logo', 'Asigna un logo JPG, PNG o WebP (máximo 5 MB) al Linktree.', 'upload-linktree-logo', 'POST', ('linktree_id',), 'write', assets={'asset_id': {'field': 'logo'}}),
-    _op('remove_linktree_logo', 'Elimina el logo personalizado del Linktree.', 'upload-linktree-logo', 'DELETE', ('linktree_id',), 'write'),
+    }, **CONTENT_BRIDGE_SCHEMAS['upload_portfolio_cover']),
+    _op('list_qr_cards', 'Lista tarjetas QR.', 'list-admin-qr-cards', **CONTENT_BRIDGE_SCHEMAS['list_qr_cards']),
+    _op('create_qr_card', 'Crea una tarjeta QR.', 'create-qr-card', 'POST', risk='write', **CONTENT_BRIDGE_SCHEMAS['create_qr_card']),
+    _op('update_qr_card', 'Actualiza una tarjeta QR.', 'update-qr-card', 'PATCH', ('card_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['update_qr_card']),
+    _op('delete_qr_card', 'Elimina una tarjeta QR.', 'delete-qr-card', 'DELETE', ('card_id',), 'sensitive', True, **CONTENT_BRIDGE_SCHEMAS['delete_qr_card']),
+    _op('list_linktrees', 'Lista Linktrees administrables.', 'list-admin-linktrees', **CONTENT_BRIDGE_SCHEMAS['list_linktrees']),
+    _op('get_linktree', 'Abre un Linktree completo.', 'retrieve-admin-linktree', path=('linktree_id',), **CONTENT_BRIDGE_SCHEMAS['get_linktree']),
+    _op('create_linktree', 'Crea un Linktree y sus botones; project permite asociarlo a un proyecto.', 'create-linktree', 'POST', risk='write', **CONTENT_BRIDGE_SCHEMAS['create_linktree']),
+    _op('update_linktree', 'Actualiza un Linktree y sus botones; project asigna un proyecto y null lo desvincula.', 'update-linktree', 'PATCH', ('linktree_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['update_linktree']),
+    _op('delete_linktree', 'Elimina un Linktree.', 'delete-linktree', 'DELETE', ('linktree_id',), 'sensitive', True, **CONTENT_BRIDGE_SCHEMAS['delete_linktree']),
+    _op('upload_linktree_logo', 'Asigna un logo JPG, PNG o WebP (máximo 5 MB) al Linktree.', 'upload-linktree-logo', 'POST', ('linktree_id',), 'write', assets={'asset_id': {'field': 'logo'}}, **CONTENT_BRIDGE_SCHEMAS['upload_linktree_logo']),
+    _op('remove_linktree_logo', 'Elimina el logo personalizado del Linktree.', 'upload-linktree-logo', 'DELETE', ('linktree_id',), 'write', **CONTENT_BRIDGE_SCHEMAS['remove_linktree_logo']),
     _op('upload_linktree_avatar', 'Asigna un asset de avatar al Linktree.', 'upload-linktree-avatar', 'POST', ('linktree_id',), 'write', assets={
         'asset_id': {'field': 'avatar'},
-    }),
+    }, **CONTENT_BRIDGE_SCHEMAS['upload_linktree_avatar']),
 ]
 
 

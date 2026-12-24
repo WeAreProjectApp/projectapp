@@ -14,7 +14,7 @@ _RECIPIENTS = {
         'type': 'array', 'items': _EMAIL, 'maxItems': 9,
         'description': 'Direcciones en CC, visibles para todos los que reciben el correo.',
     },
-    'recipient_email': {**_EMAIL, 'description': 'Alias obsoleto de recipient_emails; se sigue aceptando.'},
+    'recipient_email': {**_EMAIL, 'description': 'Alias obsoleto de recipient_emails; se sigue aceptando, y si va, recipient_emails no hace falta.'},
 }
 _BODY = {
     'subject': text('Asunto del correo.', minLength=1),
