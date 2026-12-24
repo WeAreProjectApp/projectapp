@@ -168,6 +168,27 @@ test.describe('Admin Blog Edit', () => {
     expect(saved).toEqual([{ intro: 'Intro nueva' }]);
   });
 
+  // Falla si el servidor rechaza un campo y la página no dice cuál.
+  test('a slug that is already taken is named, and what was typed stays', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await page.route('**/api/blog/admin/1/update/', (route) => route.fulfill(
+      json({ slug: ['Blog Post with this slug already exists.'] }, 400),
+    ));
+    await page.goto('/panel/blog/1/edit');
+    const slug = page.getByLabel('Slug');
+    await expect(slug).toHaveValue('post-existente');
+
+    await slug.fill('otro-post');
+    await page.getByRole('button', { name: /Guardar Cambios/ }).click();
+
+    await expect(page.getByText('No se pudo actualizar el post.')).toHaveText(
+      'No se pudo actualizar el post. En «slug»: Blog Post with this slug already exists.',
+    );
+    await expect(slug).toHaveValue('otro-post');
+  });
+
   // Falla si, cuando no se puede leer un artículo, la pantalla ofrece un formulario vacío o el enlace del abierto antes.
   test('a post that cannot be read never shows the one opened before', {
     tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
