@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { usePanelNotify } from '~/composables/usePanelNotify'
 import { useHostingControlsStore } from '~/stores/hosting_controls'
 
 definePageMeta({ middleware: ['admin-auth'], layout: 'admin' })
 const store = useHostingControlsStore()
+const notify = usePanelNotify()
 const route = useRoute()
 const search = ref('')
 const projectFilter = ref(route.query.project || '')
@@ -21,10 +23,11 @@ function initializeDrafts(data) {
   drafts[data.id] = Object.fromEntries(modes.map(mode => [mode.key, { title: data[`${mode.prefix}_title`], text: data[`${mode.prefix}_text`], version: data.version }]))
 }
 async function select(id) {
-  try { initializeDrafts(await store.select(id)) } catch { store.error = 'No se pudo abrir el control de hosting.' }
+  const data = await store.select(id)
+  if (data) initializeDrafts(data)
 }
-async function load(page = 1) {
-  await store.search(search.value, page, projectFilter.value)
+function load(page = 1) {
+  return store.search(search.value, page, projectFilter.value)
 }
 function queueSearch() {
   clearTimeout(searchTimer)
@@ -35,18 +38,28 @@ function advanceDraftVersions(previous) {
     if (draft.value[mode.key].version === previous) draft.value[mode.key].version = store.selected.version
   }
 }
-async function changeMode(key, enabled) {
-  const previous = store.selected.version
-  if (await store.save('mode', { expected_version: previous, mode: enabled ? key : 'normal' })) advanceDraftVersions(previous)
-}
-async function saveMessage(key) {
-  const item = draft.value[key]
-  if (await store.save('message', { expected_version: item.version, message_mode: key, title: item.title, text: item.text })) {
-    advanceDraftVersions(item.version)
+async function save(kind, payload) {
+  const { id, name } = store.selected
+  const saved = await store.save(kind, payload)
+  if (store.selected?.id === id) {
+    if (saved) advanceDraftVersions(payload.expected_version)
+  } else if (!saved) {
+    // Its page is gone, and the alert with it: whoever flipped the switch still has to know.
+    notify.error({ title: `No se pudo guardar el cambio de «${name}»`, detail: 'Vuelve a abrir su control de hosting para ver cómo quedó.' })
   }
 }
+function changeMode(key, enabled) {
+  return save('mode', { expected_version: store.selected.version, mode: enabled ? key : 'normal' })
+}
+function saveMessage(key) {
+  const item = draft.value[key]
+  return save('message', { expected_version: item.version, message_mode: key, title: item.title, text: item.text })
+}
 async function refresh() {
-  try { await store.refresh() } catch { store.error = 'No se pudo actualizar la confirmación de producción.' }
+  const id = store.selected?.id
+  try { await store.refresh() } catch {
+    if (store.selected?.id === id) store.error = 'No se pudo actualizar la confirmación de producción.'
+  }
 }
 function reloadMessages() {
   // Explicit recovery discards drafts only when the operator chooses it.
@@ -57,11 +70,10 @@ function reloadMessages() {
   }
 }
 onMounted(async () => {
-  await load()
-  if (store.records.length === 1) await select(store.records[0].id)
   timer = setInterval(refresh, 10000)
+  if (await load() && store.records.length === 1) await select(store.records[0].id)
 })
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(searchTimer) })
+onBeforeUnmount(() => { clearInterval(timer); clearTimeout(searchTimer); store.close() })
 </script>
 
 <template>
@@ -85,11 +97,11 @@ onBeforeUnmount(() => { clearInterval(timer); clearTimeout(searchTimer) })
       <span class="text-sm text-text-muted">Página {{ store.page }} de {{ store.pages }}</span>
       <BaseButton variant="secondary" :disabled="store.page >= store.pages || store.loading" disabled-reason="No hay más resultados disponibles." @click="load(store.page + 1)">Siguiente</BaseButton>
     </div>
-    <p v-if="store.loading" role="status" class="text-text-muted">Consultando producciones…</p>
+    <p v-if="store.loading || store.opening" role="status" class="text-text-muted">Consultando producciones…</p>
     <BaseAlert v-if="store.error" variant="danger" role="alert" data-testid="hosting-error">{{ store.error }}</BaseAlert>
     <BaseButton v-if="store.conflict" variant="secondary" @click="refresh">Consultar la versión vigente</BaseButton>
     <BaseButton v-if="store.conflict" variant="secondary" @click="reloadMessages">Descartar borradores y cargar mensajes consultados</BaseButton>
-    <BaseEmptyState v-if="!store.loading && !store.records.length" title="Sin producciones registradas" description="Revisa el filtro o completa el registro del inventario y su integración." />
+    <BaseEmptyState v-if="!store.loading && !store.error && !store.records.length" title="Sin producciones registradas" description="Revisa el filtro o completa el registro del inventario y su integración." />
 
     <template v-if="store.selected && draft">
       <section class="rounded-xl border border-border-default bg-surface p-5 space-y-3" aria-label="Destino de producción">
