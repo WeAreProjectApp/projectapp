@@ -65,7 +65,12 @@ def second_proposal(proposal):
 
 @pytest.fixture
 def diagnostic(acme):
-    return diagnostic_service.create_diagnostic(client=acme, title='Diagnóstico Acme')
+    """A draft with everything it needs to be sent."""
+    draft = diagnostic_service.create_diagnostic(client=acme, title='Diagnóstico Acme')
+    draft.investment_amount = 1_000_000
+    draft.radiography = {'stack': {'backend': {'name': 'Django'}}}
+    draft.save(update_fields=['investment_amount', 'radiography'])
+    return draft
 
 
 @pytest.fixture
