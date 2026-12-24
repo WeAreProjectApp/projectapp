@@ -19,19 +19,20 @@ const open = ref(false), hint = ref(false), voiceBusy = ref(false), voiceError =
 const receiptRequestId = computed(() => transcriptionId.value && store.lastRequest?.transcriptionId === transcriptionId.value ? store.lastRequest.id : '')
 const failedDictation = computed(() => receiptRequestId.value && store.messages.at(-1)?.status === 'failed')
 const { recording, seconds, audio, audioUrl, start, stop, clear } = useVoiceRecorder()
-let unregister, hintTimer, capabilitiesTimer, disposed = false, voiceController, delayTimer, finishDelay, voiceRequestId = ''
+let unregister, hintTimer, capabilitiesTimer, disposed = false, voiceController, delayTimer, finishDelay, voiceRequestId = '', voiceJobId = ''
 const close = () => { open.value = false; stop(); store.stopPolling(); surface.releaseSurface('chat') }
 function setOpen(value) {
   if (!value) return close()
   surface.requestSurface('chat'); open.value = true; hint.value = false; store.hintSeen = true
-  store.initialize().then(() => { if (store.conversation) store.openConversation(store.conversation.id) })
+  store.resume()
   if (!store.conversation && route.path.includes('/platform/projects/') && /^\d+$/.test(String(route.params.id))) store.selectedProjectId = Number(route.params.id)
 }
 function cancelVoice() { voiceController?.abort(); clearTimeout(delayTimer); finishDelay?.() }
+async function dropJob(id) { try { await ai.discard(id) } catch { /* The server also expires private jobs. */ } }
 async function discardVoice() {
   cancelVoice(); stop(); clear(); voiceRequestId = ''; voiceError.value = ''; voiceBusy.value = false
-  const id = transcriptionId.value; transcriptionId.value = ''
-  if (id) { try { await ai.discard(id) } catch { /* The server also expires private jobs. */ } }
+  const id = voiceJobId; voiceJobId = ''; transcriptionId.value = ''
+  if (id) await dropJob(id)
 }
 async function changeProject(value) { await discardVoice(); store.newConversation(value) }
 async function openHistory(id) { await discardVoice(); await store.openConversation(id) }
@@ -46,8 +47,10 @@ async function transcribe() {
   try {
     voiceRequestId ||= crypto.randomUUID()
     let job = await ai.transcribe(audio.value, { purpose: 'chatbot', projectId, requestId: voiceRequestId })
-    if (controller.signal.aborted || disposed) return
-    transcriptionId.value = job.id
+    if (disposed) return
+    // Discarded while it was uploading: its number arrives only now, and left behind it blocks the next dictation.
+    if (controller.signal.aborted) { await dropJob(job.id); return }
+    voiceJobId = job.id
     const began = Date.now()
     while (['pending', 'processing'].includes(job.status)) {
       if (Date.now() - began > 120000) throw new Error('timeout')
@@ -55,8 +58,10 @@ async function transcribe() {
       if (controller.signal.aborted || disposed) return
       job = await ai.job(job.id, controller.signal)
     }
-    if (job.status !== 'ready') throw new Error('failed')
-    if (!controller.signal.aborted && !disposed && store.selectedProjectId === projectId) { store.draft = job.transcript; clear() }
+    // The server repeats a failed job for the same request: the next try needs a new one.
+    if (job.status !== 'ready') { voiceRequestId = ''; throw new Error('failed') }
+    // Only a finished dictation is a receipt. With any other, the server also refuses a typed question.
+    if (!controller.signal.aborted && !disposed && store.selectedProjectId === projectId) { transcriptionId.value = voiceJobId; store.draft = job.transcript; clear() }
   } catch { if (!controller.signal.aborted && !disposed) voiceError.value = copy.value.voiceError }
   finally { if (!disposed && !controller.signal.aborted) { voiceBusy.value = false; await store.refreshCapabilities() } }
 }
