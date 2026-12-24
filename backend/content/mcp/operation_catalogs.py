@@ -348,7 +348,7 @@ COMMERCIAL_PARITY_TOOLS = [
 
 CONTENT_PARITY_TOOLS = [
     _op('duplicate_blog_post', 'Duplica un blog post como borrador.', 'duplicate-blog-post', 'POST', ('post_id',), 'write'),
-    _op('publish_blog_to_linkedin', 'Publica el resumen del blog en LinkedIn.', 'publish-to-linkedin', 'POST', ('post_id',), 'sensitive', True),
+    _op('publish_blog_to_linkedin', 'Publica el resumen del blog en LinkedIn.', 'publish-to-linkedin', 'POST', ('post_id',), 'sensitive', True, durable=True),
     _op('upload_blog_cover', 'Asigna un asset de portada al blog.', 'upload-blog-cover-image', 'POST', ('post_id',), 'write', assets={
         'asset_id': {'field': 'cover_image'},
     }),

@@ -189,16 +189,18 @@ def run_post_save_pipeline(post, was_published=False):
     """
     Side effects shared by every create/update path.
 
-    - LinkedIn auto-publish fires only on the transition to published
-      (auto_publish_blog_to_linkedin also guards internally).
     - A draft with a future published_at gets a one-shot Huey task.
     - Any save touching a live post schedules a frontend rebuild.
+    - LinkedIn auto-publish fires only on the transition to published
+      (auto_publish_blog_to_linkedin also guards internally). It goes last,
+      and the views run outside the transaction of the request: if the server
+      cuts it while LinkedIn answers, the post stays saved and marked as sent.
     """
-    if post.is_published and not was_published:
-        auto_publish_blog_to_linkedin(post)
     enqueue_scheduled_publish_if_future(post)
     if post.is_published or was_published:
         schedule_rebuild_after_publish(reason='blog')
+    if post.is_published and not was_published:
+        auto_publish_blog_to_linkedin(post)
 
 
 def build_blog_json_template():

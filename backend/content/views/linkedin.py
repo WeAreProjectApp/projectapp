@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import transaction
 from django.utils import timezone as tz
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -124,6 +125,7 @@ def linkedin_status(request):
     return Response(connection)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def publish_to_linkedin(request, post_id):
@@ -132,7 +134,8 @@ def publish_to_linkedin(request, post_id):
 
     Rate-limited to one publish per post every 10 minutes to prevent
     accidental duplicate posts. A publish that LinkedIn never confirmed
-    counts: the post may be out there.
+    counts: the post may be out there. That is why it runs outside the
+    transaction of the request: a cut would undo the mark of the sending.
     """
     post = BlogPost.objects.filter(pk=post_id).first()
     if not post:
@@ -247,10 +250,15 @@ def update_linkedin_post(request, post_id):
     return Response(LinkedInPostSerializer(post).data)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def publish_linkedin_post(request, post_id):
-    """Publish a freeform LinkedIn post immediately."""
+    """
+    Publish a freeform LinkedIn post immediately.
+
+    Outside the transaction of the request, for the same reason as `publish_to_linkedin`.
+    """
     post = LinkedInPost.objects.filter(pk=post_id).first()
     if not post:
         return Response({'error': 'Post no encontrado.'}, status=status.HTTP_404_NOT_FOUND)
