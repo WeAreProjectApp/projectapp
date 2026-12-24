@@ -200,6 +200,10 @@ class DiagnosticDetailSerializer(DiagnosticListSerializer):
         )
 
 
+# Client data a diagnostic copies from the record and lets the team edit.
+CLIENT_COPY_FIELDS = ('client_name', 'client_email', 'client_phone', 'client_company')
+
+
 class DiagnosticUpdateSerializer(EditorialModelSerializer):
     """Admin update payload — pricing/radiography/client edits."""
 
@@ -245,7 +249,14 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         validated_data.pop('propagate_client_updates', None)
         new_client = validated_data.get('client')
         client_changed = new_client is not None and new_client.pk != instance.client_id
+        written = {}
         if client_changed:
+            # Sent with the new client and different from what the diagnostic
+            # had: somebody wrote it for this client, so the sync keeps it.
+            written = {
+                name: validated_data[name] for name in CLIENT_COPY_FIELDS
+                if name in validated_data and validated_data[name] != getattr(instance, name)
+            }
             # The address of the previous client never stays behind. The sync
             # below fills in the one of the new client, when it has one.
             validated_data.setdefault('client_email', '')
@@ -255,6 +266,10 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
             # list views show the new client, mirroring proposals'
             # sync_snapshot behavior on client_id switches.
             sync_diagnostic_snapshot(diagnostic)
+            for name, value in written.items():
+                setattr(diagnostic, name, value)
+            if written:
+                diagnostic.save(update_fields=[*written])
         return diagnostic
 
 
