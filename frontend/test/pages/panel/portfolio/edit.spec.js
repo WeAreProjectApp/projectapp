@@ -27,8 +27,12 @@ const BRISA = { id: 2, title_es: 'Clínica Brisa', title_en: 'Brisa Clinic', slu
 /** An answer of the server that arrives when the case says so. */
 function heldAnswer() {
   let arrive;
-  const promise = new Promise((resolve) => { arrive = (data) => resolve({ data }); });
-  return { promise, arrive };
+  let fail;
+  const promise = new Promise((resolve, reject) => {
+    arrive = (data) => resolve({ data });
+    fail = () => reject(new Error('Network Error'));
+  });
+  return { promise, arrive, fail };
 }
 
 async function openWork(id) {
@@ -169,6 +173,22 @@ describe('portfolio work edit page', () => {
       expect.objectContaining({ type: 'error', title: 'No se pudo volver a cargar el proyecto' }),
     ]);
     wrapper.unmount();
+  });
+
+  // Fails if a refresh that fails after leaving the page says, over the next one, that it shows old data.
+  it('says nothing about a refresh that fails after leaving the page', async () => {
+    const refresh = heldAnswer();
+    get_request.mockResolvedValueOnce({ data: AURORA });
+    const left = await openWork(1);
+    get_request.mockReturnValueOnce(refresh.promise);
+    usePanelRefreshStore().trigger();
+    left.unmount();
+
+    refresh.fail();
+    await flushPromises();
+
+    expect(get_request).toHaveBeenCalledTimes(2);
+    expect(usePanelNotify().notifications.value).toEqual([]);
   });
 
   // Fails if the page keeps the address that was typed when the server stored another one.
