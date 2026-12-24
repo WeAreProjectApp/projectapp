@@ -375,6 +375,16 @@ describe('usePlatformApi interceptors', () => {
       expect(result.headers.Authorization).toBe('Bearer acc-token')
     })
 
+    // Bug caught: the portal in English answers in the language of a browser in Spanish, or the login screen does.
+    it.each([true, false])('asks for the language of the page (without a session: %s)', (skipPlatformAuth) => {
+      window.history.pushState({}, '', '/en-us/platform/login')
+
+      const result = requestInterceptor({ skipPlatformAuth, headers: { 'X-Custom': 'value' } })
+
+      expect(result.headers).toMatchObject({ 'Accept-Language': 'en', 'X-Custom': 'value' })
+      window.history.pushState({}, '', '/')
+    })
+
     it('attaches token when config has no headers property', () => {
       localStorage.setItem('platform_access_token', 'acc-token')
       const config = {}

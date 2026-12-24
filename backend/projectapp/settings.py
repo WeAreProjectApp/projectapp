@@ -72,6 +72,7 @@ MIDDLEWARE = [
     'hosting_guard.middleware.HostingControlMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'projectapp.request_language.ApiLanguageMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -151,7 +152,10 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
 
+# Outside the API, and for whoever asks for no language (projectapp/request_language.py).
 LANGUAGE_CODE = 'en-us'
+LANGUAGES = [('en', 'English'), ('es', 'Spanish')]
+FORMAT_MODULE_PATH = 'projectapp.formats'
 
 TIME_ZONE = 'UTC'
 
