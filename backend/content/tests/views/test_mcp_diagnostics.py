@@ -304,14 +304,18 @@ class TestDiagnosticsMcpHandlers:
         self, api_client, diagnostics_connector, diagnostic, mailoutbox,
     ):
         # Bug caught: the assistant marks it sent although the panel turned that email off.
-        EmailTemplateConfig.objects.create(template_key='diagnostic_initial_sent', is_active=False)
         _, token = diagnostics_connector
+        arguments = {'diagnostic_id': diagnostic.id}
+        preview = _call(api_client, token, 'send_initial', arguments)
+        EmailTemplateConfig.objects.create(template_key='diagnostic_initial_sent', is_active=False)
 
-        response = _call_confirmed(api_client, token, 'send_initial', {
-            'diagnostic_id': diagnostic.id,
+        confirmed = _call(api_client, token, 'confirm_action', {
+            'confirmation_id': _payload(preview)['confirmation_id'],
         })
+        refused = _call(api_client, token, 'send_initial', arguments)
 
-        assert 'apagado' in response.data['result']['structuredContent']['error']['message']
+        for response in (confirmed, refused):
+            assert 'apagado' in response.data['result']['structuredContent']['error']['message']
         diagnostic.refresh_from_db()
         assert diagnostic.status == 'draft'
         assert mailoutbox == []

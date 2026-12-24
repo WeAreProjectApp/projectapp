@@ -264,10 +264,13 @@ describe('useDiagnosticsStore', () => {
     expect(result.success).toBe(true)
   })
 
-  it('resendInitial asks the server to repeat the initial email', async () => {
+  it.each([
+    ['resendInitial', 'diagnostics/1/send-initial/'],
+    ['resendFinal', 'diagnostics/1/send-final/'],
+  ])('%s asks the server to repeat that email', async (action, url) => {
     create_request.mockResolvedValueOnce({ data: mockDiagnostic({ status: 'sent' }) })
-    const result = await store.resendInitial(1)
-    expect(create_request).toHaveBeenCalledWith('diagnostics/1/send-initial/', { resend: true })
+    const result = await store[action](1)
+    expect(create_request).toHaveBeenCalledWith(url, { resend: true })
     expect(result.success).toBe(true)
   })
 

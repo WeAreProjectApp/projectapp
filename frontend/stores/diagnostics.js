@@ -304,6 +304,7 @@ export const useDiagnosticsStore = defineStore('diagnostics', {
     sendInitial(id)    { return this._postTransition(id, 'send-initial',     'No se pudo enviar el diagnóstico.'); },
     resendInitial(id)  { return this._postTransition(id, 'send-initial',     'No se pudo reenviar el diagnóstico.', { resend: true }); },
     sendFinal(id)      { return this._postTransition(id, 'send-final',       'No se pudo enviar el diagnóstico.'); },
+    resendFinal(id)    { return this._postTransition(id, 'send-final',       'No se pudo reenviar el diagnóstico.', { resend: true }); },
 
     // ── Attachments (file uploads) ──────────────────────────────────
     async fetchAttachments(id) {

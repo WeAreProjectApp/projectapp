@@ -505,8 +505,11 @@ def mark_in_analysis(request, diagnostic_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_final(request, diagnostic_id):
+    """Send the final email; ``{"resend": true}`` repeats it without changing the status."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
-    ok, outcome = _send_and_transition(diagnostic, 'final')
+    ok, outcome = _send_and_transition(
+        diagnostic, 'final', resend=request.data.get('resend') is True,
+    )
     if not ok:
         return outcome
     return _sent_response(diagnostic, outcome)

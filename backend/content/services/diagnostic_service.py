@@ -431,11 +431,16 @@ def log_email_sent(diagnostic: WebAppDiagnostic, *, description: str, actor_type
 # What a send stamps, given back when its email does not leave.
 SEND_STATE_FIELDS = ('status', 'initial_sent_at', 'final_sent_at', 'expires_at')
 
-# The initial email can be repeated while the client has not moved past it.
+# The last email can be repeated while the client has not moved past it.
 RESENDABLE_STATUSES = frozenset({
     WebAppDiagnostic.Status.SENT,
     WebAppDiagnostic.Status.VIEWED,
 })
+
+
+def last_sent_kind(diagnostic: WebAppDiagnostic) -> str:
+    """The email a resend repeats: the final one once it went out, the initial one before."""
+    return 'final' if diagnostic.final_sent_at else 'initial'
 
 
 def send_to_client(
@@ -450,8 +455,8 @@ def send_to_client(
     The status is saved before the email leaves, so a second request for the
     same send finds it taken. An email the server could not deliver gives the
     diagnostic back the state it had; a client without an address keeps it as
-    sent, and the seller shares the link. ``resend`` repeats the initial email
-    of a diagnostic already sent, without touching its state.
+    sent, and the seller shares the link. ``resend`` repeats the last email of a
+    diagnostic already sent, without touching its state.
 
     Returns ``{'ok', 'reason', 'detail'}``, as the proposal sends do. Raises
     ``ValueError`` when the diagnostic cannot be sent from its status.
@@ -464,7 +469,7 @@ def send_to_client(
             diagnostic, WebAppDiagnostic.Status.SENT,
             actor_type=DiagnosticChangeLog.ActorType.SELLER,
         )
-    elif kind != 'initial' or diagnostic.status not in RESENDABLE_STATUSES:
+    elif diagnostic.status not in RESENDABLE_STATUSES or kind != last_sent_kind(diagnostic):
         raise ValueError(f'invalid_transition: {diagnostic.status} → resend')
 
     if not DiagnosticEmailService.has_client_email(diagnostic):

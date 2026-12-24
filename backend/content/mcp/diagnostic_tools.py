@@ -19,6 +19,8 @@ Guardrails (mirror the panel by delegating to `diagnostic_service`):
 
 Each entry: {'name', 'description', 'input_schema', 'handler'}.
 """
+from functools import partial
+
 from accounts.models import UserProfile
 from content.api_errors import ProposalActionError
 from content.mcp.protocol import ToolError
@@ -183,17 +185,22 @@ def _require_ready(diagnostic):
         )
 
 
-def _prepare_send(arguments):
+def _require_switched_on(kind):
+    from content.services.diagnostic_email_service import DiagnosticEmailService
+    if DiagnosticEmailService.is_switched_off(kind):
+        raise ToolError(f'No se puede enviar ({kind}): ese correo está apagado en las plantillas de email.')
+
+
+def _prepare_send(arguments, *, kind):
     """Refuse it in the preview, before asking anyone to confirm a send that cannot happen."""
     _require_ready(_get_diagnostic_or_error(arguments.get('diagnostic_id')))
+    _require_switched_on(kind)
     return arguments
 
 
 def _send(diagnostic, kind):
-    from content.services.diagnostic_email_service import DiagnosticEmailService
     _require_ready(diagnostic)
-    if DiagnosticEmailService.is_switched_off(kind):
-        raise ToolError(f'No se puede enviar ({kind}): ese correo está apagado en las plantillas de email.')
+    _require_switched_on(kind)
     try:
         delivery = diagnostic_service.send_to_client(diagnostic, kind, via=' (vía MCP)')
     except ValueError as exc:
@@ -428,7 +435,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT y envía el documento inicial al cliente por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_initial,
-        'prepare_arguments': _prepare_send,
+        'prepare_arguments': partial(_prepare_send, kind='initial'),
         'durable_execution': True,
     },
     {
@@ -436,7 +443,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT (final, con pricing) y envía el documento final por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_final,
-        'prepare_arguments': _prepare_send,
+        'prepare_arguments': partial(_prepare_send, kind='final'),
         'durable_execution': True,
     },
     {

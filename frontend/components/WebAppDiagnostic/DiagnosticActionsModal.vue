@@ -91,7 +91,9 @@ const actions = computed(() => {
       key: 'resend',
       action: 'resend',
       label: 'Re-enviar al cliente',
-      description: 'Vuelve a enviar el email del diagnóstico inicial.',
+      description: d.final_sent_at
+        ? 'Vuelve a enviar el email del diagnóstico final.'
+        : 'Vuelve a enviar el email del diagnóstico inicial.',
       dotClass: 'bg-info-strong',
     });
   }

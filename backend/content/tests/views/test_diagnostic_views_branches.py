@@ -90,6 +90,26 @@ def test_a_resend_repeats_the_email_without_touching_the_status(admin_client, di
 
 
 @pytest.mark.django_db
+def test_a_resend_after_the_final_repeats_the_final(admin_client, diagnostic, mailoutbox):
+    # Bug caught: a client who already has the price gets the first email again.
+    for status in (
+        WebAppDiagnostic.Status.SENT,
+        WebAppDiagnostic.Status.NEGOTIATING,
+        WebAppDiagnostic.Status.SENT,
+    ):
+        diagnostic_service.transition_status(diagnostic, status)
+    url = f'/api/diagnostics/{diagnostic.id}'
+
+    refused = admin_client.post(f'{url}/send-initial/', {'resend': True}, format='json')
+    repeated = admin_client.post(f'{url}/send-final/', {'resend': True}, format='json')
+
+    assert refused.status_code == 400
+    assert repeated.json()['email_delivery']['ok'] is True
+    assert len(mailoutbox) == 1
+    assert 'tu diagnóstico está listo' in mailoutbox[0].subject
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(('already_sent', 'body'), [
     (True, {}),
     (False, {'resend': True}),

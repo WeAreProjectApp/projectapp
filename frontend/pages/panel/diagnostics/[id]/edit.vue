@@ -22,7 +22,7 @@
       :diagnostic="store.current || {}"
       @close="showActionsModal = false"
       @send="onSendInitial"
-      @resend="onResendInitial"
+      @resend="onResend"
       @analyze="onMarkAnalysis"
       @send-final="onSendFinal"
       @delete="onDelete"
@@ -1444,7 +1444,7 @@ async function onLogActivity(payload, answer) {
 // ── Transitions ───────────────────────────────────────────────────────
 const scorecard = ref(null);
 const scorecardKind = ref(null); // 'initial' | 'final'
-const scorecardResend = ref(false); // repeats an initial email that already went
+const scorecardResend = ref(false); // repeats an email that already went
 const scorecardLoading = ref(false);
 const scorecardSending = ref(false);
 const scorecardOpen = computed({
@@ -1452,8 +1452,8 @@ const scorecardOpen = computed({
   set: (open) => { if (!open) scorecardKind.value = null; },
 });
 const scorecardTitle = computed(() => {
-  if (scorecardKind.value === 'final') return 'Enviar diagnóstico final';
-  return scorecardResend.value ? 'Reenviar envío inicial' : 'Enviar envío inicial';
+  const verb = scorecardResend.value ? 'Reenviar' : 'Enviar';
+  return scorecardKind.value === 'final' ? `${verb} diagnóstico final` : `${verb} envío inicial`;
 });
 
 async function openSendFlow(kind, { resend = false } = {}) {
@@ -1480,9 +1480,8 @@ async function confirmScorecardSend() {
   const resend = scorecardResend.value;
   try {
     let r;
-    if (kind === 'final') r = await store.sendFinal(id.value);
-    else if (resend) r = await store.resendInitial(id.value);
-    else r = await store.sendInitial(id.value);
+    if (kind === 'final') r = resend ? await store.resendFinal(id.value) : await store.sendFinal(id.value);
+    else r = resend ? await store.resendInitial(id.value) : await store.sendInitial(id.value);
     notifySend(r, kind, resend, title);
     // An email that did not leave keeps the modal open to try again, as an error does.
     if (r?.success && r.data?.email_delivery?.reason !== 'send_failed') {
@@ -1507,7 +1506,7 @@ function notifySend(result, kind, resend, about) {
     return;
   }
   let sent = resend ? 'Envío inicial reenviado.' : 'Envío inicial entregado.';
-  if (kind === 'final') sent = 'Diagnóstico final enviado.';
+  if (kind === 'final') sent = resend ? 'Diagnóstico final reenviado.' : 'Diagnóstico final enviado.';
   notifyResult(result, sent, 'Error al enviar.', about);
 }
 
@@ -1515,8 +1514,9 @@ function onSendInitial() {
   openSendFlow('initial');
 }
 
-function onResendInitial() {
-  openSendFlow('initial', { resend: true });
+/** Repeats the last email that went out: the final one once it was sent. */
+function onResend() {
+  openSendFlow(store.current?.final_sent_at ? 'final' : 'initial', { resend: true });
 }
 
 function onMarkAnalysis() {

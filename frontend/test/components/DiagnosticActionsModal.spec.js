@@ -105,6 +105,15 @@ describe('DiagnosticActionsModal', () => {
 
       expect(wrapper.find('[data-testid="diagnostic-action-resend"]').exists()).toBe(true);
     });
+
+    it('says the resend repeats the final email once it was sent', () => {
+      const wrapper = mountModal({
+        diagnostic: { ...sentDiagnostic, final_sent_at: '2026-04-16T10:00:00Z' },
+      });
+
+      expect(wrapper.find('[data-testid="diagnostic-action-resend"]').text())
+        .toContain('Vuelve a enviar el email del diagnóstico final.');
+    });
   });
 
   describe('analyze action', () => {
