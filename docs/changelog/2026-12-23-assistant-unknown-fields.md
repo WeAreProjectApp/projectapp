@@ -17,3 +17,10 @@ no guarda ni devuelve nada. Vale también para los catálogos anteriores.
   `requirements`) también sale con su nombre, en todos los conectores.
 - Un dato que falta lo sigue diciendo cada herramienta, con su mensaje.
 - Los esquemas abiertos quedan como estaban.
+
+Integridad de datos sugiere con qué herramienta se corrige un hallazgo. Tres de
+esas sugerencias no se podían usar tal cual: la del cliente de una carpeta (DC3)
+mandaba `query`, que esa herramienta rechaza, y las de propuestas (PR3 y PR5) y
+cuentas de cobro (AC8) nombraban el conector anterior. Ahora nombran
+`commercial` y `accounting`, y las pruebas de cada regla comprueban que la
+herramienta exista en ese conector y acepte esos campos.
