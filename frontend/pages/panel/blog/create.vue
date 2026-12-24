@@ -292,6 +292,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { useBlogStore } from '~/stores/blog';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
@@ -301,6 +302,7 @@ const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const blogStore = useBlogStore();
+const notify = usePanelNotify();
 const errorMsg = ref('');
 const mode = ref('manual');
 const publishMode = ref('draft');
@@ -505,6 +507,8 @@ async function downloadTemplate() {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+    } else {
+      notify.error({ title: 'No se pudo descargar la plantilla', detail: 'Intenta de nuevo.' });
     }
   } catch (err) {
     console.error('Error downloading template:', err);

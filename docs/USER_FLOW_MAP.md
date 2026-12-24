@@ -3902,6 +3902,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   - [Branch C — Partial sections] Unspecified sections default to template defaults.
   - [Branch D — `_meta` key] Stripped from sections before saving.
   - [Branch E — Missing message] Draft creation remains valid, but "Crear y Enviar" stays unavailable until a message is provided.
+  - [Branch F — Template unavailable] If the JSON template cannot be copied or downloaded, a notice says so and the buttons are ready again.
 - **Coverage:** ✅ Covered — JSON flattening/persistence and direct-send gating are exercised in the create E2E spec; serializer/API persistence are pytest-covered.
 - **E2E Spec:** `e2e/admin/admin-proposal-create.spec.js`
 
@@ -5337,6 +5338,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   4. Admin submits.
   5. API call to `POST /api/blog/admin/create/` with structured content_json.
   6. On success, admin is redirected to blog list.
+- **Branches:**
+  - [Branch A — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`
 
@@ -5373,6 +5376,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   7. On success, admin is redirected to portfolio list.
 - **Branches:**
   - [Branch A — JSON import] Admin switches to "Importar JSON" tab, pastes JSON, submits via `POST /api/portfolio/admin/create-from-json/`.
+  - [Branch B — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-create.spec.js`
 
@@ -6125,7 +6129,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-auto-archive-zombie` | admin | P3 | — | 0 |
 | `admin-blog-calendar` | admin | P2 | display | 1 |
 | `admin-blog-create` | admin | P2 | display,success,error | 1 |
-| `admin-blog-create-from-json` | admin | P2 | display,success,error | 1 |
+| `admin-blog-create-from-json` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-delete` | admin | P3 | success | 1 |
 | `admin-blog-edit` | admin | P2 | display,success,error | 1 |
 | `admin-blog-linkedin-connect` | admin | P2 | display,success,error | 1 |
@@ -6282,7 +6286,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-platform-guided-tour-authoring` | admin | P2 | success,error,failure,display | 1 |
 | `admin-platform-help-settings` | admin | P1 | success,error,failure,display | 1 |
 | `admin-platform-help-videos` | admin | P2 | display,success,error,failure | — |
-| `admin-portfolio-create` | admin | P2 | display,success,error | 1 |
+| `admin-portfolio-create` | admin | P2 | display,success,error,failure | 1 |
 | `admin-portfolio-delete` | admin | P2 | display,success | 1 |
 | `admin-portfolio-edit` | admin | P2 | display,success,error | 1 |
 | `admin-portfolio-list` | admin | P2 | display | 1 |
@@ -6328,7 +6332,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-contract-terms-visibility` | admin | P2 | success,failure | 1 |
 | `admin-proposal-create` | admin | P1 | success,error | 1 |
 | `admin-proposal-create-and-send` | admin | P2 | success,error | 1 |
-| `admin-proposal-create-from-json` | admin | P1 | success,error | 1 |
+| `admin-proposal-create-from-json` | admin | P1 | success,error,failure | 1 |
 | `admin-proposal-create-preview` | admin | P2 | success,display | 1 |
 | `admin-proposal-dashboard` | admin | P2 | display | 1 |
 | `admin-proposal-dashboard-auto-refresh` | admin | P3 | display | 1 |

@@ -1651,6 +1651,7 @@ async function copyTemplate() {
     setTimeout(() => { templateCopied.value = false; }, 2000);
   } catch (err) {
     console.error('Error copying template:', err);
+    notify.error({ title: 'No se pudo copiar la plantilla', detail: 'Intenta de nuevo o descárgala.' });
   }
 }
 
@@ -1670,6 +1671,7 @@ async function downloadTemplate() {
     URL.revokeObjectURL(url);
   } catch (err) {
     console.error('Error downloading template:', err);
+    notify.error({ title: 'No se pudo descargar la plantilla', detail: 'Intenta de nuevo.' });
   } finally {
     isDownloading.value = false;
   }

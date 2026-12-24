@@ -24,7 +24,7 @@ const jsonTemplate = {
   ],
 };
 
-function setupMock(page, { createResponse = createdPost, onCreate = () => {} } = {}) {
+function setupMock(page, { createResponse = createdPost, onCreate = () => {}, templateStatus = 200 } = {}) {
   return mockApi(page, async ({ apiPath, route }) => {
     if (apiPath === 'auth/check/') return authCheck;
     if (apiPath === 'blog/admin/create/' && route.request().method() === 'POST') {
@@ -35,7 +35,7 @@ function setupMock(page, { createResponse = createdPost, onCreate = () => {} } =
       return { status: 201, contentType: 'application/json', body: JSON.stringify(createResponse) };
     }
     if (apiPath === 'blog/admin/json-template/') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(jsonTemplate) };
+      return { status: templateStatus, contentType: 'application/json', body: JSON.stringify(jsonTemplate) };
     }
     return null;
   });
@@ -124,6 +124,19 @@ test.describe('Admin Blog Create', () => {
     await expect(page.getByText('Plantilla JSON')).toContainText('Plantilla JSON');
     await expect(page.getByText('Pegar o subir JSON')).toBeVisible();
     await expect(page.getByRole('button', { name: /Descargar Plantilla/ })).toBeVisible();
+  });
+
+  test('says that the JSON template could not be downloaded', {
+    tag: [...ADMIN_BLOG_CREATE_FROM_JSON, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    // Falla si el servidor no entrega la plantilla y la página no dice nada.
+    await setupMock(page, { templateStatus: 503 });
+    await page.goto('/panel/blog/create');
+    await page.getByRole('button', { name: 'Importar JSON' }).click();
+
+    await page.getByRole('button', { name: /Descargar Plantilla/ }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo descargar la plantilla' })).toContainText('Intenta de nuevo.');
   });
 
   test('JSON mode: paste valid JSON shows preview and metadata form', {
