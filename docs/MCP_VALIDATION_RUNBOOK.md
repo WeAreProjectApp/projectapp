@@ -1040,6 +1040,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - La auditoría conserva las 200 entradas más recientes por conector con
   request ID, credencial, herramienta, riesgo, resultado/error, duración e IDs
   de objetos afectados. No persiste cuerpos completos ni secretos.
+  Esas 200 son de sus credenciales: los pedidos rechazados en la entrada tienen
+  su propia lista, con los 50 más recientes.
 
 ## Invariantes
 

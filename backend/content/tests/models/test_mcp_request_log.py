@@ -28,7 +28,7 @@ def details(*events):
     ({}, 'auth_error'), ({'HTTP_ORIGIN': 'https://other.example'}, 'origin_rejected'),
 ])
 def test_a_rejected_request_leaves_what_a_credential_did(api_client, connector, headers, event):
-    """Fails if a request without a valid credential removes a recorded operation."""
+    """Fails if the two trails share one limit."""
     fill(connector, 'tool_call', KEPT)
 
     response = api_client.post(
@@ -53,7 +53,7 @@ def test_rejected_requests_keep_only_the_newest(connector):
 
 
 def test_operations_keep_their_own_limit_next_to_the_rejected_ones(connector):
-    """Fails if the rejected requests take part of the room of the operations."""
+    """Fails if the operations do not keep their own limit."""
     fill(connector, 'auth_error', KEPT_REJECTED)
     fill(connector, 'tool_call', KEPT)
 

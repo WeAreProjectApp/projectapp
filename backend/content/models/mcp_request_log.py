@@ -24,8 +24,8 @@ class McpRequestLog(models.Model):
         ('sensitive', 'Sensitive'),
     ]
 
-    # A rejected request needs no credential, so it goes on its own, shorter, trail:
-    # it never takes the place of what a credential did.
+    # Two trails, each with its own limit: what the credentials of a connector did,
+    # and the requests rejected at the door.
     REJECTED_EVENTS = ('auth_error', 'origin_rejected')
     KEEP_PER_CONNECTOR = 200
     KEEP_REJECTED_PER_CONNECTOR = 50
