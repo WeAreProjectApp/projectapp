@@ -537,6 +537,7 @@ const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const route = useRoute();
+const router = useRouter();
 const proposalStore = useProposalStore();
 const {
   confirmState, requestConfirm, handleConfirmed, handleSecondaryAction, handleCancelled,
@@ -687,7 +688,7 @@ async function handleStatusChange(newStatus) {
       });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo actualizar el estado');
+    notifyProposalFailure(result, 'No se pudo actualizar el estado', changed.title);
   }
 }
 
@@ -787,10 +788,10 @@ const isRefreshing = ref(false);
 const notify = usePanelNotify();
 
 // Notify a failed proposal action using the store's normalized error fields.
-function notifyProposalFailure(result, fallbackTitle) {
+function notifyProposalFailure(result, fallbackTitle, about = '') {
   notify.error({
     title: result?.message || fallbackTitle,
-    detail: result?.hint || '',
+    detail: [about, result?.hint].filter(Boolean).join(': '),
   });
 }
 const isLaunching = ref(false);
@@ -1416,15 +1417,16 @@ async function confirmSend() {
       notify.warning({
         title: 'Propuesta marcada como enviada',
         detail: `${sent.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
-        action: pageLeft
-          ? { label: 'Abrir la propuesta', to: localePath(`/panel/proposals/${sent.id}/edit`) }
-          : { label: 'Reenviar', handler: () => handleResend() },
+        action: {
+          label: pageLeft ? 'Abrir la propuesta' : 'Reenviar',
+          handler: () => (pageLeft ? router.push(localePath(`/panel/proposals/${sent.id}/edit`)) : handleResend()),
+        },
       });
     } else {
       notify.success({ title: 'Propuesta enviada al cliente', detail: sent.title });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo enviar la propuesta');
+    notifyProposalFailure(result, 'No se pudo enviar la propuesta', sent.title);
   }
 }
 
