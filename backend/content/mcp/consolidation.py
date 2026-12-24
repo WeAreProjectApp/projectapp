@@ -21,14 +21,16 @@ REPLACED_INCOME_NAMES = frozenset({
     'update_expected_income', 'duplicate_expected_income',
 })
 CATALOG_VERSIONS = {
-    'operations': '3.2.0',
-    'commercial': '7.0.0', 'accounting': '4.0.0', 'accounting-ledger': '4.2.0',
-    'accounting-billing': '5.0.0', 'clients': '3.0.0',
-    'blog': '2.1.1', 'documents': '8.4.0', 'communications': '4.0.0',
-    'diagnostics': '3.0.0', 'proposals': '7.0.0', 'content': '3.1.1',
+    'operations': '4.0.0',
+    'commercial': '8.0.0', 'accounting': '5.0.0', 'accounting-ledger': '5.0.0',
+    'accounting-billing': '6.0.0', 'clients': '3.0.0',
+    'blog': '2.1.1', 'documents': '8.4.0', 'communications': '5.0.0',
+    'diagnostics': '3.0.0', 'proposals': '8.0.0', 'content': '4.0.0',
     'building-with-us': '3.1.2', 'building-on-demand': '4.1.2',
-    'additional-modules': '4.1.2', 'offerings': '3.0.0', 'programs': '3.1.1',
+    'additional-modules': '5.0.0', 'offerings': '4.0.0', 'programs': '4.0.0',
     'projects': '7.2.0', 'data-integrity': '1.0.1',
+    'accounting-cards': '4.0.0',
+    'partnership-program': '5.0.0',
 }
 
 

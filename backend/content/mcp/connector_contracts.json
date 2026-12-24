@@ -1,23 +1,23 @@
 {
   "accounting": {
-    "sha256": "8a1a0b06066a665160de7bbcfd94132696c430c59d8942dbc225bf2e40b264e1",
-    "version": "4.0.0"
-  },
-  "accounting-billing": {
-    "sha256": "4c675ee383026ceb319bb99f27b23a84cb6d034e00748a59b46648ba9638ddb9",
+    "sha256": "4b3ce95cc07d4e7654831167bf9d459f4a5d71c8e26493774bc1156531569522",
     "version": "5.0.0"
   },
+  "accounting-billing": {
+    "sha256": "511adcfee6b814985003e1294ea2e52f61d6e3610c141357143b76c734e353a4",
+    "version": "6.0.0"
+  },
   "accounting-cards": {
-    "sha256": "854bbbc6afd805bdd7d91e128877d5c6ca4e4515425f879056cd2874dafe634e",
-    "version": "3.0.0"
+    "sha256": "035b35734db3726ae866a4946695aae9eb95fb282b8320ec9b8013176a7edc33",
+    "version": "4.0.0"
   },
   "accounting-ledger": {
-    "sha256": "08854825f9172b630b52a4376c85a3b8cda6d12567beba637542a7517d8843f6",
-    "version": "4.2.0"
+    "sha256": "dbf00e679e32b79639447498f24d2f2163e5984b6ea579bf7ddf1d824fb86d1a",
+    "version": "5.0.0"
   },
   "additional-modules": {
-    "sha256": "f445c081b9511306c756cb6829e0e0a962e363534ab45ae99f001c1c0124a974",
-    "version": "4.1.2"
+    "sha256": "049e8cee27a4dd801f3e06facd164ea4d8f82b11938139f960a313040aa14224",
+    "version": "5.0.0"
   },
   "blog": {
     "sha256": "ed35a90d7173d1b524e2604ad6450ad166a4d3a7bb715daf541df874a7486021",
@@ -36,16 +36,16 @@
     "version": "3.0.0"
   },
   "commercial": {
-    "sha256": "d22e153718ecfe1d119fc919891170d9af54346bf2f9791f51108a6b15de870b",
-    "version": "7.0.0"
+    "sha256": "857bf263b5ec27c7f814a8841ccc746d402b964704cc5b99f447da56490fcd6c",
+    "version": "8.0.0"
   },
   "communications": {
-    "sha256": "24448200f0f5f88d6c2ea4016822f95252c61e260c219ef683c50bd4cc6bb8f2",
-    "version": "4.0.0"
+    "sha256": "6e0d173b74657992165bb48352173fd756aa54669f738d5053749e04a5836e35",
+    "version": "5.0.0"
   },
   "content": {
-    "sha256": "a7e34c0cd806d7aa777b444215c38187d6f69e52962bec3d3ac194a0b29ec41c",
-    "version": "3.1.1"
+    "sha256": "5ebe7a364555b3418724a1b13f470d9e37d575b3122d6c78b7218f27c49ad729",
+    "version": "4.0.0"
   },
   "data-integrity": {
     "sha256": "60335c9ccf5f804b6c761e779c8d6ea0a96fbb74f6f6690fc203a630ff455a7a",
@@ -64,32 +64,32 @@
     "version": "2.0.0"
   },
   "offerings": {
-    "sha256": "e635548b7880e794e0d12a3bba5b86102cf9f5e01c391e29b6be8d27adba4aac",
-    "version": "3.0.0"
+    "sha256": "36960156084a98b00dcdce9a46d1cbf7b8e92ff02621ebc292647c40ee1bc4dd",
+    "version": "4.0.0"
   },
   "operations": {
-    "sha256": "b2e4c8a6ad5a76b545ffb65bd66acd1abcaa902ad7c1360ee2883715ebb30c79",
-    "version": "3.2.0"
+    "sha256": "af47d2d4a02435790de339244095852612864aa288e3be506c3454105914eb9f",
+    "version": "4.0.0"
   },
   "partnership-program": {
-    "sha256": "d9d8e788ca84efe6ca0a2d4402cfc398a60568394dcb14cb31f3ae55febdd209",
-    "version": "4.0.0"
+    "sha256": "dd28726a6ddbbc77d240a183af30c4f273e1ddfb3dba0783a048b36568e8b38c",
+    "version": "5.0.0"
   },
   "procurement": {
     "sha256": "454dd203e96cd53d3604d91a40470ddced64f86528512d9fb9770fc04924cf43",
     "version": "2.0.0"
   },
   "programs": {
-    "sha256": "176410dbf8d3fa8c2ec600c7a93255800c11e480e996c5840e892edd3c27f0e0",
-    "version": "3.1.1"
+    "sha256": "5f85f2d9b2e74e336baea417fcc744facd56d7f5cb40d4b1c747e2fe87a26c73",
+    "version": "4.0.0"
   },
   "projects": {
     "sha256": "6fd49b098e2be57f4d1dad88e7ca1bc8cbe5cc8441ce4f0223c5e2dd1d64e251",
     "version": "7.2.0"
   },
   "proposals": {
-    "sha256": "e933c3261f904bad00d12a581686a524cf407c8941dd87f9654fc5fa5c810be6",
-    "version": "7.0.0"
+    "sha256": "e09bf11f086d0f14196ca1c52a94918f2eefbdb033599d3bfbd4626bd7be4edb",
+    "version": "8.0.0"
   },
   "tasks": {
     "sha256": "fed0f09607abc3c68adae1e6a9c3c963a57315a03e08a28941e0ef7e61419db1",

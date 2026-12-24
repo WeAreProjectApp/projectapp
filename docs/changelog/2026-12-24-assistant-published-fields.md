@@ -76,3 +76,21 @@ tiene que publicarlos:
   Antes contestaba un error interno.
 
 Lo que cada herramienta hace con los datos no cambia.
+
+## Versiones
+
+| Conector | Antes | Ahora |
+|---|---|---|
+| `accounting` | 4.0.0 | 5.0.0 |
+| `accounting-billing` | 5.0.0 | 6.0.0 |
+| `accounting-cards` | 3.0.0 | 4.0.0 |
+| `accounting-ledger` | 4.2.0 | 5.0.0 |
+| `additional-modules` | 4.1.2 | 5.0.0 |
+| `commercial` | 7.0.0 | 8.0.0 |
+| `communications` | 4.0.0 | 5.0.0 |
+| `content` | 3.1.1 | 4.0.0 |
+| `offerings` | 3.0.0 | 4.0.0 |
+| `operations` | 3.2.0 | 4.0.0 |
+| `partnership-program` | 4.0.0 | 5.0.0 |
+| `programs` | 3.1.1 | 4.0.0 |
+| `proposals` | 7.0.0 | 8.0.0 |
