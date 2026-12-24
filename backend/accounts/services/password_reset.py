@@ -27,11 +27,11 @@ from accounts.services.tokens import (
     PASSWORD_RESET_REQUEST_PURPOSE,
     PASSWORD_RESET_VERIFIED_PURPOSE,
     decode_password_reset_token,
-    get_decoy_password_reset_request_token,
     get_password_reset_password_version,
     get_password_reset_request_token,
     get_password_reset_verified_token,
     get_tokens_for_user,
+    password_reset_request_matches,
 )
 from accounts.services.verification import send_otp
 
@@ -57,6 +57,10 @@ class PasswordResetError(Exception):
 
 def _email_hash(email: str) -> str:
     return hashlib.sha256(email.encode('utf-8')).hexdigest()[:12]
+
+
+def _recoverable_accounts():
+    return User.objects.filter(is_active=True, profile__isnull=False).select_related('profile')
 
 
 def _issue_reset_code(user) -> VerificationCode | None:
@@ -94,86 +98,72 @@ def _enable_reset_code(otp: VerificationCode) -> None:
 
 
 def request_password_reset(email: str) -> str:
-    """Step 1. Always returns a request token (real or decoy)."""
+    """Step 1. Any address takes the same path: one lookup, one task, one token.
+
+    ``send_reset_code`` does the rest in the worker, so nothing that only an
+    account has (its limits, its email, a mail server that fails) shows here.
+    """
+    from accounts.tasks_access import deliver_password_reset_code
+
     email_lower = (email or '').lower().strip()
-    user = User.objects.filter(
-        email__iexact=email_lower,
-        is_active=True,
-        profile__isnull=False,
-    ).select_related('profile').first()
-
-    if user is None:
-        logger.info(
-            'password_reset_requested',
-            extra={'email_hash': _email_hash(email_lower), 'user_found': False, 'limit_hit': False},
-        )
-        return get_decoy_password_reset_request_token()
-
-    otp = _issue_reset_code(user)
-    if otp is not None:
-        try:
-            send_otp(user, otp)
-        except Exception:
-            # A code that never left must not use up the wait or the hourly limit.
-            otp.delete()
-            raise
-        _enable_reset_code(otp)
-
+    user = _recoverable_accounts().filter(email__iexact=email_lower).first()
+    deliver_password_reset_code(user.pk if user else None)
     logger.info(
         'password_reset_requested',
-        extra={'email_hash': _email_hash(email_lower), 'user_found': True, 'limit_hit': otp is None},
+        extra={'email_hash': _email_hash(email_lower), 'user_found': user is not None},
     )
-    return get_password_reset_request_token(user)
+    return get_password_reset_request_token(email_lower, user)
+
+
+def send_reset_code(user_id: int) -> None:
+    """Email the account its next code, unless it still has to wait for one."""
+    user = _recoverable_accounts().filter(pk=user_id).first()
+    otp = _issue_reset_code(user) if user else None
+    if otp is None:
+        logger.info('password_reset_code_not_issued', extra={'user_id': user_id})
+        return
+    try:
+        send_otp(user, otp)
+    except Exception as exc:  # noqa: BLE001 — the email history already has the failed delivery
+        # A code that never left must not use up the wait or the hourly limit.
+        otp.delete()
+        logger.warning(
+            'password_reset_email_failure',
+            extra={'user_id': user_id, 'reason': type(exc).__name__},
+        )
+        return
+    _enable_reset_code(otp)
 
 
 def verify_reset_code(request_token: str, code: str) -> str:
-    """Step 2. Validates the OTP and returns a verified token."""
+    """Step 2. Validates the OTP and returns a verified token.
+
+    A code that does not work has one answer, whatever the reason: it is wrong,
+    it expired, it was used, it ran out of attempts, or it never existed.
+    """
     try:
         payload = decode_password_reset_token(request_token, expected_purpose=PASSWORD_RESET_REQUEST_PURPOSE)
     except TokenError:
         raise PasswordResetError('invalid_or_expired_token', http_status=401)
 
-    user_id = payload.get('user_id')
-    if not user_id:
-        # decoy token — generic failure
-        raise PasswordResetError('invalid_code')
-
-    user = User.objects.filter(
-        pk=user_id,
-        is_active=True,
-        profile__isnull=False,
-    ).select_related('profile').first()
-    if not user or payload.get('access_version', 0) != user.profile.access_version:
-        raise PasswordResetError('invalid_code')
-
+    user = _recoverable_accounts().filter(email__iexact=payload.get('email', '')).first()
+    # 0 is nobody: an address without account runs the same queries and finds nothing.
+    account_id = user.pk if password_reset_request_matches(payload, user) else 0
     latest = (
         VerificationCode.objects
-        .filter(user=user, purpose=VerificationCode.PURPOSE_PASSWORD_RESET, is_used=False)
+        .filter(user_id=account_id, purpose=VerificationCode.PURPOSE_PASSWORD_RESET, is_used=False)
         .order_by('-created_at')
         .first()
     )
 
-    if not latest:
-        raise PasswordResetError('invalid_code')
-
-    if latest.is_expired:
-        raise PasswordResetError('code_expired')
-
-    if latest.attempts >= VerificationCode.MAX_ATTEMPTS:
-        raise PasswordResetError('too_many_attempts')
-
     # Conditional writes: simultaneous requests each use up one attempt, and
     # only one of them can spend the code.
     usable = VerificationCode.objects.filter(
-        pk=latest.pk, is_used=False, attempts__lt=VerificationCode.MAX_ATTEMPTS,
+        pk=latest.pk if latest else 0, is_used=False, attempts__lt=VerificationCode.MAX_ATTEMPTS,
     )
-    if latest.code != code:
+    if latest is None or latest.is_expired or latest.code != code:
         usable.update(attempts=F('attempts') + 1)
-        latest.refresh_from_db(fields=['attempts'])
-        remaining = VerificationCode.MAX_ATTEMPTS - latest.attempts
-        if remaining <= 0:
-            raise PasswordResetError('too_many_attempts')
-        raise PasswordResetError('invalid_code', extra={'attempts_left': remaining})
+        raise PasswordResetError('invalid_code')
 
     if not usable.update(is_used=True):
         raise PasswordResetError('invalid_code')
