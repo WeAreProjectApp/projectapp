@@ -1,6 +1,6 @@
 <template>
   <div class="w-full">
-    <DashboardRadarDestination kind="documents_overdue" :id="Number(route.params.id)" :ready="Boolean(documentStore.currentDocument && !loadError)" target="[data-testid=doc-editor-header]" />
+    <DashboardRadarDestination kind="documents_overdue" :id="Number(route.params.id)" :ready="Boolean(openDocument && !loadError)" target="[data-testid=doc-editor-header]" />
     <header
       class="mb-6 grid grid-cols-1 gap-4 panel-landscape:grid-cols-[minmax(0,1fr)_auto] panel-landscape:items-end"
       data-testid="doc-editor-header"
@@ -14,16 +14,16 @@
           <BaseActionIcon action="back" />
           {{ returnLabel }}
         </NuxtLink>
-        <p v-if="documentStore.currentDocument" class="mt-2 text-xs tabular-nums text-text-muted" data-testid="document-detail-id">#{{ documentStore.currentDocument.id }}</p>
+        <p v-if="openDocument" class="mt-2 text-xs tabular-nums text-text-muted" data-testid="document-detail-id">#{{ openDocument.id }}</p>
         <h1
           class="mt-2 line-clamp-2 break-words text-2xl font-light leading-tight text-text-default"
-          :title="documentStore.currentDocument?.title || 'Editar Documento'"
+          :title="openDocument?.title || 'Editar Documento'"
           data-testid="doc-editor-title"
         >
-          {{ documentStore.currentDocument?.title || 'Editar Documento' }}
+          {{ openDocument?.title || 'Editar Documento' }}
         </h1>
         <nav
-          v-if="documentStore.currentDocument"
+          v-if="openDocument"
           class="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-text-subtle"
           aria-label="Ubicación del documento"
           :title="documentLocationPath"
@@ -46,7 +46,7 @@
           </template>
         </nav>
         <p
-          v-if="documentStore.currentDocument"
+          v-if="openDocument"
           class="mt-1 flex min-w-0 items-center gap-1 text-sm text-text-muted"
           data-testid="doc-editor-metadata"
         >
@@ -59,16 +59,16 @@
           </span>
         </p>
         <BaseBadge
-          v-if="documentStore.currentDocument?.display_state"
+          v-if="openDocument?.display_state"
           class="mt-2"
-          :variant="documentStore.currentDocument.display_state.variant"
+          :variant="openDocument.display_state.variant"
           size="sm"
           data-testid="doc-derived-state"
         >
-          {{ documentStore.currentDocument.display_state.label }}
+          {{ openDocument.display_state.label }}
         </BaseBadge>
         <DocumentStateList
-          v-else-if="documentStore.currentDocument && !isCollectionAccount"
+          v-else-if="openDocument && !isCollectionAccount"
           class="mt-2"
           :episodes="workflowEpisodes"
           :max-visible="4"
@@ -77,7 +77,7 @@
         />
       </div>
       <div
-        v-if="documentStore.currentDocument && !loadError"
+        v-if="openDocument && !loadError"
         class="flex min-w-0 flex-col gap-2 panel-portrait:flex-row panel-portrait:items-center panel-landscape:flex-shrink-0 panel-landscape:justify-end"
         data-testid="doc-header-actions"
       >
@@ -140,7 +140,7 @@
     <!-- Llegar por URL directa a un archivado no daría ninguna señal de que
          está fuera de circulación: la lista ya no lo muestra. -->
     <BaseAlert
-      v-if="documentStore.currentDocument?.is_archived && !loadError"
+      v-if="openDocument?.is_archived && !loadError"
       variant="warning"
       title="Este documento está archivado"
       class="mb-6"
@@ -226,7 +226,7 @@
     </BaseAlert>
 
     <div
-      v-if="documentStore.isLoading"
+      v-if="documentStore.isLoading || !(openDocument || loadError)"
       class="grid grid-cols-1 gap-6 panel-landscape:grid-cols-[20rem_minmax(0,1fr)] panel-desktop:grid-cols-[24rem_minmax(0,1fr)]"
       role="status"
     >
@@ -902,6 +902,12 @@ const returnLabel = computed(() => documentReturnLabel({
   folderById: (id) => folderStore.folderById(id),
 }));
 const loadError = ref(false);
+// El store guarda el último documento que se abrió: puede ser otro, o este mismo como estaba en la visita anterior.
+// Bajo esta dirección se ve sólo el suyo, y recién cuando se leyó en esta visita.
+const loaded = ref(false);
+const openDocument = computed(() => (
+  loaded.value && String(documentStore.currentDocument?.id) === String(route.params.id) ? documentStore.currentDocument : null
+));
 // Requisito 6: an issued cuenta is a fact — read-only here, forever.
 const lockedCuenta = ref(false);
 const generatedSnapshot = ref(false);
@@ -1223,7 +1229,7 @@ function refreshObservationWorkflow({ documentId, upserted, deletedIds, deletedA
 async function refreshWorkflow() {
   const documentId = String(route.params.id);
   const revisionAtRequest = ++observationRevision;
-  const result = await documentStore.fetchDocument(documentId);
+  const result = await documentStore.fetchDocument(documentId, { refresh: true });
   if (
     !result.success || !result.data
     || revisionAtRequest !== observationRevision
@@ -1375,7 +1381,7 @@ async function handleUnarchive() {
   const result = await documentStore.unarchiveDocument(id);
   if (result.success) {
     notify.success({ title: 'Documento restaurado' });
-    await documentStore.fetchDocument(id);
+    await documentStore.fetchDocument(id, { refresh: true });
   } else {
     notify.error({ title: 'No se pudo restaurar el documento', detail: result.message });
   }
@@ -1476,6 +1482,7 @@ async function reloadDocument() {
     moduleContractConflict.value = false;
     form.change_note = '';
     commitBaseline();
+    loaded.value = true;
   } else {
     loadError.value = true;
   }

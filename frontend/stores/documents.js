@@ -13,8 +13,17 @@ let searchToken = 0;
 let browseAbortController = null;
 let searchAbortController = null;
 
+// Los documentos que se abrieron uno detrás del otro: cuántos, y cuál de ellos está en pantalla.
+let asked = 0;
+let shown = 0;
+
 function requestWasCancelled(error) {
   return error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
+}
+
+/** Muestra lo que dejó un cambio, salvo que mientras tanto se haya abierto otro documento. */
+function showChanged(store, id, data) {
+  if (!store.currentDocument || Number(store.currentDocument.id) === Number(id)) store.currentDocument = data;
 }
 
 export const useDocumentStore = defineStore('documents', {
@@ -96,7 +105,7 @@ export const useDocumentStore = defineStore('documents', {
       });
       try {
         const response = await create_request(url, payload);
-        this.currentDocument = response.data;
+        showChanged(this, response.data.id, response.data);
         this._reconcileScope(Number(response.data.id), response.data);
         return { success: true, data: response.data };
       } catch (error) {
@@ -606,14 +615,23 @@ export const useDocumentStore = defineStore('documents', {
 
     /**
      * fetchDocument: Retrieve full document detail for admin editing.
+     * The answer of a document left behind is returned, but not shown.
      * @param {number} id - Document ID.
+     * @param {object} options - `refresh` reads again the one on screen, after a change; without it, the call opens it.
      */
-    async fetchDocument(id) {
+    async fetchDocument(id, { refresh = false } = {}) {
+      if (!refresh) asked += 1;
+      const opening = asked;
       this.isLoading = true;
       this.error = null;
       try {
         const response = await get_request(`documents/${id}/detail/`);
-        this.currentDocument = response.data;
+        if (refresh) {
+          showChanged(this, id, response.data);
+        } else if (opening >= shown) {
+          shown = opening;
+          this.currentDocument = response.data;
+        }
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'fetch_detail_failed';
@@ -673,8 +691,7 @@ export const useDocumentStore = defineStore('documents', {
       this.error = null;
       try {
         const response = await create_request('documents/create-from-markdown/', data);
-        // The destination editor fetches its full detail after navigation.
-        this.currentDocument = null;
+        // The destination editor fetches its full detail after navigation, and shows nothing until then.
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'create_from_markdown_failed';
@@ -707,7 +724,7 @@ export const useDocumentStore = defineStore('documents', {
           this.currentDocument = { ...this.currentDocument, ...patch };
         }
         if (refreshDetail) {
-          const detail = await this.fetchDocument(id);
+          const detail = await this.fetchDocument(id, { refresh: true });
           // A failed refresh does not turn an already committed save into a failure.
           if (detail.success) return detail;
           return { success: true, data: summary, refreshFailed: true };
