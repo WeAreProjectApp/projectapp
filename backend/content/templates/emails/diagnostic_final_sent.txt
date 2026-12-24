@@ -1,8 +1,8 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }}{% endif %},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }}{% endif %},
 
 Terminamos el diagnóstico de tu plataforma. Entregamos tres documentos: propuesta comercial, detalle técnico ampliado y radiografía del repositorio.
 
-{% if investment_amount %}Inversión: $ {{ investment_amount|safe }} {{ currency|default:"COP" }}
+{% if investment_amount %}Inversión: $ {{ investment_amount }} {{ currency|default:"COP" }}
 {% endif %}{% if duration_label %}Tiempo estimado: {{ duration_label }}{% endif %}
 
 {% editorial_plain_value cta_text|default:"Revisar diagnóstico completo" "cta_text" %}: {{ diagnostic_url }}
@@ -11,4 +11,4 @@ Terminamos el diagnóstico de tu plataforma. Entregamos tres documentos: propues
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

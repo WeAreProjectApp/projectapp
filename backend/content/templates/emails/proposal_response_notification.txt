@@ -1,4 +1,4 @@
-Propuesta {{ action_label }}
+{% autoescape off %}Propuesta {{ action_label }}
 
 Título: {{ proposal_title }}
 Cliente: {{ client_name }}
@@ -7,4 +7,4 @@ Estado: {{ action_label }}
 {% if rejection_reason %}Motivo: {{ rejection_reason }}{% endif %}
 {% if rejection_comment %}Comentario: {{ rejection_comment }}{% endif %}
 
-— Notificación automática — ProjectApp.co
+— Notificación automática — ProjectApp.co{% endautoescape %}

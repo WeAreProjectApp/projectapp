@@ -1,4 +1,4 @@
-Hola {{ user.first_name }},
+{% autoescape off %}Hola {{ user.first_name }},
 
 Tu cuenta de cliente en ProjectApp ya está lista.
 
@@ -13,4 +13,4 @@ Iniciar sesión: {{ platform_url }}
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

@@ -1,4 +1,4 @@
-Hola {{ user.first_name }},
+{% autoescape off %}Hola {{ user.first_name }},
 
 Tu código de verificación: {{ code }}
 
@@ -7,4 +7,4 @@ Si no solicitaste este código, puedes ignorar este correo.
 
 —
 Equipo de Seguridad
-ProjectApp · team@projectapp.co
+ProjectApp · team@projectapp.co{% endautoescape %}

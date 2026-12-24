@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Gracias por tu tiempo." "greeting" %}
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Gracias por tu tiempo." "greeting" %}
 
 {% editorial_plain_value body|default:"Las decisiones de software a la medida cargan tiempo, presupuesto y futuro. Si esta no era la oportunidad, está bien. Queremos que cuando vuelvas a evaluar tengas toda la información para decidir." "body" %}
 
@@ -10,4 +10,4 @@
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

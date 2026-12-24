@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
 
 {% editorial_plain_value body|default:"Entendemos que la propuesta original no encajó. Te proponemos 4 caminos alternativos — elige el que más te haga sentido." "body" %}
 
@@ -13,4 +13,4 @@ D. Solo conversemos — sin compromiso.
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}
