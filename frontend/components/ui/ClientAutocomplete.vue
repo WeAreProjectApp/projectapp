@@ -380,17 +380,12 @@ const clearSelection = () => {
   inputRef.value?.focus();
 };
 
-/**
- * `opts` llega como Event desde esc y click-outside; sólo un objeto con
- * `restore: false` explícito apaga la restauración (lo usa "Crear nuevo",
- * donde el texto tecleado es el nombre del cliente por crear).
- */
-const closeDropdown = (opts) => {
+/** Cerrar sin elegir deja en pantalla el nombre del cliente enlazado, si hay uno. */
+const closeDropdown = () => {
   if (isCatalog.value) return;
   isOpen.value = false;
   highlightIndex.value = -1;
-  const restore = !(opts && opts.restore === false);
-  if (restore && props.modelValue !== null) {
+  if (props.modelValue !== null) {
     inputText.value = committedLabel.value;
     isEditingSearch.value = false;
   }
@@ -453,11 +448,12 @@ const emitCreateNew = () => {
   const typed = inputText.value.trim();
   emit('create-new', typed);
   if (isCatalog.value) return;
-  // Lo tecleado ES el nombre del cliente nuevo: se vuelve la etiqueta enlazada
-  // en vez de perderse contra el cliente anterior.
-  committedLabel.value = typed;
+  // Con un cliente enlazado, el campo vuelve a decir su nombre: es el que se
+  // guarda si la creación se cancela o falla. Lo tecleado ya viajó al padre.
+  // Sin cliente, lo tecleado ES el nombre del que se va a crear, y queda.
+  if (props.modelValue === null) committedLabel.value = typed;
   isEditingSearch.value = false;
-  closeDropdown({ restore: false });
+  closeDropdown();
 };
 
 // -------------------------------------------------------------------
@@ -491,7 +487,9 @@ watch(
       isEditingSearch.value = false;
       return;
     }
-    if (!inputText.value) inputText.value = initialLabel;
+    // El padre soltó al cliente y dejó otro rótulo: es el del que se va a crear.
+    const released = previousId !== null && !isEditingSearch.value;
+    if (released || !inputText.value) inputText.value = initialLabel;
     if (inputText.value === committedLabel.value || !committedLabel.value) {
       committedLabel.value = initialLabel;
     }

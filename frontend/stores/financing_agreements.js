@@ -10,6 +10,9 @@ function responseErrors(error) {
   return error?.response?.data || { detail: 'No fue posible completar la operación.' }
 }
 
+// Only the context of the last client asked for is kept, whatever order they arrive in.
+let contextRequest = 0
+
 export const useFinancingAgreementsStore = defineStore('financingAgreements', {
   state: () => ({
     agreements: [],
@@ -110,16 +113,15 @@ export const useFinancingAgreementsStore = defineStore('financingAgreements', {
     },
 
     async fetchClientContext(clientId) {
-      if (!clientId) {
-        this.clientContext = null
-        return { success: true, data: null }
-      }
+      const request = ++contextRequest
+      // The proposals and projects of another client are not offered meanwhile.
+      this.clientContext = null
+      if (!clientId) return { success: true, data: null }
       try {
         const response = await get_request(`financing/agreements/client-context/?client_id=${clientId}`)
-        this.clientContext = response.data
+        if (request === contextRequest) this.clientContext = response.data
         return { success: true, data: response.data }
       } catch (error) {
-        this.clientContext = null
         return { success: false, errors: responseErrors(error) }
       }
     },

@@ -82,10 +82,16 @@ function emptyForm() {
 }
 
 const form = ref(emptyForm())
+/**
+ * What the form took from the chosen proposal and project: the name of the
+ * project, its value and its currency. It goes back when they do.
+ */
+const taken = { proposal: [], project: [] }
 
 watch(
   () => [props.agreement, props.templates, props.policy],
   () => {
+    Object.assign(taken, { proposal: [], project: [] })
     if (props.agreement) {
       form.value = {
         ...emptyForm(),
@@ -173,25 +179,58 @@ function errorFor(field) {
   return Array.isArray(value) ? value[0] : (value || '')
 }
 
-async function onClientSelect(client) {
-  form.value.client_id = client?.id || null
-  form.value.client_label = client?.name || ''
-  form.value.source_proposal_id = ''
-  form.value.source_project_id = ''
-  if (!client?.id) {
-    agreementStore.clientContext = null
-    return
+function takeFrom(source, values) {
+  taken[source] = Object.entries(values)
+    .map(([field, value]) => ({ field, value, before: form.value[field] }))
+  Object.assign(form.value, values)
+}
+
+function giveBack(source) {
+  taken[source].forEach(({ field, value, before }) => {
+    // What was typed over it belongs to the contract being written.
+    if (form.value[field] === value) form.value[field] = before
+  })
+  taken[source] = []
+}
+
+function clientFields(client) {
+  return {
+    client_full_name: client?.name || '',
+    client_company: client?.company || '',
+    client_id_type: client?.id_type || '',
+    client_id_number: client?.id_number || '',
+    client_email: client?.email || '',
+    client_phone: client?.phone || '',
   }
-  const result = await agreementStore.fetchClientContext(client.id)
-  if (!result.success) return
-  const snapshot = result.data.client
-  Object.assign(form.value, {
-    client_full_name: snapshot.name || '',
-    client_company: snapshot.company || '',
-    client_id_type: snapshot.id_type || '',
-    client_id_number: snapshot.id_number || '',
-    client_email: snapshot.email || '',
-    client_phone: snapshot.phone || '',
+}
+
+/** A row of the picker, with the identity the contract prints. */
+function pickedClient(client) {
+  return client && {
+    ...client,
+    id_type: client.nit ? 'NIT' : (client.cedula ? 'C.C.' : ''),
+    id_number: client.nit || client.cedula,
+    email: client.is_email_placeholder ? '' : client.email,
+  }
+}
+
+async function onClientSelect(client) {
+  giveBack('proposal')
+  giveBack('project')
+  // The picked row already says who signs. Waiting for the answer would leave
+  // the previous client here while it travels, and for good if it fails.
+  const picked = clientFields(pickedClient(client))
+  Object.assign(form.value, picked, {
+    client_id: client?.id || null,
+    client_label: client?.name || '',
+    source_proposal_id: '',
+    source_project_id: '',
+  })
+  const result = await agreementStore.fetchClientContext(client?.id)
+  if (!result.success || !result.data || form.value.client_id !== client.id) return
+  Object.entries(clientFields(result.data.client)).forEach(([field, value]) => {
+    // What was typed while the answer travelled stays.
+    if (form.value[field] === picked[field]) form.value[field] = value
   })
 }
 
@@ -224,18 +263,22 @@ function chooseTemplate(templateId) {
 }
 
 function chooseProject(projectId) {
+  giveBack('project')
   form.value.source_project_id = projectId
   const project = agreementStore.clientContext?.projects?.find((item) => item.id === Number(projectId))
-  if (project && !form.value.project_name.trim()) form.value.project_name = project.name
+  if (project && !form.value.project_name.trim()) takeFrom('project', { project_name: project.name })
 }
 
 function chooseProposal(proposalId) {
+  giveBack('proposal')
   form.value.source_proposal_id = proposalId
   const proposal = agreementStore.clientContext?.proposals?.find((item) => item.id === Number(proposalId))
   if (!proposal) return
-  if (!form.value.project_name.trim()) form.value.project_name = proposal.title
-  if (!form.value.total_value) form.value.total_value = proposal.total_investment
-  if (proposal.currency) form.value.currency = proposal.currency
+  takeFrom('proposal', {
+    ...(form.value.project_name.trim() ? {} : { project_name: proposal.title }),
+    ...(form.value.total_value ? {} : { total_value: proposal.total_investment }),
+    ...(proposal.currency ? { currency: proposal.currency } : {}),
+  })
 }
 
 function submit() {

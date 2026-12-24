@@ -163,7 +163,7 @@
       </div>
 
       <div v-if="visitedTabs.has('project-data')" v-show="activeTab === 'project-data'">
-        <ProposalProjectDataTab :proposal="proposal" :form="form" :saving="proposalStore.isUpdating"
+        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :saving="proposalStore.isUpdating"
           @save-client="saveClientData" @client-selected="onClientSelected"
           @create-inline-client="onCreateInlineClient" @review="openApproval(proposal, false)" />
       </div>
@@ -469,6 +469,7 @@
 </template>
 
 <script setup>
+import { clientContactFields } from '~/utils/clientContact';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 import DashboardRadarDestination from '~/components/panel/dashboard/DashboardRadarDestination.vue';
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
@@ -954,7 +955,8 @@ async function confirmSendDiscountOffer() {
 // backend must build a fresh UserProfile from the inline fields instead of
 // editing the currently linked one.
 const creatingNewClient = ref(false);
-
+// The picker was cleared: the proposal has a client, and nobody is picked now.
+const clientRemoved = computed(() => Boolean(proposal.value?.client?.id) && !form.client_id && !creatingNewClient.value);
 
 function onGeneralClientSelected(client) {
   if (proposal.value?.linked_project || proposalStore.isUpdating) return;
@@ -962,15 +964,15 @@ function onGeneralClientSelected(client) {
 }
 
 function onClientSelected(client) {
-  if (!client) return;
   generalClientSelection.value = null;
   creatingNewClient.value = false;
-  form.client_id = client.id;
-  form.client_name = client.name || form.client_name;
-  // Empty input is friendlier than a fake placeholder address; the badge already signals it.
-  form.client_email = client.is_email_placeholder ? '' : client.email || '';
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
+  if (client && client.id === savedForm.value.client_id) {
+    // Back to the client it already has: what is saved for this proposal,
+    // which can differ from the client's record.
+    CLIENT_FIELDS.forEach((field) => { form[field] = savedForm.value[field]; });
+    return;
+  }
+  Object.assign(form, clientContactFields(client), { client_id: client?.id ?? null });
 }
 
 function onCreateInlineClient(typedName) {
@@ -1282,6 +1284,11 @@ async function saveFormFields(fields, extra = {}) {
   return result.success;
 }
 async function saveClientData() {
+  if (clientRemoved.value) {
+    // The server would keep the linked client and write these data in its record.
+    notify.error({ title: 'Elige un cliente antes de guardar.', detail: 'Búscalo en la lista o crea uno nuevo.' });
+    return;
+  }
   const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
   if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
 }
