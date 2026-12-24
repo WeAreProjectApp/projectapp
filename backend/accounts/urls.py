@@ -5,8 +5,6 @@ from accounts.collection_account_views import (
     collection_account_detail_view,
     collection_account_issue_view,
     collection_account_list_create_view,
-    collection_account_mark_cancelled_view,
-    collection_account_mark_paid_view,
     collection_account_pdf_view,
     project_collection_account_list_view,
 )
@@ -314,16 +312,6 @@ urlpatterns = [
         'collection-accounts/<int:account_id>/issue/',
         collection_account_issue_view,
         name='platform-collection-account-issue',
-    ),
-    path(
-        'collection-accounts/<int:account_id>/mark-paid/',
-        collection_account_mark_paid_view,
-        name='platform-collection-account-mark-paid',
-    ),
-    path(
-        'collection-accounts/<int:account_id>/mark-cancelled/',
-        collection_account_mark_cancelled_view,
-        name='platform-collection-account-mark-cancelled',
     ),
     path(
         'collection-accounts/<int:account_id>/pdf/',

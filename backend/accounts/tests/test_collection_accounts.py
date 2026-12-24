@@ -2,6 +2,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.urls import resolve
 
 from accounts.models import Project, ProjectContract
 from content.models import Document, DocumentCollectionAccount
@@ -123,26 +124,23 @@ def test_client_cannot_patch_collection_account(
 
 
 @pytest.mark.django_db
-def test_mark_paid_from_issued(api_client, admin_headers, project):
+@pytest.mark.parametrize('action', ['mark-paid', 'mark-cancelled'])
+def test_an_issued_account_changes_only_from_the_panel(api_client, admin_headers, project, action):
+    """Fails if the portal changes the status of an issued account."""
     create = api_client.post(
         '/api/accounts/collection-accounts/',
-        {'title': 'Pay me', 'project_id': project.id, **project_context(project)},
+        {'title': 'Issued', 'project_id': project.id, **project_context(project)},
         format='json',
         **admin_headers,
     )
-    aid = create.json()['id']
-    api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/issue/',
-        format='json',
-        **admin_headers,
-    )
-    resp = api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/mark-paid/',
-        format='json',
-        **admin_headers,
-    )
-    assert resp.status_code == 200
-    assert resp.json()['commercial_status'] == 'paid'
+    url = f"/api/accounts/collection-accounts/{create.json()['id']}/"
+    issue = api_client.post(f'{url}issue/', format='json', **admin_headers)
+    assert issue.json()['commercial_status'] == 'issued'
+
+    api_client.post(f'{url}{action}/', format='json', **admin_headers)
+
+    assert api_client.get(url, **admin_headers).json()['commercial_status'] == 'issued'
+    assert resolve(f'{url}{action}/').url_name == 'nuxt-page'
 
 
 @pytest.mark.django_db
@@ -426,55 +424,6 @@ def test_patch_issued_collection_account_returns_400(
     )
 
     assert resp.status_code == 400
-
-
-@pytest.mark.django_db
-def test_admin_cancels_issued_collection_account_returns_200(
-    api_client, admin_headers, project,
-):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'To cancel', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-    api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/issue/',
-        format='json',
-        **admin_headers,
-    )
-
-    resp = api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/mark-cancelled/',
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 200
-    assert resp.json()['commercial_status'] == 'cancelled'
-
-
-@pytest.mark.django_db
-def test_mark_paid_returns_404_for_nonexistent_account(api_client, admin_headers):
-    resp = api_client.post(
-        '/api/accounts/collection-accounts/999999/mark-paid/',
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 404
-
-
-@pytest.mark.django_db
-def test_mark_cancelled_returns_404_for_nonexistent_account(api_client, admin_headers):
-    resp = api_client.post(
-        '/api/accounts/collection-accounts/999999/mark-cancelled/',
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 404
 
 
 @pytest.mark.django_db
