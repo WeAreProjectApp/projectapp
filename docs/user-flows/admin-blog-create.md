@@ -14,7 +14,8 @@
   6. API call to `POST /api/blog/admin/create/`.
   7. On success, admin is redirected to blog list.
 - **Branches:**
-  - [Branch A — Validation error] Form shows errors, admin corrects and resubmits.
+  - [Branch A — Validation error] The page names each rejected field and the reason; admin corrects and resubmits.
+  - [Branch B — No answer] The page says that nobody knows whether the post was created, and asks to check the list in another tab before creating it again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`
 

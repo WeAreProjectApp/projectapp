@@ -230,6 +230,20 @@ class TestAdminCreateFromJSON:
         assert post.content_json_es['intro'] == 'Intro ES.'
         assert post.category == 'ai'
 
+    def test_creates_post_from_json_without_a_category(self, admin_client):
+        """Fails if the server rejects «Sin categoría», the option that the import form brings chosen."""
+        payload = {
+            'title_es': 'Sin categoría', 'title_en': 'No category',
+            'excerpt_es': 'E', 'excerpt_en': 'E',
+            'content_json_es': {'intro': 'I', 'sections': [{'heading': 'S', 'content': 'C'}]},
+            'category': '',
+        }
+        response = admin_client.post(
+            reverse('create-blog-post-from-json'), payload, format='json'
+        )
+        assert response.status_code == 201
+        assert BlogPost.objects.get(pk=response.data['id']).category == ''
+
     def test_returns_400_missing_title(self, admin_client):
         payload = {
             'title_es': 'Only ES',
