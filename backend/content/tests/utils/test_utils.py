@@ -6,7 +6,7 @@ happy paths, missing config, API errors, email errors.
 from datetime import date, datetime
 from datetime import timezone as dt_timezone
 from decimal import Decimal
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import dns.exception
 import dns.resolver
@@ -302,7 +302,22 @@ class TestSendEmailNotification:
             template_key='generic_internal_notification',
             classification='internal',
             fail_silently=False,
+            connection=ANY,
         )
+
+    @patch('content.utils.EmailDeliveryGateway.send_plain')
+    def test_does_not_wait_without_end_for_the_mail_server(self, mock_send, settings):
+        """Fails if a mail server that hangs keeps the visitor of the contact form waiting."""
+        settings.NOTIFICATION_EMAIL = 'team@test.com'
+        settings.DEFAULT_FROM_EMAIL = 'no-reply@test.com'
+        settings.MAILERS = {'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {'host': 'smtp.example.test', 'port': 2525},
+        }}
+
+        send_email_notification('Subject', 'Body')
+
+        assert mock_send.call_args.kwargs['connection'].timeout == 10
 
     @patch('content.utils.EmailDeliveryGateway.send_plain')
     @patch('content.utils.settings')

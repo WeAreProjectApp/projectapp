@@ -23,6 +23,9 @@ UNLINKED_CASH = 'Selecciona el pago ya registrado y concilia las evidencias del 
 AMBIGUOUS = 'Las evidencias del período discrepan. Revisa las fechas, los importes y los vínculos en Conciliar hosting.'
 STALE = 'El período cambió desde la revisión. Actualiza los datos antes de confirmar.'
 
+# Suspending a project cancels its prepared charge, and the team may write one off by hand.
+CLOSED_KINDS = (IncomeRecord.Kind.CANCELLED, IncomeRecord.Kind.LOST)
+
 
 def fingerprint(data):
     encoded = json.dumps(data, cls=DjangoJSONEncoder, sort_keys=True).encode()
@@ -186,12 +189,17 @@ class HostingPeriods:
                 self.rescheduled[parent_id] = self.rescheduled.get(parent_id, Decimal('0')) + Decimal(str(item['amount']))
         for income in incomes:
             link = getattr(income, 'hosting_period', None)
+            has_cash = any(row.kind == 'liquid' for row in income.liquid_records.all())
+            if link and income.kind in CLOSED_KINDS and not has_cash:
+                # Nobody owes a closed charge that received no money. Without a link it is not even read;
+                # with one, it must not hide the other periods either.
+                continue
             if link and (link.hosting_id != self.hosting.pk or income.project_id != self.hosting.project_id
                          or income.client_id != self.client_id or income.origin != 'hosting' or income.kind != 'expected'
                          or (link.start, link.end) != (income.period_start, income.period_end)):
                 raise PeriodConflict('El esperado vinculado cambió de servicio, estado o fechas. Revisa la conciliación.')
             if not income.period_start or not income.period_end:
-                if not income.settlement_id and any(row.kind == 'liquid' for row in income.liquid_records.all()):
+                if not income.settlement_id and has_cash:
                     self.unassigned_cash = True
                 continue
             key = income.period_start, income.period_end
@@ -353,6 +361,19 @@ class HostingPeriods:
         if not window or window.conflict:
             raise PeriodConflict(window.conflict if window else EMPTY_PERIOD)
         return window
+
+
+def claim_window(hosting_id, income, start, end):
+    """Link an obligation to its window. A closed charge gives its place to the one that replaces it."""
+    period, _ = HostingIncomePeriod.objects.get_or_create(
+        hosting_id=hosting_id, start=start, end=end, defaults={'income': income},
+    )
+    if period.income_id != income.pk:
+        if period.income.kind not in CLOSED_KINDS:
+            raise PeriodConflict(AMBIGUOUS)
+        period.income = income
+        period.save(update_fields=['income'])
+    return period
 
 
 def current_summary(project_id):

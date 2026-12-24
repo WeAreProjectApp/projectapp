@@ -192,7 +192,7 @@
     <!-- Create modal (client only) -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="isCreateOpen = false">
+        <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <h2 class="mb-5 text-lg font-bold text-text-default">Reportar bug</h2>
@@ -350,7 +350,7 @@
     <!-- Detail modal -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="detailBug" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="detailBug = null">
+        <div v-if="detailBug" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="detailBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="detailBug" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <!-- Header -->
@@ -396,12 +396,7 @@
               </div>
 
               <!-- Screenshot -->
-              <div v-if="detailBug.screenshot_url" class="mb-5">
-                <!-- icon-interaction-feedback: allow-custom -- full screenshot preview link, not an icon control. -->
-                <a :href="detailBug.screenshot_url" target="_blank" class="block overflow-hidden rounded-xl border border-border-default transition hover:border-border-default dark:hover:border-white/15">
-                  <img :src="detailBug.screenshot_url" alt="Pantallazo" class="w-full object-contain" style="max-height: 300px" />
-                </a>
-              </div>
+              <IssueScreenshot v-if="detailBug.screenshot_url" :url="detailBug.screenshot_url" class="mb-5" />
 
               <!-- Steps to reproduce -->
               <div v-if="detailBug.steps_to_reproduce && detailBug.steps_to_reproduce.length" class="mb-5">
@@ -453,7 +448,7 @@
               </div>
 
               <p v-if="detailBug.status === 'resolved'" class="mb-3 text-xs text-text-muted">{{ t('platformIssues.resolvedHint') }}</p>
-              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" />
+              <IssueReopenForm v-if="!authStore.isAdmin && detailBug.status === 'resolved' && !detailBug.is_archived" :ticket="detailBug" :project-id="projectId" @updated="detailBug = $event" @changed="takeChangedTicket" />
 
               <!-- Admin actions -->
               <div v-if="authStore.isAdmin" class="mb-5 space-y-3">
@@ -555,16 +550,18 @@ const environmentOptions = [{"value": "production", "label": "Producción"}, {"v
 const severityOptions = [{"value": "low", "label": "Baja"}, {"value": "medium", "label": "Media"}, {"value": "high", "label": "Alta"}, {"value": "critical", "label": "Crítica"}];
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
+import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
 import { usePlatformBugReportsStore } from '~/stores/platform-bug-reports'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 import { usePlatformIssueReportsStore } from '~/stores/platform-issue-reports'
-import { issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
+import { followTicket, issueSourcePayload, prefillIssueGuide } from '~/utils/issue-reports'
 import IssueSourcePicker from '~/components/platform/issues/IssueSourcePicker.vue'
 import IssueHistory from '~/components/platform/issues/IssueHistory.vue'
 import IssueAttachments from '~/components/platform/issues/IssueAttachments.vue'
+import IssueScreenshot from '~/components/platform/issues/IssueScreenshot.vue'
 import IssueEvidenceFields from '~/components/platform/issues/IssueEvidenceFields.vue'
 import IssueContractReply from '~/components/platform/issues/IssueContractReply.vue'
 import IssueReopenForm from '~/components/platform/issues/IssueReopenForm.vue'
@@ -631,6 +628,7 @@ const importError = ref('')
 const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
+const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
 const createForm = reactive({
   title: '', description: '', severity: 'medium', environment: 'production',
   device_browser: '', is_recurring: false, steps_to_reproduce: [''],
@@ -641,6 +639,7 @@ const screenshotFile = ref(null)
 const screenshotPreview = ref(null)
 
 const detailBug = ref(null)
+const detailBackdrop = useDialogBackdrop(() => { detailBug.value = null })
 const newComment = ref('')
 const commentInternal = ref(false)
 const showEvaluateForm = ref(false)
@@ -774,26 +773,48 @@ async function handleCreate() {
 
 async function openDetailModal(bug) {
   detailBug.value = bug; newComment.value = ''; commentInternal.value = false; showEvaluateForm.value = false
+  commentEvidence.value = { document_ids: [] }
   const result = await bugStore.fetchBugReport(projectId.value, bug.id)
   if (result.success) detailBug.value = result.data
+}
+
+/** What an evaluation takes from the ticket when it opens. */
+const evaluationOf = (ticket) => ({ status: ticket?.status || 'confirmed' })
+
+/**
+ * Someone else wrote on `ticket` while an answer to it was being typed, so it
+ * was rejected. Bring the ticket as it is now and leave the text where it is:
+ * the next try carries the current version.
+ */
+async function takeChangedTicket(ticket, message) {
+  const current = await bugStore.fetchBugReport(projectId.value, ticket.id)
+  // Closed meanwhile, or another one was opened.
+  if (detailBug.value?.id !== ticket.id) return
+  if (current.success) {
+    followTicket(evalForm, evaluationOf(ticket), evaluationOf(current.data))
+    detailBug.value = current.data
+  }
+  bugStore.error = message
 }
 
 function openEvaluateForm() {
   contractReply.value = null
   evaluationRetry = null
-  evalForm.status = detailBug.value?.status || 'confirmed'
+  Object.assign(evalForm, evaluationOf(detailBug.value))
   evalForm.admin_response = ''
   responseEvidence.value = { contract_id: detailBug.value?.origin_context?.contract_id || null, document_ids: [] }
   showEvaluateForm.value = true
 }
 
 async function handleEvaluate() {
-  if (!detailBug.value) return
-  const payload = { ...evalForm, ...responseEvidence.value, expected_version: detailBug.value.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
+  const ticket = detailBug.value
+  if (!ticket) return
+  const payload = { ...evalForm, ...responseEvidence.value, expected_version: ticket.version, ...(contractReply.value ? { contract_reply: contractReply.value } : {}) }
   const fingerprint = JSON.stringify(payload)
   if (evaluationRetry?.fingerprint !== fingerprint) evaluationRetry = { fingerprint, requestId: crypto.randomUUID() }
-  const result = await bugStore.evaluateBugReport(projectId.value, detailBug.value.id, { ...payload, request_id: evaluationRetry.requestId })
+  const result = await bugStore.evaluateBugReport(projectId.value, ticket.id, { ...payload, request_id: evaluationRetry.requestId })
   if (result.success) { detailBug.value = result.data; showEvaluateForm.value = false }
+  else if (result.changed) await takeChangedTicket(ticket, result.message)
 }
 
 async function handleDelete() {
@@ -895,12 +916,15 @@ async function loadProjectRequirements() {
 }
 
 async function handleAddComment() {
-  if (!newComment.value.trim() || !detailBug.value) return
-  const result = await bugStore.addComment(projectId.value, detailBug.value.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: detailBug.value.version, request_id: crypto.randomUUID() })
+  const ticket = detailBug.value
+  if (!newComment.value.trim() || !ticket) return
+  const result = await bugStore.addComment(projectId.value, ticket.id, newComment.value.trim(), commentInternal.value, { document_ids: commentEvidence.value.document_ids, expected_version: ticket.version, request_id: crypto.randomUUID() })
   if (result.success) {
     newComment.value = ''; commentInternal.value = false; commentEvidence.value = { document_ids: [] }
-    const updated = await bugStore.fetchBugReport(projectId.value, detailBug.value.id)
-    if (updated.success) detailBug.value = updated.data
+    const updated = await bugStore.fetchBugReport(projectId.value, ticket.id)
+    if (updated.success && detailBug.value?.id === ticket.id) detailBug.value = updated.data
+  } else if (result.changed) {
+    await takeChangedTicket(ticket, result.message)
   }
 }
 

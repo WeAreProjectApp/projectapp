@@ -103,6 +103,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue';
+import { shareablePageUrl } from '~/utils/shareablePageUrl';
 import { useDiagnosticDarkMode } from '~/composables/useDiagnosticDarkMode';
 
 const { isDark } = useDiagnosticDarkMode();
@@ -141,7 +142,7 @@ const currentUrl = ref('');
 const canNativeShare = ref(false);
 
 onMounted(() => {
-  currentUrl.value = window.location.href;
+  currentUrl.value = shareablePageUrl();
   canNativeShare.value = !!navigator?.share;
 });
 

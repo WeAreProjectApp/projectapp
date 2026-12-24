@@ -1173,6 +1173,25 @@ test.describe('Admin Accounting Collections', () => {
     expect(createCall.body.notes).toBe('Cobrar antes del 15');
   });
 
+  test('a click outside keeps a cuenta that is half filled in', {
+    // Bug this catches: missing a button by a few pixels threw the whole form away.
+    tag: [...ADMIN_ACCOUNTING_COLLECTION_CREATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, buildHandler({ calls: [] }));
+    await gotoCollections(page);
+    await page.getByTestId('collection-create-button').click();
+    const notes = page.getByTestId('collection-form-notes');
+    await notes.fill('Cobrar antes del 15');
+
+    await page.mouse.click(5, 5);
+
+    // The form goes on from where it was.
+    await page.getByTestId('collection-form-client').fill('Acme');
+    await page.getByTestId('client-autocomplete-option-5').click();
+    await expect(page.getByTestId('collection-form-number')).toHaveValue('PA-ACME-001');
+    await expect(notes).toHaveValue('Cobrar antes del 15');
+  });
+
   test('preview blockers are reported beside their fields', {
     tag: [...ADMIN_ACCOUNTING_COLLECTION_CREATE, '@role:admin', '@outcome:error'],
   }, async ({ page }) => {

@@ -203,6 +203,83 @@ describe('CommunicationWorkspaceModal', () => {
     wrapper.unmount();
   });
 
+  // Falla si «Responder» borra lo que ya se había escrito en vez de sólo ligarlo.
+  it('links a reply without discarding the text already written', async () => {
+    const wrapper = mountModal([message({ id: 82, status: 'sent', status_display: 'Enviado' })]);
+    await flushPromises();
+    await wrapper.get('[data-testid="communication-composer-toggle"]').trigger('click');
+    await editComposerSource(wrapper, 'Respuesta que ya estaba pegada.');
+
+    await wrapper.get('[data-testid="communication-message-82"]')
+      .findAll('button').find((button) => button.text() === 'Responder').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid="communication-register-received"]').trigger('click');
+    await flushPromises();
+
+    expect(mockStore.createMessage).toHaveBeenCalledWith(41, expect.objectContaining({
+      content: 'Respuesta que ya estaba pegada.', reply_to: 82,
+    }));
+  });
+
+  // Falla si abrir «Corregir fecha» de otro mensaje y cancelar borra lo escrito.
+  it('keeps the written text when another action is opened and cancelled', async () => {
+    const wrapper = mountModal([message({ id: 82, status: 'sent', status_display: 'Enviado' })]);
+    await flushPromises();
+    await wrapper.get('[data-testid="communication-composer-toggle"]').trigger('click');
+    await editComposerSource(wrapper, 'Texto a medio escribir.');
+
+    await wrapper.get('[data-testid="communication-message-actions-82"]')
+      .findAll('button').find((button) => button.text() === 'Corregir fecha').trigger('click');
+    await wrapper.get('[data-testid="communication-inline-action"]')
+      .findAll('button').find((button) => button.text() === 'Cancelar').trigger('click');
+
+    expect(composerSource(wrapper).element.value).toBe('Texto a medio escribir.');
+  });
+
+  // Falla si, al eliminar el borrador que se está editando, queda abierto para
+  // guardarse sobre un mensaje que ya no existe.
+  it('leaves an empty message after deleting the draft being edited', async () => {
+    mockStore.deleteDraft.mockResolvedValue({ success: true });
+    const wrapper = mountModal();
+    await flushPromises();
+    const actions = () => wrapper.get('[data-testid="communication-message-actions-81"]').findAll('button');
+    await actions().find((button) => button.text() === 'Editar borrador').trigger('click');
+    await flushPromises();
+    expect(composerSource(wrapper).element.value).toBe('Texto exacto de la comunicación.');
+
+    await actions().find((button) => button.text() === 'Eliminar borrador').trigger('click');
+    await wrapper.get('[data-testid="communication-action-submit"]').trigger('click');
+    await flushPromises();
+
+    expect(composerSource(wrapper).element.value).toBe('');
+    expect(wrapper.get('[data-testid="communication-composer"]').text()).toContain('Guardar borrador');
+  });
+
+  // Falla si una respuesta a medio escribir sigue ligada al mensaje que se acaba
+  // de anular: el servidor no acepta respuestas a un mensaje anulado.
+  it('keeps the reply being written without its link after voiding the original', async () => {
+    mockStore.voidMessage.mockResolvedValue({ success: true });
+    const wrapper = mountModal([message({ id: 82, status: 'sent', status_display: 'Enviado' })]);
+    await flushPromises();
+    const press = (label) => wrapper.get('[data-testid="communication-message-82"]')
+      .findAll('button').find((button) => button.text() === label).trigger('click');
+    await press('Responder');
+    await flushPromises();
+    await editComposerSource(wrapper, 'Respuesta a medio escribir.');
+
+    await press('Anular mensaje');
+    await wrapper.get('[data-testid="communication-inline-action"] textarea').setValue('Salió duplicado.');
+    await wrapper.get('[data-testid="communication-action-submit"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('[data-testid="communication-register-received"]').trigger('click');
+    await flushPromises();
+
+    expect(mockStore.voidMessage).toHaveBeenCalledWith(82, 'Salió duplicado.');
+    expect(mockStore.createMessage).toHaveBeenCalledWith(41, expect.objectContaining({
+      content: 'Respuesta a medio escribir.', reply_to: null,
+    }));
+  });
+
   // Falla si ocultar los detalles o el formulario borra datos ya redactados.
   it('preserves drafted content and date while the sections are folded', async () => {
     const wrapper = mountModal();

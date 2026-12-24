@@ -27,7 +27,12 @@ from accounts.serializers import (
     UpdateDeliverableSerializer,
     UploadNewVersionSerializer,
 )
-from accounts.services.archive import archive_record, unarchive_record
+from accounts.services.archive import (
+    OWN_CLIENT_PROPOSAL,
+    archive_record,
+    deliverable_visible_to_client,
+    unarchive_record,
+)
 from accounts.services.notifications import notify_project_client
 from accounts.services.platform_resource_operations import (
     is_resource_admin,
@@ -47,14 +52,16 @@ def _validate(serializer_type, data, **kwargs):
 
 def _resource(project, actor, resource_id, *, editable=False, request=None):
     from content.models import ProposalApprovalFile
-    resource = Deliverable.objects.select_related('uploaded_by', 'business_proposal').annotate(
+    resource = Deliverable.objects.select_related(
+        'uploaded_by', 'project', 'business_proposal__client', 'source_proposal__client',
+    ).annotate(
         _has_approval_files=Exists(ProposalApprovalFile.objects.filter(deliverable_id=OuterRef('pk'))),
     ).filter(project=project, pk=resource_id).first()
     if resource is None:
         raise NotFound('Recurso no encontrado.')
     if editable and resource.is_archived:
         raise ValidationError('El recurso está archivado.')
-    if resource.is_archived and not is_resource_admin(actor, request):
+    if not deliverable_visible_to_client(resource) and not is_resource_admin(actor, request):
         raise NotFound('Recurso no encontrado.')
     return resource
 
@@ -71,8 +78,11 @@ def list_resources(project_id, actor, *, include_archived=False, category=None, 
     rows = Deliverable.objects.filter(project=project).select_related('uploaded_by').annotate(
         _versions_count=Count('versions'),
     ).order_by('category', '-updated_at')
-    if not (is_resource_admin(actor, request) and include_archived):
+    admin = is_resource_admin(actor, request)
+    if not (admin and include_archived):
         rows = rows.filter(is_archived=False)
+    if not admin:
+        rows = rows.filter(OWN_CLIENT_PROPOSAL)
     if category:
         rows = rows.filter(category=category)
     return list(DeliverableListSerializer(rows, many=True, context={'request': request}).data)

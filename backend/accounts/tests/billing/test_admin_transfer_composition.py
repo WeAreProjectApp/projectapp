@@ -6,18 +6,29 @@ from django.contrib.auth import get_user_model
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.test import RequestFactory
+from django.utils import timezone
 
 from accounts.admin import ProjectAdmin
 from accounts.models import (
     BugReport,
     ChangeRequest,
+    Deliverable,
     DeliveryMessage,
     Project,
     ProjectContract,
+    ProjectPhase,
     UserProfile,
 )
 from content.admin import admin_site
-from content.models import AccountingChangeLog, Document, EntityHistory, EntityRevision
+from content.models import (
+    AccountingChangeLog,
+    BusinessProposal,
+    CommunicationMessage,
+    Document,
+    EntityHistory,
+    EntityRevision,
+    IncomeRecord,
+)
 from content.services.document_type_utils import get_collection_account_document_type
 
 
@@ -171,6 +182,10 @@ def test_admin_post_keeps_same_owner_with_history(project, administrator):
     """Falla si guardar al mismo dueño se bloquea por hechos que no cambian de destinatario."""
     public_delivery_message(project, administrator)
     archived_bug(project, administrator)
+    shared_resource(project, administrator)
+    proposal_phase(project, administrator)
+    client_message(project, administrator)
+    expected_income(project, administrator)
 
     response = ProjectAdmin(Project, admin_site).changeform_view(
         admin_request(administrator, project, project.client), str(project.pk),
@@ -240,3 +255,59 @@ def test_admin_post_displays_financial_conflict_before_other_history(
     assert response.status_code == 200
     assert 'historia financiera' in response.rendered_content
     assert Project.objects.get(pk=project.pk).client_id != destination_client.pk
+
+
+def shared_resource(project, actor, **changes):
+    return Deliverable.objects.create(
+        project=project, title='Contrato firmado', category=Deliverable.CATEGORY_CONTRACT, uploaded_by=actor, **changes,
+    )
+
+
+def proposal_phase(project, actor):
+    proposal = BusinessProposal.objects.create(
+        title='Propuesta del cliente actual', client=project.client.profile, client_name='Cliente actual',
+    )
+    return ProjectPhase.objects.create(project=project, business_proposal=proposal, order=1)
+
+
+def client_message(project, actor):
+    return CommunicationMessage.objects.create(
+        thread=project.communication_threads.get(), direction='incoming', status='received',
+        channel='email', content='Mensaje del cliente actual.', occurred_at=timezone.now(), created_by=actor,
+    )
+
+
+def expected_income(project, actor):
+    return IncomeRecord.objects.create(
+        concept='Cobro del cliente actual', kind=IncomeRecord.Kind.EXPECTED, project=project,
+        client=project.client.profile, period_date=timezone.localdate(), total_amount=Decimal('120000'),
+        created_by=actor,
+    )
+
+
+@pytest.mark.parametrize('belonging_builder', [shared_resource, proposal_phase, client_message, expected_income])
+def test_admin_post_leaves_a_project_with_papers_of_its_client_to_the_panel(
+    project, destination_client, administrator, belonging_builder,
+):
+    """Falla si el Admin pasa a otro cliente un proyecto con algo que el actual dejó en él."""
+    belonging_builder(project, administrator)
+
+    response = ProjectAdmin(Project, admin_site).changeform_view(
+        admin_request(administrator, project, destination_client), str(project.pk),
+    )
+
+    assert response.status_code == 200
+    assert 'Cambia el cliente desde el panel' in response.rendered_content
+    assert Project.objects.get(pk=project.pk).client_id != destination_client.pk
+
+
+def test_admin_post_transfers_a_project_with_only_archived_resources(project, destination_client, administrator):
+    """Falla si un recurso archivado, que ya no ve ningún cliente, frena el cambio."""
+    shared_resource(project, administrator, is_archived=True)
+
+    response = ProjectAdmin(Project, admin_site).changeform_view(
+        admin_request(administrator, project, destination_client), str(project.pk),
+    )
+
+    assert response.status_code == 302
+    assert Project.objects.get(pk=project.pk).client_id == destination_client.pk

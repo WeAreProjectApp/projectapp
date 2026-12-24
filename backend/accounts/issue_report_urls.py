@@ -10,6 +10,8 @@ urlpatterns = [
          name='platform-bug-reopen'),
     path('issue-reports/attachments/<int:attachment_id>/', views.issue_attachment_view,
          name='platform-issue-attachment'),
+    path('projects/<int:project_id>/issue-reports/<str:kind>/<int:ticket_id>/screenshot/',
+         views.issue_screenshot_view, name='platform-issue-screenshot'),
     path('projects/<int:project_id>/issue-reports/<str:kind>/<int:ticket_id>/reply/options/',
          views.issue_reply_options, name='platform-issue-reply-options'),
     path('projects/<int:project_id>/issue-reports/<str:kind>/<int:ticket_id>/reply/contexts/',

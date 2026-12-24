@@ -601,11 +601,17 @@ despliegue ni asignación de una versión nueva.
    `preview_project_client_change` con `project_id` y `client_profile_id`
    devuelve `can_apply`, `blockers`, `blocker_counts`, `planned.move`,
    `planned.detach`, `financial_history` e `impact_hash` independiente del modo.
+   `proposals` nombra las propuestas del cliente actual: con `move` pasan al
+   nuevo (`records.proposals_move`) y con `detach` conservan su cliente
+   (`records.proposals_keep`). `resources` cuenta los recursos y sus archivos por
+   tipo: con `move` siguen en el proyecto y con `detach` quedan archivados
+   (`records.resources_archive`). `mode_question` trae la pregunta del panel con sus 2
+   respuestas: `change_project_client` sin `mode` no crea un intent.
    Comparar con el evaluador compartido y las tres guardas. Un proyecto con
    historia, incluida una suscripción cancelada, no crea un intent al llamar
    `change_project_client` con el hash vigente: devuelve
    `PROJECT_CLIENT_CHANGE_BLOCKED` y `details.blockers[].resolution:
-   create_new_project`. Si el bloqueo aparece antes de `confirm_action`, el
+   create_new_project` (o `hide_from_client`). Si el bloqueo aparece antes de `confirm_action`, el
    rechazo añade `details.guard_code` y conserva dueño e historia.
 10. **Cambio de cliente — impacto obsoleto.** Con preview inicialmente
     permitido, cambiar el conjunto vinculado y enviar el hash anterior como
@@ -637,9 +643,28 @@ despliegue ni asignación de una versión nueva.
     generar otro ciclo. Simular al proveedor; no intentar un cobro real.
 14. **Hosting — automatismos y rechecks.** El pago manual conserva cancelación
     o pausa; `_generate_next_payment` omite archivados y no genera para esas
-    suscripciones. La tarjeta guardada se revalida bajo lock antes de Wompi y
-    `_onboard_due_phases` relee sus estados bajo lock. PATCH `status` de la
-    suscripción devuelve 400 `subscription_lifecycle_required`. Registrar el
+    suscripciones. Registrarlo anula y archiva el cobro abierto de ese periodo,
+    con el pago que lo saldó en su historial, y programa el cobro siguiente.
+    Sin cobro abierto no programa ninguno. El monto de un cobro que empieza ese
+    día salda sólo ese cobro. Con otro monto, la duración elegida cuenta
+    únicamente contra un solo cobro del ciclo en curso; un cobro anterior a la
+    próxima fecha, varios juntos o una suscripción cancelada o en pausa exigen
+    el valor exacto. Cuando el valor es exacto, el periodo del pago sale de los
+    cobros. Responde 409 sin escribir si un cobro sigue en proceso en Wompi
+    (`payment_in_flight`), si el pago cubre sólo una parte y no empieza con él
+    (`open_charge_period_mismatch`) o si el monto no alcanza o no es el exacto
+    (`open_charge_amount_mismatch`). Saldar un periodo anterior no retrocede la
+    fecha del próximo cobro. Si esa fecha ya pasó y la suscripción estaba
+    suspendida o tiene tarjeta guardada, el próximo cobro es el del primer
+    periodo que todavía no empezó: los vencidos no se programan, uno abierto que
+    nunca se intentó cobrar, o que la suspensión dejó a medio reintentar, queda
+    anulado y archivado, y los administradores reciben un aviso con las fechas y
+    cuánto suman, para registrarlos a mano si corresponde. Con los 3 intentos
+    hechos, o con reintentos en curso en una suscripción activa, el cobro abierto
+    queda como está. La tarjeta guardada se revalida bajo lock antes de
+    Wompi y `_onboard_due_phases` relee sus estados bajo lock.
+    PATCH `status` de la suscripción devuelve 400
+    `subscription_lifecycle_required`. Registrar el
     trade-off: los locks siguen durante la llamada externa y su polling;
     **claim-then-call** es seguimiento pendiente.
 15. **UI y E2E.** En Cambiar cliente, un preview bloqueado muestra los motivos
@@ -985,6 +1010,9 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - Cada credencial tiene etiqueta, alcance de herramientas, vencimiento y
   revocación propios. El secreto sólo se muestra al crear o rotar; la base
   conserva únicamente SHA-256 y un prefijo enmascarado.
+- Los registros de la aplicación nombran el conector y ocultan lo que sigue en
+  su dirección, en cualquier logger y también en el rastro de un error
+  (`projectapp/log_privacy.py`).
 - Cada conector ejecuta como un principal técnico no interactivo
   `mcp_<slug>`, con contraseña inutilizable. No toma prestada la identidad del
   primer superusuario humano.

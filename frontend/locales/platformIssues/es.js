@@ -29,6 +29,8 @@ export default {
   documents: 'Documentos opcionales', noDocuments: 'No hay documentos disponibles para este contexto.',
   responses: 'Respuestas del equipo', history: 'Historia del ticket',
   internal: 'Interno', download: 'Descargar {title}', downloadError: 'No pudimos descargar el documento.',
+  screenshot: 'Captura del reporte', screenshotLoading: 'Cargando la captura…',
+  screenshotError: 'No pudimos cargar la captura. Cierra este detalle y vuelve a abrirlo.',
   reopen: 'Sigue fallando', reopenHint: 'Cuéntanos qué ocurre. El bug volverá a Reportado y conservará las respuestas anteriores.',
   reopenLabel: 'Qué sigue fallando', reopenSubmit: 'Responder y reabrir', sending: 'Enviando…',
   messageRequired: 'Escribe qué sigue fallando.', responsePlaceholder: 'Escribe una respuesta nueva',

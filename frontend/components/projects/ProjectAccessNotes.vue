@@ -110,7 +110,6 @@ async function updateNote(noteId) {
   } catch (error) {
     errorMessage.value = normalizeApiError(error, t('projectAccess.errors.updateNote')).message
   } finally {
-    editDraft.content = ''
     isBusy.value = false
   }
 }

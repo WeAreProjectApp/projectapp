@@ -114,6 +114,20 @@ class TestBusinessProposalExpiration:
         )
         assert prop.is_expired is True
 
+    @pytest.mark.parametrize(('status', 'expired'), [
+        ('draft', True), ('sent', True), ('viewed', True),
+        ('negotiating', False), ('accepted', False), ('rejected', False), ('finished', False),
+    ])
+    @freeze_time('2026-03-15 12:00:00')
+    def test_a_past_date_only_expires_a_proposal_awaiting_its_answer(self, status, expired):
+        """Fails if a client loses what was agreed because the offer had a deadline."""
+        prop = BusinessProposal(
+            status=status,
+            expires_at=datetime.datetime(2026, 3, 10, tzinfo=datetime.timezone.utc),
+        )
+
+        assert prop.is_expired is expired
+
     @freeze_time('2026-03-01 12:00:00')
     def test_is_expired_returns_false_when_before_expiry(self):
         prop = BusinessProposal.objects.create(
@@ -159,12 +173,33 @@ class TestBusinessProposalDaysRemaining:
 
 
 class TestBusinessProposalPublicUrl:
-    def test_public_url_uses_slug_not_uuid(self, proposal):
-        assert '/proposal/' in proposal.public_url
-        assert proposal.slug != ''
-        assert proposal.slug in proposal.public_url
+    def test_public_url_uses_slug_not_uuid(self, sent_proposal):
+        assert '/proposal/' in sent_proposal.public_url
+        assert sent_proposal.slug != ''
+        assert sent_proposal.slug in sent_proposal.public_url
         # UUID must no longer appear in the public URL once a slug is in place.
-        assert str(proposal.uuid) not in proposal.public_url
+        assert str(sent_proposal.uuid) not in sent_proposal.public_url
+
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_of_a_proposal_never_sent_uses_its_uuid(self, proposal, status):
+        """Fails if it is shared through a link that only opens for the team."""
+        proposal.status = status
+
+        assert proposal.public_url.endswith(f'/proposal/{proposal.uuid}')
+
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_keeps_the_slug_of_a_proposal_that_was_sent(self, sent_proposal, status):
+        """Fails if the link a client already received stops being the public one."""
+        sent_proposal.status = status
+
+        assert sent_proposal.public_url.endswith(f'/proposal/{sent_proposal.slug}')
+
+    @pytest.mark.parametrize('status', ['draft', 'expired'])
+    def test_public_url_keeps_the_slug_of_a_proposal_a_client_opened(self, proposal, status):
+        """Fails if a visit without a send date counts as a proposal no client ever had."""
+        proposal.status, proposal.view_count = status, 1
+
+        assert proposal.public_url.endswith(f'/proposal/{proposal.slug}')
 
     def test_public_url_starts_with_base(self, proposal):
         assert '/proposal/' in proposal.public_url
@@ -191,6 +226,7 @@ class TestBusinessProposalSlug:
             title='Custom',
             client_name='María López',
             slug='hola-maria',
+            status='sent',
         )
         assert prop.slug == 'hola-maria'
         assert '/proposal/hola-maria' in prop.public_url

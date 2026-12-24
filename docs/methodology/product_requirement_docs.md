@@ -1178,7 +1178,7 @@ The canonical counts, commands and exceptions are maintained in
 ## 6. Business Rules Summary
 
 1. Each proposal gets a unique UUID for public access
-2. Proposals auto-expire when `expires_at < now()` (daily Huey cron)
+2. Sent and viewed proposals auto-expire when `expires_at < now()` (daily Huey cron, or the first visit after that date). One in negotiation, accepted, rejected or finished never expires by date
 3. 24h cooldown between automated client-facing emails per proposal
 4. Automations can be paused per proposal
 5. Engagement heat score (1-10) computed from views, section time, recency

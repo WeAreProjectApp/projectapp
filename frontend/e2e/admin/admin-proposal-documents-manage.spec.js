@@ -122,6 +122,44 @@ test.describe('Admin Proposal Documents Manage', () => {
     await expect(additionalSection.getByRole('button', { name: 'Otrosí No. 2', exact: true })).toBeVisible();
   });
 
+  // Detecta que subir un documento descarte sin preguntar lo que no se guardó en General.
+  test('uploading a document keeps the unsaved general data', {
+    tag: [...ADMIN_PROPOSAL_DOCUMENTS_MANAGE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let documents = [generatedContractDoc, additionalDoc];
+    const uploadedDoc = { ...additionalDoc, id: 31, title: 'Otrosí No. 3' };
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...mockProposal, proposal_documents: documents }) };
+      }
+      if (apiPath === `proposals/${PROPOSAL_ID}/documents/upload/` && method === 'POST') {
+        documents = [...documents, uploadedDoc];
+        return { status: 201, contentType: 'application/json', body: JSON.stringify(uploadedDoc) };
+      }
+      return null;
+    });
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`);
+    await page.waitForLoadState('domcontentloaded');
+    const navigation = page.getByTestId('proposal-primary-navigation');
+    const title = page.getByLabel('Título', { exact: true });
+    await expect(title).toHaveValue(mockProposal.title);
+    await title.fill('Título sin guardar');
+
+    await navigation.getByRole('tab', { name: 'Documentos', exact: true }).click();
+    const additionalSection = page.locator('section').filter({ hasText: 'Documentos adjuntos' });
+    await additionalSection.getByRole('combobox').selectOption('amendment');
+    await additionalSection.locator('input[type="file"]').setInputFiles({
+      name: 'otrosi-3.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fake'),
+    });
+    await additionalSection.getByRole('button', { name: /Subir$/i }).click();
+    await expect(additionalSection.getByRole('button', { name: 'Otrosí No. 3', exact: true })).toBeVisible();
+
+    await expect(page.getByTestId('proposal-unsaved-notice')).toContainText('Datos de la propuesta sin guardar');
+    await navigation.getByRole('tab', { name: 'General', exact: true }).click();
+    await expect(title).toHaveValue('Título sin guardar');
+  });
+
   test('delete button visible on non-generated documents only', {
     tag: [...ADMIN_PROPOSAL_DOCUMENTS_MANAGE, '@role:admin'],
   }, async ({ page }) => {

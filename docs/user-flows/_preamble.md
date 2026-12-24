@@ -181,7 +181,7 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
   - [Branch A — Collapse/Expand] User clicks collapse button → sidebar shrinks to 64px icon-only mode. Click again to expand.
   - [Branch B — Mobile] Screen < md → hamburger button in top bar opens `PlatformMobileDrawer` overlay with full navigation.
   - [Branch C — Theme toggle] User clicks theme button → toggles light/dark mode across all platform pages.
-  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → redirected to `/platform/login`.
+  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → full page load of `/platform/login`, so the next session starts with empty stores.
   - [Branch E — Admin-only items] Admin sees "Clientes" and "Pagos" nav items under Administración section; client does not.
   - [Branch F — Profile link] User clicks settings icon → navigates to `/platform/profile`.
 - **Coverage:** ✅ Covered
@@ -425,7 +425,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/projects/:id/payments`, `/platform/payments`
 - **API:** `GET /api/accounts/subscriptions/` (unified `/platform/payments` list), `GET/POST/PATCH /api/accounts/projects/:id/subscription/`, `GET /api/accounts/projects/:id/payments/`, `GET /api/accounts/projects/:id/phases/` (per-phase hosting tiers)
-- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
+- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. A phase whose proposal stayed with the project's previous client is neither shown nor billed. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
 - **Steps:**
   1. Client navigates to `/platform/projects/:id/payments`.
   2. If no subscription: a per-phase cost table renders (one row per phase + total) with frequency pills (trimestral/semestral/cada 9 meses — 9 meses has the biggest discount).
@@ -440,6 +440,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch D — Unified view] `/platform/payments` shows all subscriptions across projects.
   - [Branch E — Cancellation] No in-app cancel; the card panel tells the client to contact support by email.
   - [Branch F — Multi-phase proration] A phase with a future `hosting_start_date` shows in the table as reference; when its date arrives the billing cron charges a prorated catch-up for the remaining cycle days and the phase joins the recurring total.
+  - [Branch G — Phase in another currency] Hosting is charged online only in COP. With a started phase whose proposal is in another currency, the client reads that its hosting is agreed with the team, and the email to write to, instead of a plan; the admin reads the same in place of the tier table of that phase. In a plan already active the phase is listed apart and never joins the total.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-hosting-subscription.spec.js`
 
@@ -964,10 +965,11 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   1. Admin loads `/panel/documents` and opens the actions sheet of a document.
   2. Admin clicks "Enviar por correo" → `SendDocumentEmailModal` opens with the document preselected.
   3. Admin fills recipient, subject and section content; optionally attaches more documents.
-  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient.
+  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient. Each document is attached as the panel downloads it, including uploaded PDFs, approved revisions and archived versions.
 - **Branches:**
   - [Branch A — Rate limited] Backend responds 429 → rate-limited message shown.
   - [Branch B — Send error] Other failures render an inline error and keep the modal open.
+  - [Branch C — Document that cannot be attached] Backend responds 400 → no email is sent and the inline error names the document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-send-email.spec.js` (happy path + 429 rate-limited + generic error; added 2026-07-22)
 
@@ -1859,6 +1861,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch A — Overdue] Tasks with a past `due_date` render the date in red.
   - [Branch B — Empty column] Columns with no tasks show a ghost-style drop target.
   - [Branch C — Reorder] Dragging a task within the same column calls `PATCH tasks/<id>/reorder/` to renumber positions.
+  - [Branch D — Another board] Choosing another "Tablero" in the form takes the task off the board it was on.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-tasks-kanban.spec.js`
 
@@ -2713,7 +2716,7 @@ Two transitions that were previously bundled into other flows now have their own
 4. Admin checks one or more documents; confirm button shows count: "Adjuntar (N)".
 5. Admin clicks confirm → modal closes; emerald ref badges appear in the composer attachment area.
 6. Admin completes the email and clicks "Enviar correo" → `POST /api/proposals/:id/branded-email/send/` with `doc_refs=[{source, id?}]`.
-7. Backend resolves each `doc_refs` entry to a file binary and attaches it to the email.
+7. Backend resolves each `doc_refs` entry to the file the panel downloads and attaches it to the email: the final contract is the stored one, under the conditions of the formal closing (complete and up to date), and a replaced annex leaves in its new version. An entry without a file answers 400 and nothing is sent.
 
 **E2E Spec:** `e2e/admin/admin-proposal-attach-from-documents.spec.js`
 
@@ -2745,7 +2748,7 @@ Two transitions that were previously bundled into other flows now have their own
 5. Admin checks one or more items; confirm button shows count.
 6. Admin clicks confirm → badges appear in the composer.
 7. Admin completes the email and clicks "Enviar correo" → `POST /api/diagnostics/:id/email/send/` with `doc_refs=[{source, slug?, id?}]`.
-8. Backend resolves: `nda_final`/`nda_draft` generate PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
+8. Backend resolves: `nda_final` reads the stored agreement; `nda_draft` generates its PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
 
 **E2E Spec:** `e2e/admin/admin-diagnostic-attach-from-documents.spec.js`
 

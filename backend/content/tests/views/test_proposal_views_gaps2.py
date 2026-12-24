@@ -10,11 +10,13 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 
-from content.models import BusinessProposal
+from content.models import BusinessProposal, ProposalDocument
+from content.services.contract_variants import FINAL_REQUIRED_PARAMS
 
 pytestmark = pytest.mark.django_db
 
@@ -61,25 +63,58 @@ def _send_docs_url(proposal_id):
 # _resolve_proposal_doc_refs — contract_pdf source
 # ---------------------------------------------------------------------------
 
-class TestResolveDocRefsContractPdf:
-    @patch('content.services.proposal_email_service.ProposalEmailService.send_branded_email', return_value=True)
-    @patch('content.services.contract_pdf_service.generate_contract_pdf', return_value=b'%PDF-1.4 contract')
-    def test_contract_pdf_ref_resolves_and_sends(self, mock_contract, mock_email, admin_client, proposal):
-        payload = _email_payload(
-            doc_refs=json.dumps([{'source': 'contract_pdf'}]),
-        )
-        response = admin_client.post(_send_url(proposal.id), payload, format='json')
-        assert response.status_code == 200
-        mock_contract.assert_called_once_with(proposal, draft=False, variant='combined')
+@pytest.fixture
+def stored_contract(proposal):
+    """The contract the team generated, reviewed and downloads from the panel."""
+    proposal.contract_params = {
+        **dict.fromkeys(FINAL_REQUIRED_PARAMS, 'Revisado'), 'contractor_nit': '900123456-7',
+    }
+    proposal.save(update_fields=['contract_params'])
+    contract = ProposalDocument.objects.create(
+        proposal=proposal, document_type='contract', title='Contrato', is_generated=True,
+    )
+    contract.file.save('contrato.pdf', ContentFile(b'%PDF-1.4 reviewed contract'))
+    return contract
 
-    @patch('content.services.contract_pdf_service.generate_contract_pdf', return_value=None)
-    def test_contract_pdf_ref_returns_400_when_pdf_fails(self, mock_contract, admin_client, proposal):
-        payload = _email_payload(
-            doc_refs=json.dumps([{'source': 'contract_pdf'}]),
-        )
-        response = admin_client.post(_send_url(proposal.id), payload, format='json')
+
+@patch('content.services.proposal_email_service.ProposalEmailService.send_branded_email', return_value=True)
+class TestResolveDocRefsContractPdf:
+    def _send(self, admin_client, proposal):
+        payload = _email_payload(doc_refs=json.dumps([{'source': 'contract_pdf'}]))
+        return admin_client.post(_send_url(proposal.id), payload, format='json')
+
+    @patch('content.services.contract_pdf_service.generate_contract_pdf', return_value=b'%PDF-1.4 rendered today')
+    def test_contract_pdf_ref_sends_the_stored_contract(
+        self, mock_render, mock_email, admin_client, proposal, stored_contract,
+    ):
+        """Fails if the client receives a contract rendered at send time, not the reviewed one."""
+        response = self._send(admin_client, proposal)
+
+        assert response.status_code == 200
+        [(name, content, mime_type)] = mock_email.call_args.kwargs['attachments']
+        assert (content, mime_type) == (b'%PDF-1.4 reviewed contract', 'application/pdf')
+        assert name.startswith('Contrato')
+
+    def test_contract_pdf_ref_needs_a_generated_contract(self, mock_email, admin_client, proposal):
+        """Fails if a contract that nobody generated or reviewed leaves by email."""
+        response = self._send(admin_client, proposal)
+
         assert response.status_code == 400
-        assert 'error' in response.json()
+        assert 'Genera el contrato final' in response.json()['error']
+        mock_email.assert_not_called()
+
+    def test_contract_pdf_ref_needs_every_final_parameter(
+        self, mock_email, admin_client, proposal, stored_contract,
+    ):
+        """Fails if the final contract, which carries our signature, leaves with a blank."""
+        proposal.contract_params.pop('client_cedula')
+        proposal.save(update_fields=['contract_params'])
+
+        response = self._send(admin_client, proposal)
+
+        assert response.status_code == 400
+        assert 'client_cedula' in response.json()['error']
+        mock_email.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

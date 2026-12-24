@@ -183,7 +183,7 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
   - [Branch A — Collapse/Expand] User clicks collapse button → sidebar shrinks to 64px icon-only mode. Click again to expand.
   - [Branch B — Mobile] Screen < md → hamburger button in top bar opens `PlatformMobileDrawer` overlay with full navigation.
   - [Branch C — Theme toggle] User clicks theme button → toggles light/dark mode across all platform pages.
-  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → redirected to `/platform/login`.
+  - [Branch D — Logout] User clicks logout button → `authStore.logout()` clears tokens → full page load of `/platform/login`, so the next session starts with empty stores.
   - [Branch E — Admin-only items] Admin sees "Clientes" and "Pagos" nav items under Administración section; client does not.
   - [Branch F — Profile link] User clicks settings icon → navigates to `/platform/profile`.
 - **Coverage:** ✅ Covered
@@ -427,7 +427,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/projects/:id/payments`, `/platform/payments`
 - **API:** `GET /api/accounts/subscriptions/` (unified `/platform/payments` list), `GET/POST/PATCH /api/accounts/projects/:id/subscription/`, `GET /api/accounts/projects/:id/payments/`, `GET /api/accounts/projects/:id/phases/` (per-phase hosting tiers)
-- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
+- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. A phase whose proposal stayed with the project's previous client is neither shown nor billed. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
 - **Steps:**
   1. Client navigates to `/platform/projects/:id/payments`.
   2. If no subscription: a per-phase cost table renders (one row per phase + total) with frequency pills (trimestral/semestral/cada 9 meses — 9 meses has the biggest discount).
@@ -442,6 +442,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch D — Unified view] `/platform/payments` shows all subscriptions across projects.
   - [Branch E — Cancellation] No in-app cancel; the card panel tells the client to contact support by email.
   - [Branch F — Multi-phase proration] A phase with a future `hosting_start_date` shows in the table as reference; when its date arrives the billing cron charges a prorated catch-up for the remaining cycle days and the phase joins the recurring total.
+  - [Branch G — Phase in another currency] Hosting is charged online only in COP. With a started phase whose proposal is in another currency, the client reads that its hosting is agreed with the team, and the email to write to, instead of a plan; the admin reads the same in place of the tier table of that phase. In a plan already active the phase is listed apart and never joins the total.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-hosting-subscription.spec.js`
 
@@ -966,10 +967,11 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   1. Admin loads `/panel/documents` and opens the actions sheet of a document.
   2. Admin clicks "Enviar por correo" → `SendDocumentEmailModal` opens with the document preselected.
   3. Admin fills recipient, subject and section content; optionally attaches more documents.
-  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient.
+  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient. Each document is attached as the panel downloads it, including uploaded PDFs, approved revisions and archived versions.
 - **Branches:**
   - [Branch A — Rate limited] Backend responds 429 → rate-limited message shown.
   - [Branch B — Send error] Other failures render an inline error and keep the modal open.
+  - [Branch C — Document that cannot be attached] Backend responds 400 → no email is sent and the inline error names the document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-send-email.spec.js` (happy path + 429 rate-limited + generic error; added 2026-07-22)
 
@@ -1861,6 +1863,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch A — Overdue] Tasks with a past `due_date` render the date in red.
   - [Branch B — Empty column] Columns with no tasks show a ghost-style drop target.
   - [Branch C — Reorder] Dragging a task within the same column calls `PATCH tasks/<id>/reorder/` to renumber positions.
+  - [Branch D — Another board] Choosing another "Tablero" in the form takes the task off the board it was on.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-tasks-kanban.spec.js`
 
@@ -2715,7 +2718,7 @@ Two transitions that were previously bundled into other flows now have their own
 4. Admin checks one or more documents; confirm button shows count: "Adjuntar (N)".
 5. Admin clicks confirm → modal closes; emerald ref badges appear in the composer attachment area.
 6. Admin completes the email and clicks "Enviar correo" → `POST /api/proposals/:id/branded-email/send/` with `doc_refs=[{source, id?}]`.
-7. Backend resolves each `doc_refs` entry to a file binary and attaches it to the email.
+7. Backend resolves each `doc_refs` entry to the file the panel downloads and attaches it to the email: the final contract is the stored one, under the conditions of the formal closing (complete and up to date), and a replaced annex leaves in its new version. An entry without a file answers 400 and nothing is sent.
 
 **E2E Spec:** `e2e/admin/admin-proposal-attach-from-documents.spec.js`
 
@@ -2747,7 +2750,7 @@ Two transitions that were previously bundled into other flows now have their own
 5. Admin checks one or more items; confirm button shows count.
 6. Admin clicks confirm → badges appear in the composer.
 7. Admin completes the email and clicks "Enviar correo" → `POST /api/diagnostics/:id/email/send/` with `doc_refs=[{source, slug?, id?}]`.
-8. Backend resolves: `nda_final`/`nda_draft` generate PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
+8. Backend resolves: `nda_final` reads the stored agreement; `nda_draft` generates its PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
 
 **E2E Spec:** `e2e/admin/admin-diagnostic-attach-from-documents.spec.js`
 
@@ -3253,7 +3256,7 @@ Two transitions that were previously bundled into other flows now have their own
   6. On success, the form locks further submissions and opens `/contact-success` in the active locale.
 - **Branches:**
   - [Branch A — Validation error] Form shows inline validation errors, user corrects and resubmits.
-  - [Branch B — API error] The localized `contact-submit-error` message renders below the submit button and the form remains editable.
+  - [Branch B — API error] The localized `contact-submit-error` message renders below the submit button and the form remains editable. Over the hourly limit of the visitor (429) it asks to try again in an hour or to write to the company email.
   - [Branch C — Navigation failure] A successful submission stays locked if the router rejects the destination. The user action produces one POST.
   - [Branch D — Locale display] The form and confirmation use the active locale in the visible copy and document language.
 - **Coverage:** `success`, `error`, `failure`, `display` in the browser spec.
@@ -3331,6 +3334,7 @@ Two transitions that were previously bundled into other flows now have their own
   2. Blog posts load from API (`GET /api/blog/?lang=es|en`).
   3. Post grid renders with titles, excerpts, and cover images.
   4. Language is resolved from the URL locale prefix.
+  5. The search box and the category buttons ask the server (`search` and `category` in the same request), so they reach every published article and not only the open page. The result is paged too.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/blog/blog-list.spec.js`
 
@@ -3393,7 +3397,7 @@ Two transitions that were previously bundled into other flows now have their own
 - **Branches:**
   - [Branch A — Index navigation] User jumps to any section via ProposalIndex.
   - [Branch B — Sequential navigation] User steps through each section one by one.
-  - [Branch C — Mobile swipe] Touch swipe left/right triggers navigation.
+  - [Branch C — Mobile swipe] Touch swipe left/right triggers navigation, except when it drags a table wider than the screen or zooms with two fingers.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-view-navigation.spec.js`
 
@@ -3956,6 +3960,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Branches:**
   - [General — PA-226] Abrir o recargar una propuesta conserva su vencimiento sin activar el aviso de cambios pendientes, incluso si ya venció. Editar un dato o los días de vigencia activa el aviso; restituir el valor guardado lo retira. Guardar elimina el aviso y conserva los cambios al recargar; un fallo conserva el borrador y la confirmación de salida. La fecha escrita directamente, incluida una hora cercana a medianoche, no se recalcula a partir de los días mostrados.
   - [Vencimiento] Días suma fechas calendario en la zona local del navegador y conserva la hora. La carga no escribe cambios; edición, reversión, guardado y reapertura conservan la correspondencia.
+  - [Porcentaje de hosting] Guardar Inversión con otro porcentaje lo guarda después en General, que es el que usan el contrato y el PDF. Si ese segundo guardado se rechaza, un aviso lo dice y General conserva el porcentaje anterior.
   - [Datos del proyecto] Proyecto → Datos está disponible en todos los estados. Reúne el cliente y los contactos con guardado propio; una propuesta ya vinculada conserva su cliente. El proyecto actual se muestra allí y su cambio exige destino del mismo cliente, motivo, revisión y confirmación.
   - [Recursos y correos] Recursos pertenece a Propuesta. Los enlaces anteriores a Comunicación → Recursos abren la nueva ubicación. Firma, funcionalidades y fases del correo se guardan desde Comunicación → Correos sin sobrescribir cambios pendientes en General.
   - [Disponibilidad de Documentos] La pestaña está disponible en todos los estados y permanece seleccionada cuando la propuesta pasa a finalizada. General conserva los PDFs originales de propuestas en borrador, vencidas y finalizadas, distintos de los documentos formales.
@@ -3998,7 +4003,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   4. Client validates format with regex `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; red error shown for invalid format.
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
-  7. Success state (✓) shown; copy-link button and preview href update to use new slug.
+  7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
   8. [Branch] Admin clicks "Regenerar" to reset slug from client name via `toSlug(clientName)`.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.
@@ -4104,6 +4109,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   2. Collapsing the dirty section opens a confirmation modal («Cerrar sin guardar» / «Seguir editando»).
   3. Cancelling keeps the editor open with the edits intact; confirming discards them and clears the badge.
   4. Route navigation, page unload and the panel refresh button also confirm before discarding dirty sections.
+  5. A refresh asked by another tab (uploading or deleting a document, retrying the analytics, sending an email) keeps every unsaved field, section and technical detail.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-section-dirty-guard.spec.js`
 
@@ -4431,7 +4437,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Unit Tests:** `test/components/CommunicationSettingsPanel.spec.js`, `test/components/CommunicationThreadTable.spec.js`, `test/composables/useCommunicationFilters.spec.js`, `test/composables/useCommunicationPanelWidth.spec.js`, `test/stores/communicationPreferences.test.js`, `test/stores/communications.test.js`
 - **Backend Tests:** `accounts/tests/test_communication_panel_preferences.py`, `content/tests/views/test_communication_views.py`, `content/tests/views/test_communication_filters.py`
 
-- **Lectura e identificación (2026-09-25):** buscar `#ID` exacto o número junto al texto; IDs visibles en lista, hilo, mensajes y documentos vinculados. Ir al inicio/final desplaza sólo el histórico. La redacción empieza plegada con mensajes existentes; Responder/Editar borrador la abre. Detalles del mensaje y formulario conservan valores al plegarse. Copiar es un icono directo; Marcar enviado vive en Más.
+- **Lectura e identificación (2026-09-25):** buscar `#ID` exacto o número junto al texto; IDs visibles en lista, hilo, mensajes y documentos vinculados. Ir al inicio/final desplaza sólo el histórico. La redacción empieza plegada con mensajes existentes; Responder/Editar borrador la abre. Detalles del mensaje y formulario conservan valores al plegarse. Responder conserva lo ya escrito y sólo lo liga al mensaje; Corregir fecha, Anular y Eliminar borrador tampoco lo borran, salvo que se elimine el borrador en edición. Copiar es un icono directo; Marcar enviado vive en Más.
 
 - **Formato editorial:** La redacción admite Visual y Fuente, con perfiles de correo y WhatsApp y copia adaptada al canal; conserva contenido y formato al guardar o ante un error. WhatsApp utiliza únicamente sus marcas nativas.
 - **E2E editorial:** `e2e/admin/editorial-rich-text-communications.spec.js` (correo, WhatsApp y conservación ante rechazo).
@@ -4672,16 +4678,16 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Role:** admin
 - **Priority:** P1
 - **Routes:** `/panel/proposals/:id/edit` (General tab — date picker, and JSON re-import panel)
-- **Description:** Recover an `expired` proposal by extending `expires_at` to a future date. The validator no longer blocks re-saving when the date is left unchanged, so admins can fix any other field on an expired proposal; when the date does move into the future, `ProposalService.reopen_if_unexpired` auto-reverts `status` from `expired` to `viewed` (when `view_count > 0`) or `sent`, and logs an "Auto-reopened from expired…" entry in `ProposalChangeLog`. Same behavior on both update paths (form PATCH and JSON re-import PUT).
+- **Description:** Recover an `expired` proposal by extending `expires_at` to a future date. The validator no longer blocks re-saving when the date is left unchanged, so admins can fix any other field on an expired proposal; when the date does move into the future, `ProposalService.reopen_if_unexpired` auto-reverts `status` from `expired` to `viewed` (when `view_count > 0`), to `sent`, or to `draft` when it was never sent, and logs an "Auto-reopened from expired…" entry in `ProposalChangeLog`. Same behavior on both update paths (form PATCH and JSON re-import PUT).
 - **Steps:**
   1. Admin opens an expired proposal at `/panel/proposals/:id/edit`. The status badge reads "Expirada".
   2. Admin moves the `expires_at` datetime input to a future date (or pastes a JSON with a future `expires_at` in the JSON re-import panel).
   3. Admin clicks Save.
   4. PATCH `/api/proposals/:id/update/` (form) or PUT `/api/proposals/:id/update-from-json/` (JSON path).
   5. Backend persists `expires_at` and `status` in a single save; `ProposalChangeLog` records the auto-reopen.
-  6. UI refreshes — the status badge no longer shows "Expirada"; the proposal returns to `sent`/`viewed`.
+  6. UI refreshes — the status badge no longer shows "Expirada"; the proposal returns to `sent`/`viewed`, or to `draft` when it was never sent.
 - **Branches:**
-  - [Branch A — form path] PATCH `/update/`. Status reverts to `viewed` if `view_count > 0`, else `sent`.
+  - [Branch A — form path] PATCH `/update/`. Status reverts to `viewed` if `view_count > 0`, to `sent` if it has a send date, else to `draft`.
   - [Branch B — JSON path] PUT `/update-from-json/`. Same reopen logic; `ProposalFromJSONSerializer` reads the bound proposal via `context={'proposal': proposal}` to skip the future-only check when `expires_at` is unchanged.
   - [Branch C — keep `expires_at` unchanged] Admin edits other fields on an expired proposal without touching the date. Save succeeds (no longer blocked by validator); `status` stays `expired`.
 - **Coverage:** ✅ Covered (JSON path + the General-tab PATCH `/update/` reopen with the header status reverting from expired; asserted 2026-07-23)
@@ -4811,6 +4817,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   5. Confirmation dialog appears.
   6. Admin confirms → API call to `POST /api/proposals/bulk-action/` with `{ ids, action }`.
   7. On success, selection is cleared and proposal list refreshes.
+  8. Si una propuesta seleccionada sigue en uso (un proyecto, un contrato o un documento), no se elimina ninguna: el panel nombra hasta 3 y conserva la selección.
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
@@ -4955,6 +4962,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   7. Email contact button links to team email.
 - **Branches:**
   - [Branch A — Post-rejection revisit] If the proposal was rejected and the client revisits, a `post_rejection_revisit` alert is also created.
+  - [Branch B — Answered proposal] One in negotiation, accepted, rejected or finished does not expire by date: it opens without the notice, keeps its status and still delivers its PDF.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-expired-graceful.spec.js` (410 fallback + 200 expired_meta banner)
 - **Known gaps:** When the full proposal still renders with the persistent expired banner (`pages/proposal/[uuid]/index.vue` `isExpired`), the top-left index toggle must drop below the banner (`ProposalIndex` `bannerActive` → `top-28 sm:top-20`) so the two don't overlap. No E2E asserts this no-overlap; only a unit test (`test/components/ProposalIndex.test.js`) covers the offset class.
@@ -5797,7 +5805,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Steps:**
   1. Admin opens the Secciones tab — the completeness bar renders at the top and the 8 seeded section cards render (collapsed).
   2. Expands a section, edits its typed form (e.g., appends a finding in the Categorías section).
-  3. After 600 ms of inactivity the change PATCHes; saving indicator flips to "Guardado HH:MM".
+  3. After 600 ms of inactivity the change PATCHes; saving indicator flips to "Guardado HH:MM". What is typed while a save is on its way stays on screen and goes in the next one, and leaving the page sends what was still waiting.
   4. Completeness percentage and color band (≥80 emerald / ≥50 amber / otherwise red) update as enabled sections gain content.
   5. A `section_updated` entry appears in the Actividad timeline.
 - **Branches:**
@@ -6039,7 +6047,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Description:** Admin expands a failed recipient in universal Email History and confirms a retry naming its original address and subject. The retry accepts no replacement destination; exact snapshots or valid accounting origin facts create a linked attempt in History. Missing facts, reversed payments, invalid addresses and insufficient permissions explain why no retry is available. Failed retried sends remain recorded and show failure feedback.
 - **Selector:** `email-history-retry-<id>`
 - **Outcomes:** display, success, error, failure
-- **Pasos:** abrir Emails desde Comunicaciones, elegir Historial y desplegar el envío. Revisar el destinatario fallido y confirmar Reintentar envío. Consultar el nuevo intento vinculado; si falla, conservar su resultado en el historial. Un registro incompleto o sin permiso explica el bloqueo antes de enviar.
+- **Pasos:** abrir Emails desde Comunicaciones, elegir Historial y desplegar el envío. Revisar el destinatario fallido y confirmar Reintentar envío. Consultar el nuevo intento vinculado; si falla, conservar su resultado en el historial. Un registro incompleto o sin permiso explica el bloqueo antes de enviar. Si el correo ya salió en un reintento posterior, o si su cuenta de cobro está anulada, eliminada o ya pagada, no se envía y el aviso dice por qué.
 
 ### FLOW: `admin-email-deliverability`
 
@@ -6644,7 +6652,7 @@ Internal accounting module for the company owners (Gustavo & Carlos). Every subv
   2. The modal opens; income/expense modals fetch `accounting/stats/` once per year (loading skeleton meanwhile).
   3. Tabs switch between chart views (v-if panels so ApexCharts mounts visible).
   4. Utility tabs are immediately available inside the default-open hero accordion and can be collapsed.
-  5. Changing the page year drops the cached stats and the next modal open refetches.
+  5. Loading the Resumen again (another year, “Actualizar datos”, a new income or coming back to the page) drops the cached stats, and the next modal open refetches.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-accounting-dashboard.spec.js`
 
@@ -6687,7 +6695,7 @@ Vincular cliente y proyecto conserva su flujo. La barra añade valor total selec
 - **Steps:**
   1. Superuser opens the incomes list, which opens already narrowed to the uncollected expected rows (kind badge, collection badge, month, totals per partner), and may activate an indicator to apply its year/month/kind/search/missing-relation filter.
   2. "Nuevo ingreso" opens the modal; PartnerSplitInput defaults to a 50/50 of the total in whole pesos (an odd peso or any cent stays in Bolsillo ProjectApp, the same rule the server's `split_half` applies when no split is sent), and the period field (shared PeriodDateField) defaults to today's exact date with a toggle down to month-only. Edits always open in full-date mode showing the stored day (01 remains the month-only storage sentinel; the toggle still downgrades to month). (Ago 2026) With **Origen Hosting** the single date swaps for the period the income covers: inicio (same exact-day toggle), fin and a **Periodicidad** selector reusing the recurring-payments catalog. The block is laid out in the order it is filled — **Periodicidad** rides in the top row beside **Tipo**, because how often is decided before the dates it proposes, and **inicio** and **fin** share the row below so the range reads left to right instead of splitting into two loose dates; the exact-day toggle sits under inicio, the date it applies to, and the cadence shortcuts under both. A standalone **Mes/Fecha de cobro esperado** field has its own exact-day toggle and a visible hint: it follows inicio until edited, then records the payment month independently of the covered window. Edits and duplicate seeds retain an existing payment-date offset. The periodicity hint says what the control does for the operator ("Al elegirla se calcula la fecha de fin del período") rather than where the catalog came from. Picking a cadence recomputes on the spot: it writes the inclusive end — inicio + cadence − 1 day, day clamped like `add_months` — and, with no inicio yet, opens the window on the period after the last one recorded. `GET /api/accounting/incomes/period-suggestion/` resolves that antecedent by client, narrowed by project (an income has no FK to a hosting, so `origin` is only a label), and the inicio field says which period this one follows; a client's first charge falls back to today, and a client holding several active hostings with no project to tell them apart gets no proposal rather than a guessed one. Moving inicio carries fin with it keeping the cadence, and writing fin by hand turns the cadence to **Personalizada** instead of leaving the selector claiming a length the window no longer has; under "Personalizada" both dates are handwritten and nothing recomputes. The recompute watches the values rather than the keystrokes, so it also fires when inicio is written programmatically — switching the origin, or a shortcut — which is where the first delivery silently did nothing. The three fields are required for hosting (legacy rows complete their period on first edit; the form sends `period_date` explicitly so the payment date drives ordering and payment reminders independently of the covered window), fin must come after inicio — refused inline under the field before the submit, not only by the serializer — and other origins keep the single date, clearing any stray window. Switching the origin still keeps everything typed, with one correction: a create's untouched "today" default is boilerplate, not an answer, so it no longer carries into the window, which is what lets the antecedent fill it. The recorded window pre-fills the cuenta de cobro's "Período facturado" and appends three columns to the income export.
-  3. Submit POSTs `/api/accounting/incomes/create/` → success toast + audit + email.
+  3. Submit POSTs `/api/accounting/incomes/create/` → the modal closes, then the list reloads; success toast + audit + email.
   4. Row edit prefills the modal and PATCHes `.../update/`.
   5. Row delete asks for confirmation and DELETEs `.../delete/`.
   6. An expected row shows its fulfilment state in its own "Cobro" column, computed from the liquid records linked to it: Pagado (light-green row), Parcial (amber row + the outstanding amount inline) or Pendiente (untinted, "—"). Its “Previsión” column allows immediate candidate and traffic-light changes as independent actions; choosing a color preserves the switch. The same pair is editable in the income form and readable in detail. Non-expected rows do not expose an active control, while a closed row can retain its historical classification.
@@ -6701,7 +6709,7 @@ Vincular cliente y proyecto conserva su flujo. La barra añade valor total selec
   - [Branch B] Backend 400 → error toast with the Spanish backend message; modal stays open.
   - [Branch C] Personal ledger: selecting "Personal Gustavo/Carlos" hides the partner split and the pocket destination, shows a single "Valor" field, and the backend normalizes the split to the owner (pocket destination rejected).
   - [Branch D] Partial payment: liquidating for less than the pending amount leaves the expected row Parcial; liquidating again accumulates against the same parent.
-  - [Branch E] Write-off is not offered once a row has liquidations — the backend rejects it, because it would drop the full expected amount while its liquid children keep counting. The remainder is registered as a separate lost record instead.
+  - [Branch E] Write-off is not offered once a row has liquidations — the backend rejects it, because it would drop the full expected amount while its liquid children keep counting. The remainder is registered as a separate lost record instead. Turning such a row into Líquido is rejected too, also when it only has deductions: the whole amount would count on top of what was already credited. Its balance is registered with Liquidar.
   - [Branch F] El valor recibido puede ser cero con deducciones o reprogramaciones válidas; el remanente puede seguir pendiente y no se crea un movimiento de dinero ni se envía confirmación sin recibido.
   - [Branch I] Three builtin tabs ship with the view: "Solo esperados" (`kind=expected` + `paymentStatus=pending`, the landing tab), "Hosting esperados" (the same plus the search term `hosting`, which seeds the search box) and "Perdidos". Being builtin they never drift: editing a filter under them stays local instead of rewriting the tab, which is why the landing tab is not a seeded saved one (migration `accounts/0043` retired the saved "Solo esperados"). `?accounting_incomeTab=all` is the way to open the full list, and picking any non-default tab writes its id into that query param, so a reload keeps the chosen view.
   - [Branch G] Diferencia se abre al recibir menos. Deducciones clasificadas y saldos esperados con origen, concepto, mes e importe se resuelven en el mismo modal; las líneas incompletas o excesivas bloquean Liquidar con una explicación.
@@ -6779,7 +6787,7 @@ Para un cobro de hosting, la vista previa muestra el período, los documentos y 
 - **Role:** superuser admin
 - **Priority:** P2
 - **Routes:** `/panel/accounting/expenses`
-- **Description:** Expense records with category (Negocio/Personal) and ledger selector ("Contabilidad": Empresa / Personal Gustavo / Personal Carlos — personal expenses hide the split, use a single "Valor" field and are excluded from company totals) and partner split; same modal CRUD + filters pattern as incomes. Money inputs live-format es-CO thousands (BaseCurrencyInput). Since Jul 2026 the modal has a "Registrar egreso en bolsillo" toggle (on by default): when on, the new expense creates a linked pocket OUT movement (bidirectional sync via `accounting_service`) and edits/deletes mirror/cascade into it; when off (paper adjustments, personal expenses that never touched the company pocket) no movement is created. A personal-ledger expense with the toggle on is stored as a company draw (ledger company, full split to the owner — the modal shows a warning hint), since money out of the pocket must count against company utility. On edit the toggle prefills from the linkage and can link/unlink deliberately; a partial update without the flag preserves the current state, so historical expenses never gain a movement silently. Since Aug 2026 the period field (shared PeriodDateField) captures the exact date by default ("Fecha", prefilled with today) with a toggle down to month-only ("Mes"); edits always open in full-date mode showing the stored day (01 for month-only records; the toggle still downgrades to month) and the backend renders full dates as "17 Julio 2026". Row actions live behind the leading three-dots button (first column, no visible header): its menu offers **Detalle e historial**, **Ver nota** when the record has a note, **Editar** and **Eliminar** (with confirmation).
+- **Description:** Expense records with category (Negocio/Personal) and ledger selector ("Contabilidad": Empresa / Personal Gustavo / Personal Carlos — personal expenses hide the split, use a single "Valor" field and are excluded from company totals) and partner split; same modal CRUD + filters pattern as incomes. Money inputs live-format es-CO thousands (BaseCurrencyInput); an amount pasted over the whole field is read with its cents, in either notation ("1.250.000,00" or "1,250,000.00"). Since Jul 2026 the modal has a "Registrar egreso en bolsillo" toggle (on by default): when on, the new expense creates a linked pocket OUT movement (bidirectional sync via `accounting_service`) and edits/deletes mirror/cascade into it; when off (paper adjustments, personal expenses that never touched the company pocket) no movement is created. A personal-ledger expense with the toggle on is stored as a company draw (ledger company, full split to the owner — the modal shows a warning hint), since money out of the pocket must count against company utility. On edit the toggle prefills from the linkage and can link/unlink deliberately; a partial update without the flag preserves the current state, so historical expenses never gain a movement silently. Since Aug 2026 the period field (shared PeriodDateField) captures the exact date by default ("Fecha", prefilled with today) with a toggle down to month-only ("Mes"); edits always open in full-date mode showing the stored day (01 for month-only records; the toggle still downgrades to month) and the backend renders full dates as "17 Julio 2026". Row actions live behind the leading three-dots button (first column, no visible header): its menu offers **Detalle e historial**, **Ver nota** when the record has a note, **Editar** and **Eliminar** (with confirmation).
 - **Coverage:** ✅ Covered — display, success and error (backend 400 keeps the modal open with the Spanish toast).
 - **E2E Spec:** `e2e/admin/admin-accounting-expenses-hostings.spec.js`
 
@@ -6893,7 +6901,7 @@ Envíos incluye Ingreso completo — cuenta pendiente, con el ingreso objetivo, 
 
 ## Liquidación y cuenta pendiente (2026-10-10)
 
-El aviso interno de ingreso completo conserva cuerpo, objetivo y fallo en Historial. El reintento llega sólo a la dirección fallida y queda ligado por retry_of. No vuelve a liquidar ni crea otra notificación de completitud. Si el ingreso ya no necesita cuenta, se rechaza el reintento.
+El aviso interno de ingreso completo conserva cuerpo, objetivo y fallo en Historial. El reintento llega sólo a la dirección fallida y queda ligado por retry_of. No vuelve a liquidar ni crea otra notificación de completitud. Si el ingreso ya no necesita cuenta, se rechaza el reintento. Tampoco se repite un correo que ya salió en un reintento posterior, ni el de una cuenta de cobro anulada o eliminada: el panel explica el motivo.
 
 ### FLOW: `admin-accounting-cards`
 
@@ -7061,6 +7069,7 @@ El resumen señala decisiones explícitas de documento pendiente y permite compl
   2. Picks the client (snapshot + suggested consecutivo autofill; the selector warns before selection when it has no email); if needed, saves the canonical email inline without leaving or resetting the draft. Then narrows the income list by Alcance/Estado and picks the income from the modal-owned floating listbox, which cannot be clipped by the form panel and owns the only scrollbar while open; adjusts concept/value/terms.
   3. "Previsualizar" renders the real email and PDF; "Volver a editar" keeps state.
   4. "Confirmar y enviar" opens the last notice (número, cliente, proyecto, concepto, valor total, emisión, vencimiento, correo); its "Emitir y enviar" creates+issues+emails, while Esc or "Volver a revisar" closes it without sending. The row appears and the income flags as linked.
+  5. Once something was typed, a click outside leaves the form open; "Cancelar" and Esc discard it.
 - **Coverage:** ✅ Covered (create-through-preview with payload assertions; selector warning for a client without email; complete visible blocker list; invalid inline email; explicit canonical email save preserving the draft; floating income list outside the clipping panel; alcance/estado chips with their counts + focus retention + explicit empty state + "Ver todos" widening + click-outside close; Liquidar routing on mark-paid; generate icon opens locked modal; linked row navigates focused)
 - **E2E Spec:** `e2e/admin/admin-accounting-collections.spec.js`, `e2e/admin/admin-accounting-incomes.spec.js`
 
@@ -7078,6 +7087,13 @@ su propia fila y las fechas se agrupan sin reservar una columna vacía.
 #### IVA opcional
 
 Hereda IVA del ingreso; si un ingreso sin pagos no tiene tasa registrada, propone 19%. Acepta total incluido o base y muestra base, IVA y total en previsualización, PDF y correo. Antes de pagos, confirmar actualiza ingreso y cuenta juntos; previsualizar no persiste cambios. Con pagos o deducciones conserva tasa y saldo; documentos emitidos se corrigen anulando y reemitiendo.
+
+## Cambiar de ingreso (2026-12-23)
+
+Al elegir otro ingreso en el mismo formulario, el valor pasa a ser siempre el
+del ingreso nuevo. El concepto y el período también cambian, salvo que se hayan
+escrito a mano. Un valor escrito antes de elegir el primer ingreso se conserva,
+excepto si ese ingreso ya tiene pagos: ahí vale su valor facturable.
 
 ## Cobro y liquidación (2026-10-06)
 
@@ -7335,7 +7351,7 @@ Also registered/updated in this audit and documented in their home sections:
 - **Role:** guest
 - **Priority:** P1
 - **Routes:** `/proposal/:slug`
-- **Description:** The public proposal is reachable via a human-readable slug URL (in addition to its UUID), resolving to the same proposal view.
+- **Description:** The public proposal is reachable via a human-readable slug URL (in addition to its UUID), resolving to the same proposal view. A proposal that was never sent nor opened by a client, even if it already expired, opens by slug only for staff; to anyone else it answers as a missing proposal, and its shareable link carries the UUID.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-slug-access.spec.js`
 
@@ -7541,9 +7557,9 @@ The coherence ticket's rule made executable: cliente y proyecto se registran una
 - **Priority:** P2
 - **Routes:** `/panel/projects`
 - **API:** `GET /api/projects/<id>/change-client/preview/?client_profile_id=`, `POST /api/projects/<id>/change-client/`, `DELETE /api/accounts/projects/<id>/?force=1` (guarded)
-- **Description:** El campo de cliente del formulario conserva su valor (`client_immutable`); Cambiar cliente… abre el cambio guiado. Elegir el destino carga una vista previa con `can_apply`, `blockers`, `blocker_counts`, los planes `planned.move` y `planned.detach`, y un `impact_hash` común a ambos modos. Si la historia financiera, las entregas o los tickets impiden el cambio, el modal muestra sus motivos y orienta a crear un proyecto nuevo para el cliente destino; oculta los modos y deshabilita la confirmación. Si el cambio está permitido, presenta los registros afectados, conserva los documentos emitidos y exige elegir Mover o Desvincular cada vez. La confirmación envía `expected_impact_hash` y las listas de IDs de hosting, ingresos e hilos de la vista previa. El cambio se aplica en una transacción con auditoría por registro; la fila muestra el nuevo cliente. El borrado definitivo sigue respondiendo 409 `project_has_records` mientras haya registros vinculados.
-- **Steps:** editar proyecto → Cambiar cliente… → elegir destino → revisar impacto y motivos → si está permitido, elegir modo y confirmar → la fila y los listados contables se actualizan; si está bloqueado, cancelar y crear un proyecto nuevo para el cliente destino.
-- **Branches:** `display`: un cambio permitido muestra el impacto y mantiene la confirmación deshabilitada hasta elegir modo; `success`: Mover envía el hash revisado y actualiza el cliente visible; `error`: `can_apply: false` muestra los bloqueos y la guía de crear un proyecto nuevo, oculta los modos y mantiene la confirmación deshabilitada sin enviar ningún POST a `change-client/`, incluso al cancelar. Mismo cliente, cliente inexistente o proyecto terminal siguen respondiendo 400; 409 `records_not_found`/`records_changed` recarga la vista previa y descarta el modo elegido.
+- **Description:** El campo de cliente del formulario conserva su valor (`client_immutable`); Cambiar cliente… abre el cambio guiado. Elegir el destino carga una vista previa con `can_apply`, `blockers`, `blocker_counts`, los planes `planned.move` y `planned.detach`, y un `impact_hash` común a ambos modos. Si la historia financiera, las entregas o los tickets impiden el cambio, el modal muestra sus motivos y orienta a crear un proyecto nuevo para el cliente destino; oculta los modos y deshabilita la confirmación. Si el cambio está permitido, presenta los registros, las propuestas del cliente actual y cuántos archivos de cada tipo tienen los recursos del proyecto, conserva los documentos emitidos y exige elegir cada vez por qué cambia: «El cliente estaba mal puesto» (`move`, la propuesta y los recursos se van con el proyecto) o «El proyecto pasa a otro cliente» (`detach`, la propuesta se queda con su cliente, los recursos quedan archivados y el nuevo no ve ninguno de los dos). La confirmación envía `expected_impact_hash` y las listas de IDs de hosting, ingresos e hilos de la vista previa. El cambio se aplica en una transacción con auditoría por registro; la fila muestra el nuevo cliente. El borrado definitivo sigue respondiendo 409 `project_has_records` mientras haya registros vinculados.
+- **Steps:** editar proyecto → Cambiar cliente… → elegir destino → revisar impacto y motivos → si está permitido, elegir por qué cambia y confirmar → la fila y los listados contables se actualizan; si está bloqueado, cancelar y crear un proyecto nuevo para el cliente destino.
+- **Branches:** `display`: un cambio permitido muestra el impacto, nombra la propuesta y los archivos por tipo, y mantiene la confirmación deshabilitada hasta elegir por qué cambia; `success`: cada respuesta envía su modo con el hash revisado y actualiza el cliente visible; `error`: `can_apply: false` muestra los bloqueos y la guía de crear un proyecto nuevo, oculta los modos y mantiene la confirmación deshabilitada sin enviar ningún POST a `change-client/`, incluso al cancelar. Mismo cliente, cliente inexistente o proyecto terminal siguen respondiendo 400; 409 `records_not_found`/`records_changed` recarga la vista previa y descarta el modo elegido.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-project-change-client.spec.js`
 
@@ -7859,6 +7875,7 @@ Fuente: `DeliveryWorkspace.vue`, `DeliveryStage.vue`, `DeliveryReviewForm.vue` y
 | Validar por Roles desde el móvil | Abrir Docente con teclado, consultar REQ-009 y comprobar la misma aprobación al volver a Etapas | `delivery-review.spec.js` |
 | Aprobar solamente lo probado | Conservar conformidad parcial y dejar abiertos los demás casos | `delivery-review.spec.js` |
 | Objetar o rechazar sin motivo | Pedir el motivo sin guardar una decisión | `delivery-review.spec.js` |
+| Dictar una observación y no elegirle un resultado | Mostrar el texto y pedir el resultado antes de enviar | `DeliveryReviewForm.test.js` |
 | Rechazar con un motivo | Conservar la decisión y el motivo al volver a abrir la entrega | `delivery-review.spec.js` |
 | Responder públicamente a una objeción | Conservar la respuesta sin conceder conformidad | `delivery-review.spec.js` |
 | Corregir y republicar un caso pendiente | Mantener el caso aprobado y entregar otra versión del pendiente | `delivery-review.spec.js` |
@@ -8674,7 +8691,7 @@ Una cuenta explícitamente pendiente se completa con tipo, vínculo válido, mot
 - **Role:** superuser admin
 - **Priority:** P2
 - **Routes:** `/panel/accounting/hostings`
-- **Description:** La fila de Hostings y el resultado de un pago abren el mismo formulario. Muestra cliente, proyecto, servicio, concepto, tarifa y fechas del siguiente período. El calendario parte del período contractual revisado. Confirmar crea un esperado y al reabrir aparece su referencia. Cancelar conserva el pago. Ante una ventana ambigua, datos faltantes o una versión antigua, el formulario muestra la razón del bloqueo.
+- **Description:** La fila de Hostings y el resultado de un pago abren el mismo formulario. Muestra cliente, proyecto, servicio, concepto, tarifa y fechas del siguiente período. El calendario parte del período contractual revisado. Confirmar crea un esperado y al reabrir aparece su referencia. Cancelar conserva el pago. Ante una ventana ambigua, datos faltantes o una versión antigua, el formulario muestra la razón del bloqueo. Un cobro preparado que se canceló al suspender el proyecto, o que se dio por perdido sin recibir plata, no bloquea: deja su período libre y se puede preparar otro para las mismas fechas.
 - **E2E Spec:** `e2e/admin/admin-accounting-hosting-billing-cycles.spec.js`
 
 ### FLOW: `admin-accounting-income-reminder-mute`
@@ -9669,11 +9686,14 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 | error | Enviar sin título o reabrir sin explicación. | Validación visible; el estado no cambia. |
 | error | Usar un documento, contrato o requerimiento de otro contexto. | Rechazo sin guardar respuesta, adjunto ni cambio de estado. |
 | error | Guardar sin revisión humana o con conversación/versiones antiguas. | No se crea respuesta ni cambia el estado; preparar un contexto actualizado. |
-| failure | Responder con una versión antigua o fallar la API/descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
+| failure | Responder, evaluar o reabrir cuando otra persona ya escribió en el ticket. | Rechazo visible; el ticket se actualiza solo y el texto queda para volver a enviarlo. |
+| failure | Fallar la API o la descarga. | Error visible y datos anteriores conservados; el cliente puede recargar y reintentar. |
 
 El administrador puede evaluar, comentar y archivar. El cliente sólo opera sus
 proyectos y no recibe notas ni adjuntos internos. Un PDF se descarga mediante JWT
-y conserva los bytes adjuntos aunque el documento fuente cambie después.
+y conserva los bytes adjuntos aunque el documento fuente cambie después. El
+pantallazo también se pide con la sesión: lo ve quien puede leer el ticket, y si
+no carga, el detalle lo dice.
 
 La revisión contractual usa el motor de P3. Sin contrato o fuentes suficientes,
 el resultado sigue indeterminado; preparar no modifica estados. El cliente no
@@ -9702,13 +9722,17 @@ la pestaña Solicitudes y el ticket mediante la interfaz.
 | error | Crear sin título/requerimiento o convertir una solicitud ya vinculada. | Validación; no se duplica ninguna guía. |
 | error | Seleccionar etapa de otro contrato o documento de otro contexto. | Rechazo sin cambiar el ticket ni la entrega. |
 | error | Reutilizar preparación ajena o con conversación/versiones antiguas. | No se crea respuesta ni modifica el ticket; preparar evidencia actualizada. |
-| failure | API, descarga o conflicto de versión. | Error visible y estado anterior conservado; recargar antes de continuar. |
+| failure | Responder o evaluar cuando otra persona ya escribió en la solicitud. | Rechazo visible; la solicitud se actualiza sola y el texto queda para volver a enviarlo. |
+| failure | API, descarga, o conflicto de versión al convertir. | Error visible y estado anterior conservado; recargar antes de continuar. |
 
 El cliente sólo consulta solicitudes de sus proyectos. Los comentarios no amplían
 el alcance. La aprobación de una solicitud no constituye aceptación de una guía;
 la conversión no publica ni aprueba el nuevo requerimiento. El motor de P3 exige
 contrato, fuentes suficientes y revisión humana para concluir dentro/fuera del
 alcance; los demás casos permanecen indeterminados. `/platform/changes` redirige a proyectos.
+
+La captura se pide con la sesión: la ve quien puede leer la solicitud, y si no
+carga, el detalle lo dice.
 
 Código: `frontend/pages/platform/projects/[id]/changes.vue`, componentes
 `frontend/components/platform/issues/`, servicios `backend/accounts/services/issue_*.py`.

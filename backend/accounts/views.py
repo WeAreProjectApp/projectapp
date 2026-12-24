@@ -56,6 +56,7 @@ from accounts.services.project_phases import (
     PhaseError,
     add_phase,
     list_phases,
+    list_phases_of_own_client,
     remove_phase,
     reorder_phases,
 )
@@ -67,6 +68,7 @@ from accounts.services.wompi_payment_binding import (
     validate_transaction_binding,
 )
 from accounts.services.archive import (
+    OWN_CLIENT_PHASE,
     archive_record,
     bug_visible_for_request,
     change_request_visible_for_request,
@@ -205,8 +207,9 @@ def verify_view(request):
     # First-ever platform login (password just set): notify the team.
     if not was_onboarded:
         from accounts.tasks import notify_team_client_first_login_task
-
-        notify_team_client_first_login_task(user.id)
+        transaction.on_commit(
+            lambda: notify_team_client_first_login_task(user.id), robust=True,
+        )
 
     tokens = get_tokens_for_user(user)
     return Response({
@@ -278,11 +281,16 @@ def token_refresh_view(request):
 # ==========================================================================
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([AllowAny])
 def password_reset_request_view(request):
-    """Step 1: receives `{email}`, always responds 200 with a request token."""
+    """Step 1: receives `{email}`, always responds 200 with a request token.
+
+    Outside the request transaction, so the account is not locked while the
+    email is being delivered.
+    """
     serializer = PasswordResetRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     token = request_password_reset(serializer.validated_data['email'])
@@ -795,9 +803,12 @@ from accounts.serializers import (  # noqa: E402
 )
 
 
-def _project_list_projects(queryset):
-    """Keep each aggregate independent and load only the selected proposals."""
-    from django.db.models import Count, DecimalField, OuterRef, Subquery, Sum, Value
+def _project_list_projects(queryset, *, for_client=False):
+    """Keep each aggregate independent and load only the selected proposals.
+
+    For a client, a proposal that stayed with a previous one does not count.
+    """
+    from django.db.models import Count, DecimalField, F, OuterRef, Q, Subquery, Sum, Value
     from django.db.models.functions import Coalesce
     from accounts.models import BugReport, ChangeRequest, ProjectPhase
     from content.models import BusinessProposal
@@ -813,13 +824,17 @@ def _project_list_projects(queryset):
         project_id=OuterRef('pk'), status=ChangeRequest.STATUS_PENDING,
     ).order_by().values('project_id').annotate(total=Count('pk')).values('total')
     phases = ProjectPhase.objects.filter(project_id=OuterRef('pk'))
+    legacy_proposals = BusinessProposal.objects.filter(deliverable__project_id=OuterRef('pk'))
+    if for_client:
+        phases = phases.filter(OWN_CLIENT_PHASE)
+        legacy_proposals = legacy_proposals.filter(
+            Q(client__isnull=True) | Q(client__user=F('deliverable__project__client')),
+        )
     phase_totals = phases.order_by().values('project_id').annotate(
         total=Sum('business_proposal__total_investment'),
     ).values('total')
     first_phase_proposal = phases.order_by('order').values('business_proposal_id')[:1]
-    legacy_proposal = BusinessProposal.objects.filter(
-        deliverable__project_id=OuterRef('pk'),
-    ).order_by('deliverable_id').values('pk')[:1]
+    legacy_proposal = legacy_proposals.order_by('deliverable_id').values('pk')[:1]
     projects = list(queryset.select_related(
         'client', 'client__profile', 'current_state', 'hosting_subscription',
     ).only(
@@ -886,6 +901,7 @@ def _project_detail_queryset(queryset):
         _list_changes_pending_count=Coalesce(Subquery(pending_changes), Value(0)),
         _detail_legacy_proposal_id=Subquery(legacy_proposals.values('pk')[:1]),
         _detail_legacy_proposal_title=Subquery(legacy_proposals.values('title')[:1]),
+        _detail_legacy_proposal_owner_id=Subquery(legacy_proposals.values('client__user_id')[:1]),
         _detail_has_admin_access=Exists(admin_accesses),
     )
 
@@ -901,7 +917,8 @@ def project_list_view(request):
     profile = getattr(request.user, 'profile', None)
 
     if request.method == 'GET':
-        if profile and profile.is_admin:
+        is_admin = bool(profile and profile.is_admin)
+        if is_admin:
             qs = Project.objects.select_related(
                 'client', 'client__profile', 'current_state',
             ).all()
@@ -916,7 +933,7 @@ def project_list_view(request):
                 'client', 'client__profile', 'current_state',
             ).filter(client=request.user)
         serializer = ProjectListSerializer(
-            _project_list_projects(qs), many=True, context={'request': request},
+            _project_list_projects(qs, for_client=not is_admin), many=True, context={'request': request},
         )
         return Response(serializer.data)
 
@@ -944,6 +961,13 @@ def project_list_view(request):
     if proposal_id:
         from content.models import BusinessProposal
         proposal = BusinessProposal.objects.filter(id=proposal_id).first()
+        if proposal and proposal.client_id and proposal.client.user_id != data['client_id']:
+            # The proposal is only shown to its own client, so this one would never see it.
+            return Response(
+                {'detail': 'Esa propuesta es de otro cliente. Elige la suya, o cambia primero el cliente de la propuesta.',
+                 'code': 'proposal_of_another_client'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
     # Extract proposal data before creating the project
     payment_milestones = []
@@ -2224,6 +2248,7 @@ def _create_subscription_multi_phase(project, plan):
     phases at the given plan. A phase counts as started when its
     hosting_start_date is unset or already reached; future-dated phases are
     left for the billing cron to onboard (prorated) when their date arrives.
+    Only the phases its client sees are billed, so the charge is the one shown.
     Returns None when no phase has started yet.
     """
     # Identity creation shares the same project-first boundary as accounts.
@@ -2235,13 +2260,16 @@ def _create_subscription_multi_phase(project, plan):
 
     from accounts.services.hosting_billing import (
         first_billing_date, phase_monthly_base, project_billing_amount,
+        require_online_currency,
     )
 
     today = date.today()
-    phases = list(project.phases.select_related('business_proposal').all())
+    phases = list(list_phases_of_own_client(project))
     started = [p for p in phases if p.hosting_start_date is None or p.hosting_start_date <= today]
     if not started:
         return None
+    # Before marking any phase, so a refused activation writes nothing.
+    require_online_currency(started)
 
     start_dates = [p.hosting_start_date for p in started if p.hosting_start_date]
     start_date = min(start_dates) if start_dates else today
@@ -2294,11 +2322,11 @@ def _generate_next_payment(subscription):
     Generate the next Payment record for a subscription's billing cycle.
     Called after a payment is completed (auto-renewal) or when a subscription
     is first created.
-    Skips if a pending/processing payment already exists for the next period.
+    Skips if an open payment already exists for the next period.
     """
     from dateutil.relativedelta import relativedelta
 
-    from accounts.services.hosting_subscription_lifecycle import is_manually_paused
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES, is_manually_paused
 
     # Refresh lifecycle guards without discarding the caller's billing state.
     guard_subscription = HostingSubscription.objects.filter(
@@ -2311,17 +2339,20 @@ def _generate_next_payment(subscription):
     ):
         return None
 
-    # Check if there's already a pending/processing payment
-    existing = Payment.objects.filter(
-        subscription=subscription,
-        status__in=[Payment.STATUS_PENDING, Payment.STATUS_PROCESSING],
-        is_archived=False,
-    ).exists()
-    if existing:
-        return None
-
     billing_start = subscription.next_billing_date
     if not billing_start:
+        return None
+
+    # Check if there's already an open payment that reaches that date. A failed
+    # one counts: it is still collected. One that ends before it (a prorated
+    # phase, for instance) is another debt.
+    existing = Payment.objects.filter(
+        subscription=subscription,
+        status__in=OPEN_STATUSES,
+        is_archived=False,
+        billing_period_end__gte=billing_start,
+    ).exists()
+    if existing:
         return None
 
     months = subscription.billing_months
@@ -2405,7 +2436,11 @@ def _handle_payment_approved(payment, payment_history_source=''):
 
         # Retained subscriptions receive historical settlement only.
         if not historical_settlement and not sub.retention_context_id and sub.project_id:
-            sub.next_billing_date = current.billing_period_end + relativedelta(days=1)
+            following = current.billing_period_end + relativedelta(days=1)
+            # Settling an earlier period never moves the date back over a later
+            # one that is already paid.
+            if not sub.next_billing_date or following > sub.next_billing_date:
+                sub.next_billing_date = following
             if sub.status == HostingSubscription.STATUS_PENDING:
                 sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status', 'updated_at'])
@@ -2415,6 +2450,36 @@ def _handle_payment_approved(payment, payment_history_source=''):
             )
 
     payment.refresh_from_db()
+
+
+def _handle_payment_not_approved(payment, transaction_status, payment_history_source=''):
+    """
+    Common logic when a transaction did not approve the payment (verify, webhook,
+    daily re-check). Each attempt is reported on its own, so a paid payment only
+    follows the transaction that paid it: any other outcome leaves it as is.
+    """
+    from accounts.services.payment_history import record_payment_status_change
+
+    attempt_id = payment.wompi_transaction_id
+    with transaction.atomic():
+        # The payment may have been settled after the caller loaded it. Only a
+        # locking read sees that commit from inside the request transaction.
+        payment.refresh_from_db(from_queryset=Payment.objects.select_for_update())
+        if payment.status == Payment.STATUS_PAID and payment.wompi_transaction_id != attempt_id:
+            logger.info(
+                'PAID_PAYMENT_KEPT payment_id=%s attempt_status=%s source=%s',
+                payment.pk, transaction_status, payment_history_source,
+            )
+            return
+
+        old_status = payment.status
+        payment.wompi_transaction_id = attempt_id
+        if transaction_status in ('DECLINED', 'ERROR', 'VOIDED'):
+            payment.status = Payment.STATUS_FAILED
+        payment.save(update_fields=['wompi_transaction_id', 'status'])
+        record_payment_status_change(
+            payment, old_status, payment.status, payment_history_source, defer_email=True,
+        )
 
 
 def _notify_payment_approved(payment, sub):
@@ -2660,7 +2725,7 @@ def project_subscription_view(request, project_id):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if not proj.phases.exists():
+        if not list_phases_of_own_client(proj).exists():
             return Response(
                 {'detail': 'El proyecto no tiene fases para calcular el hosting.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -2753,8 +2818,11 @@ def project_subscription_view(request, project_id):
 
             from dateutil.relativedelta import relativedelta
 
-            from accounts.services.hosting_billing import project_billing_amount
+            from accounts.services.hosting_billing import (
+                activated_phases, project_billing_amount, require_online_currency,
+            )
 
+            require_online_currency(activated_phases(proj))
             sub.plan = data['plan']
             sub.billing_amount = project_billing_amount(proj, data['plan'])
             months = sub.billing_months
@@ -2828,11 +2896,176 @@ def project_payments_view(request, project_id):
     return Response(serializer.data)
 
 
+def _charges_paid_by_hand(subscription, payments, period_start, period_end, amount, *, renews):
+    """
+    Return the open charges that a manual payment settles, and whether they have
+    to be paid exactly. In that case they give the period of the payment.
+
+    The amount of a charge that starts that day pays for that charge alone,
+    whatever length was chosen. With another amount, the chosen length counts
+    only against a single charge of the current cycle, because billing resumes
+    after it. Nothing bills later what is left uncovered of an earlier charge (a
+    prorated phase, an old debt), of several together, or of a subscription that
+    does not renew.
+    """
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES
+
+    charges = [
+        payment for payment in payments
+        if payment.status in OPEN_STATUSES and not payment.is_archived
+        and payment.billing_period_start <= period_end
+        and payment.billing_period_end >= period_start
+    ]
+    for charge in charges:
+        if charge.billing_period_start == period_start and charge.amount == amount:
+            return [charge], True
+    if len(charges) != 1:
+        return charges, bool(charges)
+    # A first charge also ends before the next billing date, but nothing has been
+    # paid yet and the cycle still depends on it.
+    scheduled = subscription.next_billing_date
+    is_earlier = bool(scheduled) and charges[0].billing_period_end < scheduled and any(
+        payment.status == Payment.STATUS_PAID for payment in payments
+    )
+    return charges, is_earlier or not renews
+
+
+def _manual_payment_conflict(open_charges, period_start, period_end, amount, *, exact):
+    """
+    Explain why a manual payment cannot settle these open charges. When they are
+    not paid exactly, it has to cover the charge entirely, or start with it: in
+    that case billing resumes the day after the paid period and no month is lost.
+    """
+    from content.utils import format_cop_email
+
+    for charge in open_charges:
+        if charge.status == Payment.STATUS_PROCESSING and charge.wompi_transaction_id:
+            return {
+                'code': 'payment_in_flight',
+                'detail': (
+                    'Hay un cobro en proceso en Wompi para este periodo. '
+                    'Espera su resultado antes de registrar el pago.'
+                ),
+            }
+        starts_later = charge.billing_period_start > period_start
+        if charge.billing_period_start < period_start or (
+            starts_later and charge.billing_period_end > period_end and not exact
+        ):
+            return {
+                'code': 'open_charge_period_mismatch',
+                'detail': (
+                    f'Hay un cobro abierto del {charge.billing_period_start} al '
+                    f'{charge.billing_period_end} y este pago cubre sólo una parte. '
+                    'Ajusta el inicio o la duración del periodo.'
+                ),
+            }
+    owed = sum(
+        charge.amount for charge in open_charges
+        if exact or charge.billing_period_end <= period_end
+    )
+    if amount < owed or (exact and amount != owed):
+        advice = (
+            'Registra ese valor exacto, o un solo cobro con su fecha de inicio y su valor.'
+            if exact else 'Revisa el monto o el periodo.'
+        )
+        return {
+            'code': 'open_charge_amount_mismatch',
+            'detail': (
+                f'El pago es de ${format_cop_email(amount)} COP y los cobros abiertos de ese '
+                f'periodo suman ${format_cop_email(owed)} COP. {advice}'
+            ),
+        }
+    return None
+
+
+def _void_by_hand(charge, metadata):
+    """Take a charge out of the list, and keep in its history what replaced it."""
+    from accounts.services.payment_history import record_payment_status_change
+
+    old_status = charge.status
+    charge.status = Payment.STATUS_VOIDED
+    archive_record(charge, extra_update_fields=('status',))
+    record_payment_status_change(
+        charge, old_status, charge.status, PaymentHistory.SOURCE_MANUAL, metadata,
+    )
+
+
+def _leave_overdue_periods_to_the_team(subscription, payment, *, was_suspended):
+    """
+    Resume the renewal with the first period that has not started yet.
+
+    A manual payment can put back in motion a subscription that went several
+    periods without being billed. The daily task would charge the stored card for
+    one of them each morning until it caught up: the team decides about them
+    instead. Return the first day left out, the day the renewal resumes and what
+    the periods in between add up to, or None if there is nothing to decide.
+    """
+    from dateutil.relativedelta import relativedelta
+
+    from accounts.services.hosting_subscription_lifecycle import OPEN_STATUSES
+    from accounts.tasks import MAX_CHARGE_ATTEMPTS
+
+    today = timezone.now().date()
+    first = subscription.next_billing_date
+    if not first or first >= today:
+        return None
+
+    # A suspension stops the retries halfway, and the daily task would take them
+    # up again. Without attempts left it no longer does: that charge stays open.
+    kept_from_attempt = MAX_CHARGE_ATTEMPTS if was_suspended else 1
+    renewals = list(Payment.objects.select_for_update().filter(
+        subscription=subscription, status__in=OPEN_STATUSES, is_archived=False,
+        billing_period_end__gte=first,
+    ))
+    if any(
+        charge.charge_attempts >= kept_from_attempt
+        or charge.status == Payment.STATUS_PROCESSING
+        or charge.billing_period_start >= today
+        for charge in renewals
+    ):
+        # It is being collected, it ran out of attempts, or it is still ahead.
+        return None
+    for charge in renewals:
+        _void_by_hand(charge, {'left_to_the_team_by_payment_id': payment.pk})
+
+    months = subscription.billing_months
+    periods = 1
+    while first + relativedelta(months=months * periods) < today:
+        periods += 1
+    subscription.next_billing_date = first + relativedelta(months=months * periods)
+    subscription.save(update_fields=['next_billing_date'])
+    return first, subscription.next_billing_date, subscription.billing_amount * periods
+
+
+def _notify_overdue_periods(project, payment, first, resumes, owed):
+    """Tell the team which periods a manual payment left for it to decide, and their value."""
+    from dateutil.relativedelta import relativedelta
+
+    from content.utils import format_cop_email
+
+    notify_project_admins(
+        project, Notification.TYPE_GENERAL,
+        f'Periodos sin cobrar: {project.name}',
+        message=(
+            f'Se registró a mano un pago del hosting de "{project.name}". Los periodos del '
+            f'{first} al {resumes - relativedelta(days=1)} ya habían vencido y no se cobran '
+            f'solos. Con el valor actual del plan suman ${format_cop_email(owed)} COP: si '
+            f'corresponde, regístralos a mano. El próximo cobro es el {resumes}.'
+        ),
+        related_object_type='payment', related_object_id=payment.pk,
+    )
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 @transaction.atomic
 def register_manual_payment_view(request, project_id):
-    """Admin registers a manual (off-platform) hosting payment for a project."""
+    """
+    Admin registers a manual (off-platform) hosting payment for a project. The
+    payment settles its whole period: an open charge for it is voided, so the
+    stored card is not charged too, and the renewal continues after the period.
+    It never leaves the stored card an overdue period to pay.
+    """
     from decimal import Decimal
 
     from dateutil.relativedelta import relativedelta
@@ -2859,13 +3092,37 @@ def register_manual_payment_view(request, project_id):
     billing_period_end = billing_period_start + relativedelta(months=billing_months) - relativedelta(days=1)
     next_billing = billing_period_end + relativedelta(days=1)
 
+    open_charges = []
     try:
         sub = HostingSubscription.objects.select_for_update().get(project=proj)
+        was_suspended = sub.status == HostingSubscription.STATUS_SUSPENDED
         from accounts.services.hosting_subscription_lifecycle import is_manually_paused
-        if sub.status != HostingSubscription.STATUS_CANCELLED and not is_manually_paused(sub, lock=True) and (
-            not sub.next_billing_date or next_billing > sub.next_billing_date
-        ):
-            sub.next_billing_date = next_billing
+        payments = list(
+            Payment.objects.select_for_update().filter(subscription=sub)
+            .order_by('billing_period_start', 'pk')
+        )
+        renews = sub.status != HostingSubscription.STATUS_CANCELLED and not is_manually_paused(sub, lock=True)
+        open_charges, exact = _charges_paid_by_hand(
+            sub, payments, billing_period_start, billing_period_end, amount, renews=renews,
+        )
+        conflict = _manual_payment_conflict(
+            open_charges, billing_period_start, billing_period_end, amount, exact=exact,
+        )
+        if conflict:
+            return Response(conflict, status=status.HTTP_409_CONFLICT)
+
+        scheduled = sub.next_billing_date
+        if exact:
+            billing_period_start = open_charges[0].billing_period_start
+            billing_period_end = max(charge.billing_period_end for charge in open_charges)
+            next_billing = billing_period_end + relativedelta(days=1)
+        elif open_charges and scheduled == open_charges[0].billing_period_end + relativedelta(days=1):
+            # A first charge already moved the date past its own period. Once it
+            # is settled by hand, billing resumes right after the paid period.
+            scheduled = None
+        if renews and (exact or not scheduled or next_billing > scheduled):
+            # An earlier charge never moves the date back.
+            sub.next_billing_date = max(scheduled or next_billing, next_billing)
             sub.status = HostingSubscription.STATUS_ACTIVE
             sub.save(update_fields=['next_billing_date', 'status'])
     except HostingSubscription.DoesNotExist:
@@ -2900,6 +3157,19 @@ def register_manual_payment_view(request, project_id):
         source=PaymentHistory.SOURCE_MANUAL,
         metadata={'registered_by': request.user.email},
     )
+
+    for charge in open_charges:
+        _void_by_hand(charge, {'settled_by_payment_id': payment.pk})
+    if open_charges:
+        if renews and (was_suspended or sub.wompi_payment_source_id):
+            overdue = _leave_overdue_periods_to_the_team(sub, payment, was_suspended=was_suspended)
+            if overdue:
+                transaction.on_commit(
+                    lambda: _notify_overdue_periods(proj, payment, *overdue), robust=True,
+                )
+        # A charge schedules the next one only when it is approved, so the
+        # renewal would stop at the one that was just voided.
+        _generate_next_payment(sub)
 
     return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
 
@@ -3197,22 +3467,14 @@ def payment_verify_transaction_view(request, project_id, payment_id):
         )
 
     from accounts.models import PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
 
     txn_status = txn_data.get('status', '')
     payment.wompi_transaction_id = str(transaction_id)
 
     if txn_status == 'APPROVED':
         _handle_payment_approved(payment, PaymentHistory.SOURCE_WOMPI_VERIFY)
-    elif txn_status in ('DECLINED', 'ERROR', 'VOIDED'):
-        old_status = payment.status
-        payment.status = Payment.STATUS_FAILED
-        payment.save(update_fields=['wompi_transaction_id', 'status'])
-        record_payment_status_change(
-            payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WOMPI_VERIFY,
-        )
     else:
-        payment.save(update_fields=['wompi_transaction_id'])
+        _handle_payment_not_approved(payment, txn_status, PaymentHistory.SOURCE_WOMPI_VERIFY)
 
     logger.info('Payment %s verified — Wompi status: %s', payment.id, txn_status)
 
@@ -3372,11 +3634,13 @@ def card_setup_confirm_view(request, project_id, payment_source_id):
     # Only charge a payment that is actually due. With the free-month gift the
     # first payment is dated to the 1st of a future month; it must NOT be charged
     # at card registration — the billing cron charges it once its due date arrives.
+    # Like the cron, it skips a payment that already has a paid date.
     from datetime import date as _date
     payment = Payment.objects.filter(
         subscription=sub,
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        paid_at__isnull=True,
         due_date__lte=_date.today(),
     ).order_by('due_date').first()
 
@@ -3604,21 +3868,13 @@ def wompi_webhook_view(request):
     transaction_status = transaction.get('status', '')
 
     from accounts.models import PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
 
     payment.wompi_transaction_id = str(transaction_id)
 
     if transaction_status == 'APPROVED':
         _handle_payment_approved(payment, PaymentHistory.SOURCE_WEBHOOK)
-    elif transaction_status in ('DECLINED', 'ERROR', 'VOIDED'):
-        old_status = payment.status
-        payment.status = Payment.STATUS_FAILED
-        payment.save(update_fields=['wompi_transaction_id', 'status'])
-        record_payment_status_change(
-            payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WEBHOOK,
-        )
     else:
-        payment.save(update_fields=['wompi_transaction_id'])
+        _handle_payment_not_approved(payment, transaction_status, PaymentHistory.SOURCE_WEBHOOK)
 
     return Response({'status': 'ok'})
 
@@ -3691,10 +3947,12 @@ def project_phases_view(request, project_id):
     project = _get_project_or_404(project_id, request.user)
     if project is None:
         return Response({'detail': 'project_not_found'}, status=404)
-    if request.method == 'GET':
-        return Response(ProjectPhaseSerializer(list_phases(project), many=True).data)
     profile = getattr(request.user, 'profile', None)
-    if not (profile and profile.is_admin):
+    is_admin = bool(profile and profile.is_admin)
+    if request.method == 'GET':
+        phases = list_phases(project) if is_admin else list_phases_of_own_client(project)
+        return Response(ProjectPhaseSerializer(phases, many=True).data)
+    if not is_admin:
         return Response({'detail': 'forbidden'}, status=403)
     if not isinstance(request.data, dict) or set(request.data) - {'proposal_id', 'order', 'category_merge'}:
         return Response({'detail': 'La fase sólo admite propuesta y posición.'}, status=400)

@@ -269,7 +269,6 @@ class EmailDeliveryGateway:
         primary_log_writes: int = 1,
         attachment_sources=None,
         resend_of=None,
-        private_attachments=False,
     ) -> int:
         family = outbound_email_family(template_key)
         if not family:
@@ -323,7 +322,6 @@ class EmailDeliveryGateway:
                 family=family,
                 attachment_sources=attachment_sources,
                 resend_of=resend_of,
-                private_attachments=private_attachments,
             )
             trace.body = trace.snapshot.body
             logger.info(
@@ -451,6 +449,7 @@ class EmailDeliveryGateway:
         classification,
         html_body=None,
         fail_silently=False,
+        connection=None,
     ):
         """Construct and deliver a text email, optionally with HTML."""
         message = EmailMultiAlternatives(
@@ -458,6 +457,7 @@ class EmailDeliveryGateway:
             body=body,
             from_email=from_email,
             to=list(recipients),
+            connection=connection,
         )
         if html_body:
             message.attach_alternative(html_body, 'text/html')

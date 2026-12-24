@@ -8,6 +8,7 @@ from content.models import Document, DocumentCollectionAccount
 from content.services.collection_account_snapshot_service import (
     ISSUE_SOURCE,
     CollectionAccountSnapshotError,
+    discard_stored_collection_account_pdf,
     persist_collection_account_pdf,
     stored_collection_account_pdf,
 )
@@ -48,6 +49,18 @@ def test_persist_archives_exact_bytes_with_verifiable_provenance():
     assert document.metadata['generated_source'] == ISSUE_SOURCE
     assert document.metadata['generated_pdf']['sha256'] == stored.sha256
     assert document.is_generated_snapshot is True
+
+
+def test_discard_removes_the_file_from_the_storage_that_holds_it():
+    """Fails if a rolled-back account leaves its PDF behind in another storage."""
+    document = make_issued_account()
+    stored = persist_collection_account_pdf(document, pdf_bytes=b'%PDF-1.4 rolled back')
+    storage = document.generated_file.storage
+    assert storage.exists(stored.name)
+
+    discard_stored_collection_account_pdf(stored)
+
+    assert not storage.exists(stored.name)
 
 
 def test_reader_never_renders_over_an_existing_snapshot():

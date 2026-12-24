@@ -473,6 +473,14 @@ class ProjectDetailSerializer(ProjectListSerializer):
             'has_admin_password',
         ]
 
+    def _is_hidden_from_reader(self, obj, proposal_owner_id):
+        """True when a client reads and the proposal stayed with a previous one."""
+        request = self.context.get('request')
+        if request is None or proposal_owner_id in (None, obj.client_id):
+            return False
+        profile = getattr(request.user, 'profile', None)
+        return not (profile and profile.is_admin)
+
     def _phase_summary(self, obj):
         """Stream narrow phase rows once for an optimized GET detail instance."""
         if not hasattr(obj, '_detail_legacy_proposal_id'):
@@ -482,15 +490,24 @@ class ProjectDetailSerializer(ProjectListSerializer):
 
         from decimal import Decimal
 
-        summary = {'first': None, 'investment_total': 0, 'monthly_total': Decimal('0')}
+        summary = {
+            'first': None, 'investment_total': 0, 'monthly_total': Decimal('0'),
+            # The project keeps a copy of that proposal's hosting prices, so a
+            # hidden one also rules out the legacy values.
+            'hides_proposal': self._is_hidden_from_reader(obj, obj._detail_legacy_proposal_owner_id),
+        }
         rows = obj.phases.order_by('order').values(
             'business_proposal_id', 'business_proposal__title',
             'business_proposal__total_investment', 'business_proposal__hosting_percent',
             'business_proposal__hosting_discount_quarterly',
             'business_proposal__hosting_discount_semiannual',
             'business_proposal__hosting_discount_nine_month', 'business_proposal__currency',
+            'business_proposal__client__user_id',
         ).iterator(chunk_size=200)
         for row in rows:
+            if self._is_hidden_from_reader(obj, row['business_proposal__client__user_id']):
+                summary['hides_proposal'] = True
+                continue
             if summary['first'] is None:
                 summary['first'] = row
             investment = row['business_proposal__total_investment'] or 0
@@ -507,14 +524,18 @@ class ProjectDetailSerializer(ProjectListSerializer):
         if summary is None:
             return super().get_proposal_id(obj)
         first = summary['first']
-        return first['business_proposal_id'] if first else obj._detail_legacy_proposal_id
+        if first:
+            return first['business_proposal_id']
+        return None if summary['hides_proposal'] else obj._detail_legacy_proposal_id
 
     def get_proposal_title(self, obj):
         summary = self._phase_summary(obj)
         if summary is None:
             return super().get_proposal_title(obj)
         first = summary['first']
-        return first['business_proposal__title'] if first else obj._detail_legacy_proposal_title
+        if first:
+            return first['business_proposal__title']
+        return None if summary['hides_proposal'] else obj._detail_legacy_proposal_title
 
     def get_phases_total_amount(self, obj):
         summary = self._phase_summary(obj)
@@ -534,7 +555,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
         if summary is not None:
             first = summary['first']
             if first is None:
-                return obj.hosting_tiers or []
+                return [] if summary['hides_proposal'] else obj.hosting_tiers or []
             total_monthly = summary['monthly_total']
             disc_q = first['business_proposal__hosting_discount_quarterly']
             disc_s = first['business_proposal__hosting_discount_semiannual']
@@ -781,6 +802,13 @@ class ChangeRequestCommentSerializer(IssueCommentReadFields, serializers.ModelSe
         return f'{u.first_name} {u.last_name}'.strip() or u.email
 
 
+def _screenshot_route(ticket, kind):
+    """Route that shows the screenshot to whoever can read the ticket."""
+    if not ticket.screenshot:
+        return None
+    return reverse('platform-issue-screenshot', args=[ticket.project_id, kind, ticket.pk])
+
+
 class ChangeRequestListSerializer(_SourceRequirementVisibilityMixin, IssueReadFields, serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     created_by_email = serializers.EmailField(source='created_by.email', read_only=True)
@@ -811,13 +839,7 @@ class ChangeRequestListSerializer(_SourceRequirementVisibilityMixin, IssueReadFi
         return obj.comments.count()
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'change')
 
 
 class ChangeRequestDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFields, serializers.ModelSerializer):
@@ -859,13 +881,7 @@ class ChangeRequestDetailSerializer(_SourceRequirementVisibilityMixin, IssueDeta
         return ChangeRequestCommentSerializer(qs, many=True).data
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'change')
 
 
 class CreateChangeRequestSerializer(IssueCreateFields):
@@ -963,13 +979,7 @@ class BugReportListSerializer(_SourceRequirementVisibilityMixin, IssueReadFields
         return obj.comments.count()
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'bug')
 
 
 class BugReportDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFields, serializers.ModelSerializer):
@@ -1012,13 +1022,7 @@ class BugReportDetailSerializer(_SourceRequirementVisibilityMixin, IssueDetailFi
         return BugCommentSerializer(qs, many=True).data
 
     def get_screenshot_url(self, obj):
-        if not obj.screenshot:
-            return None
-        request = self.context.get('request')
-        url = obj.screenshot.url
-        if request and not url.startswith('http'):
-            return request.build_absolute_uri(url)
-        return url
+        return _screenshot_route(obj, 'bug')
 
 
 class CreateBugReportSerializer(IssueCreateFields):
@@ -1656,13 +1660,18 @@ class ProjectPhaseSerializer(serializers.Serializer):
     hosting_start_date = serializers.DateField(allow_null=True, required=False)
     hosting_activated_at = serializers.DateField(allow_null=True, required=False, read_only=True)
     proposal = serializers.SerializerMethodField()
+    hosting_currency = serializers.SerializerMethodField()
     hosting_tiers = serializers.SerializerMethodField()
 
     def get_proposal(self, obj):
         return _NestedProposalSerializer(obj.business_proposal).data
 
+    def get_hosting_currency(self, obj):
+        from accounts.services.hosting_billing import phase_currency
+        return phase_currency(obj)
+
     def get_hosting_tiers(self, obj):
-        """Calculated hosting tiers for this phase from its proposal."""
+        """Hosting tiers of this phase from its proposal; none if it is not in COP."""
         from accounts.services.hosting_billing import phase_tiers
         return phase_tiers(obj)
 

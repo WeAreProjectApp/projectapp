@@ -269,6 +269,10 @@ if _default_mailer_backend == 'django.core.mail.backends.smtp.EmailBackend':
         'use_ssl': config('EMAIL_USE_SSL', default=True, cast=bool),
         'username': config('EMAIL_HOST_USER', default=''),
         'password': config('EMAIL_HOST_PASSWORD', default=''),
+        # Seconds without an answer. With no limit, a mail server that hangs holds
+        # the request, or the only background worker, until somebody restarts it.
+        # Keep it under the 30 seconds that the web server gives to a request.
+        'timeout': config('EMAIL_TIMEOUT', default=20, cast=int),
     }
 
 MAILERS = {
@@ -479,6 +483,9 @@ LOG_LEVEL = config('DJANGO_LOG_LEVEL', default='INFO')
 
 _LOGS_DIR = BASE_DIR / 'logs'
 _LOGS_DIR.mkdir(exist_ok=True)
+
+# Applies LOGGING and keeps the private address of a connector out of every record.
+LOGGING_CONFIG = 'projectapp.log_privacy.configure_logging'
 
 LOGGING = {
     'version': 1,

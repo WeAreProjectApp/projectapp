@@ -137,7 +137,7 @@ from content.views.accounting_statement import (
     list_statements,
     reopen_statement, resolve_merchant_aliases, retrieve_statement,
     statements_status, update_merchant_alias, update_statement,
-    update_statement_transaction, upload_statement_pdf, delete_statement_pdf,
+    statement_pdf, update_statement_transaction, upload_statement_pdf, delete_statement_pdf,
 )
 from content.views.hour_packages import (
     list_admin_hour_packages, create_hour_package,
@@ -330,7 +330,7 @@ from content.views.diagnostic import (
     diagnostic_analytics, export_diagnostic_analytics_csv,
     send_initial, mark_in_analysis, send_final,
     list_diagnostic_attachments, upload_diagnostic_attachment,
-    delete_diagnostic_attachment, send_diagnostic_attachments,
+    delete_diagnostic_attachment, diagnostic_attachment_file, send_diagnostic_attachments,
     update_confidentiality_params, generate_confidentiality_pdf_view,
     download_confidentiality_pdf, download_draft_confidentiality_pdf,
     send_diagnostic_email, get_diagnostic_email_defaults,
@@ -1237,6 +1237,7 @@ urlpatterns = [
     # Attachments (files uploaded to a diagnostic)
     path('diagnostics/<int:diagnostic_id>/attachments/', list_diagnostic_attachments, name='list-diagnostic-attachments'),
     path('diagnostics/<int:diagnostic_id>/attachments/upload/', upload_diagnostic_attachment, name='upload-diagnostic-attachment'),
+    path('diagnostics/<int:diagnostic_id>/attachments/<int:attachment_id>/file/<str:filename>', diagnostic_attachment_file, name='diagnostic-attachment-file'),
     path('diagnostics/<int:diagnostic_id>/attachments/send/', send_diagnostic_attachments, name='send-diagnostic-attachments'),
     path('diagnostics/<int:diagnostic_id>/attachments/<int:attachment_id>/delete/', delete_diagnostic_attachment, name='delete-diagnostic-attachment'),
 
@@ -1433,6 +1434,7 @@ urlpatterns = [
     path('accounting/statements/<int:record_id>/delete/', delete_statement, name='delete-statement'),
     path('accounting/statements/<int:record_id>/finalize/', finalize_statement, name='finalize-statement'),
     path('accounting/statements/<int:record_id>/reopen/', reopen_statement, name='reopen-statement'),
+    path('accounting/statements/<int:record_id>/pdf/', statement_pdf, name='statement-pdf'),
     path('accounting/statements/<int:record_id>/pdf/upload/', upload_statement_pdf, name='upload-statement-pdf'),
     path('accounting/statements/<int:record_id>/pdf/delete/', delete_statement_pdf, name='delete-statement-pdf'),
     path('accounting/statements/<int:record_id>/transactions/batch/', batch_create_transactions, name='batch-create-statement-transactions'),

@@ -62,11 +62,43 @@ jest.mock('../../composables/useGtagConversions', () => ({
   useGtagConversions: jest.fn(() => ({ trackFormSubmission: jest.fn() })),
 }));
 
+import { nextTick, ref } from 'vue';
 import ContactSection from '../../components/home/ContactSection.vue';
+import { useContactsStore } from '../../stores/contacts';
 
 function mountContactSection() {
-  return mount(ContactSection);
+  return mount(ContactSection, { global: { mocks: { $t: (key) => key } } });
 }
+
+describe('ContactSection (home) after the message is sent', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('takes the visitor to the confirmation page', async () => {
+    // Bug caught: the message is sent but the page stays as it was, so the visitor sends it again.
+    const visited = [];
+    global.useRouter.mockReturnValueOnce({ push: (path) => visited.push(path) });
+    useContactsStore.mockReturnValueOnce({
+      isSubmitting: ref(false),
+      submitSuccess: ref(false),
+      submitError: ref(null),
+      sendContact: async () => ({ success: true, data: {} }),
+    });
+    const wrapper = mountContactSection();
+
+    await wrapper.get('form').trigger('submit');
+    await nextTick();
+    jest.advanceTimersByTime(800);
+
+    expect(visited).toEqual(['/es-co/contact-success']);
+  });
+});
 
 describe('ContactSection (home)', () => {
   it('renders the section element', () => {

@@ -33,6 +33,14 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
         EXPIRED = 'expired', 'Expired'
         FINISHED = 'finished', 'Finished'
 
+    # A proposal that never reached a client: a draft, or one whose date passed as
+    # a draft, with neither a send date nor a visit. A status forced from the panel
+    # leaves no send date, and visits to a draft are not counted, so one visit means
+    # a client already uses its link. The slug comes from the client name, so it is
+    # not enough to open one of these; its UUID is.
+    NEVER_SENT_STATUSES = (Status.DRAFT, Status.EXPIRED)
+    NEVER_SENT = models.Q(status__in=NEVER_SENT_STATUSES, sent_at__isnull=True, view_count=0)
+
     class FirstViewNotificationStatus(models.TextChoices):
         NOT_STARTED = 'not_started', 'Not started'
         PENDING = 'pending', 'Pending'
@@ -55,6 +63,11 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
         Status.ACCEPTED:    frozenset({Status.FINISHED}),
         # FINISHED, REJECTED, EXPIRED → terminal (no outgoing transitions)
     }
+
+    # Only a proposal still waiting for its answer runs out of time. Once it is in
+    # negotiation, accepted, rejected or finished, its date is history: opening it
+    # must not close it, and its client keeps what was agreed.
+    AWAITING_ANSWER_STATUSES = (Status.DRAFT, Status.SENT, Status.VIEWED)
 
     # Spanish, user-facing labels for statuses (the TextChoices labels are kept
     # in English for the Django admin). Used to build human error messages.
@@ -469,12 +482,12 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
 
     @property
     def is_expired(self):
-        """Check if the proposal has expired by status or date."""
+        """Check if the proposal has expired by status or, while unanswered, by date."""
         if self.status == self.Status.EXPIRED:
             return True
-        if self.expires_at and self.expires_at < timezone.now():
-            return True
-        return False
+        if self.status not in self.AWAITING_ANSWER_STATUSES:
+            return False
+        return bool(self.expires_at and self.expires_at < timezone.now())
 
     @property
     def days_remaining(self):
@@ -486,9 +499,18 @@ class BusinessProposal(EditorialTextModel, HistoryTrackedModel):
 
     @property
     def public_url(self):
-        """Build the client-facing URL for viewing this proposal."""
+        """Build the client-facing URL for viewing this proposal.
+
+        One that never reached a client is shared through its UUID: its slug only
+        opens it for staff (see ``NEVER_SENT``).
+        """
         base = getattr(settings, 'FRONTEND_BASE_URL', 'http://localhost:3000')
-        identifier = self.slug or self.uuid
+        never_sent = (
+            self.status in self.NEVER_SENT_STATUSES
+            and self.sent_at is None
+            and not self.view_count
+        )
+        identifier = self.uuid if never_sent else (self.slug or self.uuid)
         return f'{base}/proposal/{identifier}'
 
 

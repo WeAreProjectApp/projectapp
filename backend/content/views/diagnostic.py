@@ -12,6 +12,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from rest_framework import status as http_status
 from rest_framework.decorators import (
     api_view,
@@ -56,6 +57,7 @@ from content.views._email_attachment import (
     inline_pdf_response,
     render_markdown_pdf_response,
 )
+from content.views._private_file import private_file_response
 from content.utils import get_client_ip, is_staff_session
 
 logger = logging.getLogger(__name__)
@@ -832,6 +834,19 @@ def upload_diagnostic_attachment(request, diagnostic_id):
     )
 
 
+# sameorigin: the panel shows the file in a viewer on the same site.
+@xframe_options_sameorigin
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def diagnostic_attachment_file(request, diagnostic_id, attachment_id, filename):
+    """Deliver an attachment to the team; ``filename`` only gives the link its ending."""
+    attachment = get_object_or_404(
+        DiagnosticAttachment,
+        pk=attachment_id, diagnostic_id=diagnostic_id,
+    )
+    return private_file_response(attachment.file)
+
+
 @api_view(['DELETE'])
 @permission_classes([IsAdminUser])
 def delete_diagnostic_attachment(request, diagnostic_id, attachment_id):
@@ -1047,6 +1062,8 @@ def _confidentiality_filename(diagnostic, prefix):
     return safe_pdf_filename(prefix, client_label, date_str)
 
 
+# sameorigin: the panel previews the agreement in a viewer on the same site.
+@xframe_options_sameorigin
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def download_confidentiality_pdf(request, diagnostic_id):
@@ -1131,12 +1148,24 @@ def _resolve_diagnostic_doc_refs(diagnostic, doc_refs):
         source = ref.get('source')
 
         if source == 'nda_final':
-            pdf_bytes = generate_confidentiality_pdf(diagnostic)
-            if not pdf_bytes:
+            # The agreement the team reviewed and downloads, never a new rendering.
+            agreement = diagnostic.attachments.filter(
+                document_type=DiagnosticAttachment.DOC_TYPE_CONFIDENTIALITY,
+                is_generated=True,
+            ).first()
+            if agreement is None or not agreement.file:
                 raise DocRefError(
-                    'No se pudo generar el acuerdo de confidencialidad. '
+                    'El acuerdo de confidencialidad aún no ha sido generado. '
                     'Completa los parámetros en la pestaña Documentos.',
                 )
+            try:
+                with agreement.file.open('rb') as fh:
+                    pdf_bytes = fh.read()
+            except OSError as exc:
+                raise DocRefError(
+                    'No se puede leer el acuerdo de confidencialidad guardado. '
+                    'Vuelve a generarlo en la pestaña Documentos.',
+                ) from exc
             out.append((
                 _confidentiality_filename(diagnostic, 'Acuerdo_Confidencialidad'),
                 pdf_bytes,

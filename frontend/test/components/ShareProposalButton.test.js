@@ -57,4 +57,16 @@ describe('ShareProposalButton', () => {
 
     expect(wrapper.text()).toContain('Copiar enlace');
   });
+
+  // Falla si el enlace que se copia desde la vista previa le muestra al cliente el cartel interno.
+  it('copies a link without the preview mark, and keeps the rest', async () => {
+    window.history.replaceState({}, '', '/proposal/test-uuid-123?preview=1&mode=technical');
+    const wrapper = mountShareProposalButton();
+    window.history.replaceState({}, '', '/');
+    await wrapper.find('[data-testid="share-proposal-btn"]').trigger('click');
+
+    await wrapper.findAll('button').find((button) => button.text().includes('Copiar enlace')).trigger('click');
+
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('http://localhost/proposal/test-uuid-123?mode=technical');
+  });
 });

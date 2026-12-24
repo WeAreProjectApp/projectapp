@@ -52,23 +52,33 @@ def evidence_message():
     return message
 
 
-def captured_evidence(*, private=True):
+def captured_evidence():
     return capture_delivery_snapshot(
         evidence_message(),
         delivery_id=UUID('10000000-0000-4000-8000-000000000001'),
         template_key=TEMPLATE_KEY, classification='client', family=PLATFORM,
-        private_attachments=private,
     )
 
 
-def delivered_evidence(*, private=True):
-    EmailDeliveryGateway.send(
-        evidence_message(), template_key=TEMPLATE_KEY,
-        private_attachments=private,
-    )
+def delivered_evidence():
+    EmailDeliveryGateway.send(evidence_message(), template_key=TEMPLATE_KEY)
     return EmailLog.objects.select_related('snapshot__body').get(
         delivery_role=EmailLog.DeliveryRole.PRIMARY,
     )
+
+
+@pytest.fixture
+def earlier_delivery(settings):
+    """A delivery whose attachment was retained before every file became private."""
+    log = delivered_evidence()
+    attachment = log.snapshot.attachments.get()
+    Path(attachment.file.path).unlink()
+    name = f'email-history/{log.snapshot.delivery_id}/evidence.pdf'
+    retained = Path(settings.MEDIA_ROOT) / name
+    retained.parent.mkdir(parents=True)
+    retained.write_bytes(ATTACHMENT_BYTES)
+    EmailAttachmentSnapshot.objects.filter(pk=attachment.pk).update(file=name)
+    return log
 
 
 def attachment_download_url(log, attachment):
@@ -123,7 +133,7 @@ def test_history_download_rejects_anonymous_private_attachment(api_client):
     assert not response.streaming
 
 
-def test_resend_keeps_private_attachment_without_opt_in(settings):
+def test_resend_keeps_private_attachment(settings):
     original = delivered_evidence()
     original_attachment = original.snapshot.attachments.get()
 
@@ -151,27 +161,26 @@ def test_gateway_resend_inherits_private_storage(settings):
     assert mail.outbox[0].attachments[0].content == ATTACHMENT_BYTES
 
 
-def test_default_capture_keeps_historical_public_storage(settings):
-    log = delivered_evidence(private=False)
+def test_history_download_still_reads_an_earlier_attachment(admin_client, earlier_delivery):
+    """Fails if files retained before the private default can no longer be opened."""
+    attachment = earlier_delivery.snapshot.attachments.get()
 
-    reloaded = EmailAttachmentSnapshot.objects.get(snapshot=log.snapshot)
+    response = admin_client.get(attachment_download_url(earlier_delivery, attachment))
 
-    assert reloaded.file.name.startswith('email-history/')
-    assert Path(reloaded.file.path).is_relative_to(Path(settings.MEDIA_ROOT))
-    assert Path(reloaded.file.path).read_bytes() == ATTACHMENT_BYTES
-    assert list(Path(settings.PRIVATE_MEDIA_ROOT).rglob('*')) == []
+    assert response.status_code == 200
+    assert b''.join(response.streaming_content) == ATTACHMENT_BYTES
 
 
-def test_public_resend_keeps_historical_storage(settings):
-    original = delivered_evidence(private=False)
+def test_resend_of_an_earlier_attachment_is_retained_privately(settings, earlier_delivery):
+    """Fails if resending an earlier email leaves another copy in public media."""
+    earlier = earlier_delivery.snapshot.attachments.get()
 
-    resent = resend_email_log(original, ['client@example.com'])
+    resent = resend_email_log(earlier_delivery, ['client@example.com'])
     attachment = resent.snapshot.attachments.get()
 
-    assert attachment.file.name.startswith('email-history/')
-    assert Path(attachment.file.path).is_relative_to(Path(settings.MEDIA_ROOT))
-    assert attachment.sha256 == original.snapshot.attachments.get().sha256
-    assert list(Path(settings.PRIVATE_MEDIA_ROOT).rglob('*')) == []
+    assert Path(attachment.file.path).is_relative_to(Path(settings.PRIVATE_MEDIA_ROOT))
+    assert Path(attachment.file.path).read_bytes() == ATTACHMENT_BYTES
+    assert list(Path(settings.MEDIA_ROOT).rglob('*.pdf')) == [Path(earlier.file.path)]
 
 
 def test_snapshot_failure_blocks_private_delivery(settings):
@@ -181,7 +190,7 @@ def test_snapshot_failure_blocks_private_delivery(settings):
 
     with pytest.raises(EmailSnapshotCaptureError, match='archivar el correo exacto'):
         EmailDeliveryGateway.send(
-            message, template_key=TEMPLATE_KEY, private_attachments=True,
+            message, template_key=TEMPLATE_KEY,
             attachment_sources=[{}, {'document_id': 987654321}],
         )
 
@@ -201,10 +210,7 @@ def test_snapshot_capture_failure_hides_storage_exception(settings, caplog):
             FileSystemStorage, '_save', side_effect=RuntimeError(marker),
         ):
             with pytest.raises(EmailSnapshotCaptureError, match='archivar el correo exacto'):
-                EmailDeliveryGateway.send(
-                    evidence_message(), template_key=TEMPLATE_KEY,
-                    private_attachments=True,
-                )
+                EmailDeliveryGateway.send(evidence_message(), template_key=TEMPLATE_KEY)
 
     assert marker not in caplog.text
     assert mail.outbox == []

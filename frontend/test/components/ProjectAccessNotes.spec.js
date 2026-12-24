@@ -139,6 +139,23 @@ describe('ProjectAccessNotes', () => {
     expect(onUpdated).toHaveBeenCalledWith({ notes: [] })
   })
 
+  // Fails if a rejected save empties the note, so the team has to write it again.
+  it('keeps the edited text when saving a note fails', async () => {
+    const api = buildApi()
+    api.updateNote.mockRejectedValue(new Error('network'))
+    const { onUpdated, wrapper } = mountNotes({ notes: [regularNote], api })
+    await wrapper.get('[data-testid="project-access-note-edit-13"]').trigger('click')
+    await wrapper.get('[data-testid="project-access-note-13"] textarea').setValue('Platform team, on call at weekends')
+
+    await wrapper.get('[data-testid="project-access-note-save-13"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="project-access-notes-error"]').text()).not.toBe('')
+    expect(wrapper.get('[data-testid="project-access-note-13"] textarea').element.value)
+      .toBe('Platform team, on call at weekends')
+    expect(onUpdated).not.toHaveBeenCalled()
+  })
+
   it('requires content before updating a note', async () => {
     const { api, wrapper } = mountNotes({ notes: [regularNote] })
     await wrapper.get('[data-testid="project-access-note-edit-13"]').trigger('click')

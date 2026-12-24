@@ -76,28 +76,16 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({
-  ...props.modelValue,
-  includes: [...(props.modelValue.includes || [])],
-  classificationRows: [...(props.modelValue.classificationRows || [])],
-});
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.includes = [...(next.includes || [])];
-  form.classificationRows = [...(next.classificationRows || [])];
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', {
-  ...next,
-  includes: [...next.includes],
-  classificationRows: [...next.classificationRows],
-}), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  includes: [...(value.includes || [])],
+  classificationRows: [...(value.classificationRows || [])],
+}));
 
 function addInclude() { form.includes.push({ title: '', description: '' }); }
 function removeInclude(i) { form.includes.splice(i, 1); }

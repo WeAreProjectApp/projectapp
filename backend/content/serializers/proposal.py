@@ -490,8 +490,8 @@ def serialize_proposal_document(d, *, proposal=None, service_snapshot=None):
     )
     from content.services.proposal_shared_documents import resolved_source_document
     resolved = resolved_source_document(d)
-    file_url = d.file.url if d.file else None
-    if resolved is not d:
+    file_url = None
+    if resolved.file:
         from urllib.parse import quote
         file_url = f'/api/proposals/{d.proposal_id}/documents/{d.pk}/download/?filename={quote(resolved.file.name.rsplit("/", 1)[-1])}'
     return {
