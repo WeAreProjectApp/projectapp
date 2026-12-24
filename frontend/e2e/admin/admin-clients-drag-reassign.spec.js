@@ -161,6 +161,18 @@ test.describe('Admin Clients Drag Reassign', () => {
     });
   });
 
+  // Falla si una propuesta que ya salió se mueve a otro cliente y nadie avisa que su enlace nombra al anterior.
+  test('a moved proposal whose link names the previous client says so', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMock(page, { movedProposal: { slug: 'carlos-lopez', client_name: 'Ana Martínez' } });
+    await gotoClientsAndExpandCarlos(page);
+
+    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
+
+    await expect(page.getByText('El enlace sigue a nombre de «Carlos López».')).toBeVisible();
+  });
+
   test('dropping a proposal on another client PATCHes client_id and notifies', {
     tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
