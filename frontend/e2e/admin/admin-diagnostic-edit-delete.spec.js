@@ -80,6 +80,37 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByRole('tab', { name: 'Documentos' })).toBeVisible();
   });
 
+  // Falla si, mientras carga un diagnóstico o cuando no se puede leer, la página muestra el que se había abierto antes.
+  test('a diagnostic that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const other = buildDiagnostic({ id: 56, uuid: 'diag-edit-delete-uuid-5656', title: 'Diagnóstico — Brisa' });
+    const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    let answerOther;
+    const held = new Promise((resolve) => { answerOther = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === 'diagnostics/') return json([buildDiagnostic(), other]);
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(buildDiagnostic());
+      if (apiPath === `diagnostics/${other.id}/detail/`) {
+        await held;
+        return json({ error: 'No se pudo leer.' }, 500);
+      }
+      return null;
+    });
+
+    await page.goto('/panel/diagnostics');
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+    await expect(page.getByRole('heading', { name: 'Diagnóstico — AcmeCorp' })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+    await page.getByTestId(`diagnostic-open-${other.id}`).click();
+
+    await expect(page.getByText('Cargando…', { exact: true })).toBeVisible();
+    answerOther();
+    await expect(page.getByText('No se encontró el diagnóstico.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Diagnóstico — AcmeCorp' })).toHaveCount(0);
+  });
+
   test('General tab shows client name and language', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {
