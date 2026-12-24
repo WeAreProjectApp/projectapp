@@ -173,13 +173,15 @@ test.describe('Admin Blog Edit', () => {
     tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
   }, async ({ page }) => {
     const other = { ...existingPost, id: 2, title_es: 'Otro Post', title_en: 'Other Post', slug: 'otro-post' };
+    let otherReads = 0;
     await mockApi(page, async ({ apiPath }) => {
       if (apiPath === 'auth/check/') return authCheck;
       if (apiPath === 'blog/admin/json-template/') return json(categoriesMock);
       if (apiPath === 'blog/admin/') return json({ results: [existingPost, other], count: 2, page: 1, page_size: 15, total_pages: 1 });
       if (apiPath === 'blog/admin/1/detail/') return json(existingPost);
-      if (apiPath === 'blog/admin/2/detail/') return json({ error: 'El servidor no pudo leer el artículo.' }, 500);
-      return null;
+      if (apiPath !== 'blog/admin/2/detail/') return null;
+      otherReads += 1;
+      return otherReads === 1 ? json({ error: 'El servidor no pudo leer el artículo.' }, 500) : json(other);
     });
 
     await page.goto('/panel/blog');
@@ -192,6 +194,9 @@ test.describe('Admin Blog Edit', () => {
     await expect(page.getByText('No se pudo cargar el artículo.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ver en blog' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Guardar Cambios/ })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByLabel('Título (ES)', { exact: true })).toHaveValue('Otro Post');
   });
 
   // Falla si, cuando no se puede releer, no pasa nada y nadie lo dice, o se pierde lo escrito.
@@ -211,7 +216,8 @@ test.describe('Admin Blog Edit', () => {
     const title = page.getByLabel('Título (ES)', { exact: true });
     await title.fill('Borrador sin guardar');
     await page.getByRole('button', { name: 'Actualizar datos' }).click();
-    await page.getByTestId('confirm-modal-confirm').click();
+    // «Descartar y actualizar»: la relectura falla y lo escrito, que no se guardó, tiene que seguir.
+    await page.getByTestId('confirm-modal-secondary').click();
 
     await expect(page.getByRole('alert').filter({ hasText: 'No se pudo volver a leer el artículo' })).toBeVisible();
     await expect(title).toHaveValue('Borrador sin guardar');
