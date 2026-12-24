@@ -107,7 +107,7 @@ test.describe('Platform password recovery', () => {
   );
 
   test(
-    'wrong code surfaces attempts_left and stays on verify-code',
+    'rejected code says what to do next and stays on verify-code',
     { tag: ['@outcome:error', ...PLATFORM_PASSWORD_RESET] },
     async ({ page }) => {
       await mockApi(page, async ({ apiPath, method }) => {
@@ -122,7 +122,7 @@ test.describe('Platform password recovery', () => {
           return {
             status: 400,
             contentType: 'application/json',
-            body: JSON.stringify({ detail: 'invalid_code', attempts_left: 3 }),
+            body: JSON.stringify({ detail: 'invalid_code' }),
           };
         }
         return null;
@@ -138,8 +138,12 @@ test.describe('Platform password recovery', () => {
       await page.locator('input[name="otp"]').fill('000000');
       await page.locator('button[type="submit"]').click();
 
-      await expect(page.getByText(/3 intentos/i)).toBeVisible({ timeout: 10000 });
+      const rejected = page.getByText('El código no es válido o ha vencido. Solicita uno nuevo.', { exact: true });
+      await expect(rejected).toBeVisible({ timeout: 10000 });
       expect(page.url()).toContain('/platform/verify-code');
+
+      await page.getByRole('button', { name: 'Reenviar código' }).click();
+      await expect(rejected).toBeHidden();
     },
   );
 });
