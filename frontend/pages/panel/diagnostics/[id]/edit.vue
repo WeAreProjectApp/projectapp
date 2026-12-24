@@ -91,22 +91,22 @@
       </template>
     </BaseModal>
 
-    <div v-if="!isOpen && !loadFailed" class="py-16 text-center text-text-subtle text-sm">
+    <div class="mb-8">
+      <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
+        <BaseActionIcon action="back" />
+        Volver a diagnósticos
+      </BaseButton>
+    </div>
+
+    <div v-if="!isOpen && !loadError" class="py-16 text-center text-text-subtle text-sm">
       Cargando…
     </div>
 
     <div v-else-if="!isOpen" class="py-16 text-center text-danger-strong text-sm">
-      No se encontró el diagnóstico.
+      {{ loadError }}
     </div>
 
     <template v-else>
-      <div class="mb-8">
-        <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
-          <BaseActionIcon action="back" />
-          Volver a diagnósticos
-        </BaseButton>
-      </div>
-
       <!-- Sticky header: title + investment + status -->
       <div
         class="sticky top-0 z-30 -mx-4 px-4 py-3 mb-6 sm:-mx-6 sm:px-6 panel-desktop:-mx-8 panel-desktop:px-8
@@ -691,9 +691,11 @@ function formatDate(iso) {
 }
 
 const id = computed(() => Number(route.params.id));
-// The store keeps the last diagnostic that was open. Under this address, only its own can be seen and saved.
-const isOpen = computed(() => store.current?.id === id.value);
-const loadFailed = ref(false);
+// The store keeps the last diagnostic that was open: it may be another one, or this one as it was on the last visit.
+// Under this address, only its own can be seen and saved, once it was read on this visit.
+const loaded = ref(false);
+const loadError = ref('');
+const isOpen = computed(() => loaded.value && store.current?.id === id.value);
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -1083,10 +1085,17 @@ function repaintSection(sectionId) {
  * on top of it would overwrite whatever changed since.
  */
 async function loadDiagnostic() {
-  loadFailed.value = false;
+  // Refreshing over changes asks first, and says that they are replaced. What is written while it answers stays.
+  const replaced = hasChanges.value;
+  loadError.value = '';
   const result = await store.fetchDetail(id.value);
-  loadFailed.value = !result.success;
-  if (result.success) result.data.sections?.forEach((section) => repaintSection(section.id));
+  if (!result.success) {
+    loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    return;
+  }
+  loaded.value = true;
+  if (replaced || !hasChanges.value) syncFormGeneral();
+  result.data.sections?.forEach((section) => repaintSection(section.id));
 }
 
 /** Take away the edits waiting to be saved, because other content replaces them. */
@@ -1171,7 +1180,7 @@ onBeforeUnmount(() => {
   // Leaving the page saves the edits that were waiting, instead of dropping them.
   sectionPendingPayload.forEach((edits, sectionId) => {
     if (store.current && edits !== sectionSentPayload.get(sectionId)) {
-      store.updateSection(store.current.id, sectionId, edits);
+      store.updateSection(id.value, sectionId, edits);
     }
   });
 });
@@ -1491,9 +1500,8 @@ function onDelete() {
 }
 
 onMounted(loadDiagnostic);
-// El refresh pisa el borrador del slug (su watcher sigue a store.current.slug);
-// los datos generales sobreviven porque su watcher va por id. Se pregunta igual
-// antes de recargar.
+// El refresh reemplaza el borrador del slug y los datos generales. Si hay cambios
+// sin guardar, se pregunta antes de recargar.
 usePanelRefresh(guardedReload);
 onUnmounted(() => {
   if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer);
