@@ -676,14 +676,14 @@ async function handleContractConfirm(params) {
 
 async function handleStatusChange(newStatus) {
   if (newStatus === 'accepted') return changeStatus(proposal.value, newStatus);
-  const result = await proposalStore.updateProposalStatus(proposal.value.id, newStatus);
+  const changed = proposal.value;
+  const result = await proposalStore.updateProposalStatus(changed.id, newStatus);
   if (result.success) {
-    proposal.value = result.data;
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Estado actualizado',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
+        detail: `${changed.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
       });
     }
   } else {
@@ -941,11 +941,12 @@ async function openDiscountOfferModal() {
 async function confirmSendDiscountOffer() {
   if (!proposal.value?.id) return;
   discountSending.value = true;
-  const result = await proposalStore.sendDiscountOffer(proposal.value.id);
+  const offered = proposal.value;
+  const result = await proposalStore.sendDiscountOffer(offered.id);
   discountSending.value = false;
   if (result.success) {
     showDiscountModal.value = false;
-    notify.success({ title: 'Oferta de descuento enviada al cliente.' });
+    notify.success({ title: 'Oferta de descuento enviada al cliente.', detail: offered.title });
   } else {
     notify.error({ title: result.message || 'No se pudo enviar la oferta.' });
   }
@@ -1200,7 +1201,11 @@ async function refreshData({ discard = false } = {}) {
 
 usePanelRefresh(guardedReload);
 
+// A mail takes seconds to leave, and by then this page may be gone: what is said about it names its proposal.
+let pageLeft = false;
+
 onBeforeUnmount(() => {
+  pageLeft = true;
   if (cancelOnboardingPoll) cancelOnboardingPoll();
 });
 
@@ -1403,17 +1408,20 @@ async function handleSend() {
 
 async function confirmSend() {
   showSendChecklist.value = false;
-  const result = await proposalStore.sendProposal(proposal.value.id);
+  const sent = proposal.value;
+  const result = await proposalStore.sendProposal(sent.id);
   if (result.success) {
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Propuesta marcada como enviada',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
-        action: { label: 'Reenviar', handler: () => handleResend() },
+        detail: `${sent.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
+        action: pageLeft
+          ? { label: 'Abrir la propuesta', to: localePath(`/panel/proposals/${sent.id}/edit`) }
+          : { label: 'Reenviar', handler: () => handleResend() },
       });
     } else {
-      notify.success({ title: 'Propuesta enviada al cliente' });
+      notify.success({ title: 'Propuesta enviada al cliente', detail: sent.title });
     }
   } else {
     notifyProposalFailure(result, 'No se pudo enviar la propuesta');

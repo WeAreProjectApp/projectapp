@@ -761,7 +761,6 @@ export const useProposalStore = defineStore('proposals', {
      * @param {object} payload - Fields to update (content_json, title, etc.).
      */
     async updateSection(sectionId, payload) {
-      const openId = this.currentProposal?.id;
       this.isUpdating = true;
       this.error = null;
       try {
@@ -775,11 +774,11 @@ export const useProposalStore = defineStore('proposals', {
         const { section, proposal_totals, investment_section } = response.data || {};
         if (section && response.headers?.['x-proposal-version']) section.proposal_source_hash = response.headers['x-proposal-version'];
         if (investment_section && response.headers?.['x-proposal-version']) investment_section.proposal_source_hash = response.headers['x-proposal-version'];
-        // The totals are those of the proposal the section was saved from.
-        if (this.currentProposal && this.currentProposal.id === openId) {
+        // The totals are those of the proposal that has the section. Another one may be open by now.
+        if (this.currentProposal?.sections?.some((s) => s.id === sectionId)) {
           const replaceSection = (s) => {
-            const i = this.currentProposal.sections?.findIndex((x) => x.id === s.id);
-            if (i != null && i !== -1) this.currentProposal.sections[i] = s;
+            const i = this.currentProposal.sections.findIndex((x) => x.id === s.id);
+            if (i !== -1) this.currentProposal.sections[i] = s;
           };
           if (section) replaceSection(section);
           if (investment_section) replaceSection(investment_section);
@@ -928,13 +927,12 @@ export const useProposalStore = defineStore('proposals', {
      * for functional_requirements with a confirmed calculator selection).
      */
     async deleteSection(sectionId) {
-      const openId = this.currentProposal?.id;
       this.isUpdating = true;
       this.error = null;
       try {
         const response = await saveVersioned(this, delete_request, `proposals/sections/${sectionId}/delete/`, {});
         const proposal_totals = response.data?.proposal_totals;
-        if (this.currentProposal?.sections && this.currentProposal.id === openId) {
+        if (this.currentProposal?.sections?.some((s) => s.id === sectionId)) {
           this.currentProposal.sections = this.currentProposal.sections.filter(
             (s) => s.id !== sectionId,
           );
