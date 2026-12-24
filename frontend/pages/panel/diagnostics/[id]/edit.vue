@@ -527,7 +527,7 @@
               <p class="text-xs text-text-subtle mt-0.5">Representación JSON completa — se actualiza al guardar cambios en otras pestañas.</p>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
-              <BaseButton variant="secondary" size="sm" @click="refreshExportJson">
+              <BaseButton variant="secondary" size="sm" data-testid="diagnostic-json-refresh" @click="refreshExportJson">
                 <BaseActionIcon action="refresh" />
                 Actualizar
               </BaseButton>

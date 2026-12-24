@@ -134,6 +134,33 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(title).toHaveValue('Cambiado por otra persona');
   });
 
+  // Falla si «Actualizar» de la pestaña JSON reemplaza lo escrito en General sin preguntar, o si la URL descartada queda como guardada.
+  test('refreshing the JSON asks before it replaces what was not saved', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic({ slug: 'acmecorp' })) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    const slug = page.getByTestId('diagnostic-slug-input');
+    await title.fill('Título sin guardar', { timeout: 15000 });
+    await slug.fill('otra-url');
+    await page.getByRole('tab', { name: 'JSON' }).click();
+    await page.getByTestId('diagnostic-json-refresh').click();
+    await page.getByRole('button', { name: 'Descartar y actualizar' }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+
+    await expect(title).toHaveValue('Diagnóstico — AcmeCorp');
+    await expect(slug).toHaveValue('acmecorp');
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toHaveCount(0);
+  });
+
   test('General tab shows client name and language', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {
