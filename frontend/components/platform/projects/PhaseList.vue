@@ -52,7 +52,8 @@ const store = usePlatformProjectsStore()
 const shown = ref([])
 const saving = ref(false)
 const failure = ref('')
-watch(() => props.phases, (phases) => { shown.value = [...phases] }, { immediate: true })
+// An answer that is not a list counts as none: copying it throws, and in development that leaves the render half done.
+watch(() => props.phases, (phases) => { shown.value = Array.isArray(phases) ? [...phases] : [] }, { immediate: true })
 
 /** Why the server refused it, when it says so in words and not with a code such as `phase_not_found`. */
 function reasonOf(error) {
