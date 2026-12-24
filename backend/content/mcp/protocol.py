@@ -11,7 +11,7 @@ import json
 import logging
 import traceback
 
-from rest_framework.exceptions import APIException, ErrorDetail, ValidationError
+from rest_framework.exceptions import APIException, ValidationError
 
 from content.mcp.errors import normalize_error
 from content.mcp.registry import public_tool, visible_tools
@@ -50,7 +50,8 @@ METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 RESOURCE_NOT_FOUND = -32002
-# Other connectors opt in here or with strict_arguments=True on a tool.
+# Where the shared check also answers for a missing field. Others opt in here or
+# with strict_arguments=True on a tool; an unknown field is named in all of them.
 STRICT_ARGUMENT_CONNECTORS = frozenset({'documents', 'projects', 'data-integrity'})
 
 
@@ -97,30 +98,36 @@ def _text_result(msg_id, payload, is_error=False, *, error=None, meta=None):
 
 
 def _validate_top_level_arguments(tool, arguments):
-    strict_arguments = (
-        tool['strict_arguments'] if 'strict_arguments' in tool
-        else tool.get('connector') in STRICT_ARGUMENT_CONNECTORS
-    )
-    if not strict_arguments:
+    """Name a field that a closed tool would drop, so no answer looks saved, or filtered, when it is not."""
+    if tool.get('strict_arguments') is False:
         return
     schema = tool.get('accepted_arguments_schema') or tool.get('input_schema', {})
     if schema.get('additionalProperties') is not False:
         return
     unknown = set(arguments) - set(schema.get('properties', {}))
-    errors = {
-        name: [ErrorDetail('Campo desconocido o de solo lectura.', code='unknown_field')]
-        for name in sorted(unknown)
-    }
+    strict_arguments = tool.get('strict_arguments') or tool.get('connector') in STRICT_ARGUMENT_CONNECTORS
+    if not strict_arguments and not unknown:
+        return  # The handler keeps its own message for what is missing.
     missing = [name for name in schema.get('required', []) if name not in arguments]
-    errors.update({
-        name: [ErrorDetail(f'{name} es obligatorio.', code='required')]
+    errors = [
+        {'field': name, 'code': 'unknown_field', 'message': 'Campo desconocido o de solo lectura.'}
+        for name in sorted(unknown)
+    ] + [
+        {'field': name, 'code': 'required', 'message': f'{name} es obligatorio.'}
         for name in missing
-    })
-    if errors:
-        if len(missing) == 1:
-            errors['detail'] = f'{missing[0]} es obligatorio.'
-        message, code, details = normalize_error(errors)
-        raise ToolError(message, code=code, details=details)
+    ]
+    if not errors:
+        return
+    # normalize_error sets aside names a caller can also send, such as "detail" or "requirements".
+    message = '; '.join(f'{error["field"]}: {error["message"]}' for error in errors)
+    details = {error['field']: [error['message']] for error in errors}
+    if len(missing) == 1:
+        message = details['detail'] = f'{missing[0]} es obligatorio.'
+    raise ToolError(
+        message,
+        code='VALIDATION_ERROR' if missing else 'unknown_field',
+        details={**details, 'errors': errors},
+    )
 
 
 def handle_message(message, tools, server_name=None, context=None, *, connector=None):

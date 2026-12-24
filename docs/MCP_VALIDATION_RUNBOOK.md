@@ -568,9 +568,12 @@ despliegue ni asignación de una versión nueva.
 4. **Framework — validación central.** En schemas cerrados, probar un campo
    desconocido y uno required ausente: `details.errors` conserva `field`,
    `code` (`unknown_field` o `required`) y `message`. La validación central
-   cubre el nivel superior, usa `accepted_arguments_schema` si existe y, por
-   defecto, se activa en `documents`/`projects`; una tool puede optar mediante
-   `strict_arguments`. Un schema abierto queda fuera de este control y los
+   cubre el nivel superior y usa `accepted_arguments_schema` si existe. Un campo
+   desconocido se rechaza en todos los conectores, también en una consulta: una
+   lista sin filtrar no se contesta como si lo estuviera. Lo que falta lo dice
+   la validación central en `documents`/`projects`/`data-integrity` y en las
+   tools con `strict_arguments`; en las demás, su handler. Con
+   `strict_arguments=False` una tool queda afuera. Un schema abierto también, y los
    serializers/handlers conservan la validación de tipos y reglas de negocio.
    Comprobar que `blockers`, `planned`, `impact_hash` y `can_apply` mantienen
    su estructura al normalizar un error. Si el serializer tiene un campo
