@@ -3553,8 +3553,8 @@ class TestRevisitAlertException:
 # ---------------------------------------------------------------------------
 
 class TestGetClientIpXForwardedFor:
-    def test_uses_x_forwarded_for_header(self, api_client, sent_proposal):
-        """X-Forwarded-For header is used to extract client IP."""
+    def test_records_the_address_added_by_the_web_server(self, api_client, sent_proposal):
+        """A visit keeps the address that nginx saw, the last one of X-Forwarded-For."""
         payload = {
             'session_id': 'sess-xff',
             'sections': [
@@ -3565,7 +3565,7 @@ class TestGetClientIpXForwardedFor:
         url = reverse('track-proposal-engagement', kwargs={'proposal_uuid': sent_proposal.uuid})
         api_client.post(url, payload, format='json', HTTP_X_FORWARDED_FOR='10.20.30.40, 1.2.3.4')
         event = ProposalViewEvent.objects.get(session_id='sess-xff')
-        assert event.ip_address == '10.20.30.40'
+        assert event.ip_address == '1.2.3.4'
 
 
 # ---------------------------------------------------------------------------
