@@ -358,21 +358,35 @@ def validate_editable_slug(value, model, instance=None, conflict_phrase='otra pr
     return value
 
 
+# Letters a cut slug leaves free for the number that makes it unique: up to «-9999».
+SLUG_NUMBER_ROOM = 5
+
+
+def _cut_slug(slug, length):
+    """Cut a slug, without the loose separator a cut may leave at the end: the form rejects it."""
+    return slug[:length].rstrip('-_')
+
+
 def resolve_unique_slug(base, model, exclude_pk=None, slug_field='slug'):
     """Return a unique slug derived from *base*, appending ``-2``, ``-3``… on collision.
+
+    It always fits in the column. A longer *base* is cut, because MySQL refuses
+    the whole save instead of cutting the value.
 
     Single DB round-trip: fetch every existing slug with the same prefix and
     find the first free candidate in Python, instead of looping `.exists()`
     per candidate.
     """
-    base = base or 'propuesta'
-    qs = model.objects.filter(**{f'{slug_field}__startswith': base})
+    max_length = model._meta.get_field(slug_field).max_length
+    base = _cut_slug(base or 'propuesta', max_length)
+    stem = _cut_slug(base, max_length - SLUG_NUMBER_ROOM)
+    qs = model.objects.filter(**{f'{slug_field}__startswith': stem})
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
     taken = set(qs.values_list(slug_field, flat=True))
     if base not in taken:
         return base
     counter = 2
-    while f'{base}-{counter}' in taken:
+    while f'{stem}-{counter}' in taken:
         counter += 1
-    return f'{base}-{counter}'
+    return f'{stem}-{counter}'
