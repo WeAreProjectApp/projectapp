@@ -187,7 +187,7 @@ describe('panel/clients index page', () => {
     [
       'a deleted project',
       { id: null, name: 'Portal Alpha', retained: true, client_profile_id: 99 },
-      'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente.',
+      'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
     ],
   ])('stops the drag of a proposal tied to %s and says why', async (_owner, linkedProject, reason) => {
     usePanelNotify().clearAll();

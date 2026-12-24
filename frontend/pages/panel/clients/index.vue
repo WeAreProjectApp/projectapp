@@ -1912,7 +1912,7 @@ function explainWhyItStays({ title, linked_project: project }) {
     title: `No se puede mover la propuesta "${title}".`,
     detail: project.id
       ? `El cliente pertenece al proyecto «${project.name}». Para cambiarlo, usa la acción Cambiar cliente desde Proyectos.`
-      : 'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente.',
+      : 'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
   });
   return true;
 }
