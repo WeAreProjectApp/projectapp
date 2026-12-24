@@ -39,7 +39,7 @@ a{text-decoration:none}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 <tr>
 <td align="left" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:700;font-size:18px;line-height:20px;color:#001713;letter-spacing:-0.2px;">Project<br>App.</td>
-<td align="right" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;line-height:14px;letter-spacing:2px;color:#809490;text-transform:uppercase;">Oferta · expira en 3 días</td>
+<td align="right" valign="middle" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;line-height:14px;letter-spacing:2px;color:#809490;text-transform:uppercase;">Oferta{% if days_remaining %} · expira en {{ days_remaining }} día{{ days_remaining|pluralize }}{% endif %}</td>
 </tr></table>
 </td></tr>
 <tr><td style="padding:0 40px;"><div style="height:1px;background:#ece8db;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
@@ -51,7 +51,7 @@ a{text-decoration:none}
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;">
 <div style="margin:0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#001713;">{% editorial_email_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %}</div>
-<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Tu propuesta está por vencer. Queremos que arranquemos juntos, así que apartamos cupo en nuestro calendario de noviembre y aplicamos un descuento si confirmas antes del cierre de la semana." "body" %}</div>
+<div style="margin:14px 0 0 0;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:16px;line-height:26px;color:#5a6b67;">{% editorial_email_value body|default:"Tu propuesta está por vencer. Queremos que arranquemos juntos, así que apartamos cupo en nuestro calendario y aplicamos un descuento si confirmas antes del cierre de la semana." "body" %}</div>
 </td></tr>
 
 <tr><td class="px-40" style="padding:32px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#001713;border-radius:16px;">
@@ -61,12 +61,12 @@ a{text-decoration:none}
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:36px;line-height:40px;color:#FF4D6A;letter-spacing:-0.8px;">$ {{ discounted_investment }} <span style="font-size:14px;font-weight:300;color:#a8b8b4;">COP</span></div>
 </td></tr></table></td></tr>
 
-<tr><td class="px-40" align="center" style="padding:24px 40px 0 40px;">
+{% if days_remaining %}<tr><td class="px-40" align="center" style="padding:24px 40px 0 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:#faf7ee;border:1px solid #ece8db;border-radius:999px;"><tr>
 <td style="padding:10px 18px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:13px;line-height:16px;color:#001713;">
-<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en 3 días
+<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en {{ days_remaining }} día{{ days_remaining|pluralize }}
 </td></tr></table>
-</td></tr>
+</td></tr>{% endif %}
 
 <tr><td class="px-40" align="center" style="padding:40px 40px 12px 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -74,7 +74,7 @@ a{text-decoration:none}
 <a href="{{ proposal_url }}" style="display:inline-block;padding:18px 32px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:14px;line-height:14px;letter-spacing:0.5px;color:#ffffff;background:#FF4D6A;border-radius:999px;">{% editorial_email_value cta_text|default:"Aceptar la oferta" "cta_text" %} &nbsp;→</a>
 </td></tr></table>
 
-<div style="margin-top:14px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:12px;line-height:18px;color:#5a6b67;">El descuento aplica solo si confirmas antes del 14 de noviembre.</div>
+<div style="margin-top:14px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:12px;line-height:18px;color:#5a6b67;">El descuento aplica solo si confirmas antes de que la propuesta expire.</div>
 </td></tr>
 
 <tr><td class="px-40" style="padding:32px 40px 36px 40px;">
