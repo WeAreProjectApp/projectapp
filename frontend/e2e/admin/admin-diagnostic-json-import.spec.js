@@ -67,6 +67,28 @@ test.describe('Admin Diagnostic — JSON tab (import)', () => {
     });
   });
 
+  // Falla si aplicar un JSON da por guardada la URL que quedó a medio escribir en General.
+  test('applying a JSON keeps the custom address as not saved', {
+    tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const answered = ['detail', 'update', 'sections/bulk-update'].map((path) => `diagnostics/${DIAG_ID}/${path}/`);
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (!answered.includes(apiPath)) return null;
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic({ slug: 'acmecorp' })) };
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByTestId('diagnostic-slug-input').fill('otra-url', { timeout: 15000 });
+    await page.getByRole('tab', { name: 'JSON' }).click();
+    await page.getByPlaceholder(/Pega aquí el JSON completo/i)
+      .fill(JSON.stringify({ metadata: { title: 'Diagnóstico importado' }, sections: importPayload.sections }));
+    await page.getByRole('button', { name: /Aplicar JSON/i }).click();
+
+    await expect(page.getByText('JSON aplicado correctamente.')).toBeVisible();
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toContainText('URL personalizada sin guardar');
+  });
+
   test('pasting valid JSON renders the preview card and enables Aplicar', {
     tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {

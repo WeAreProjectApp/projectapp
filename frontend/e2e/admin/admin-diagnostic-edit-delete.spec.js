@@ -57,6 +57,118 @@ test.describe('Admin Diagnostic — Edit page', () => {
     });
   });
 
+  // Falla si, al guardar con otro cliente, la pantalla sigue mostrando un dato que no quedó guardado.
+  test('shows the contact data that were saved with another client', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const beto = {
+      id: 702, name: 'Beto Ruiz', email: 'beto@example.com',
+      phone: '', company: 'Ruiz SAS', is_email_placeholder: false,
+    };
+    const diagnostic = buildDiagnostic({
+      client: { ...beto, id: 701, name: 'AcmeCorp', email: 'acme@example.com' },
+      client_phone: '+57 300 000 0001',
+    });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([beto]);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        // El servidor toma el teléfono repetido por el del cliente anterior y pone el de la ficha nueva.
+        return json({
+          ...diagnostic, client: beto, client_name: beto.name, client_email: beto.email, client_phone: '',
+          client_company: beto.company,
+        });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const phone = page.getByTestId('diagnostic-edit-client-phone');
+    await expect(phone).toHaveValue('+57 300 000 0001');
+    await page.getByTestId('diagnostic-edit-client-autocomplete').fill('beto');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await phone.fill('+57 300 000 0001');
+    await page.getByTestId('diagnostic-edit-submit').click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Diagnóstico actualizado.' })).toBeVisible();
+    await expect(phone).toHaveValue('');
+    await expect(page.getByTestId('diagnostic-edit-client-name')).toHaveValue('Beto Ruiz');
+    await expect(page.getByTestId('diagnostic-edit-client-company')).toHaveValue('Ruiz SAS');
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toHaveCount(0);
+  });
+
+  // Falla si guardar los datos generales da por guardado lo que no se mandó: la URL, que tiene su botón, o lo escrito mientras contestaba.
+  test('saving the general data keeps as not saved what it did not send', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const diagnostic = buildDiagnostic({ slug: 'acmecorp' });
+    let answerSave;
+    const held = new Promise((resolve) => { answerSave = resolve; });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        await held;
+        return json({ ...diagnostic, title: route.request().postDataJSON().title });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    await page.getByTestId('diagnostic-slug-input').fill('otra-url', { timeout: 15000 });
+    await title.fill('Título enviado');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await title.fill('Título escrito después');
+    answerSave();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Diagnóstico actualizado.' })).toBeVisible();
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toContainText('Título y URL personalizada sin guardar');
+    await expect(title).toHaveValue('Título escrito después');
+  });
+
+  // Falla si lo devuelto a su valor de antes mientras el guardado contesta figura como guardado: en el servidor quedó el otro.
+  test('a value put back while the save answers is still not saved', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const diagnostic = buildDiagnostic({ expires_at: '2027-01-15T15:00:00Z' });
+    const saves = [];
+    let answerSave;
+    const held = new Promise((resolve) => { answerSave = resolve; });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        saves.push(route.request().postDataJSON());
+        await held;
+        return json({ ...diagnostic, ...saves.at(-1) });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    const expiry = page.getByLabel('Vigencia de la propuesta');
+    const notice = page.getByTestId('diagnostic-unsaved-notice');
+    await expect(expiry).toHaveValue(/^2027-01-15T/, { timeout: 15000 });
+    const expiryBefore = await expiry.inputValue();
+    await title.fill('Título enviado');
+    await expiry.fill('2027-02-20T10:00');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await title.fill(diagnostic.title);
+    await expiry.fill(expiryBefore);
+    answerSave();
+
+    await expect(notice).toContainText('Título y fecha de expiración sin guardar');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await expect(notice).toHaveCount(0);
+    expect(saves[1]).toMatchObject({ title: diagnostic.title, expires_at: new Date(expiryBefore).toISOString() });
+  });
+
   test('edit page renders all navigation tabs', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {
