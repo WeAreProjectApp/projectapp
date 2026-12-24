@@ -38,6 +38,7 @@
                 />
                 <span v-if="phaseSaving[phase.id]" class="text-xs text-text-muted">Guardando…</span>
                 <span v-else-if="phaseSaved[phase.id]" class="text-xs text-text-brand">✓ Guardado</span>
+                <span v-else-if="phaseFailed[phase.id]" role="alert" class="text-xs text-danger-strong">{{ phaseFailed[phase.id] }}</span>
               </div>
             </div>
 
@@ -182,6 +183,7 @@
           <BaseButton variant="primary" size="sm" :disabled="payStore.isUpdating" @click="handleRestoreSubscription">
             {{ payStore.isUpdating ? '…' : 'Restaurar suscripción' }}
           </BaseButton>
+          <p v-if="restoreError" role="alert" class="w-full text-xs text-danger-strong">{{ restoreError }}</p>
         </div>
 
         <!-- Subscription summary -->
@@ -804,6 +806,7 @@ const futurePhaseCount = computed(
 const phaseEditDates = reactive({})
 const phaseSaving = reactive({})
 const phaseSaved = reactive({})
+const phaseFailed = reactive({})
 
 // Manual payment form (admin only)
 const showManualForm = ref(false)
@@ -830,6 +833,7 @@ async function savePhasDate(phaseId) {
   phaseSaved[phaseId] = false
   const result = await payStore.patchPhaseHostingDate(projectId.value, phaseId, dateVal || null)
   phaseSaving[phaseId] = false
+  phaseFailed[phaseId] = result.success ? '' : result.message
   if (result.success) {
     phaseSaved[phaseId] = true
     setTimeout(() => { phaseSaved[phaseId] = false }, 2500)
@@ -1158,8 +1162,11 @@ async function handleCreateSubscription() {
   }
 }
 
+const restoreError = ref('')
+
 async function handleRestoreSubscription() {
   const result = await payStore.updateSubscription(projectId.value, { is_archived: false })
+  restoreError.value = result.success ? '' : result.message
   if (result.success) {
     await payStore.fetchProjectSubscription(projectId.value)
   }
@@ -1192,6 +1199,8 @@ async function handleRegisterManualPayment() {
 
 watch(projectId, async id => {
   Object.keys(phaseEditDates).forEach(key => delete phaseEditDates[key])
+  Object.keys(phaseFailed).forEach(key => delete phaseFailed[key])
+  restoreError.value = ''
   await Promise.all([payStore.fetchProjectSubscription(id), payStore.fetchProjectPhases(id), projectsStore.fetchProject(id)])
   if (sub.value) selectedPlan.value = sub.value.plan
 })

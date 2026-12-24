@@ -9,6 +9,7 @@ jest.mock('vue-router', () => ({
 import { mount, flushPromises } from '@vue/test-utils';
 import { ref } from 'vue';
 import PanelClientsIndex from '../../pages/panel/clients/index.vue';
+import { usePanelNotify } from '../../composables/usePanelNotify';
 
 const mockStore = {
   clients: [],
@@ -327,6 +328,25 @@ describe('panel/clients index page', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('El código debe tener entre 2 y 12 caracteres.');
+  });
+
+  // Bug caught: a client asked for as archived stays active, and the window closes as if all had gone well.
+  it('says that a new client could not be archived', async () => {
+    const { notifications, clearAll } = usePanelNotify();
+    mockStore.createClient.mockResolvedValueOnce({ success: true, data: { id: 77 } });
+    mockStore.archiveClient = jest.fn().mockResolvedValue({ success: false });
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.get('[data-testid="clients-new-button"]').trigger('click');
+    await wrapper.get('[data-testid="clients-new-name"]').setValue('Ana');
+    await wrapper.get('[data-testid="clients-new-archived"]').setValue(true);
+
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(mockStore.archiveClient).toHaveBeenCalledWith(77, []);
+    expect(notifications.value.map((n) => n.title)).toEqual(['El cliente se creó, pero no se pudo archivar.']);
+    clearAll();
   });
 
   it('debounces search before refetching clients', async () => {

@@ -1435,8 +1435,9 @@ async function _applyImportJson() {
 }
 
 // ── Activity ──────────────────────────────────────────────────────────
-async function onLogActivity(payload) {
+async function onLogActivity(payload, answer) {
   const r = await store.logActivity(id.value, payload.change_type, payload.description);
+  answer(r.success);
   notifyResult(r, 'Actividad registrada.', 'Error al registrar.');
 }
 

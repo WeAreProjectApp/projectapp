@@ -13,5 +13,7 @@
   5. Admin enters a description.
   6. Admin clicks "Registrar" → API call to `POST /api/proposals/:id/log-activity/`.
   7. Success: modal closes, proposal list refreshes with updated `last_activity_at`.
+- **Branches:**
+  - [Branch A — The activity is not stored] The modal stays open with the description and says so under the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-quick-log.spec.js`

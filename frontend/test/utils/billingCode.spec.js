@@ -1,6 +1,17 @@
-import { clientCustomerSnapshot, clientFormPayload } from '~/utils/billingCode';
+import { clientCustomerSnapshot, clientFieldErrors, clientFormPayload } from '~/utils/billingCode';
 
 describe('billingCode', () => {
+  it('turns what the server refused of a client into one message per field', () => {
+    // Fails if a refused client loses its reason, or if a general answer is pinned on a field.
+    expect(clientFieldErrors({ nit: ['No puede tener más de 30 caracteres.'], name: [], detail: 'x' }))
+      .toEqual({ nit: 'No puede tener más de 30 caracteres.' });
+    expect(clientFieldErrors({ error: 'invalid_billing_code', message: 'Código no válido.' }))
+      .toEqual({ billing_code: 'Código no válido.' });
+    expect(clientFieldErrors({ error: 'billing_code_taken', message: 'Ese código ya está en uso.' }))
+      .toEqual({ billing_code: 'Ese código ya está en uso.' });
+    expect(clientFieldErrors('<html>')).toEqual({});
+  });
+
   it('sends a C.C. customer without a residual NIT', () => {
     // Fails if a natural person's prior NIT leaks into the client update payload.
     expect(clientFormPayload({

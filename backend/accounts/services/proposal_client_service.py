@@ -257,6 +257,45 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
     )
 
 
+class ClientEmailTaken(ValueError):
+    """The email typed for a new client already has an account.
+
+    ``client`` is the profile that has it, or ``None`` when it is a team account.
+    """
+
+    def __init__(self, message, *, client=None):
+        super().__init__(message)
+        self.client = client
+
+
+def _email_taken(owner):
+    """Say whose email it is, and what to do about it."""
+    if owner.role != UserProfile.ROLE_CLIENT:
+        return ClientEmailTaken('Ese correo es de una cuenta del equipo. Escribe otro o deja el campo vacío.')
+    name = build_client_display_name(owner)
+    if owner.archived_at is not None:
+        message = f'Ese correo ya es de «{name}», un cliente archivado. Desarchívalo en Clientes para usarlo.'
+    else:
+        message = f'Ese correo ya es de «{name}». Búscalo en la lista de clientes para usarlo.'
+    return ClientEmailTaken(message, client=owner)
+
+
+def create_standalone_client(*, email='', **identity):
+    """Create a client on its own: the panel form and the assistant, with no proposal.
+
+    ``get_or_create_client_for_proposal`` reuses whoever has the email, which is
+    right while a proposal is being saved. Here it would drop the name, phone
+    and company just typed and still answer "created", so a taken email is
+    refused with ``ClientEmailTaken`` and nothing is saved.
+    """
+    normalized = (email or '').strip().lower()
+    user = _resolve_existing_user(normalized) if normalized else None
+    owner = UserProfile.objects.select_related('user').filter(user=user).first() if user else None
+    if owner is not None:
+        raise _email_taken(owner)
+    return get_or_create_client_for_proposal(email=email, **identity)
+
+
 def _create_placeholder_profile(*, first_name, last_name, company, phone,
                                 nit='', cedula='', address='', billing_code=None):
     """Two-step save to embed the new profile id in the placeholder email."""

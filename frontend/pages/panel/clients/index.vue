@@ -1094,7 +1094,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { formatDate } from '~/utils/formatDate';
 import { documentStatusLabel } from '~/utils/documentStatus';
 import { formatMoney as formatMoneyRaw } from '~/utils/formatMoney';
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { clientFieldErrors, clientFormPayload, emptyClientForm } from '~/utils/billingCode';
 import { greetingNotice } from '~/utils/proposalGreeting';
 import { contractSignerNotice } from '~/utils/contractSigner';
 import { clientLinkNotice } from '~/utils/clientLink';
@@ -1711,20 +1711,6 @@ const createForm = reactive(emptyClientForm());
 const createError = ref('');
 const createFieldErrors = ref({});
 
-function clientFieldErrors(errors) {
-  if (!errors || typeof errors !== 'object') return {};
-  const fields = ['name', 'email', 'phone', 'company', 'nit', 'cedula', 'address', 'billing_code'];
-  const normalized = Object.fromEntries(fields.flatMap((field) => {
-    const value = errors[field];
-    const message = Array.isArray(value) ? value[0] : value;
-    return typeof message === 'string' && message.trim() ? [[field, message]] : [];
-  }));
-  if (errors.error === 'invalid_billing_code' && errors.message) {
-    normalized.billing_code = errors.message;
-  }
-  return normalized;
-}
-
 function clearCreateFieldError(field) {
   const nextErrors = { ...createFieldErrors.value };
   delete nextErrors[field];
@@ -1756,7 +1742,8 @@ async function submitCreate() {
     // endpoint so the audit row exists from the start, like every other
     // archive.
     if (createForm.is_archived) {
-      await clientsStore.archiveClient(result.data.id, []);
+      const archived = await clientsStore.archiveClient(result.data.id, []);
+      if (!archived.success) notify.error('El cliente se creó, pero no se pudo archivar.');
     }
     closeCreateModal();
     await loadClients();
@@ -2075,6 +2062,7 @@ function confirmDeleteDiagnostic(client, diagnostic) {
     onConfirm: async () => {
       const result = await diagnosticsStore.remove(diagnostic.id);
       if (result.success) await refreshClientDetail(client.id);
+      else notify.error('No se pudo eliminar el diagnóstico.');
     },
   });
 }

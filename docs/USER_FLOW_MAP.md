@@ -4489,14 +4489,15 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   2. Modal opens with name, email, phone, company, identification type (NIT / C.C.), identification number, address and billing code. Short fields share rows when space permits.
   3. Admin fills the form (email is optional).
   4. Admin clicks "Crear cliente" (data-testid: `clients-new-submit`).
-  5. API call to `POST /api/proposals/client-profiles/create/` — backend calls `proposal_client_service.get_or_create_client_for_proposal`.
+  5. API call to `POST /api/proposals/client-profiles/create/` — backend calls `proposal_client_service.create_standalone_client`.
   6. New client appears at the top of the list (store prepends it).
 - **Branches:**
   - [Branch A — With email] Client created with real email, no badge.
   - [Branch B — Without email] Backend generates `cliente_<id>@temp.example.com`; client row shows 📧 placeholder badge.
+  - [Branch C — Email that already has an account] Nobody is created and the modal stays open: the reason under the email says which client has it, if that client is archived, or that it is a team account.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-mini-crm-clients.spec.js`
-- **Backend Tests:** `content/tests/views/test_proposal_clients_views.py::TestCreateProposalClient`
+- **Backend Tests:** `content/tests/views/test_proposal_clients_views.py::TestCreateProposalClient`, `content/tests/views/test_client_create_email_taken.py`
 
 La ficha guarda por separado NIT y cédula: una cédula no se convierte en NIT.
 La cuenta nueva toma nombre legal, identificación y tipo, contacto, correo y
@@ -5111,6 +5112,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin enters a description.
   6. Admin clicks "Registrar" → API call to `POST /api/proposals/:id/log-activity/`.
   7. Success: modal closes, proposal list refreshes with updated `last_activity_at`.
+- **Branches:**
+  - [Branch A — The activity is not stored] The modal stays open with the description and says so under the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-quick-log.spec.js`
 
@@ -5656,6 +5659,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   - [Error — nota incompleta] Una nota personalizada sin título o contenido no se puede aplicar y muestra validación inline.
   - [Display — preview] **Vista previa** reemplaza al editor en su misma caja y **Editar** vuelve al texto sin perder el markdown.
   - [Success — asociación] El payload siempre lleva `client`/`project`, incluido `null`; una asociación heredada o sugerida nunca bloquea la edición manual.
+  - [Error — cliente nuevo] Si el servidor no deja crear el cliente, la caja queda abierta con lo escrito y el motivo sale bajo su campo: un correo que ya es de otro cliente, un código de facturación en uso.
   - [Display — selector de carpeta] Cada resultado muestra ubicación · dueño · estado del proyecto (p. ej. «Kore · Kore SAS · Suspendido»); las carpetas automáticas (Cuentas de cobro, Propuestas y sus niveles) no aparecen.
   - [Success — búsqueda por ruta] Buscar «vastago entre» separa la «Entregables» de Vástago de la de Kore y el payload lleva su `folder_id`. La ✕ del selector quita la carpeta y retira el cliente que había heredado.
   - [Success — enlace desde carpeta automática] Un `?folder=` que apunta a una carpeta automática o archivada propone la carpeta manual más cercana hacia arriba y lo avisa con **Carpeta ajustada**; así el guardado no termina en 409.
@@ -5700,6 +5704,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   - [Success — copiar Markdown] **Copiar** escribe todo `content_markdown` al portapapeles y muestra **Copiado** temporalmente.
   - [Success — pegar Markdown] **Pegar** inserta el texto en el cursor (o al final si no hay foco) y muestra **Pegado** temporalmente; desde **Vista previa** vuelve primero al editor para mostrar lo pegado.
   - [Error — validación] Un rechazo 400 mantiene el modal abierto, conserva el borrador y muestra el error del campo.
+  - [Error — cliente nuevo] Si el servidor no deja crear el cliente, el motivo sale bajo su campo, igual que en `admin-document-create`.
   - [Failure — servidor] Un fallo 5xx mantiene el modal abierto con toda la colección editada para reintentar.
 - **Coverage:** ✅ Covered (las notas privadas satisfacen display/success/error/failure; el retorno cubre salida explícita, Back nativo y fallback no confiable; el breadcrumb ejecuta navegación real; asociaciones, Markdown, previews proporcionales, PDF archivado y guard tienen cobertura propia o compartida en los specs).
 - **E2E Spec:** `e2e/admin/admin-document-edit.spec.js`, `e2e/admin/admin-document-return-navigation.spec.js`
@@ -5844,6 +5849,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   1. Admin navigates to the Actividad tab.
   2. Selects a change_type, types a description, clicks "Registrar" → POST `/activity/create/`.
   3. New entry appears at the top of the timeline with icon + color + timestamp.
+- **Branches:**
+  - [Branch A — The entry is not stored] A notice says so and the description stays in the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-diagnostic-sections.spec.js`
 
@@ -6186,7 +6193,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-data-integrity-history` | admin | P1 | display,success,error,failure | — |
 | `admin-data-integrity-review` | admin | P1 | display,success,error,failure | — |
 | `admin-defaults-unified` | admin | P2 | success,display | 1 |
-| `admin-diagnostic-activity` | admin | P2 | success | 1 |
+| `admin-diagnostic-activity` | admin | P2 | success,failure | 1 |
 | `admin-diagnostic-advanced-filters` | admin | P2 | display,success | 1 |
 | `admin-diagnostic-analytics` | admin | P2 | display,failure | 2 |
 | `admin-diagnostic-attach-from-documents` | admin | P2 | display,success | 1 |
@@ -6377,7 +6384,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-project-reassignment` | admin | P1 | success,error,failure | — |
 | `admin-proposal-project-schedule` | admin | P1 | success,error | 1 |
 | `admin-proposal-prompt` | admin | P3 | success | 1 |
-| `admin-proposal-quick-log` | admin | P2 | success | 1 |
+| `admin-proposal-quick-log` | admin | P2 | success,failure | 1 |
 | `admin-proposal-quick-send` | admin | P2 | success,failure | 1 |
 | `admin-proposal-reopen-from-expired` | admin | P1 | success,error | 1 |
 | `admin-proposal-resend` | admin | P2 | success,error,failure | 1 |
