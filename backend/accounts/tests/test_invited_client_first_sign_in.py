@@ -57,6 +57,32 @@ def test_invited_client_is_listed_as_pending(api_client, admin_headers, emailed_
     assert [client['email'] for client in response.json()] == [EMAIL]
 
 
+def test_client_without_company_or_phone_is_invited(api_client, admin_headers, mailoutbox):
+    """Fails if the invite window, which sends both fields empty, is rejected."""
+    response = api_client.post(
+        '/api/accounts/clients/',
+        {'email': EMAIL, 'first_name': 'Ana', 'last_name': 'Vega', 'company_name': '', 'phone': ''},
+        format='json',
+        **admin_headers,
+    )
+
+    assert response.status_code == 201
+    assert mailoutbox[-1].to == [EMAIL]
+
+
+def test_rejected_field_says_why_in_spanish(api_client, admin_headers):
+    """Fails if the window would show a reason in English that does not name the field."""
+    response = api_client.post(
+        '/api/accounts/clients/',
+        {'email': EMAIL, 'first_name': 'Ana', 'last_name': 'Vega', 'phone': '3' * 31},
+        format='json',
+        **admin_headers,
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {'phone': ['El teléfono no puede tener más de 30 caracteres.']}
+
+
 def test_invitation_needs_an_address_of_the_client(api_client, admin_headers):
     """Fails if an account is enabled on an address that nobody reads."""
     placeholder = 'cliente_7@temp.example.com'

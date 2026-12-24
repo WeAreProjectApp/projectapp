@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { usePlatformApi } from '~/composables/usePlatformApi'
+import { normalizeApiError } from './services/normalize_api_error'
 
 function normalizeEmail(value) {
   return `${value || ''}`.trim().toLowerCase()
@@ -106,7 +107,8 @@ export const usePlatformClientsStore = defineStore('platformClients', {
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = error.response?.data?.detail || 'No pudimos crear el cliente.'
+        // A rejected field comes as { email: ['...'] }, not as `detail`: the reason has to reach the form.
+        const { message } = normalizeApiError(error, 'No pudimos crear el cliente.')
         this.error = message
         return { success: false, message, errors: error.response?.data }
       /* c8 ignore next 3 */
