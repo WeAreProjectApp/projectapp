@@ -106,6 +106,11 @@ test.describe('Platform Data Model — Admin', () => {
     await page.getByPlaceholder(/entities/i).fill('{"wrong": []}');
     await expect(page.getByText(/debe contener una clave.*entities/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /subir modelo de datos/i })).toBeDisabled();
+
+    // Bug caught: a list where the server takes a text was found out only after uploading.
+    await page.getByPlaceholder(/entities/i).fill('{"entities": [{"name": "User"}, {"name": "Order", "keyFields": ["id"]}]}');
+    await expect(page.getByText('La entidad #2: "keyFields" tiene que ser un texto.')).toBeVisible();
+    await expect(page.getByRole('button', { name: /subir modelo de datos/i })).toBeDisabled();
   });
 
   test('shows parse error when JSON is syntactically invalid', {
@@ -116,7 +121,7 @@ test.describe('Platform Data Model — Admin', () => {
     await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
 
     await page.getByPlaceholder(/entities/i).fill('{not valid json}');
-    await expect(page.getByText(/JSON invalido/i)).toBeVisible();
+    await expect(page.getByText(/JSON inválido/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /subir modelo de datos/i })).toBeDisabled();
   });
 
@@ -210,7 +215,7 @@ test.describe('Platform Data Model — Admin', () => {
         return { status: 400, contentType: 'application/json', body: JSON.stringify({ detail: 'Invalid entities data.' }) };
       }
       if (apiPath === 'accounts/projects/1/data-model-entities/template/' && method === 'GET') {
-        return { status: 200, contentType: 'application/json', body: JSON.stringify(mockTemplate) };
+        return { status: 500, contentType: 'application/json', body: '{}' };
       }
       if (apiPath === 'accounts/notifications/unread-count/' && method === 'GET') {
         return { status: 200, contentType: 'application/json', body: JSON.stringify({ unread_count: 0 }) };
@@ -225,8 +230,14 @@ test.describe('Platform Data Model — Admin', () => {
     await page.getByPlaceholder(/entities/i).fill(validJson);
     await page.getByRole('button', { name: /subir modelo de datos/i }).click();
 
-    // Error message from the server is surfaced in the UI
-    await expect(page.getByText(/Invalid entities data|No pudimos subir/i)).toBeVisible({ timeout: 10_000 });
+    // Bug caught: the error replaced the whole page, and the model that was written went out of sight.
+    await expect(page.getByText('Invalid entities data.', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByPlaceholder(/entities/i)).toHaveValue(validJson);
+
+    // Bug caught: a template that could not be fetched said nothing, or took the reason of the upload away.
+    await page.getByRole('button', { name: /copiar plantilla/i }).click();
+    await expect(page.getByText('No pudimos obtener la plantilla.')).toBeVisible();
+    await expect(page.getByText('Invalid entities data.', { exact: true })).toBeVisible();
   });
 });
 
