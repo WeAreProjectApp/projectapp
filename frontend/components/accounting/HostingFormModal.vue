@@ -5,7 +5,7 @@ import { useId, computed, ref, watch } from 'vue'
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue'
 import ProjectSelect from '~/components/accounting/ProjectSelect.vue'
 import ClientFormFields from '~/components/clients/ClientFormFields.vue'
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode'
+import { clientCustomerSnapshot, clientFormPayload, emptyClientForm } from '~/utils/billingCode'
 import { useProposalClientsStore } from '~/stores/proposal_clients'
 import { suggestClient } from '~/utils/clientMatch'
 import { formatMoney } from '~/utils/formatMoney'
@@ -149,12 +149,14 @@ function savedBilling() {
   return Object.fromEntries(BILLING_FIELDS.map((field) => [field, props.record?.[field] ?? '']))
 }
 
+/** The same identity the server prints: a brand never stands next to a personal id. */
 function profileBilling(client) {
+  const customer = clientCustomerSnapshot(client)
   return {
-    client_name: client.company || client.name || '',
-    client_email: client.is_email_placeholder ? '' : (client.email || ''),
-    client_contact_name: client.name || '',
-    client_identification: client.nit || client.cedula || '',
+    client_name: customer.name,
+    client_email: customer.email,
+    client_contact_name: customer.contact_name,
+    client_identification: customer.identification,
   }
 }
 

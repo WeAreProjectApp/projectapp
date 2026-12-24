@@ -237,6 +237,16 @@ describe('HostingFormModal', () => {
       expect(wrapper.emitted('submit')[0][0]).toMatchObject({ client: 9, ...BARE_BILLING });
     });
 
+    // Falla si al lado de una cédula personal se escribe la marca en vez del nombre de la persona.
+    it('bills a person under their own name, not under their brand', async () => {
+      const wrapper = mountModal({ record: LINKED_RECORD });
+      await flushPromises();
+
+      await pick(wrapper, { ...BARE_CLIENT, company: 'Café del Beto', cedula: '10203040' });
+
+      expect(shownBilling(wrapper)).toEqual({ ...BARE_BILLING, client_identification: '10203040' });
+    });
+
     // Falla si un hosting nuevo conserva los datos del primer cliente que se eligió.
     it('replaces the data a previous pick filled in', async () => {
       const wrapper = mountModal();
