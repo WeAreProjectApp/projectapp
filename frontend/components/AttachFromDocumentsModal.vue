@@ -94,7 +94,7 @@ function proposalDocs() {
   // service contracts. A split closing names the document it attaches.
   for (const variantKey of contractVariantsFor(proposal)) {
     const variant = CONTRACT_VARIANTS[variantKey];
-    if (!documents.some(d => d.document_type === variant.docType)) continue;
+    if (!documents.some(d => !d.is_archived && d.document_type === variant.docType)) continue;
     const suffix = variantKey === 'combined' ? '' : `:${variantKey}`;
     list.push({
       key: `contract_pdf${suffix}`,
