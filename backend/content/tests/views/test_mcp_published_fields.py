@@ -101,6 +101,8 @@ READ_ELSEWHERE = {
     'list_client_emails': {'page'},
     'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
+    # Read in a loop over pairs, which the inventory of the view does not follow.
+    'list_partnership_agreements': {'status', 'modality'},
     'list_proposal_activity': {'page_size', 'cursor'},
     'preview_proposal_project_reassignment': _asked_by(_hosting_options),
     'resend_email': _RECIPIENTS,
