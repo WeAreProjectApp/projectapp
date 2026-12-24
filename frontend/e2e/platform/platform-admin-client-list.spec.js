@@ -165,6 +165,33 @@ test.describe('Platform Admin Client List', () => {
     await expect(page.getByRole('heading', { name: 'Invitar cliente' })).toContainText('Invitar cliente');
   });
 
+  // Falla si el alta de un correo que ya tiene cuenta dice sólo «No pudimos crear el cliente.» y no el motivo.
+  test('inviting an email that already has an account says why', {
+    tag: [...PLATFORM_ADMIN_CLIENT_LIST, '@role:platform-admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(mockPlatformAdmin);
+      if (apiPath === 'accounts/clients/' && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(mockClients) };
+      }
+      if (apiPath === 'accounts/clients/' && method === 'POST') {
+        return { status: 400, contentType: 'application/json', body: JSON.stringify({ email: ['Ya existe un usuario con este email.'] }) };
+      }
+      return null;
+    });
+    await page.goto('/platform/clients', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /invitar cliente/i }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invitar cliente', exact: true });
+    await dialog.getByLabel('Email', { exact: true }).fill('active@e2e-test.com');
+    await dialog.getByLabel('Nombre', { exact: true }).fill('Otra');
+    await dialog.getByLabel('Apellido', { exact: true }).fill('Persona');
+    await dialog.getByRole('button', { name: 'Crear e invitar' }).click();
+
+    await expect(dialog.getByRole('alert')).toHaveText('Ya existe un usuario con este email.');
+    await expect(dialog.getByLabel('Email', { exact: true })).toHaveValue('active@e2e-test.com');
+  });
+
   test('shows empty state when no clients exist', {
     tag: ['@outcome:display', ...PLATFORM_ADMIN_CLIENT_LIST, '@role:platform-admin'],
   }, async ({ page }) => {

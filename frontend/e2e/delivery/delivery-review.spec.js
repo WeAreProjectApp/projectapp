@@ -83,6 +83,7 @@ test(`a client ${label} requires its motive`, {
   await page.getByTestId('delivery-review-submit').click()
   await expect(page.getByTestId('delivery-review-form')).toContainText('Describe el motivo de la objeción o rechazo.')
   await expect(page.getByTestId(`delivery-review-message-${data.requirement_ids[1]}`)).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByTestId(`delivery-review-message-${data.requirement_ids[1]}`)).toBeFocused()
 })
 }
 

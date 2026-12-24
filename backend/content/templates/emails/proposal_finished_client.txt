@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"🎯 Misión cumplida." "greeting" %}
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"🎯 Misión cumplida." "greeting" %}
 
 {% editorial_plain_value body|default:"Tu proyecto está en producción. Gracias por la claridad y la confianza." "body" %}
 
@@ -12,4 +12,4 @@
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

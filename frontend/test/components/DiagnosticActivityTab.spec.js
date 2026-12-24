@@ -85,11 +85,30 @@ describe('DiagnosticActivityTab', () => {
     expect(wrapper.emitted('log')).toBeFalsy()
   })
 
-  it('description field is cleared after successful submit', async () => {
+  // Bug caught: the note was never stored and what was written is gone, or it stays there once stored.
+  it.each([
+    ['keeps', false, 'Note text'],
+    ['clears', true, ''],
+  ])('%s the description when the page answers stored=%s', async (_verb, stored, left) => {
+    const wrapper = mount(DiagnosticActivityTab, {
+      props: { diagnostic: { change_logs: [] }, onLog: (_payload, answer) => answer(stored) },
+    })
+    await wrapper.find('input[type="text"]').setValue('Note text')
+
+    await wrapper.find('button').trigger('click')
+
+    expect(wrapper.find('input[type="text"]').element.value).toBe(left)
+  })
+
+  // Bug caught: a second press while the note is on its way stores it twice.
+  it('sends the note once while the page has not answered', async () => {
     const wrapper = mountTab()
     await wrapper.find('input[type="text"]').setValue('Note text')
-    await wrapper.find('button').trigger('click')
-    expect(wrapper.find('input[type="text"]').element.value).toBe('')
+
+    await wrapper.find('input[type="text"]').trigger('keydown.enter')
+    await wrapper.find('input[type="text"]').trigger('keydown.enter')
+
+    expect(wrapper.emitted('log')).toHaveLength(1)
   })
 
   it('each log entry renders a non-empty formatDate output', () => {

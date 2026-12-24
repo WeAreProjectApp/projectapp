@@ -45,7 +45,7 @@ a{text-decoration:none}
 <tr><td style="padding:0 40px;"><div style="height:1px;background:#ece8db;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
 
 <tr><td style="background:#F0FF3D;padding:48px 40px;">
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;letter-spacing:2.5px;color:#001713;text-transform:uppercase;margin-bottom:16px;">◆ &nbsp;Proyecto finalizado · {{ total_duration|default:"32 días" }}</div>
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;letter-spacing:2.5px;color:#001713;text-transform:uppercase;margin-bottom:16px;">◆ &nbsp;Proyecto finalizado{% if total_duration %} · {{ total_duration }}{% endif %}</div>
 <div class="display-xl" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:42px;line-height:46px;letter-spacing:-0.8px;color:#001713;">Lo logramos, {{ client_name }}<span style="color:#001713;">.</span></div>
 </td></tr>
 
@@ -138,7 +138,7 @@ a{text-decoration:none}
 <span style="color:#d9d3c0;">·</span>
 <a href="https://wa.me/573238122373" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:12px;color:#7a8e8a;padding:0 10px;">WhatsApp</a>
 </td></tr>
-<tr><td class="px-40" align="center" style="padding:8px 40px 4px 40px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:11px;line-height:18px;color:#7a8e8a;">© 2026 ProjectApp · Desarrollo de software a la medida · Bogotá, Colombia</td></tr>
+<tr><td class="px-40" align="center" style="padding:8px 40px 4px 40px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:11px;line-height:18px;color:#7a8e8a;">© {% bogota_year %} ProjectApp · Desarrollo de software a la medida · Bogotá, Colombia</td></tr>
 <tr><td class="px-40" align="center" style="padding:4px 40px 24px 40px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:11px;line-height:18px;color:#7a8e8a;">Recibiste este correo porque tu proyecto en ProjectApp llegó a término. </td></tr>
 </table>
 </td></tr></table>

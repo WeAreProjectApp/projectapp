@@ -246,6 +246,81 @@ describe('ProposalClosing modal flows', () => {
     );
   });
 
+  // ── An answer that does not get through ──────────────────────────────────────
+
+  const NOT_REGISTERED = 'No pudimos registrar tu respuesta. Por favor inténtalo nuevamente.';
+  const press = (wrapper, label) => wrapper.findAll('button').find(b => b.text().includes(label)).trigger('click');
+
+  // Bug caught: a comment that never arrived is announced as sent, and what the client wrote is gone.
+  it('keeps the comment and says it was not registered when it does not get through', async () => {
+    mockProposalActions.commentOnProposal.mockResolvedValue({ success: false });
+    const wrapper = mountProposalClosing();
+    await press(wrapper, 'Tengo comentarios');
+    await wrapper.find('textarea').setValue('Tengo una duda sobre el alcance');
+
+    await press(wrapper, 'Enviar mensaje');
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(NOT_REGISTERED);
+    expect(wrapper.find('textarea').element.value).toBe('Tengo una duda sobre el alcance');
+    expect(wrapper.text()).not.toContain('Mensaje enviado');
+  });
+
+  // Bug caught: a second comment fails and the page behind still announces the first one as sent.
+  it('stops announcing a comment as sent when the next one does not get through', async () => {
+    mockProposalActions.commentOnProposal
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false });
+    const wrapper = mountProposalClosing();
+    const comment = async (text) => {
+      await press(wrapper, 'Tengo comentarios');
+      await wrapper.find('textarea').setValue(text);
+      await press(wrapper, 'Enviar mensaje');
+      await flushPromises();
+    };
+    await comment('Primera duda');
+    expect(wrapper.text()).toContain('Mensaje enviado');
+
+    await comment('Segunda duda');
+
+    expect(wrapper.text()).not.toContain('Mensaje enviado');
+    expect(wrapper.find('textarea').element.value).toBe('Segunda duda');
+  });
+
+  // Bug caught: the client presses send, nothing happens, and nothing says that the answer was not registered.
+  it.each([
+    ['an adjustment', 'Necesito ajustes', 'Enviar solicitud'],
+    ['a rejection', 'No es el momento', 'Confirmar rechazo'],
+  ])('says that %s was not registered when it does not get through', async (_answer, opens, confirms) => {
+    mockProposalActions.respondToProposal.mockResolvedValue({ success: false });
+    const wrapper = mountProposalClosing();
+    await press(wrapper, opens);
+    await wrapper.find('textarea').setValue('Quiero reducir el alcance');
+
+    await press(wrapper, confirms);
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(NOT_REGISTERED);
+    expect(wrapper.find('textarea').element.value).toBe('Quiero reducir el alcance');
+  });
+
+  // Bug caught: "we'll remind you in 3 months" is promised with no reminder scheduled.
+  it('keeps the reminder on offer when it could not be scheduled', async () => {
+    mockProposalActions.scheduleFollowup.mockResolvedValue({ success: false });
+    const wrapper = mountProposalClosing();
+    await press(wrapper, 'No es el momento');
+    await wrapper.find('select').setValue('No es el momento');
+    await press(wrapper, 'Confirmar rechazo');
+    await flushPromises();
+
+    await press(wrapper, 'Recordármelo en 3 meses');
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toBe(NOT_REGISTERED);
+    expect(wrapper.text()).toContain('Recordármelo en 3 meses');
+    expect(wrapper.text()).not.toContain('Listo, te recordaremos en 3 meses.');
+  });
+
   // ── Payment milestones ────────────────────────────────────────────────────
 
   it('renders payment milestones when proposal has payment_options with milestones', () => {

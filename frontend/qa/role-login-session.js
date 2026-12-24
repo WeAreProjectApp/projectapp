@@ -242,7 +242,14 @@ export async function openRoleSession(browser, options, { openLoginForm = false,
       new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort()
     ))
     const page = await context.newPage()
-    await page.goto(entry.href, { waitUntil: 'domcontentloaded' })
+    await Promise.all([
+      // The panel entry asks for its configuration on load, and that answer sets the CSRF cookie. If the
+      // page is left before it arrives, it replaces the cookie of the password form, which is then refused.
+      fixture.surface === 'panel' && page.waitForResponse((response) => (
+        new URL(response.url()).pathname === '/api/auth/config/'
+      ), { timeout: 75_000 }),
+      page.goto(entry.href, { waitUntil: 'domcontentloaded' }),
+    ])
     if (fixture.mode === 'prepare') {
       await authenticate(page, fixture, target)
     } else {

@@ -1,4 +1,4 @@
-{% load editorial %}{{ title }}
+{% load editorial %}{% autoescape off %}{{ title }}
 Proyecto: {{ project_name }}
 {% if stage_title %}Etapa: {{ stage_title }}{% endif %}
 
@@ -9,4 +9,4 @@ Proyecto: {{ project_name }}
 {% endfor %}
 Consultar seguimiento: {{ url }}
 
-Este aviso comunica actividad. La conformidad corresponde a los resultados registrados por el cliente en la plataforma.
+Este aviso comunica actividad. La conformidad corresponde a los resultados registrados por el cliente en la plataforma.{% endautoescape %}

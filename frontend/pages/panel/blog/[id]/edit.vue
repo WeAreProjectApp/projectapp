@@ -27,12 +27,16 @@
     </div>
 
     <!-- Loading -->
-    <div v-if="blogStore.isLoading" class="flex justify-center py-12">
+    <div v-if="blogStore.isLoading || (!loaded && !loadError)" class="flex justify-center py-12">
       <div class="w-6 h-6 border-2 border-focus-ring/30 border-t-focus-ring rounded-full animate-spin" />
     </div>
 
+    <BaseAlert v-else-if="!loaded" variant="danger" :title="loadError" data-testid="blog-load-error">
+      <BaseButton class="mt-3" variant="secondary" size="sm" @click="reloadPost">Reintentar</BaseButton>
+    </BaseAlert>
+
     <!-- Main layout: form + optional preview -->
-    <div v-else-if="loaded" class="flex gap-6" :class="showPreview ? 'lg:flex-row flex-col' : ''">
+    <div v-else class="flex gap-6" :class="showPreview ? 'lg:flex-row flex-col' : ''">
       <!-- Form column -->
       <form
         class="space-y-6 flex-1 min-w-0"
@@ -223,8 +227,10 @@
                   </template>
                 </BaseControlGate>
               </div>
-              <p v-if="post?.linkedin_published_at" class="text-xs text-text-subtle">
-                Última publicación: {{ new Date(post.linkedin_published_at).toLocaleString() }}
+              <!-- The date is written before sending; the id, when LinkedIn confirms it. -->
+              <p v-if="post?.linkedin_published_at" class="text-xs text-text-subtle" data-testid="blog-linkedin-last-sent">
+                <template v-if="post.linkedin_post_id">Última publicación: {{ new Date(post.linkedin_published_at).toLocaleString() }}</template>
+                <template v-else>Se envió el {{ new Date(post.linkedin_published_at).toLocaleString() }} y LinkedIn no lo confirmó. Revisa tu perfil antes de volver a publicarlo.</template>
               </p>
               <p v-if="linkedinMsg" class="text-sm text-text-brand">{{ linkedinMsg }}</p>
               <p v-if="linkedinError" class="text-sm text-danger-strong">{{ linkedinError }}</p>
@@ -447,17 +453,24 @@ const localePath = useLocalePath();
 import BlogContentRenderer from '~/components/blog/BlogContentRenderer.vue';
 import { resolveBlogPublishMode } from '~/utils/blogPublishMode.js';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import { useIsMobile } from '~/composables/useIsMobile';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const route = useRoute();
 const blogStore = useBlogStore();
 const linkedInStore = useLinkedInStore();
-const post = computed(() => blogStore.currentPost);
+// The store keeps the post opened last, which may be another one or this one as it was on a previous visit: under this
+// address only its own is shown, and the form only once it was read on this visit.
+const post = computed(() => (blogStore.currentPost?.id === Number(route.params.id) ? blogStore.currentPost : null));
 const loaded = ref(false);
+const loadError = ref('');
+const notify = usePanelNotify();
+let pageLeft = false;
 const errorMsg = ref('');
 const successMsg = ref('');
 const imgError = ref(false);
@@ -517,8 +530,10 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   discardChanges,
   confirmState,
@@ -576,13 +591,20 @@ const linkedinError = ref('');
 const isPublishingLinkedIn = ref(false);
 
 async function reloadPost() {
-  const [result, liStatus] = await Promise.all([
-    blogStore.fetchAdminPost(route.params.id),
-    linkedInStore.fetchLinkedInStatus(),
-  ]);
+  loadError.value = '';
+  const linkedin = linkedInStore.fetchLinkedInStatus();
+  // The form is filled as soon as the post arrives: what is typed while LinkedIn answers stays.
+  const result = await blogStore.fetchAdminPost(route.params.id);
   if (result.success && result.data) {
     populateForm(result.data);
+    loaded.value = true;
+  } else if (loaded.value) {
+    if (!pageLeft) notify.error({ title: 'No se pudo volver a leer el artículo', detail: 'La pantalla no cambió.' });
+  } else {
+    // An empty form under this address would be saved over the post.
+    loadError.value = result.status === 404 ? 'No se encontró el artículo.' : 'No se pudo cargar el artículo.';
   }
+  const liStatus = await linkedin;
   if (liStatus.success) {
     linkedinStatus.value = liStatus.data;
   }
@@ -596,7 +618,6 @@ onMounted(async () => {
   blogStore.fetchCategories();
 
   await reloadPost();
-  loaded.value = true;
 });
 
 function handleLinkedInMessage(event) {
@@ -610,6 +631,7 @@ function handleLinkedInMessage(event) {
 }
 
 onUnmounted(() => {
+  pageLeft = true;
   window.removeEventListener('message', handleLinkedInMessage);
 });
 
@@ -618,10 +640,11 @@ function jsonToStr(val) {
   return JSON.stringify(val, null, 2);
 }
 
+/** Empty text is an empty object; text that cannot be read is null. */
 function strToJson(str) {
   if (!str || !str.trim()) return {};
   try { return JSON.parse(str); }
-  catch { return {}; }
+  catch { return null; }
 }
 
 function populateForm(data) {
@@ -671,7 +694,7 @@ const previewExcerpt = computed(() => previewLang.value === 'en' ? form.excerpt_
 const previewCategory = computed(() => form.category);
 const previewContentJson = computed(() => {
   const raw = previewLang.value === 'en' ? form.content_json_en_raw : form.content_json_es_raw;
-  return strToJson(raw);
+  return strToJson(raw) || {};
 });
 const previewHtmlContent = computed(() => previewLang.value === 'en' ? form.content_en : form.content_es);
 
@@ -732,6 +755,14 @@ async function handleSubmit() {
   errorMsg.value = '';
   successMsg.value = '';
 
+  const contentJsonEs = strToJson(form.content_json_es_raw);
+  const contentJsonEn = strToJson(form.content_json_en_raw);
+  if (!contentJsonEs || !contentJsonEn) {
+    // Saving it would replace the published article with an empty one.
+    errorMsg.value = `El contenido JSON (${contentJsonEs ? 'EN' : 'ES'}) tiene un error de escritura. No se guardó nada: corrígelo y vuelve a guardar.`;
+    return false;
+  }
+
   const payload = {
     text_formats: withoutEditorialPrefix(withoutEditorialPrefix(form.text_formats, '/content_json_es'), '/content_json_en'),
     title_es: form.title_es,
@@ -741,8 +772,8 @@ async function handleSubmit() {
     excerpt_en: form.excerpt_en,
     content_es: form.content_es,
     content_en: form.content_en,
-    content_json_es: strToJson(form.content_json_es_raw),
-    content_json_en: strToJson(form.content_json_en_raw),
+    content_json_es: contentJsonEs,
+    content_json_en: contentJsonEn,
     sources: form.sources.filter(s => s.name && s.url),
     category: form.category,
     read_time_minutes: form.read_time_minutes,
@@ -775,14 +806,15 @@ async function handleSubmit() {
     payload.cover_image_url = form.cover_image_url;
   }
 
+  const settleSave = beginSave();
   const result = await blogStore.updatePost(route.params.id, payload);
   if (result.success) {
     successMsg.value = 'Post actualizado correctamente.';
     setTimeout(() => { successMsg.value = ''; }, 3000);
-    commitBaseline();
+    settleSave();
     return true;
   }
-  errorMsg.value = 'Error al actualizar el post. Revisa los campos.';
+  errorMsg.value = saveErrorNotice(result.errors, { rejected: 'No se pudo actualizar el post.' }, fieldLabels);
   // Sin re-baseline: un guardado fallido deja el aviso puesto.
   return false;
 }

@@ -677,6 +677,56 @@ describe('IncomeFormModal', () => {
         .toBe('2027-05-16');
     });
 
+    // Falla si el ingreso de un cliente se guarda con las fechas que propuso el hosting del anterior.
+    it('moves the proposed window to the hosting of the new client', async () => {
+      const wrapper = await mountHostingCreate({ suggestedStart: '2026-09-01' });
+      await wrapper.find('[data-testid="income-form-period-cadence"]').setValue('quarterly');
+      mockPeriodSuggestion({ suggestedStart: '2026-12-15' });
+
+      wrapper.findComponent(ClientAutocompleteStub).vm.$emit('update:modelValue', 9);
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="income-form-period-start"]').element.value)
+        .toBe('2026-12-15');
+      expect(wrapper.find('[data-testid="income-form-period-end"]').element.value)
+        .toBe('2027-03-14');
+    });
+
+    // Falla si cambiar de cliente mueve un período que el operador escribió a mano.
+    it('leaves a window written by hand when the client changes', async () => {
+      const wrapper = await mountHostingCreate({ suggestedStart: '2026-09-01' });
+      await wrapper.find('[data-testid="income-form-period-cadence"]').setValue('quarterly');
+      await wrapper.find('[data-testid="income-form-period-start"]').setValue('2026-10-01');
+      mockPeriodSuggestion({ suggestedStart: '2026-12-15' });
+
+      wrapper.findComponent(ClientAutocompleteStub).vm.$emit('update:modelValue', 9);
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="income-form-period-start"]').element.value)
+        .toBe('2026-10-01');
+      expect(wrapper.find('[data-testid="income-form-period-end"]').element.value)
+        .toBe('2026-12-31');
+    });
+
+    // Falla si la respuesta del proyecto anterior, que llegó tarde, fija el período del nuevo.
+    it('ignores the late answer for a project that was changed', async () => {
+      const wrapper = await mountHostingCreate({ suggestedStart: '2026-12-15' });
+      let answerPrevious;
+      get_request.mockImplementationOnce(() => new Promise((resolve) => { answerPrevious = resolve; }));
+      const project = wrapper.findComponent({ name: 'ProjectSelect' });
+      project.vm.$emit('update:modelValue', 4);
+      await flushPromises();
+      project.vm.$emit('update:modelValue', null);
+      await flushPromises();
+
+      answerPrevious({ data: { suggested_start: '2026-03-01', previous_period_end: '2026-02-28' } });
+      await flushPromises();
+      await wrapper.find('[data-testid="income-form-period-cadence"]').setValue('quarterly');
+
+      expect(wrapper.find('[data-testid="income-form-period-start"]').element.value)
+        .toBe('2026-12-15');
+    });
+
     it('follows the start with the end, keeping the chosen cadence', async () => {
       const wrapper = await mountHostingCreate();
 

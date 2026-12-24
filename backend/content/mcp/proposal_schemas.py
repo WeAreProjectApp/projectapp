@@ -10,7 +10,6 @@ from content.serializers.proposal import (
     ContractParamsSerializer,
     EmailTemplateConfigSerializer,
     ProposalAlertSerializer,
-    ProposalDefaultConfigSerializer,
     ProposalFromJSONSerializer,
     ProposalSectionUpdateSerializer,
     ProposalSettingsUpdateSerializer,
@@ -97,10 +96,6 @@ for _name in ('service_initial_term', 'service_renewal_notice_days', 'service_te
     }
 CONTRACT_UPDATE = object_schema({'variant': VARIANT, 'contract_params': CONTRACT_PARAMS}, ('contract_params',))
 SETTINGS_UPDATE = writable_schema(ProposalSettingsUpdateSerializer, partial=True, exclude=('status',))
-DEFAULTS_UPDATE = writable_schema(ProposalDefaultConfigSerializer, partial=True)
-DEFAULTS_UPDATE['properties']['base_updated_at'] = {
-    'type': ['string', 'null'], 'description': 'updated_at obtenido en get_proposal_defaults; rechaza cambios concurrentes.',
-}
 
 PAYLOAD_SCHEMAS = {
     'update_proposal_settings': SETTINGS_UPDATE,
@@ -120,7 +115,6 @@ PAYLOAD_SCHEMAS = {
             'El serializer del panel valida el contenido según el tipo de sección.',
         ),
     }),
-    'update_proposal_defaults': DEFAULTS_UPDATE,
     'update_email_template': writable_schema(EmailTemplateConfigSerializer, partial=True),
     'send_multi_proposal': object_schema({
         'proposal_ids': {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}, 'minItems': 2, 'maxItems': 10},
@@ -143,7 +137,6 @@ JSON_OBJECT = {
     'description': 'Contenido JSON de sección o referencia documental validado por el panel.',
     'x-mcp-open-reason': 'Las claves dependen del tipo de sección o del documento referenciado.',
 }
-LANGUAGE = {'type': 'string', 'enum': ['es', 'en']}
 EMAIL = {'type': 'string', 'format': 'email'}
 COMPOSED_EMAIL = object_schema({
     'recipient_email': {**EMAIL, 'description': 'Alias obsoleto de recipient_emails; se sigue aceptando.'},
@@ -204,7 +197,6 @@ PAYLOAD_SCHEMAS.update({
     'dismiss_proposal_alert': object_schema({'computed_alert_type': TEXT, 'ref_date': TEXT}),
     'log_proposal_activity': object_schema({'change_type': TEXT, 'description': TEXT}, ('change_type', 'description')),
     'bulk_action_proposals': object_schema({'ids': IDS, 'action': {'type': 'string', 'enum': ['delete', 'expire', 'resend']}}, ('ids', 'action')),
-    'reset_proposal_defaults': object_schema({'language': LANGUAGE}),
     'upload_proposal_document': object_schema({
         'title': TEXT, 'document_type': {'type': 'string', 'enum': ['amendment', 'legal_annex', 'client_document', 'other']},
         'custom_type_label': TEXT,

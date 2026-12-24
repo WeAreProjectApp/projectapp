@@ -71,7 +71,7 @@ jest.mock('../../composables/useMessages', () => ({
       whatsapp: 'WhatsApp',
       email_address: 'team@projectapp.co',
       based_in: 'Based in Colombia',
-      copyright: '©2026 Project App.',
+      copyright: '©{year} Project App.',
       terms_and_conditions: 'Terms and Conditions',
       privacy_policy: 'Privacy Policy',
       solutions: { software: 'Custom Software', apps: 'App Development', web_developments: 'Our Work', blog: 'Blog' },
@@ -279,7 +279,7 @@ describe('FooterDesktop', () => {
     const wrapper = mountFooterDesktop();
     const observerInstance =
       IntersectionObserver.mock.results[IntersectionObserver.mock.results.length - 1].value;
-    expect(observerInstance.observed.has(wrapper.get('video[preload="auto"]').element)).toBe(true);
+    expect(observerInstance.observed.has(wrapper.get('video[preload="none"]').element)).toBe(true);
 
     wrapper.unmount();
 
@@ -297,10 +297,34 @@ describe('FooterDesktop', () => {
     expect(wrapper.get('[data-testid="footer-email-dialog"]').attributes('role')).toBe('dialog');
   });
 
+  // Falla si visitar una página baja el video del pie sin acercarse a él.
+  it('downloads the background video one screen before the footer', () => {
+    const { play } = HTMLVideoElement.prototype;
+    play.mockClear();
+    const wrapper = mountFooterDesktop();
+    const [report, options] = IntersectionObserver.mock.calls.at(-1);
+
+    expect(wrapper.get('video').attributes('preload')).toBe('none');
+    expect(options.rootMargin).toBe('0px 0px 100% 0px');
+    expect(play).not.toHaveBeenCalled();
+
+    report([{ isIntersecting: true }]);
+
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the Waiter legal strip in its overlay variant', () => {
     const wrapper = mountFooterDesktop();
 
     const strip = wrapper.get('[data-testid="legal-footer-stub"]');
     expect(strip.attributes('data-variant')).toBe('overlay');
+  });
+
+  it('writes the current year instead of a fixed one', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2031-06-15T12:00:00Z'));
+    const text = mountFooterDesktop().text();
+    jest.useRealTimers();
+
+    expect(text).toContain('©2031 Project App.');
   });
 });

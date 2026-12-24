@@ -129,7 +129,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import BaseRowLink from '~/components/base/BaseRowLink.vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
 import { usePlatformNotificationsStore } from '~/stores/platform-notifications'
@@ -245,9 +245,5 @@ async function handleMarkAllRead() {
 onMounted(async () => {
   await notifStore.fetchNotifications()
   notifStore.fetchUnreadCount()
-})
-
-onUnmounted(() => {
-  notifStore.stopPolling()
 })
 </script>

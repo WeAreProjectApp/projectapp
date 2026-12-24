@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, toRef } from 'vue'
+import { computed, nextTick, reactive, ref, toRef, watch } from 'vue'
 import BaseAlert from '~/components/base/BaseAlert.vue'
 import BaseBadge from '~/components/base/BaseBadge.vue'
 import BaseChoiceSelect from '~/components/base/BaseChoiceSelect.vue'
@@ -42,22 +42,31 @@ const decisionOptions = () => [
     { value: 'rejected', label: t('platformDelivery.reject') },
   ] : []),
 ]
+// The send button is at the end of a long form: unless the focus moves to what is missing, nothing seems to happen.
+const notice = ref(null)
+async function goToNotice() { await nextTick(); notice.value?.$el.focus() }
+function refuse(reason) { validationError.value = reason; goToNotice() }
+watch(() => props.error, (reason) => { if (reason) goToNotice() })
 function submit() {
   validationError.value = ''
   Object.keys(fieldErrors).forEach((key) => delete fieldErrors[key])
-  const selected = props.stage.requirements.filter((requirement) => requirement.review_status === 'in_review' && decisions[requirement.id].decision)
-  if (!selected.length) { validationError.value = t('platformDelivery.chooseDecision'); return }
-  selected.forEach((requirement) => {
+  const open = props.stage.requirements.filter((requirement) => requirement.review_status === 'in_review')
+  const selected = open.filter((requirement) => decisions[requirement.id].decision)
+  open.forEach((requirement) => {
     const result = decisions[requirement.id]
-    if (result.decision !== 'approved' && !result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.reasonRequired')
+    // Only a result travels, so an observation without one would be lost.
+    if (!result.decision && result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.observationNeedsResult')
+    if (result.decision && result.decision !== 'approved' && !result.message.trim()) fieldErrors[requirement.id] = t('platformDelivery.reasonRequired')
   })
-  if (Object.keys(fieldErrors).length) return
+  const incomplete = open.find((requirement) => fieldErrors[requirement.id])
+  if (incomplete) { document.getElementById(`review-message-${incomplete.id}`)?.focus(); return }
+  if (!selected.length) { refuse(t('platformDelivery.chooseDecision')); return }
   if (props.historical) {
     if (!evidence.client_statement || !message.value.trim()) {
-      validationError.value = t('platformDelivery.evidenceRequired'); return
+      refuse(t('platformDelivery.evidenceRequired')); return
     }
     if (!evidence.source_message_id && (!evidence.original_reviewer.trim() || !evidence.occurred_at || !evidence.external_reference.trim() || !documentIds.value.length)) {
-      validationError.value = t('platformDelivery.externalEvidenceRequired'); return
+      refuse(t('platformDelivery.externalEvidenceRequired')); return
     }
   }
   const payload = { decisions: selected.map((requirement) => ({ requirement_id: requirement.id, version: requirement.version, ...decisions[requirement.id] })) }
@@ -81,7 +90,7 @@ function submit() {
 <template>
   <form class="space-y-5" @submit.prevent="submit" data-testid="delivery-review-form">
     <p class="text-sm text-text-muted">{{ t(historical ? 'platformDelivery.historicalHint' : 'platformDelivery.reviewHint') }}</p>
-    <BaseAlert v-if="error || validationError" variant="danger" role="alert">{{ error || validationError }}</BaseAlert>
+    <BaseAlert v-if="error || validationError" ref="notice" tabindex="-1" variant="danger" role="alert">{{ validationError || error }}</BaseAlert>
     <section v-for="requirement in stage.requirements" :key="requirement.id" class="space-y-3 rounded-xl border border-border-default p-4" :data-testid="`delivery-review-requirement-${requirement.id}`">
       <div class="flex flex-wrap items-start justify-between gap-2">
         <h3 class="min-w-0 break-words text-sm font-semibold text-text-default">{{ requirement.title }}</h3>
@@ -93,7 +102,7 @@ function submit() {
           <BaseChoiceSelect :id="`review-decision-${requirement.id}`" v-model="decisions[requirement.id].decision" :options="decisionOptions()" :data-testid="`delivery-review-decision-${requirement.id}`" />
         </BaseFormField>
         <VoiceReportInput v-if="!historical" :project-id="projectId" :stage-id="stage.id" :requirement-id="requirement.id" scenario="stage_observation" @apply="decisions[requirement.id].message = $event.message" />
-        <template v-if="decisions[requirement.id].decision">
+        <template v-if="decisions[requirement.id].decision || decisions[requirement.id].message">
           <BaseFormField :label="t('platformDelivery.reviewEnvironment')" :for="`review-environment-${requirement.id}`">
             <BaseInput :id="`review-environment-${requirement.id}`" v-model="decisions[requirement.id].environment" />
           </BaseFormField>

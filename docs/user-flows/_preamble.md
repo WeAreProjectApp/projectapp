@@ -266,7 +266,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Trigger:** A `BusinessProposal` transitions to `accepted` — client response (`respond_to_proposal`) or admin inline (`update_proposal_status`).
 - **Description:** Async onboarding provisions the client's platform project so it reflects the accepted proposal. Idempotent (runs once, guarded by `platform_onboarding_completed_at`); the manual "Lanzar a Plataforma" button remains as a re-sync/fallback.
 - **Steps (backend):**
-  1. Acceptance enqueues `run_platform_onboarding` (with the task's acceptance email suppressed; the view owns the client email).
+  1. Acceptance enqueues `run_platform_onboarding`. No confirmation email goes out to the client.
   2. `handle_proposal_accepted_for_platform` ensures the client `User`, `Project`, root `Deliverable`, and (via the sync) a `ProjectPhase`.
   3. La sincronización conserva las referencias comerciales, recursos y el modelo de datos.
   4. Las etapas y guías para el cliente se redactan y publican explícitamente en Entregas; no se crean a partir del detalle técnico.
@@ -291,7 +291,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   3. Status filter tabs render: Todos, Onboarded, Pendientes, Inactivos.
   4. Search input filters clients by name, email, or company.
 - **Branches:**
-  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates client + sends invitation email → success message.
+  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates an enabled client + sends invitation email → success message, and the client joins the list as "Pendiente". If the server rejects it (an email that already has an account), the modal stays open and shows the reason the server gives.
   - [Branch B — Resend invite] Admin clicks "Reenviar" on a client row → `POST .../resend-invite/` → success/error message.
   - [Branch C — Deactivate] Admin clicks "Desactivar" → confirm modal → `DELETE /api/accounts/clients/:id/` → client deactivated.
   - [Branch D — Detail link] Admin clicks "Detalle" → navigates to `/platform/clients/:id`.
@@ -316,7 +316,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Branches:**
   - [Branch A — Save changes] Admin edits fields and clicks "Guardar cambios" → `PATCH` API updates client → success message.
   - [Branch B — Reset form] Admin clicks "Restablecer" → form reverts to server values.
-  - [Branch C — Resend invite] Admin clicks "Reenviar invitación" → API resends → success/error message.
+  - [Branch C — Resend invite] Admin clicks "Reenviar invitación" → API resends → success/error message. An inactive client gets no email: the message asks to reactivate the access first.
   - [Branch D — Deactivate] Admin clicks "Desactivar acceso" → confirm modal → `DELETE` API deactivates → success message.
   - [Branch E — Reactivate] For inactive clients, admin clicks "Reactivar acceso" → `PATCH` with `is_active: true` → success message.
   - [Branch F — Not found] Invalid client ID → "No encontramos el cliente solicitado" message.
@@ -425,7 +425,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/projects/:id/payments`, `/platform/payments`
 - **API:** `GET /api/accounts/subscriptions/` (unified `/platform/payments` list), `GET/POST/PATCH /api/accounts/projects/:id/subscription/`, `GET /api/accounts/projects/:id/payments/`, `GET /api/accounts/projects/:id/phases/` (per-phase hosting tiers)
-- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
+- **Description:** The client sees a per-phase hosting cost table and activates a subscription that bills the sum of all started phases at one of three frequencies: quarterly, semiannual or every 9 months. A phase whose proposal stayed with the project's previous client is neither shown nor billed. Monthly and annual plans are not offered. Card is the only payment method; after activation the client registers a card (see `platform-hosting-card-setup`) for automatic recurring billing. Admin sees subscription status and stored-card info. Netflix-style active state shows the next automatic renewal date.
 - **Steps:**
   1. Client navigates to `/platform/projects/:id/payments`.
   2. If no subscription: a per-phase cost table renders (one row per phase + total) with frequency pills (trimestral/semestral/cada 9 meses — 9 meses has the biggest discount).
@@ -440,6 +440,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch D — Unified view] `/platform/payments` shows all subscriptions across projects.
   - [Branch E — Cancellation] No in-app cancel; the card panel tells the client to contact support by email.
   - [Branch F — Multi-phase proration] A phase with a future `hosting_start_date` shows in the table as reference; when its date arrives the billing cron charges a prorated catch-up for the remaining cycle days and the phase joins the recurring total.
+  - [Branch G — Phase in another currency] Hosting is charged online only in COP. With a started phase whose proposal is in another currency, the client reads that its hosting is agreed with the team, and the email to write to, instead of a plan; the admin reads the same in place of the tier table of that phase. In a plan already active the phase is listed apart and never joins the total.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-hosting-subscription.spec.js`
 
@@ -514,14 +515,13 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts`
-- **API:** `GET /api/accounts/collection-accounts/` (optional query params for admin filters)
-- **Description:** Global list of collection accounts; admin sees filters and “New collection account”; client sees “My collection accounts”. Table rows link to detail via Open.
+- **API:** `GET /api/accounts/collection-accounts/` (optional query params for the filters)
+- **Description:** Global list of collection accounts, grouped by project and context, with filters. Rows link to the detail.
 - **Steps:**
   1. User navigates to `/platform/collection-accounts`.
   2. List loads from API → table shows number, title, status, total, due date.
-  3. User clicks Open → navigates to `/platform/collection-accounts/:id`.
-  4. **[Admin]** User applies project/status filters and Apply filters → list refreshes.
-  5. **[Admin]** User clicks New collection account → modal → `POST /api/accounts/collection-accounts/` → redirect to new detail (covered in E2E).
+  3. User clicks a row → navigates to `/platform/collection-accounts/:id`.
+  4. User changes a filter → list refreshes.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -531,14 +531,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts/:id`
-- **API:** `GET/PATCH /api/accounts/collection-accounts/:id/`, `POST .../issue/`, `.../mark-paid/`, `.../mark-cancelled/`, `GET .../pdf/`
-- **Description:** Single document view: status, amounts, line items; Download PDF; admin actions Issue / Mark paid / Cancel by status.
+- **API:** `GET /api/accounts/collection-accounts/:id/`, `GET .../pdf/`
+- **Description:** Single document view: status, amounts, line items; Download PDF. It is issued, marked as paid or cancelled from the panel.
 - **Steps:**
   1. User opens detail from list or direct URL.
   2. Document loads → title, public number, status, totals, line items render.
   3. User clicks Download PDF → PDF downloaded (blob).
-  4. **[Admin — draft]** User clicks Issue → status becomes issued.
-  5. **[Admin — issued]** User clicks Mark paid → status becomes paid.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -548,12 +546,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/projects/:id/collection-accounts`
-- **API:** `GET /api/accounts/projects/:id/collection-accounts/`
-- **Description:** Project-scoped list of collection accounts with Open links to shared detail route.
+- **API:** `GET /api/accounts/collection-accounts/?project_id=:id`
+- **Description:** Project-scoped list of collection accounts; rows link to the shared detail route.
 - **Steps:**
   1. User navigates from project hub or URL to `/platform/projects/:projectId/collection-accounts`.
   2. List loads → cards or rows per account with status.
-  3. User clicks Open → `/platform/collection-accounts/:id`.
+  3. User clicks a row → `/platform/collection-accounts/:id`.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -593,6 +591,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Empty state] No entities yet: client sees "No hay modelo de datos definido para este proyecto." Admin sees additional hint "Sube un JSON con las entidades para empezar."
   - [Branch B — Error state] API fetch fails: error message + "Reintentar" button visible.
   - [Branch C — Client role] Upload section not rendered; only entity table (or empty state) shown.
+  - [Branch D — Language] The texts follow the address: Spanish in `/es-co/…`, English in `/en-us/…`. What the team loaded and the reasons the server gives are shown as they are.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-data-model.spec.js`
 
@@ -798,6 +797,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch E — Cuenta emitida] Con una cuenta de cobro emitida (`collection_account_locked`) no se ofrece la salida de guardar: quedan dos, porque el backend rechazaría el PATCH.
   - [Branch F — Crear] En `/panel/documents/create` no hay versión guardada a la que volver: el aviso no ofrece guardar ni descartar, y crear con éxito desarma el guard para que la redirección al editor no interrumpa. Llegar con `?folder=` no ensucia el formulario pese a la sugerencia de cliente por carpeta, aunque el selector de carpeta ya muestre su ruta.
   - [Branch G — Buscar no es editar] Escribir en el selector de cliente o en el de carpeta sin elegir nada no levanta aviso: la selección enlazada se restaura al cerrar.
+  - [Branch H — Escribir mientras se guarda] Los campos no se bloquean durante el guardado. Lo que cambia mientras el servidor contesta queda en pantalla y sin guardar, aunque el campo vuelva a su valor anterior: el siguiente guardado lo manda.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-unsaved-guard.spec.js`
 
@@ -817,6 +817,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Cambio de pestaña] Pasar a Redactar no abre ningún modal y no descarta lo pendiente; al volver, el valor editado sigue ahí. La URL suelta el `?tab=` del modo por defecto a propósito.
   - [Branch B — Guardar y salir] El botón primario dispara el PUT de `emails/defaults/` y recién entonces navega.
   - [Branch C — Campos sin guardado propio] El borrador de la pestaña Redactar (destinatario, asunto, secciones, adjuntos) queda **fuera** del aviso: ese contenido no se guarda, se envía. Es "sin enviar", no "sin guardar", y mezclarlos confundiría las dos cosas.
+  - [Branch D — Escribir mientras se guarda] Cuenta como guardado lo que se mandó, no lo que haya en pantalla cuando llega la respuesta: lo escrito mientras tanto ni se pisa ni se da por guardado.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-panel-unsaved-guard.spec.js`
 
@@ -964,10 +965,11 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   1. Admin loads `/panel/documents` and opens the actions sheet of a document.
   2. Admin clicks "Enviar por correo" → `SendDocumentEmailModal` opens with the document preselected.
   3. Admin fills recipient, subject and section content; optionally attaches more documents.
-  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient.
+  4. Admin clicks send → `POST /api/emails/send/` with `document_ids` → success message with the recipient. Each document is attached as the panel downloads it, including uploaded PDFs, approved revisions and archived versions.
 - **Branches:**
   - [Branch A — Rate limited] Backend responds 429 → rate-limited message shown.
   - [Branch B — Send error] Other failures render an inline error and keep the modal open.
+  - [Branch C — Document that cannot be attached] Backend responds 400 → no email is sent and the inline error names the document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-send-email.spec.js` (happy path + 429 rate-limited + generic error; added 2026-07-22)
 
@@ -1178,7 +1180,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** admin
 - **Priority:** P1
 - **Routes:** `/panel/proposals/:id/edit` (Documents tab)
-- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`.
+- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`. From the list (`/panel/proposals`), choosing "En negociación" opens the same modal with the contract already saved for the last proposal chosen; if it cannot be read, a notice says so and nothing opens.
 - **Steps:**
   1. Admin navigates to `/panel/proposals/:id/edit` for a proposal with status `negotiating`/`accepted`/`rejected`.
   2. Admin clicks the "Documentos" tab.
@@ -1429,9 +1431,9 @@ durante el envío bloquea nuevos envíos y el cierre.
   5. Admin clicks "Publicar en LinkedIn" button (disabled if summary is empty or publish in progress).
   6. API call to `POST /api/blog/admin/:id/publish-linkedin/` with `{ lang }`.
   7. Success: success message "Publicado en LinkedIn correctamente." renders and auto-hides after 5s.
-  8. "Última publicación:" timestamp renders with date of last publish.
+  8. "Última publicación:" timestamp renders with date of last publish. If LinkedIn never confirmed it, the page says when it was sent and asks to check the profile.
 - **Branches:**
-  - [Branch A — API error] Publish fails → error message renders in red.
+  - [Branch A — API error] Publish fails → error message renders in red. Without an answer from LinkedIn it says that the post may be published, which cannot be sent again for 10 minutes.
   - [Branch B — Token expired] Backend auto-refreshes token; if refresh token also expired, error is returned.
   - [Branch C — Empty summary] "Publicar en LinkedIn" button is disabled until summary is filled.
 - **Coverage:** ✅ Covered
@@ -1859,6 +1861,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch A — Overdue] Tasks with a past `due_date` render the date in red.
   - [Branch B — Empty column] Columns with no tasks show a ghost-style drop target.
   - [Branch C — Reorder] Dragging a task within the same column calls `PATCH tasks/<id>/reorder/` to renumber positions.
+  - [Branch D — Another board] Choosing another "Tablero" in the form takes the task off the board it was on.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-tasks-kanban.spec.js`
 
@@ -1979,6 +1982,8 @@ No active browser flow is registered for client profile editing at this time.
 6. Admin sees success feedback; the updated values are reflected in the form.
 
 **Expected outcome:** Diagnostic fields are updated in the backend and reflected in the UI.
+
+**Failure:** While a diagnostic loads, or when it cannot be read, the page says so and never shows the one opened before.
 
 ---
 
@@ -2176,7 +2181,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 
 **Routes:** `/panel/diagnostics/:id/edit` → JSON tab (Importar JSON section).
 
-**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
+**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array, and every section to belong to this diagnostic. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
 
 **Steps:**
 1. Admin opens the JSON tab.
@@ -2188,8 +2193,10 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 **Branches:**
 - [Invalid JSON] Parse throws → red box with `JSON inválido: {message}`; Aplicar button stays disabled.
 - [Wrong root] Root is an array or lacks `sections` → red box: "`sections` debe ser un array." or "El JSON raíz debe ser un objeto con `metadata` y `sections`."
-- [Metadata error] Metadata PATCH fails → red box with backend error, sections bulk is skipped (no partial apply).
-- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}."
+- [JSON of another diagnostic] Some section is not from this one → red box: "JSON inválido: estas secciones no son de este diagnóstico: {títulos}. Usa como base el JSON de esta pestaña." Nothing is sent, not even the metadata.
+- [Metadata error] Metadata PATCH fails → red box "No se aplicó nada. {campo}: {motivo}", or the backend error when it names no field; sections bulk is skipped (no partial apply).
+- [Cut while saving the metadata] No answer, or a 5xx → red box "No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó."
+- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}." The error names the section and why; the server saves all of them or none.
 - [Sections error — metadata already applied] Sections bulk fails after metadata succeeded → explicit partial-state red box: "Se aplicaron los datos generales, pero fallaron las secciones: {error}. Corrige el JSON y vuelve a aplicar — la metadata ya está actualizada." Admin knows exactly what persisted and what didn't.
 
 **Expected outcome:** On a valid payload, the diagnostic's metadata and all 8 sections reflect the imported JSON; the JSON export (17.1) round-trips identically.
@@ -2523,7 +2530,7 @@ Two transitions that were previously bundled into other flows now have their own
 2. Client clicks the floating PDF button.
 3. `GET /api/diagnostics/public/<uuid>/pdf/` fires.
 4. On 200: blob is downloaded; button re-enables.
-5. On error: console error logged; button re-enables.
+5. On error: a notice says that the PDF could not be downloaded, in the language of the diagnostic; button re-enables. The next try clears it.
 
 **Flow tag:** `DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD`
 
@@ -2713,7 +2720,7 @@ Two transitions that were previously bundled into other flows now have their own
 4. Admin checks one or more documents; confirm button shows count: "Adjuntar (N)".
 5. Admin clicks confirm → modal closes; emerald ref badges appear in the composer attachment area.
 6. Admin completes the email and clicks "Enviar correo" → `POST /api/proposals/:id/branded-email/send/` with `doc_refs=[{source, id?}]`.
-7. Backend resolves each `doc_refs` entry to a file binary and attaches it to the email.
+7. Backend resolves each `doc_refs` entry to the file the panel downloads and attaches it to the email: the final contract is the stored one, under the conditions of the formal closing (complete and up to date), and a replaced annex leaves in its new version. An entry without a file answers 400 and nothing is sent.
 
 **E2E Spec:** `e2e/admin/admin-proposal-attach-from-documents.spec.js`
 
@@ -2745,7 +2752,7 @@ Two transitions that were previously bundled into other flows now have their own
 5. Admin checks one or more items; confirm button shows count.
 6. Admin clicks confirm → badges appear in the composer.
 7. Admin completes the email and clicks "Enviar correo" → `POST /api/diagnostics/:id/email/send/` with `doc_refs=[{source, slug?, id?}]`.
-8. Backend resolves: `nda_final`/`nda_draft` generate PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
+8. Backend resolves: `nda_final` reads the stored agreement; `nda_draft` generates its PDF; `template:<slug>` resolves MD; `attachment:<id>` reads the uploaded file.
 
 **E2E Spec:** `e2e/admin/admin-diagnostic-attach-from-documents.spec.js`
 
@@ -2944,7 +2951,7 @@ Two transitions that were previously bundled into other flows now have their own
 - **Routes:** `/panel/linkedin`
 - **API:** `GET /api/linkedin/status/`, `GET /api/linkedin/auth-url/`, `POST /api/linkedin/callback/`, `GET /api/linkedin/posts/`, `POST /api/linkedin/posts/create/`, `PUT /api/linkedin/posts/:id/update/`, `DELETE /api/linkedin/posts/:id/delete/`, `POST /api/linkedin/posts/:id/publish/`
 - **Frontend pages involved:** `/panel/linkedin`, `/auth/linkedin/callback`
-- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
+- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicando…/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
 - **Steps:**
   1. Admin opens `/panel/linkedin` (sidebar: ProjectApp content → LinkedIn).
   2. Connection card loads from `GET /api/linkedin/status/` (connect/reconnect via the same OAuth popup + postMessage flow as the blog).
@@ -2952,7 +2959,7 @@ Two transitions that were previously bundled into other flows now have their own
   4. "Nuevo post" opens the modal → save as draft, or set a future datetime → status `scheduled` + Huey ETA task enqueued.
   5. "Publicar ahora" (confirm modal) → `POST /api/linkedin/posts/:id/publish/` → chip flips to Publicado with link to the LinkedIn post.
 - **Branches:**
-  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed.
+  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed. Without an answer, or if the server is cut halfway, the message says that the post may be published, and the confirmation of a new attempt repeats it.
   - [Branch B — already published] second publish attempt → 409, post immutable (edit blocked).
   - [Branch C — past schedule] `scheduled_at` in the past → 400 validation error.
 - **Coverage:** ✅ Covered

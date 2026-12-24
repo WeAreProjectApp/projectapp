@@ -16,7 +16,7 @@ export default {
   explainerVisibilityError: "No pudimos guardar la visibilidad del video. Intenta de nuevo.",
   title: 'Building on Demand',
   tagline: 'Una célula completa para hacer evolucionar tu producto',
-  metaTitle: 'Building on Demand | Tu célula Scrum con Project App.',
+  metaTitle: "Building on Demand {'|'} Tu célula Scrum con Project App.",
   metaDescription: 'Haz evolucionar tu producto con una célula Scrum compartida, una bolsa mensual de horas y servidor, mantenimiento y soporte incluidos. Conversemos.',
   serviceType: 'Desarrollo y evolución de software con una célula Scrum compartida',
   spanish: 'Español',

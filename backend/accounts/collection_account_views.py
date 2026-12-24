@@ -33,8 +33,6 @@ from content.services.collection_account_service import (
     CollectionAccountError,
     assert_draft_for_mutation,
     issue_collection_account,
-    mark_collection_account_cancelled,
-    mark_collection_account_paid,
     recalculate_document_totals,
 )
 from content.services.collection_account_numbering import client_number_allocator
@@ -339,40 +337,6 @@ def collection_account_issue_view(request, account_id):
     except Exception:
         discard_stored_collection_account_pdf(stored)
         raise
-    doc = _base_collection_qs().get(pk=doc.pk)
-    return Response(CollectionAccountDetailSerializer(doc).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
-def collection_account_mark_paid_view(request, account_id):
-    doc = _base_collection_qs().filter(pk=account_id).first()
-    if not doc:
-        return Response(
-            {'detail': 'Not found.'},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    try:
-        mark_collection_account_paid(doc, acting_user=request.user)
-    except CollectionAccountError as e:
-        return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-    doc = _base_collection_qs().get(pk=doc.pk)
-    return Response(CollectionAccountDetailSerializer(doc).data)
-
-
-@api_view(['POST'])
-@permission_classes([IsAuthenticated, IsAdminRole])
-def collection_account_mark_cancelled_view(request, account_id):
-    doc = _base_collection_qs().filter(pk=account_id).first()
-    if not doc:
-        return Response(
-            {'detail': 'Not found.'},
-            status=status.HTTP_404_NOT_FOUND,
-        )
-    try:
-        mark_collection_account_cancelled(doc, acting_user=request.user)
-    except CollectionAccountError as e:
-        return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
     doc = _base_collection_qs().get(pk=doc.pk)
     return Response(CollectionAccountDetailSerializer(doc).data)
 

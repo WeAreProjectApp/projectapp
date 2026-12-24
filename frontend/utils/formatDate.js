@@ -69,3 +69,8 @@ export function formatDayMonth(value, { locale = 'es', fallback = '' } = {}) {
   const mo = MONTHS[locale][p.mo - 1];
   return locale === 'en' ? `${mo} ${p.d}` : `${p.d} ${mo}`;
 }
+
+/** Aviso de derechos con el año vigente en Bogotá: reemplaza `{year}` en el texto. */
+export function withBogotaYear(text, now = new Date()) {
+  return text.replace('{year}', getBogotaParts(now).y);
+}

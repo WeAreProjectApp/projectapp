@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { packageError } from "~/services/requirementPackagesApi";
+import { formatDateTime } from "~/utils/formatDate";
 
 const props = defineProps({
   api: { type: Object, required: true },
@@ -184,7 +185,9 @@ onMounted(load);
       <p v-if="!history.count">{{ tr("none") }}</p>
       <details v-for="row in history.results" :key="row.id" class="space-y-2">
         <summary class="cursor-pointer">
-          #{{ row.id }} · {{ row.created_at }} · {{ row.note }}
+          #{{ row.id }} ·
+          {{ formatDateTime(row.created_at, { locale: language }) }}
+          · {{ row.note }}
         </summary>
         <div v-for="(examples, size) in row.examples" :key="size">
           <p class="font-semibold">{{ size }}</p>

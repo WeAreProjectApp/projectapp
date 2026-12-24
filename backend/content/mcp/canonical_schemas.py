@@ -18,6 +18,7 @@ _FILTER_DESCRIPTIONS = {
     'amount_max': 'Monto máximo del registro, incluido en el filtro.',
     'is_active': 'Filtra registros activos con true e inactivos con false.',
     'is_receivable_candidate': 'Filtra por inclusión manual en la previsión de cobro.',
+    'reminders_muted': 'Filtra ingresos con los avisos silenciados con true y con aviso con false.',
 }
 _FOLDER_DESCRIPTIONS = {
     'name': 'Nombre de la carpeta de comunicaciones, hasta 120 caracteres.',
@@ -40,6 +41,17 @@ _SETTINGS_DESCRIPTIONS = {
     'collection_accounts_view_mode': 'Vista de cuentas de cobro: grouped agrupa y classic muestra la lista clásica.',
     'collection_accounts_group_by': 'Agrupa las cuentas de cobro por cliente o por proyecto.',
 }
+
+
+def accounting_settings_payload():
+    """Every accounting setting that the Panel writes, with what it is for."""
+    # DRF emits Decimal limits; JSON Schema requires JSON numbers.
+    payload = json.loads(json.dumps(
+        writable_schema(AccountingSettingsSerializer, partial=True), default=float,
+    ))
+    for field, schema in payload['properties'].items():
+        schema['description'] = _SETTINGS_DESCRIPTIONS[field]
+    return payload
 
 
 def complete_canonical_schema(tool, slug):
@@ -67,13 +79,9 @@ def complete_canonical_schema(tool, slug):
         operation = tool['_panel_operation']
         schemas = {'query_schema': closed_object({})}
         if operation['method'] != 'GET':
-            # DRF emits Decimal limits; JSON Schema requires JSON numbers.
-            payload = json.loads(json.dumps(
-                writable_schema(AccountingSettingsSerializer, partial=True), default=float,
-            ))
-            for field, schema in payload['properties'].items():
-                schema['description'] = _SETTINGS_DESCRIPTIONS[field]
-            schemas = {'payload_schema': payload}
+            schemas = {'payload_schema': accounting_settings_payload()}
+        # Only the connector in retirement still takes the older envelopes.
+        tool.pop('accepted_arguments_schema', None)
         tool.update(panel_operation(
             name, tool['description'], operation['route_name'],
             method=operation['method'], envelope_aliases=False,

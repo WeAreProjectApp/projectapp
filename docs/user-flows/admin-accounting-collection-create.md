@@ -10,6 +10,7 @@
   2. Picks the client (snapshot + suggested consecutivo autofill; the selector warns before selection when it has no email); if needed, saves the canonical email inline without leaving or resetting the draft. Then narrows the income list by Alcance/Estado and picks the income from the modal-owned floating listbox, which cannot be clipped by the form panel and owns the only scrollbar while open; adjusts concept/value/terms.
   3. "Previsualizar" renders the real email and PDF; "Volver a editar" keeps state.
   4. "Confirmar y enviar" opens the last notice (número, cliente, proyecto, concepto, valor total, emisión, vencimiento, correo); its "Emitir y enviar" creates+issues+emails, while Esc or "Volver a revisar" closes it without sending. The row appears and the income flags as linked.
+  5. Once something was typed, a click outside leaves the form open; "Cancelar" and Esc discard it.
 - **Coverage:** ✅ Covered (create-through-preview with payload assertions; selector warning for a client without email; complete visible blocker list; invalid inline email; explicit canonical email save preserving the draft; floating income list outside the clipping panel; alcance/estado chips with their counts + focus retention + explicit empty state + "Ver todos" widening + click-outside close; Liquidar routing on mark-paid; generate icon opens locked modal; linked row navigates focused)
 - **E2E Spec:** `e2e/admin/admin-accounting-collections.spec.js`, `e2e/admin/admin-accounting-incomes.spec.js`
 
@@ -27,6 +28,13 @@ su propia fila y las fechas se agrupan sin reservar una columna vacía.
 #### IVA opcional
 
 Hereda IVA del ingreso; si un ingreso sin pagos no tiene tasa registrada, propone 19%. Acepta total incluido o base y muestra base, IVA y total en previsualización, PDF y correo. Antes de pagos, confirmar actualiza ingreso y cuenta juntos; previsualizar no persiste cambios. Con pagos o deducciones conserva tasa y saldo; documentos emitidos se corrigen anulando y reemitiendo.
+
+## Cambiar de ingreso (2026-12-23)
+
+Al elegir otro ingreso en el mismo formulario, el valor pasa a ser siempre el
+del ingreso nuevo. El concepto y el período también cambian, salvo que se hayan
+escrito a mano. Un valor escrito antes de elegir el primer ingreso se conserva,
+excepto si ese ingreso ya tiene pagos: ahí vale su valor facturable.
 
 ## Cobro y liquidación (2026-10-06)
 

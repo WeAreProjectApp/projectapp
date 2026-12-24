@@ -255,65 +255,6 @@ class TestGetFromEmail:
 
 
 # ---------------------------------------------------------------------------
-# Acceptance confirmation
-# ---------------------------------------------------------------------------
-
-class TestSendAcceptanceConfirmation:
-    @patch('content.services.proposal_email_service.EmailMultiAlternatives')
-    @patch('content.services.proposal_email_service.render_to_string')
-    @patch('content.services.platform_onboarding_pdf.generate_platform_onboarding_pdf', return_value=None)
-    @patch('content.services.technical_document_pdf.generate_technical_document_pdf', return_value=None)
-    @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=b'%PDF-fake')
-    def test_sends_with_pdf_attachment(self, mock_pdf, mock_tech, mock_guide, mock_render, mock_email_cls, email_proposal):
-        mock_render.return_value = '<html>Accepted</html>'
-        mock_instance = _stub_email()
-        mock_email_cls.return_value = mock_instance
-
-        result = ProposalEmailService.send_acceptance_confirmation(email_proposal)
-
-        assert result is True
-        mock_instance.attach.assert_called_once()
-        mock_instance.send.assert_called_once_with()
-
-    @patch('content.services.proposal_email_service.EmailMultiAlternatives')
-    @patch('content.services.proposal_email_service.render_to_string')
-    @patch('content.services.platform_onboarding_pdf.generate_platform_onboarding_pdf', return_value=None)
-    @patch('content.services.technical_document_pdf.generate_technical_document_pdf', return_value=None)
-    @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=None)
-    def test_sends_without_pdf_when_generation_returns_none(self, mock_pdf, mock_tech, mock_guide, mock_render, mock_email_cls, email_proposal):
-        mock_render.return_value = '<html>Accepted</html>'
-        mock_instance = _stub_email()
-        mock_email_cls.return_value = mock_instance
-
-        result = ProposalEmailService.send_acceptance_confirmation(email_proposal)
-
-        assert result is True
-        mock_instance.attach.assert_not_called()
-
-    @patch('content.services.proposal_email_service.EmailMultiAlternatives')
-    @patch('content.services.proposal_email_service.render_to_string')
-    @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', side_effect=Exception('PDF error'))
-    def test_sends_without_pdf_when_generation_fails(self, mock_pdf, mock_render, mock_email_cls, email_proposal):
-        mock_render.return_value = '<html>Accepted</html>'
-        mock_instance = _stub_email()
-        mock_email_cls.return_value = mock_instance
-
-        result = ProposalEmailService.send_acceptance_confirmation(email_proposal)
-
-        assert result is True
-        mock_instance.send.assert_called_once()
-
-    def test_returns_false_when_no_client_email(self, no_email_proposal):
-        result = ProposalEmailService.send_acceptance_confirmation(no_email_proposal)
-        assert result is False
-
-    @patch('content.services.proposal_email_service.render_to_string', side_effect=Exception('Template error'))
-    def test_returns_false_on_exception(self, mock_render, email_proposal):
-        result = ProposalEmailService.send_acceptance_confirmation(email_proposal)
-        assert result is False
-
-
-# ---------------------------------------------------------------------------
 # Rejection thank-you
 # ---------------------------------------------------------------------------
 
@@ -1497,10 +1438,6 @@ class TestTemplateDisabledReturnsEarly:
     def test_send_response_notification_returns_false_when_disabled(self, email_proposal):
         self._disable_template('proposal_response_notification')
         assert ProposalEmailService.send_response_notification(email_proposal, 'accepted') is False
-
-    def test_send_acceptance_confirmation_returns_false_when_disabled(self, email_proposal):
-        self._disable_template('proposal_accepted_client')
-        assert ProposalEmailService.send_acceptance_confirmation(email_proposal) is False
 
     def test_send_rejection_thank_you_returns_false_when_disabled(self, email_proposal):
         self._disable_template('proposal_rejected_client')

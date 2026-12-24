@@ -17,6 +17,8 @@ from content.services.entity_history_registry import (
 
 _operation = ContextVar('entity_history_operation', default=None)
 _disabled = ContextVar('entity_history_disabled', default=False)
+# Who is asking, while a view that saves in operations of its own is running.
+_requester = ContextVar('entity_history_requester', default=None)
 logger = logging.getLogger(__name__)
 
 
@@ -60,14 +62,25 @@ def changes_between(before, after, path=''):
     return changes
 
 
+def _actor(op):
+    from content.mcp.context import current_mcp_context
+    context = current_mcp_context()
+    if context:
+        return context.actor
+    return op.actor() if callable(op.actor) else op.actor
+
+
+def current_history_actor():
+    """Who is behind the active write, for a record made where no user is at hand."""
+    op = _operation.get()
+    return _actor(op) if op is not None else None
+
+
 def _identity(op):
     from content.mcp.context import current_mcp_context
     context = current_mcp_context()
-    actor = op.actor() if callable(op.actor) else op.actor
-    source = op.source
-    if context:
-        actor = context.actor
-        source = f'mcp:{context.connector.slug}'
+    actor = _actor(op)
+    source = f'mcp:{context.connector.slug}' if context else op.source
     authenticated = getattr(actor, 'is_authenticated', False)
     return {
         'actor_id_snapshot': actor.pk if authenticated else None,
@@ -75,6 +88,11 @@ def _identity(op):
                         else ('Integración MCP' if context else 'Sistema'))[:255],
         'source': source[:255],
     }
+
+
+def current_history_identity():
+    """Who signs the active write, for a revision that a service appends by itself."""
+    return _identity(_operation.get() or HistoryOperation())
 
 
 def capture(kind, pk, *, created=False):
@@ -185,6 +203,8 @@ def history_operation(*, actor=None, source='system'):
     if _disabled.get() or _operation.get() is not None:
         yield
         return
+    if actor is None and _requester.get() is not None:
+        actor, source = _requester.get(), 'http'
     op = HistoryOperation(actor=actor, source=source)
     rollback = False
     try:
@@ -207,6 +227,12 @@ def history_operation(*, actor=None, source='system'):
     else:
         if rollback:
             cleanup_rollback_files(op.rollback_files)
+
+
+def undo_operation():
+    """After a crash, roll back the whole active write: nothing stays half saved."""
+    if _operation.get() is not None:
+        transaction.set_rollback(True)
 
 
 @contextmanager
@@ -248,12 +274,21 @@ class EntityHistoryMiddleware:
             view = resolve(request.path_info, getattr(request, 'urlconf', None)).func
         except Resolver404:
             view = None
+
+        def requester():
+            # DRF/JWT sets the underlying request.user during dispatch.
+            return getattr(request, 'user', None)
+
         if DEFAULT_DB_ALIAS in getattr(view, '_non_atomic_requests', set()):
-            return self.get_response(request)
-        # DRF/JWT sets the underlying request.user during dispatch.
-        with history_operation(actor=lambda: getattr(request, 'user', None), source='http'):
+            # The view saves in operations of its own, before something leaves the
+            # server. The ones that name nobody keep the author of the request.
+            token = _requester.set(requester)
+            try:
+                return self.get_response(request)
+            finally:
+                _requester.reset(token)
+        with history_operation(actor=requester, source='http'):
             return self.get_response(request)
 
     def process_exception(self, request, exception):
-        if _operation.get() is not None:
-            transaction.set_rollback(True)
+        undo_operation()

@@ -19,13 +19,22 @@ from content.services.proposal_email_service import _is_unsendable_client_email
 logger = logging.getLogger(__name__)
 
 
+def _was_sent_again(proposal, sent_at):
+    """Whether a later send, which has reminders of its own, replaced the one made at ``sent_at``.
+
+    A reminder queued before it carried that date has none, and goes out as it always did.
+    """
+    return sent_at is not None and proposal.sent_at != sent_at
+
+
 @task()
-def send_proposal_reminder(proposal_id):
+def send_proposal_reminder(proposal_id, sent_at=None):
     """
     Huey task: send reminder email N days after proposal was sent.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Proposal sent again after ``sent_at``, the send that scheduled this task
     - Status is not SENT or VIEWED
     - No client_email set
     - Reminder already sent (reminder_sent_at is not null)
@@ -34,9 +43,13 @@ def send_proposal_reminder(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
-        logger.warning('Proposal %s not found for reminder task.', proposal_id)
+        logger.warning('Proposal %s not found or deactivated for reminder task.', proposal_id)
+        return
+
+    if _was_sent_again(proposal, sent_at):
+        logger.info('Skipping reminder for proposal %s: it was sent again', proposal.uuid)
         return
 
     if proposal.automations_paused:
@@ -71,12 +84,13 @@ def send_proposal_reminder(proposal_id):
 
 
 @task()
-def send_urgency_reminder(proposal_id):
+def send_urgency_reminder(proposal_id, sent_at=None):
     """
     Huey task: send urgency/discount email at day 15 after proposal was sent.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Proposal sent again after ``sent_at``, the send that scheduled this task
     - Status is not SENT or VIEWED
     - No client_email set
     - Urgency email already sent (urgency_email_sent_at is not null)
@@ -85,9 +99,13 @@ def send_urgency_reminder(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
-        logger.warning('Proposal %s not found for urgency task.', proposal_id)
+        logger.warning('Proposal %s not found or deactivated for urgency task.', proposal_id)
+        return
+
+    if _was_sent_again(proposal, sent_at):
+        logger.info('Skipping urgency for proposal %s: it was sent again', proposal.uuid)
         return
 
     if proposal.automations_paused:
@@ -131,12 +149,61 @@ def send_urgency_reminder(proposal_id):
 
 
 @task()
+def send_proposal_response_emails(proposal_id, action, comment=''):
+    """Huey task: email the team and the client about the client's answer."""
+    from content.models import BusinessProposal
+    from content.services.proposal_email_service import ProposalEmailService
+
+    proposal = BusinessProposal.objects.filter(pk=proposal_id).first()
+    if proposal is None:
+        logger.warning('Proposal %s not found for response emails.', proposal_id)
+        return
+
+    ProposalEmailService.send_response_notification(proposal, action)
+    if action == 'rejected':
+        ProposalEmailService.send_rejection_thank_you(proposal)
+    elif action == 'negotiating':
+        ProposalEmailService.send_negotiation_notification(proposal, comment)
+        ProposalEmailService.send_negotiation_confirmation(proposal)
+
+
+@task()
+def send_proposal_comment_email(proposal_id, comment):
+    """Huey task: email the team the comment a client left on a proposal."""
+    from content.models import BusinessProposal
+    from content.services.proposal_email_service import ProposalEmailService
+
+    proposal = BusinessProposal.objects.filter(pk=proposal_id).first()
+    if proposal is None:
+        logger.warning('Proposal %s not found for comment email.', proposal_id)
+        return
+
+    ProposalEmailService.send_comment_notification(proposal, comment)
+
+
+@task()
+def send_proposal_share_email(share_link_id):
+    """Huey task: email the team that a client shared a proposal."""
+    from content.models import ProposalShareLink
+    from content.services.proposal_email_service import ProposalEmailService
+
+    share_link = (
+        ProposalShareLink.objects.select_related('proposal').filter(pk=share_link_id).first()
+    )
+    if share_link is None:
+        logger.warning('Share link %s not found for share email.', share_link_id)
+        return
+
+    ProposalEmailService.send_share_notification(share_link.proposal, share_link)
+
+
+@task()
 def send_rejection_reengagement(proposal_id):
     """
     Huey task: send re-engagement email 48h after a budget-related rejection.
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
     - Status is not REJECTED
     - No client_email set
     - Re-engagement email already sent (ProposalChangeLog entry exists)
@@ -145,10 +212,10 @@ def send_rejection_reengagement(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
         logger.warning(
-            'Proposal %s not found for re-engagement task.', proposal_id
+            'Proposal %s not found or deactivated for re-engagement task.', proposal_id
         )
         return
 
@@ -463,7 +530,8 @@ def send_scheduled_followup(proposal_id):
     rejected proposal (client asked to be reminded later).
 
     Skips if:
-    - Proposal not found
+    - Proposal not found or deactivated
+    - Status is not REJECTED or EXPIRED: the client is back, or has a newer send
     - No client_email set
     - No followup_scheduled_at set
     """
@@ -471,11 +539,18 @@ def send_scheduled_followup(proposal_id):
     from content.services.proposal_email_service import ProposalEmailService
 
     try:
-        proposal = BusinessProposal.objects.get(pk=proposal_id)
+        proposal = BusinessProposal.objects.get(pk=proposal_id, is_active=True)
     except BusinessProposal.DoesNotExist:
         logger.warning(
-            'Proposal %s not found for scheduled followup task.',
+            'Proposal %s not found or deactivated for scheduled followup task.',
             proposal_id,
+        )
+        return
+
+    if proposal.status not in ('rejected', 'expired'):
+        logger.info(
+            'Skipping scheduled followup for proposal %s: status is %s',
+            proposal.uuid, proposal.status,
         )
         return
 
@@ -636,11 +711,16 @@ def publish_single_scheduled_linkedin_post(post_id):
 def publish_scheduled_linkedin_posts():
     """
     Periodic safety-net (every minute) for scheduled LinkedIn posts whose
-    time has passed (Huey down at ETA, migrated data, etc.).
+    time has passed (Huey down at ETA, migrated data, etc.), and for the
+    posts whose publication was cut halfway.
     """
     from content.models import LinkedInPost
-    from content.services.linkedin_post_service import publish_linkedin_post_now
+    from content.services.linkedin_post_service import (
+        publish_linkedin_post_now,
+        release_abandoned_posts,
+    )
 
+    release_abandoned_posts()
     now = timezone.now()
     due = list(LinkedInPost.objects.filter(
         status=LinkedInPost.STATUS_SCHEDULED,
@@ -1701,6 +1781,13 @@ def cleanup_mcp_document_pdf_deliveries():
     from content.mcp.upload_tools import purge_expired_document_pdf_deliveries
 
     return purge_expired_document_pdf_deliveries()
+
+
+@periodic_task(crontab(minute='*/5'))
+def cleanup_mcp_temporary_files():
+    from content.mcp.upload_tools import purge_expired_temporary_files
+
+    return purge_expired_temporary_files()
 
 
 @task()

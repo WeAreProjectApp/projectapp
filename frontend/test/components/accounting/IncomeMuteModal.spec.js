@@ -55,21 +55,27 @@ const submit = (wrapper) => wrapper.find('[data-testid="income-mute-submit"]');
 const modeButton = (wrapper, value) =>
   wrapper.find(`[data-testid="income-mute-mode"] [data-value="${value}"]`);
 
-function isoInDays(days) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
+// A fixed clock: against the real one, a run crossing midnight expected one day and got the next.
+const TODAY = '2026-07-27';
+const IN_30_DAYS = '2026-08-26';
 
 describe('IncomeMuteModal', () => {
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date(`${TODAY}T12:00:00`));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('opens on "hasta una fecha" with a resume date already filled in', async () => {
     const wrapper = mountModal();
-    expect(dateInput(wrapper).element.value).toBe(isoInDays(30));
+    expect(dateInput(wrapper).element.value).toBe(IN_30_DAYS);
 
     await wrapper.find('form').trigger('submit');
     expect(wrapper.emitted('submit')[0][0]).toEqual({
       muted: true,
-      until: isoInDays(30),
+      until: IN_30_DAYS,
     });
   });
 
@@ -84,7 +90,7 @@ describe('IncomeMuteModal', () => {
 
   it('blocks a resume date of today, which would expire on arrival', async () => {
     const wrapper = mountModal();
-    await dateInput(wrapper).setValue(isoInDays(0));
+    await dateInput(wrapper).setValue(TODAY);
 
     expect(submit(wrapper).element.disabled).toBe(true);
     await wrapper.find('form').trigger('submit');

@@ -130,6 +130,8 @@
               <p class="text-sm font-medium text-text-default">Crear cliente nuevo</p>
               <ClientFormFields
                 v-model="inlineClient"
+                :errors="inlineClientErrors"
+                @clear-error="inlineClientErrors = { ...inlineClientErrors, [$event]: '' }"
                 testid-prefix="doc-inline-client"
                 dense
               />
@@ -374,7 +376,7 @@ import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import ProjectSelect from '~/components/accounting/ProjectSelect.vue';
 import ClientFormFields from '~/components/clients/ClientFormFields.vue';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { clientFieldErrors, clientFormPayload, emptyClientForm } from '~/utils/billingCode';
 import { useProposalClientsStore } from '~/stores/proposal_clients';
 import { useClientProjectCascade } from '~/composables/useClientProjectCascade';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
@@ -415,6 +417,7 @@ const suggestedFromFolder = ref(false);
 const inheritedFromFolder = ref(false);
 const inlineClientOpen = ref(false);
 const inlineClient = ref(emptyClientForm());
+const inlineClientErrors = ref({});
 const creatingClient = ref(false);
 
 const form = reactive({
@@ -591,15 +594,20 @@ const { onClientSelect, onProjectSelect } = useClientProjectCascade(
 function onCreateNewClient(typedName) {
   inlineClientOpen.value = true;
   inlineClient.value = { ...emptyClientForm(), name: typedName || '' };
+  inlineClientErrors.value = {};
 }
 
 async function createInlineClient() {
   creatingClient.value = true;
   const result = await clientsStore.createClient(clientFormPayload(inlineClient.value));
   creatingClient.value = false;
+  inlineClientErrors.value = clientFieldErrors(result.errors);
   if (result.success && result.data?.id) {
     inlineClientOpen.value = false;
     onClientSelect(result.data);
+  } else if (!Object.keys(inlineClientErrors.value).length) {
+    notify.error(result.errors?.message || result.errors?.error
+      || 'No se pudo crear el cliente. Verifica los datos e intenta nuevamente.');
   }
 }
 

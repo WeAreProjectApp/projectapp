@@ -306,8 +306,6 @@
         "platform-collection-account-list",
         "platform-collection-account-detail",
         "platform-collection-account-issue",
-        "platform-collection-account-mark-paid",
-        "platform-collection-account-mark-cancelled",
         "platform-collection-account-pdf",
         "platform-project-collection-accounts",
         "billing-account-context"

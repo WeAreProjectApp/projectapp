@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import requests
 import urllib.parse
@@ -28,11 +29,17 @@ def now_bogota() -> datetime:
 
 
 def get_client_ip(request):
-    """Extract client IP from request, checking X-Forwarded-For first."""
-    xff = request.META.get('HTTP_X_FORWARDED_FOR')
-    if xff:
-        return xff.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    """Return the address our web server saw, or None when there is none.
+
+    nginx reaches Django through a local socket, so REMOTE_ADDR arrives empty and
+    the address is the one it adds at the end of X-Forwarded-For. Without nginx in
+    front, as in development, it is REMOTE_ADDR.
+    """
+    hops = request.META.get('HTTP_X_FORWARDED_FOR') or request.META.get('REMOTE_ADDR') or ''
+    try:
+        return str(ipaddress.ip_address(hops.split(',')[-1].strip()))
+    except ValueError:
+        return None
 
 
 def is_staff_session(request):
@@ -314,10 +321,12 @@ def render_slug_pattern(pattern, instance, fallback):
     The rendered string is then passed through :func:`safe_slug`.
     """
     pattern = (pattern or '').strip() or '{client_name}'
+    # The link is built before the first save, so a new record takes today's year.
+    created_on = to_bogota_date(getattr(instance, 'created_at', None)) or today_bogota()
     mapping = {
         'client_name': getattr(instance, 'client_name', '') or '',
         'project_type': instance.get_project_type_display() if getattr(instance, 'project_type', '') else '',
-        'year': str(instance.created_at.year) if getattr(instance, 'created_at', None) else '',
+        'year': created_on.year,
     }
     rendered = pattern
     for key, val in mapping.items():
@@ -358,21 +367,35 @@ def validate_editable_slug(value, model, instance=None, conflict_phrase='otra pr
     return value
 
 
+# Letters a cut slug leaves free for the number that makes it unique: up to «-9999».
+SLUG_NUMBER_ROOM = 5
+
+
+def _cut_slug(slug, length):
+    """Cut a slug, without the loose separator a cut may leave at the end: the form rejects it."""
+    return slug[:length].rstrip('-_')
+
+
 def resolve_unique_slug(base, model, exclude_pk=None, slug_field='slug'):
     """Return a unique slug derived from *base*, appending ``-2``, ``-3``… on collision.
+
+    It always fits in the column. A longer *base* is cut, because MySQL refuses
+    the whole save instead of cutting the value.
 
     Single DB round-trip: fetch every existing slug with the same prefix and
     find the first free candidate in Python, instead of looping `.exists()`
     per candidate.
     """
-    base = base or 'propuesta'
-    qs = model.objects.filter(**{f'{slug_field}__startswith': base})
+    max_length = model._meta.get_field(slug_field).max_length
+    base = _cut_slug(base or 'propuesta', max_length)
+    stem = _cut_slug(base, max_length - SLUG_NUMBER_ROOM)
+    qs = model.objects.filter(**{f'{slug_field}__startswith': stem})
     if exclude_pk:
         qs = qs.exclude(pk=exclude_pk)
     taken = set(qs.values_list(slug_field, flat=True))
     if base not in taken:
         return base
     counter = 2
-    while f'{base}-{counter}' in taken:
+    while f'{stem}-{counter}' in taken:
         counter += 1
-    return f'{base}-{counter}'
+    return f'{stem}-{counter}'

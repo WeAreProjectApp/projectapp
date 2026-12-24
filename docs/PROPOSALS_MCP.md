@@ -164,6 +164,7 @@ paquete; no reintentar automáticamente una entrega incierta.
 
 Los correos de propuesta y de marca admiten `attachment_asset_ids`: archivos
 completados con el flujo de carga MCP, junto a `doc_refs` para documentos existentes.
+Se gastan al confirmar y vuelven a quedar disponibles si el envío se rechaza.
 Se conserva `recipient_email` para clientes antiguos; las integraciones nuevas
 usan `recipient_emails` y `cc_emails`. Los campos anidados se convierten a JSON
 cuando se construye el multipart del panel.
@@ -178,6 +179,10 @@ el código nuevo; no se aplica desde un worktree.
 Las operaciones sensibles del conector Propuestas pasan por confirmación,
 incluidos envíos, borrados, cambios de estado con efectos y creación de enlaces
 que notifican por correo. Los clientes deben manejar `confirmation_required`.
+Editar un precio, la cuenta bancaria de un contrato o el correo con el que entra
+un cliente también la pide, con el antes y el después en `impact.changes`; las
+demás ediciones se aplican en 1 llamada. La lista de herramientas está en
+[la nota del 23 de diciembre](changelog/2026-12-23-assistant-confirms-sensitive-changes.md).
 
 ## Plantillas contractuales predeterminadas
 

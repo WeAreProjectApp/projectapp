@@ -72,6 +72,7 @@ MIDDLEWARE = [
     'hosting_guard.middleware.HostingControlMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'projectapp.request_language.ApiLanguageMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -111,6 +112,9 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
+            # Every email footer uses {% bogota_year %}: a template that forgot
+            # to load it would fail when the email is sent.
+            'builtins': ['content.templatetags.date_filters'],
         },
     },
 ]
@@ -151,7 +155,10 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
 
+# Outside the API, and for whoever asks for no language (projectapp/request_language.py).
 LANGUAGE_CODE = 'en-us'
+LANGUAGES = [('en', 'English'), ('es', 'Spanish')]
+FORMAT_MODULE_PATH = 'projectapp.formats'
 
 TIME_ZONE = 'UTC'
 
@@ -381,7 +388,9 @@ LINKTREE_VALIDATOR_TIMEOUT = config('LINKTREE_VALIDATOR_TIMEOUT', default=180, c
 # Storage is configured via STORAGES['dbbackup'] above (new-style API).
 
 DBBACKUP_FILENAME_TEMPLATE = '{datetime}.sql'
-DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.tar'
+# {extension} is tar, or tar.gz for the weekly compressed copy. The cleanup and the restore
+# tell both kinds apart only by that .gz, so each one keeps its own copies.
+DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.{extension}'
 DBBACKUP_CLEANUP_KEEP = 4
 
 # Backups: permite desactivar la tarea programada en staging via .env
@@ -448,6 +457,9 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'mcp': '60/min',
     },
+    # Only nginx is in front of Django. The limits per visitor count the address
+    # that it adds, the same one that content.utils.get_client_ip returns.
+    'NUM_PROXIES': 1,
 }
 
 # Origins allowed to call the MCP endpoints (besides our own host).
@@ -598,7 +610,6 @@ DATA_INTEGRITY_DAILY_HOUR = config('DATA_INTEGRITY_DAILY_HOUR', default=3, cast=
 
 # Google identity is scoped to this application; never reuse another project's client.
 GOOGLE_OAUTH_CLIENT_ID = config('GOOGLE_OAUTH_CLIENT_ID', default='')
-ACCESS_TRUSTED_PROXY_IPS = config('ACCESS_TRUSTED_PROXY_IPS', default='', cast=lambda value: tuple(item.strip() for item in value.split(',') if item.strip()))
 
 # PA-264: opt-in only on an enrolled production; no effect in default/DEV settings.
 HOSTING_CONTROL_ENABLED = config('HOSTING_CONTROL_ENABLED', default=False, cast=bool)

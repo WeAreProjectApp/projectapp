@@ -100,7 +100,7 @@ const invalidAmountImports = [
   { name: 'invalid thousands grouping', fields: { investment: { totalInvestment: 'COP 2.48.000' } } },
 ];
 
-async function openAmountImport(page, fields, writes) {
+async function openAmountImport(page, fields, writes, answer = {}, refusal = null) {
   await mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
@@ -111,10 +111,11 @@ async function openAmountImport(page, fields, writes) {
     if (apiPath === 'proposals/3/update-from-json/' && method === 'PUT') {
       const body = route.request().postDataJSON();
       writes.push(body);
+      if (refusal) return { status: 400, contentType: 'application/json', body: JSON.stringify(refusal) };
       return {
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...mockDraftProposal, total_investment: body.total_investment }),
+        body: JSON.stringify({ ...mockDraftProposal, total_investment: body.total_investment, ...answer }),
       };
     }
     return null;
@@ -162,6 +163,32 @@ test.describe('Admin Proposal Update From JSON', () => {
       expect(writes).toHaveLength(0);
     });
   }
+
+  // Would catch the screen saying only "updated" when the JSON named another client.
+  test('says that the proposal keeps its client when the JSON only brings another name', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:success', '@role:admin'],
+  }, async ({ page }) => {
+    const notice = 'La propuesta sigue a nombre de Ana Vega. Para pasarla a Beto Gil, cámbiale el cliente en la edición.';
+    await openAmountImport(page, amountImports[0].fields, [], { warnings: [notice] });
+
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('Propuesta actualizada desde JSON.')).toBeVisible();
+    await expect(page.getByText(notice)).toBeVisible();
+  });
+
+  // Would catch the reason arriving wrapped in the server's field names, or the pasted JSON being lost.
+  test('shows why a proposal with a project refuses the client of the JSON', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:error', '@role:admin'],
+  }, async ({ page }) => {
+    const reason = 'La propuesta ya tiene proyecto y el JSON trae otro cliente u otro correo.';
+    await openAmountImport(page, amountImports[0].fields, [], {}, { error: reason, code: 'proposal_has_project' });
+
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+    await expect(page.getByTestId('proposal-import-json-textarea')).toHaveValue(/Cliente ficticio/);
+  });
 
   test('pasting JSON and confirming calls PUT update-from-json and shows success toast', {
     tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@role:admin'],
@@ -294,6 +321,45 @@ test.describe('Admin Proposal Update From JSON', () => {
 
     expect(updateCalled).toEqual(true);
     await expect(page.getByText('Propuesta actualizada desde JSON.')).toContainText('Propuesta actualizada desde JSON.', { timeout: 5000 });
+  });
+
+  // Falla si el JSON de otro cliente le saca al contrato los datos de quien firma sin decirlo antes.
+  test('says what the JSON of another client does to the contract before applying it', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const signed = { ...mockDraftProposal, contract_signer_on_client_change: 'ask_again' };
+    const writes = [];
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(signed);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update-from-json/` && method === 'PUT') {
+        writes.push(route.request().postDataJSON());
+        return json({ ...signed, contract_signer_on_client_change: '' });
+      }
+      return null;
+    });
+    await page.goto(`/es-co/panel/proposals/${PROPOSAL_ID}/edit`);
+    await selectProposalDestination(page, 'proposal', 'json');
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Esto reemplazará la metadata' });
+    const importFor = async (address) => {
+      const textarea = page.getByTestId('proposal-import-json-textarea');
+      await textarea.fill(JSON.stringify({ general: { clientName: 'Cliente' }, _meta: { client_email: address } }));
+      await textarea.dispatchEvent('input');
+      await page.getByRole('button', { name: 'Aplicar JSON' }).click();
+    };
+
+    await importFor('Original@test.com');
+    await expect(dialog).toContainText('de la propuesta. ¿Continuar?');
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialog).toBeHidden();
+
+    await importFor('nuevo@example.com');
+    await expect(dialog).toContainText('El correo del JSON es de otro cliente. Se van a pedir de nuevo los datos del contrato');
+    await dialog.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('Propuesta actualizada desde JSON.')).toBeVisible();
+    expect(writes.map((body) => body.client_email)).toEqual(['nuevo@example.com']);
   });
 });
 

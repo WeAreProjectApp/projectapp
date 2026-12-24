@@ -1094,7 +1094,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { formatDate } from '~/utils/formatDate';
 import { documentStatusLabel } from '~/utils/documentStatus';
 import { formatMoney as formatMoneyRaw } from '~/utils/formatMoney';
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { clientFieldErrors, clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { greetingNotice } from '~/utils/proposalGreeting';
+import { contractSignerNotice } from '~/utils/contractSigner';
+import { clientLinkNotice } from '~/utils/clientLink';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import ClientFilterPanel from '~/components/clients/ClientFilterPanel.vue';
 import ClientArchiveModal from '~/components/clients/ClientArchiveModal.vue';
@@ -1708,20 +1711,6 @@ const createForm = reactive(emptyClientForm());
 const createError = ref('');
 const createFieldErrors = ref({});
 
-function clientFieldErrors(errors) {
-  if (!errors || typeof errors !== 'object') return {};
-  const fields = ['name', 'email', 'phone', 'company', 'nit', 'cedula', 'address', 'billing_code'];
-  const normalized = Object.fromEntries(fields.flatMap((field) => {
-    const value = errors[field];
-    const message = Array.isArray(value) ? value[0] : value;
-    return typeof message === 'string' && message.trim() ? [[field, message]] : [];
-  }));
-  if (errors.error === 'invalid_billing_code' && errors.message) {
-    normalized.billing_code = errors.message;
-  }
-  return normalized;
-}
-
 function clearCreateFieldError(field) {
   const nextErrors = { ...createFieldErrors.value };
   delete nextErrors[field];
@@ -1753,7 +1742,8 @@ async function submitCreate() {
     // endpoint so the audit row exists from the start, like every other
     // archive.
     if (createForm.is_archived) {
-      await clientsStore.archiveClient(result.data.id, []);
+      const archived = await clientsStore.archiveClient(result.data.id, []);
+      if (!archived.success) notify.error('El cliente se creó, pero no se pudo archivar.');
     }
     closeCreateModal();
     await loadClients();
@@ -1885,7 +1875,8 @@ async function refreshClientDetail(clientId) {
 // Drag & drop: reassign proposals/diagnostics between clients
 // -------------------------------------------------------------------
 
-const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName }
+// linkName: the name its link was made with, which may not be the one in the card.
+const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName, linkName, contractSigner }
 const dragOverClientId = ref(null);
 const dragOverZoneKey = ref(null); // `${clientId}:${type}` for the proposals/diagnostics zones
 const touchReassignItem = ref(null);
@@ -1897,13 +1888,34 @@ const showTouchReassign = computed({
   },
 });
 
+/**
+ * A proposal that has a project belongs to the client of that project, and the
+ * server refuses any other. Said as soon as somebody tries to move it, before
+ * asking for the next client or about its contract.
+ *
+ * @returns {boolean} Whether the item stays where it is.
+ */
+function explainWhyItStays({ title, linked_project: project }) {
+  if (!project) return false;
+  notify.error({
+    title: `No se puede mover la propuesta "${title}".`,
+    detail: project.id
+      ? `El cliente pertenece al proyecto «${project.name}». Para cambiarlo, usa la acción Cambiar cliente desde Proyectos.`
+      : 'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
+  });
+  return true;
+}
+
 function openTouchReassign(client, type, item) {
+  if (explainWhyItStays(item)) return;
   touchReassignItem.value = {
     type,
     id: item.id,
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    linkName: item.client_name || client.name,
+    contractSigner: item.contract_signer_on_client_change,
   };
 }
 
@@ -1917,12 +1929,18 @@ async function confirmTouchReassign(target) {
 }
 
 function onRowDragStart(event, client, type, item) {
+  if (explainWhyItStays(item)) {
+    event.preventDefault();
+    return;
+  }
   draggingItem.value = {
     type,
     id: item.id,
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    linkName: item.client_name || client.name,
+    contractSigner: item.contract_signer_on_client_change,
   };
   // Sin setData, Firefox no inicia el drag nativo (no dispara dragover/drop).
   event.dataTransfer.setData('text/plain', `${type}:${item.id}`);
@@ -1952,6 +1970,15 @@ async function onClientDrop(targetClient) {
   const dragged = draggingItem.value;
   draggingItem.value = null;
   if (!dragged || dragged.sourceClientId === targetClient.id) return;
+  // A drop saves at once, so what it does to the contract is asked first.
+  const signerNotice = contractSignerNotice(dragged.contractSigner);
+  const confirmed = !signerNotice || await requestConfirm({
+    title: `Mover "${dragged.title}" a ${targetClient.name}`,
+    message: signerNotice,
+    confirmText: 'Mover a otro cliente',
+    cancelText: 'Cancelar',
+  });
+  if (!confirmed) return;
   await reassignItem(dragged, { targetClientId: targetClient.id, targetName: targetClient.name });
 }
 
@@ -1984,20 +2011,31 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
     ? await proposalStore.updateProposal(dragged.id, { client_id: targetClientId })
     : await diagnosticsStore.update(dragged.id, { client_id: targetClientId });
   if (!result.success) {
-    notify.error(`No se pudo mover ${dragged.type === 'proposal' ? 'la propuesta' : 'el diagnóstico'} "${dragged.title}".`);
+    notify.error({
+      title: `No se pudo mover ${dragged.type === 'proposal' ? 'la propuesta' : 'el diagnóstico'} "${dragged.title}".`,
+      detail: result.message,
+    });
     return;
   }
   await refreshAfterReassign(dragged.sourceClientId, targetClientId);
   notify.success({
     title: `"${dragged.title}" movido a ${targetName}.`,
+    detail: {
+      ask_again: 'Deshacer no devuelve los datos del contrato: están en el Historial de la propuesta.',
+      generate_again: 'Deshacer no devuelve el contrato: hay que generarlo de nuevo en Documentos.',
+    }[dragged.contractSigner] || '',
     action: {
       label: 'Deshacer',
       handler: () => reassignItem(
-        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName },
+        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName, linkName: targetName, contractSigner: '' },
         { targetClientId: dragged.sourceClientId, targetName: dragged.sourceClientName },
       ),
     },
   });
+  const greeting = dragged.type === 'proposal' ? greetingNotice(result.data) : null;
+  if (greeting) notify.warning(greeting);
+  const link = clientLinkNotice(result.data, dragged.linkName);
+  if (link) notify.warning(link);
 }
 
 // Unlike refreshClientDetail, this refreshes BOTH affected clients and the
@@ -2050,6 +2088,7 @@ function confirmDeleteDiagnostic(client, diagnostic) {
     onConfirm: async () => {
       const result = await diagnosticsStore.remove(diagnostic.id);
       if (result.success) await refreshClientDetail(client.id);
+      else notify.error('No se pudo eliminar el diagnóstico.');
     },
   });
 }

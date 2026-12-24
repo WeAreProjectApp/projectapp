@@ -881,6 +881,29 @@ describe('ProposalDefaultsPanel', () => {
   // ── confirmResetEmailTemplate ─────────────────────────────────────────────
 
   describe('confirmResetEmailTemplate', () => {
+    it('says that the email is still off when only its texts were restored', async () => {
+      mockProposalStore.fetchEmailTemplates.mockResolvedValueOnce({
+        success: true,
+        data: [{ template_key: 'tpl-off', name: 'Off Template', category: 'client', description: '', editable_fields_count: 0, is_customized: true, is_active: false }],
+      });
+      mockProposalStore.fetchEmailTemplateDetail.mockResolvedValueOnce({
+        success: true,
+        data: { editable_fields: [], is_active: false },
+      });
+      mockProposalStore.resetEmailTemplate.mockResolvedValueOnce({ success: true, data: { is_active: false } });
+
+      const wrapper = mountPanel('emails');
+      await flushPromises();
+      await wrapper.findAll('button').find(b => b.text().includes('Off Template')).trigger('click');
+      await flushPromises();
+      await wrapper.findAll('button').find(b => b.text() === 'Restaurar').trigger('click');
+      await wrapper.vm.$nextTick();
+      await wrapper.findAll('button').find(b => b.text() === 'Sí, restaurar').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('Textos originales restaurados. El correo sigue apagado.');
+    });
+
     it('calls resetEmailTemplate and shows success message after confirming reset', async () => {
       mockProposalStore.fetchEmailTemplates.mockResolvedValueOnce({
         success: true,

@@ -1,5 +1,34 @@
 import { defineStore } from 'pinia';
+import { linkedInPublishError } from './services/linkedin_publish_error';
 import { get_request, create_request, patch_request, delete_request } from './services/request_http';
+
+// The last public list asked for. While somebody types, an older answer can
+// arrive after a newer one, and must not replace it.
+let latestPostsRequest = 0;
+
+// The posts opened for editing one after the other: how many, and which of them is on screen.
+let asked = 0;
+let shown = 0;
+
+/** Show what a change left, unless another post was opened meanwhile: the answer can take seconds. */
+function showSaved(store, data) {
+  if (!store.currentPost || store.currentPost.id === data.id) store.currentPost = data;
+}
+
+// The reading that turned `isLoading` on last, by store. Only that one turns it off: what a screen
+// left behind had asked for does not mean that the one shown now has arrived.
+const loadings = new WeakMap();
+
+function startLoading(store) {
+  const loading = {};
+  loadings.set(store, loading);
+  store.isLoading = true;
+  return loading;
+}
+
+function stopLoading(store, loading) {
+  if (loadings.get(store) === loading) store.isLoading = false;
+}
 
 export const useBlogStore = defineStore('blog', {
   /**
@@ -7,6 +36,8 @@ export const useBlogStore = defineStore('blog', {
    *
    * Properties:
    * - posts (Array): List of blog posts.
+   * - filters (Object): What the public list on screen was narrowed by.
+   * - publishedCategories (Array): Categories of every published post.
    * - currentPost (Object|null): Currently viewed/edited post.
    * - isLoading (Boolean): Whether a fetch operation is in progress.
    * - isUpdating (Boolean): Whether a mutation operation is in progress.
@@ -14,6 +45,8 @@ export const useBlogStore = defineStore('blog', {
    */
   state: () => ({
     posts: [],
+    filters: { search: '', category: '' },
+    publishedCategories: [],
     currentPost: null,
     availableCategories: [],
     pagination: { count: 0, page: 1, pageSize: 6, totalPages: 1 },
@@ -43,9 +76,11 @@ export const useBlogStore = defineStore('blog', {
     },
 
     /**
-     * categories: Unique category values extracted from the post list.
+     * categories: Those of every published post, or, until the server says
+     * them, the unique values of the post list.
      */
     categories: (state) => {
+      if (state.publishedCategories.length) return state.publishedCategories;
       const cats = new Set();
       state.posts.forEach((p) => { if (p.category) cats.add(p.category); });
       return [...cats].sort();
@@ -64,16 +99,27 @@ export const useBlogStore = defineStore('blog', {
     // -----------------------------------------------------------------
 
     /**
-     * fetchPosts: List all published blog posts.
+     * fetchPosts: List the published blog posts, all of them or a search.
      * @param {string} lang - Language code ('es' or 'en').
+     * @param {number} page - Page number.
+     * @param {number} pageSize - Items per page.
+     * @param {Object} filters - Optional `search` text and `category` slug.
      */
-    async fetchPosts(lang = 'es', page = 1, pageSize = 6) {
-      this.isLoading = true;
+    async fetchPosts(lang = 'es', page = 1, pageSize = 6, { search = '', category = '' } = {}) {
+      latestPostsRequest += 1;
+      const request = latestPostsRequest;
+      const loading = startLoading(this);
       this.error = null;
+      const params = new URLSearchParams({ lang, page, page_size: pageSize });
+      if (search) params.set('search', search);
+      if (category) params.set('category', category);
       try {
-        const response = await get_request(`blog/?lang=${lang}&page=${page}&page_size=${pageSize}`);
+        const response = await get_request(`blog/?${params}`);
+        if (request !== latestPostsRequest) return { success: false, superseded: true };
         const data = response.data;
         this.posts = data.results || data;
+        this.filters = { search, category };
+        this.publishedCategories = data.categories || [];
         this.pagination = {
           count: data.count || this.posts.length,
           page: data.page || 1,
@@ -82,12 +128,13 @@ export const useBlogStore = defineStore('blog', {
         };
         return { success: true };
       } catch (error) {
+        if (request !== latestPostsRequest) return { success: false, superseded: true };
         this.error = 'fetch_failed';
         console.error('Error fetching blog posts:', error);
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -97,7 +144,7 @@ export const useBlogStore = defineStore('blog', {
      * @param {string} lang - Language code ('es' or 'en').
      */
     async fetchPost(slug, lang = 'es') {
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/${slug}/?lang=${lang}`);
@@ -113,7 +160,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: false, error: this.error, status };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -127,7 +174,7 @@ export const useBlogStore = defineStore('blog', {
      * @param {number} pageSize - Items per page.
      */
     async fetchAdminPosts(page = 1, pageSize = 15) {
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/?page=${page}&page_size=${pageSize}`);
@@ -146,28 +193,34 @@ export const useBlogStore = defineStore('blog', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
     /**
-     * fetchAdminPost: Retrieve full post detail for admin editing.
+     * fetchAdminPost: Retrieve full post detail for admin editing. The answer of
+     * a post left behind is returned, but not shown.
      * @param {number} id - Post ID.
      */
     async fetchAdminPost(id) {
-      this.isLoading = true;
+      asked += 1;
+      const opening = asked;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/${id}/detail/`);
-        this.currentPost = response.data;
+        if (opening >= shown) {
+          shown = opening;
+          this.currentPost = response.data;
+        }
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'fetch_failed';
         console.error('Error fetching blog post:', error);
-        return { success: false };
+        return { success: false, status: error.response?.status };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -202,7 +255,7 @@ export const useBlogStore = defineStore('blog', {
       this.error = null;
       try {
         const response = await patch_request(`blog/admin/${id}/update/`, payload);
-        this.currentPost = response.data;
+        showSaved(this, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'update_failed';
@@ -281,7 +334,7 @@ export const useBlogStore = defineStore('blog', {
         });
         if (!response.ok) throw new Error('Upload failed');
         const data = await response.json();
-        this.currentPost = data;
+        showSaved(this, data);
         return { success: true, data };
       } catch (error) {
         this.error = 'upload_failed';
@@ -374,7 +427,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error publishing to LinkedIn:', error);
-        return { success: false, error: error.response?.data?.error || 'Unknown error' };
+        return { success: false, error: linkedInPublishError(error) };
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false;

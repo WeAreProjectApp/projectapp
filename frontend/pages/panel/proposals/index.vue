@@ -24,6 +24,7 @@
       :saving="contractSaving"
       :save-error="contractSaveError"
       :proposal="contractModalProposal || {}"
+      :initial-params="contractModalParams"
       @confirm="handleContractConfirmFromList"
       @cancel="showContractModal = false; contractModalProposal = null"
     />
@@ -147,6 +148,7 @@
               <BaseButton
                 variant="primary"
                 size="md"
+                :loading="isCreatingAlert"
                 :disabled="Boolean(newAlertBlockReasons.length)"
                 :disabled-reason="newAlertBlockReasons.join(' ')"
                 :aria-describedby="describedBy"
@@ -590,6 +592,7 @@ import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useProposalFilters } from '~/composables/useProposalFilters';
 import { useRowSelection } from '~/composables/useRowSelection';
 import { useRowNavigation } from '~/composables/useRowNavigation';
+import { bulkResendNotice } from '~/utils/proposalBulkResend';
 
 const localePath = useLocalePath();
 const { openRow } = useRowNavigation();
@@ -646,6 +649,7 @@ const quickLogError = ref('');
 const isQuickLogging = ref(false);
 const searchQuery = ref('');
 const showAlertForm = ref(false);
+const isCreatingAlert = ref(false);
 const alertError = ref('');
 const newAlert = reactive({
   proposal: '',
@@ -745,9 +749,13 @@ function handleBulkAction(action) {
     onConfirm: async () => {
       isBulkActing.value = true;
       const result = await proposalStore.bulkAction(ids, action);
-      if (result.success) {
+      const notice = action === 'resend' ? bulkResendNotice(result) : null;
+      if (result.success || notice) {
         clearSelection();
         proposalStore.fetchProposals();
+        if (notice) notify.push(notice);
+      } else {
+        notifyFailure(result, { title: `No se pudieron ${labels[action] || action} las propuestas` });
       }
       isBulkActing.value = false;
     },
@@ -1090,6 +1098,26 @@ const contractSaving = ref(false);
 const contractSaveError = ref(null);
 watch(showContractModal, () => { contractSaveError.value = null; });
 const contractModalProposal = ref(null);
+const contractModalParams = ref({});
+let lastContractRead = 0;
+
+// The list does not carry the contract that was already saved. The window has to start from it:
+// opened empty, it would put the default contract in the place of the one written for this client.
+async function openContractModal(proposal) {
+  const read = ++lastContractRead;
+  const result = await proposalStore.fetchProposal(proposal.id, { background: true });
+  // The list stays in use meanwhile, and the window fills its form only when it opens: a late
+  // answer would leave the contract of one proposal on screen and save it into the other.
+  if (read !== lastContractRead) return;
+  if (!result.success) {
+    notify.error({ title: 'No se pudo abrir el contrato', detail: 'Inténtalo de nuevo.' });
+    return;
+  }
+  contractModalParams.value = result.data.contract_params || {};
+  // What was just read, not the row: its client may have changed since the list was loaded.
+  contractModalProposal.value = result.data;
+  showContractModal.value = true;
+}
 
 // Shared confirm + PATCH + notify flow for the status selects (inline cell
 // and actions modal). Natural negotiating opens the contract modal instead.
@@ -1101,10 +1129,7 @@ const { approvalText, approvalProposal, approvalAccept, approvalReturnFocus, ope
 const { updatingId: updatingStatusId, changeStatus } = useProposalStatusChange({
   requestConfirm,
   onAccept: (record) => openApproval(record, true),
-  onNegotiate: (p) => {
-    contractModalProposal.value = p;
-    showContractModal.value = true;
-  },
+  onNegotiate: openContractModal,
   resend: (proposalId) => handleResend(proposalId),
 });
 
@@ -1152,7 +1177,8 @@ async function handleContractConfirmFromList(params) {
   contractSaving.value = true;
   contractSaveError.value = null;
   try {
-    const result = await proposalStore.saveContractAndNegotiate(contractModalProposal.value.id, params);
+    const proposal = contractModalProposal.value;
+    const result = await proposalStore.saveContractAndNegotiate(proposal.id, params, proposal);
     if (result.success) {
       showContractModal.value = false;
       contractModalProposal.value = null;
@@ -1227,6 +1253,7 @@ function alertBorderClass(priority) {
 }
 
 async function handleCreateAlert() {
+  if (isCreatingAlert.value) return;
   alertError.value = '';
   const payload = {
     proposal: newAlert.proposal,
@@ -1236,7 +1263,9 @@ async function handleCreateAlert() {
       ? new Date(newAlert.alert_date).toISOString()
       : new Date().toISOString(),
   };
+  isCreatingAlert.value = true;
   const result = await proposalStore.createAlert(payload);
+  isCreatingAlert.value = false;
   if (result.success) {
     showAlertForm.value = false;
     newAlert.proposal = '';
@@ -1308,6 +1337,9 @@ async function handleDismissAlertGroup(group) {
     computedKeys.forEach(k => next.add(k));
     dismissedComputedAlertKeys.value = next;
   }
+
+  const left = manualIds.length + computedAlerts.length - dismissedIds.length - computedKeys.length;
+  if (left) notify.error(left === 1 ? 'No se pudo descartar la alerta.' : `No se pudieron descartar ${left} alertas.`);
 }
 
 function toggleFilterPanel() {
@@ -1385,7 +1417,10 @@ function handleToggleActive(id, currentlyActive) {
     message: `¿${label.charAt(0).toUpperCase() + label.slice(1)} esta propuesta?`,
     variant: 'warning',
     confirmText: label.charAt(0).toUpperCase() + label.slice(1),
-    onConfirm: () => proposalStore.toggleProposalActive(id),
+    onConfirm: async () => {
+      const result = await proposalStore.toggleProposalActive(id);
+      if (!result.success) notify.error(`No se pudo ${label} la propuesta.`);
+    },
   });
 }
 
@@ -1393,6 +1428,8 @@ async function handleDuplicate(id) {
   const result = await proposalStore.duplicateProposal(id);
   if (result.success) {
     router.push(localePath(`/panel/proposals/${result.data.id}/edit`));
+  } else {
+    notify.error('No se pudo duplicar la propuesta.');
   }
 }
 
@@ -1480,10 +1517,14 @@ async function confirmQuickLog() {
   }
   isQuickLogging.value = true;
   try {
-    await proposalStore.logActivity(quickLogProposal.value.id, {
+    const result = await proposalStore.logActivity(quickLogProposal.value.id, {
       change_type: quickLogType.value,
       description: quickLogMessage.value.trim(),
     });
+    if (!result.success) {
+      quickLogError.value = 'No se pudo registrar la actividad. Inténtalo de nuevo.';
+      return;
+    }
     quickLogProposal.value = null;
     proposalStore.fetchProposals();
   } finally {

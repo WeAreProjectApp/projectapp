@@ -6,7 +6,7 @@ export function useVoiceRecorder() {
   const seconds = ref(0)
   const audio = ref(null)
   const audioUrl = ref('')
-  let recorder, stream, timer, stopTimer, disposed = false, generation = 0
+  let recorder, stream, timer, stopTimer, disposed = false, generation = 0, attempt = 0
 
   function release() {
     clearInterval(timer)
@@ -23,6 +23,8 @@ export function useVoiceRecorder() {
     seconds.value = 0
   }
   function stop() {
+    // Also drops a start that is still waiting for the microphone permission.
+    attempt++
     if (recorder?.state === 'recording') recorder.stop()
     recording.value = false
     release()
@@ -30,9 +32,9 @@ export function useVoiceRecorder() {
   async function start() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('unsupported')
     clear()
-    const token = generation
+    const token = generation, wanted = ++attempt
     const acquired = await navigator.mediaDevices.getUserMedia({ audio: true })
-    if (disposed || token !== generation) { acquired.getTracks().forEach((track) => track.stop()); return }
+    if (disposed || token !== generation || wanted !== attempt) { acquired.getTracks().forEach((track) => track.stop()); return }
     stream = acquired
     try {
       const mimeType = ['audio/webm;codecs=opus', 'audio/mp4'].find((type) => MediaRecorder.isTypeSupported(type))

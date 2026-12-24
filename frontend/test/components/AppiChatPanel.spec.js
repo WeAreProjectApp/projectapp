@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import AppiChatPanel from '~/components/platform/AppiChatPanel.vue'
 import { APPI_COPY } from '~/config/appiCopy'
@@ -43,6 +43,37 @@ test('reserved dictation can finish when no new quota remains', async () => {
   await wrapper.find('form').trigger('submit')
 
   expect(wrapper.emitted('submit')).toHaveLength(1)
+})
+
+test('older messages stay on screen once they load', async () => {
+  // Falla si pedir los mensajes anteriores salta al final de la conversación.
+  const height = jest.spyOn(window.Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+  const store = makeStore()
+  store.messages = [{ id: 'm-2', status: 'ready', question: 'Nueva', answer: null }]
+  const log = render(store).get('[data-testid="appi-messages"]').element
+
+  store.messages.unshift({ id: 'm-1', status: 'ready', question: 'Vieja', answer: null })
+  await flushPromises()
+  expect(log.scrollTop).toBe(0)
+
+  store.messages.push({ id: 'm-3', status: 'pending', question: 'Última', answer: null })
+  await flushPromises()
+  expect(log.scrollTop).toBe(900)
+  height.mockRestore()
+})
+
+test('reopening the chat shows its last message', async () => {
+  // Falla si volver a abrir el chat muestra el principio de la conversación.
+  const height = jest.spyOn(window.Element.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+  const store = makeStore()
+  store.messages = [{ id: 'm-1', status: 'ready', question: 'Estado', answer: null }]
+  const wrapper = render(store, { modelValue: false })
+
+  await wrapper.setProps({ modelValue: true })
+  await flushPromises()
+
+  expect(wrapper.get('[data-testid="appi-messages"]').element.scrollTop).toBe(900)
+  height.mockRestore()
 })
 
 test('answer content is rendered as escaped text', () => {

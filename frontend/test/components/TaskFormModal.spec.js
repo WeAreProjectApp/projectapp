@@ -25,6 +25,7 @@ jest.mock('../../stores/tasks', () => ({
 
 import { mount } from '@vue/test-utils';
 import TaskFormModal from '../../components/Tasks/TaskFormModal.vue';
+import { usePanelNotify } from '../../composables/usePanelNotify';
 import BaseButton from '../../components/base/BaseButton.vue';
 import BaseFormField from '../../components/base/BaseFormField.vue';
 import BaseInput from '../../components/base/BaseInput.vue';
@@ -336,6 +337,27 @@ describe('TaskFormModal', () => {
       await flushPromises();
 
       expect(mockTaskStore.deleteTaskComment).toHaveBeenCalledWith(1, 20);
+    });
+  });
+
+  // ── A delete the server refuses ──
+  describe('a delete that did not go through', () => {
+    const { notifications, clearAll } = usePanelNotify();
+    afterEach(() => clearAll());
+
+    // Bug caught: the comment or the reminder stays there after pressing delete, with no reason given.
+    it.each([
+      ['deleteTaskComment', 'comments', { id: 20, author_name: 'Carlos', created_at: '2026-04-10T10:00:00Z', text: 'A comment' }, 'No se pudo eliminar el comentario.'],
+      ['deleteTaskAlert', 'taskAlerts', { id: 10, notify_at: '2026-05-01', sent: false, note: 'Check client' }, 'No se pudo eliminar el recordatorio.'],
+    ])('%s says so', async (action, list, row, message) => {
+      mockTaskStore[action].mockResolvedValue({ success: false });
+      mockTaskStore[list] = { 1: [row] };
+      const wrapper = mountModal({ task: baseTask });
+
+      await wrapper.find('li').find('button').trigger('click');
+      await flushPromises();
+
+      expect(notifications.value.map((n) => [n.type, n.title])).toEqual([['error', message]]);
     });
   });
 

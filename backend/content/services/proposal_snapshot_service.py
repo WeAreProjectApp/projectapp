@@ -17,8 +17,9 @@ from content.models import (
     DocumentStateEpisode,
     DocumentStateGroup,
 )
+from content.services.after_email import after_email
 from content.services.document_state_service import ensure_initial_state, open_state
-from content.services.entity_history import historical_write
+from content.services.entity_history import historical_write, retain_file_on_rollback
 from content.services.document_type_utils import (
     get_commercial_proposal_document_type,
 )
@@ -184,6 +185,8 @@ def prepare_proposal_snapshots(proposals, *, acting_user=None):
                     document.generated_file.storage,
                     document.generated_file.name,
                 ))
+                # The caller may still undo this version after we return.
+                retain_file_on_rollback(*stored_files[-1])
                 history_snapshot['archived_pdf'] = document.generated_file.name
                 EntityRevision.objects.create(history=history_head, snapshot=history_snapshot,
                     action='prepared_version', source='proposal_email', source_key=f'proposal_prepared:{document.pk}')
@@ -209,10 +212,16 @@ def _state_for(system_key):
     ).first()
 
 
-@historical_write
-@transaction.atomic
 def finalize_proposal_snapshots(prepared, delivery, *, acting_user=None):
     """Reflect the email outcome without rewriting the stored PDF."""
+    proposal_ids = [snapshot.proposal_id for snapshot in prepared]
+    with after_email(f'archived PDF of proposals {proposal_ids}'):
+        _save_delivery(prepared, delivery, acting_user=acting_user)
+
+
+@historical_write
+@transaction.atomic
+def _save_delivery(prepared, delivery, *, acting_user=None):
     success = bool(delivery.get('ok'))
     target_key = 'sent' if success else 'needs_fix'
     state = _state_for(target_key)
@@ -231,7 +240,7 @@ def finalize_proposal_snapshots(prepared, delivery, *, acting_user=None):
         prepared_history = EntityRevision.objects.filter(source_key=f'proposal_prepared:{document.pk}').first()
         if success and prepared_history:
             from content.models.entity_history import EntityHistory, EntityRevision
-            from content.services.entity_history import append_revision
+            from content.services.entity_history import append_revision, current_history_identity
             head, _ = EntityHistory.objects.get_or_create(entity_type='proposal', object_id=snapshot.proposal_id)
             head = EntityHistory.objects.select_for_update().get(pk=head.pk)
             evidence_key = f'proposal_pdf:{document.pk}'
@@ -239,9 +248,7 @@ def finalize_proposal_snapshots(prepared, delivery, *, acting_user=None):
                 head.object_label = prepared_history.snapshot.get('title', document.title)
                 append_revision(head, snapshot=prepared_history.snapshot, secrets={},
                     action='sent_version', changes=[], evidence=[evidence_key], source_key=evidence_key,
-                    identity={'actor_id_snapshot': getattr(acting_user, 'pk', None),
-                              'actor_label': (acting_user.get_full_name() or acting_user.username) if acting_user else 'Sistema',
-                              'source': 'proposal_email'})
+                    identity={**current_history_identity(), 'source': 'proposal_email'})
         if state is not None:
             open_state(
                 document,

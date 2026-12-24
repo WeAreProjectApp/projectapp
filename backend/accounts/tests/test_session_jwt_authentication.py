@@ -279,7 +279,7 @@ def test_public_reset_request_token_cannot_change_profile(
 
 @pytest.mark.parametrize('token_factory', [
     lambda user: get_tokens_for_user(user)['access'],
-    get_password_reset_request_token,
+    lambda user: get_password_reset_request_token(user.email, user),
     get_password_reset_verified_token,
 ])
 def test_wrong_purpose_cannot_consume_onboarding_code(
@@ -304,7 +304,7 @@ def test_wrong_purpose_cannot_consume_onboarding_code(
 
 @pytest.mark.parametrize('token_factory', [
     lambda user: get_tokens_for_user(user)['access'],
-    get_password_reset_request_token,
+    lambda user: get_password_reset_request_token(user.email, user),
     get_password_reset_verified_token,
 ])
 def test_wrong_purpose_cannot_resend_onboarding_code(

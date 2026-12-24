@@ -53,7 +53,8 @@ class TestProposalCreateUpdateSerializerValidation:
         }
         serializer = ProposalCreateUpdateSerializer(data=payload)
         assert not serializer.is_valid()
-        assert 'expires_at' in serializer.errors
+        # Fails if the team reads in English why the date was refused.
+        assert serializer.errors['expires_at'] == ['La fecha de expiración debe ser futura.']
 
     @freeze_time('2026-03-01 12:00:00')
     def test_accepts_future_expires_at(self):
@@ -79,7 +80,8 @@ class TestProposalCreateUpdateSerializerValidation:
         }
         serializer = ProposalCreateUpdateSerializer(data=payload)
         assert not serializer.is_valid()
-        assert 'client_email' in serializer.errors
+        # Fails if the team reads in English why the proposal was not saved, or not moved to another client.
+        assert serializer.errors['client_email'] == ['Una propuesta enviada necesita el correo del cliente.']
 
     def test_accepts_sent_status_with_client_email(self):
         payload = {
@@ -760,7 +762,8 @@ class TestProposalFromJSONSerializer:
         payload = self._valid_payload(expires_at='2026-01-01T12:00:00Z')
         serializer = ProposalFromJSONSerializer(data=payload)
         assert not serializer.is_valid()
-        assert 'expires_at' in serializer.errors
+        # Fails if the JSON import tells the team in English why it was refused.
+        assert serializer.errors['expires_at'] == ['La fecha de expiración debe ser futura.']
 
     def test_null_expires_at_is_accepted(self):
         payload = self._valid_payload(expires_at=None)

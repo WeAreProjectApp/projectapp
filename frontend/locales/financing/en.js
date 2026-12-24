@@ -36,7 +36,7 @@ export default {
   explainerVisibilityOff: 'The video is now hidden from the public Partnership Program view.',
   explainerVisibilityError: 'We could not save the video visibility. Please try again.',
   title: 'Partnership Program',
-  metaTitle: 'Partnership Program for software products | Project App.',
+  metaTitle: "Partnership Program for software products {'|'} Project App.",
   metaDescription: 'Project App. Partnership Program: 12-month financing at 0% ordinary interest, exclusivity, code custody and monthly requirements for your software product.',
   conditionsTitle: 'Eight conditions for sharing the risk',
   conditionsIntro: 'Each condition protects product viability and keeps the partnership rules transparent.',

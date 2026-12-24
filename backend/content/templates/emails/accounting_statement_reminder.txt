@@ -1,4 +1,4 @@
-[Contabilidad] Recordatorio: extracto de tarjeta pendiente
+{% autoescape off %}[Contabilidad] Recordatorio: extracto de tarjeta pendiente
 
 El extracto de {{ period_label }} aún no está completo. Este recordatorio
 se repetirá cada 8 días hasta que el extracto quede procesado y con su
@@ -11,4 +11,4 @@ Revisar extractos: {{ panel_url }}
 
 —
 Recordatorio automático del módulo contable · ProjectApp. Se apaga cuando
-el extracto del mes anterior está procesado y tiene el PDF adjunto.
+el extracto del mes anterior está procesado y tiene el PDF adjunto.{% endautoescape %}

@@ -2,6 +2,7 @@
 import EntityHistorySection from '~/components/history/EntityHistorySection.vue';
 import { useId, computed, ref, watch } from 'vue'
 import { formatMoney } from '~/utils/formatMoney'
+import { todayISO } from '~/utils/periodDates'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -18,13 +19,9 @@ const title = computed(() =>
   isEdit.value ? 'Editar Registro de Tarjeta' : 'Nuevo Registro de Tarjeta',
 )
 
-function todayIso() {
-  return new Date().toISOString().slice(0, 10)
-}
-
 function defaultForm() {
   return {
-    snapshot_date: todayIso(),
+    snapshot_date: todayISO(),
     card_name: props.cards.length === 1 ? props.cards[0].name : '',
     available_amount: '',
     notes: '',
@@ -39,7 +36,7 @@ watch(
     if (!props.open) return
     if (props.record) {
       form.value = {
-        snapshot_date: props.record.snapshot_date ?? todayIso(),
+        snapshot_date: props.record.snapshot_date ?? todayISO(),
         card_name: props.record.card_name ?? '',
         available_amount: props.record.available_amount ?? '',
         notes: props.record.notes ?? '',

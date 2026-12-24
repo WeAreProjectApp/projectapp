@@ -340,6 +340,22 @@ describe('useProposalStore', () => {
 
       expect(store.error).toBe('fetch_failed');
     });
+
+    it('leaves the list on screen while it reads one proposal in the background', async () => {
+      // Fails if the list turns into "Cargando..." and the page jumps to the top.
+      const loading = [];
+      const answer = async () => {
+        loading.push(store.isLoading);
+        return { data: { id: 5 } };
+      };
+      get_request.mockImplementationOnce(answer).mockImplementationOnce(answer);
+
+      await store.fetchProposal(5);
+      const result = await store.fetchProposal(5, { background: true });
+
+      expect(result).toEqual({ success: true, data: { id: 5 } });
+      expect([...loading, store.isLoading]).toEqual([true, false, false]);
+    });
   });
 
   describe('createProposal', () => {
@@ -1668,6 +1684,19 @@ describe('useProposalStore', () => {
       const result = await store.bulkAction([], 'expire');
 
       expect(result.success).toBe(false);
+    });
+
+    // Fails if the panel cannot tell the team which proposal keeps the selection.
+    it('returns the reason the server gives for a refusal', async () => {
+      create_request.mockRejectedValue({
+        response: { status: 409, data: { error: 'No se eliminó ninguna propuesta.', code: 'proposals_in_use' } },
+      });
+
+      const result = await store.bulkAction([1, 2], 'delete');
+
+      expect(result).toMatchObject({
+        success: false, message: 'No se eliminó ninguna propuesta.', code: 'proposals_in_use',
+      });
     });
   });
 

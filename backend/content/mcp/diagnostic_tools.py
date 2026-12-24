@@ -12,14 +12,17 @@ create-from-JSON: content lives in the 8 seeded sections, edited afterwards.
 
 Guardrails (mirror the panel by delegating to `diagnostic_service`):
 - Status changes go through `transition_status` (whitelisted transitions).
-- Sends transition + email in one step.
+- Sends transition + email in one step, and wait for the pre-send scorecard
+  to have no blockers.
 - Delete is unrestricted here (matches the backend; the client FK is PROTECTed
   and the client-orphan check still applies elsewhere).
 
 Each entry: {'name', 'description', 'input_schema', 'handler'}.
 """
+from functools import partial
+
 from accounts.models import UserProfile
-from accounts.services.proposal_client_service import update_client_profile
+from content.api_errors import ProposalActionError
 from content.mcp.protocol import ToolError
 from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
 from content.mcp.schema_policy import closed_object, close_root_schemas, open_object
@@ -36,7 +39,8 @@ from content.serializers.diagnostic import (
     DiagnosticUpdateSerializer,
 )
 from content.services import diagnostic_service
-from content.views.diagnostic import _admin_qs
+from content.services.diagnostic_sections import SectionRefused, check_sections, update_sections
+from content.views.diagnostic import _admin_qs, _list_qs
 from content.views.diagnostic_template import TEMPLATES, TEMPLATES_DIR, _stat
 
 
@@ -60,7 +64,7 @@ def _detail(diagnostic):
 # ── Handlers ─────────────────────────────────────────────────────────────────
 
 def list_diagnostics(arguments):
-    qs = _admin_qs()
+    qs = _list_qs()
     if arguments.get('status'):
         qs = qs.filter(status=arguments['status'])
     if arguments.get('client'):
@@ -100,22 +104,12 @@ def update_diagnostic(arguments):
     serializer = DiagnosticUpdateSerializer(diagnostic, data=data, partial=True)
     if not serializer.is_valid():
         raise ToolError(_serializer_errors_to_message(serializer.errors))
-    propagate = serializer.validated_data.get('propagate_client_updates', False)
-    serializer.save()
-    if propagate:
-        update_client_profile(
-            diagnostic.client,
-            name=diagnostic.client_name or None,
-            email=diagnostic.client_email or None,
-            phone=diagnostic.client_phone or None,
-            company=diagnostic.client_company or None,
+    try:
+        diagnostic_service.save_general_data(
+            serializer, description='Datos generales actualizados (vía MCP).',
         )
-    diagnostic_service.log_change(
-        diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
-        description='Datos generales actualizados (vía MCP).',
-        actor_type=DiagnosticChangeLog.ActorType.SELLER,
-    )
+    except ProposalActionError as exc:
+        raise ToolError(f'{exc} {exc.hint}') from exc
     return _detail(diagnostic)
 
 
@@ -142,32 +136,26 @@ def update_diagnostic_section(arguments):
     return DiagnosticSectionSerializer(section).data
 
 
-def bulk_update_diagnostic_sections(arguments):
+def _with_sections(action, arguments, **options):
     diagnostic = _get_diagnostic_or_error(arguments.get('diagnostic_id'))
-    payload = arguments.get('sections') or []
-    if not isinstance(payload, list):
+    entries = arguments.get('sections') or []
+    if not isinstance(entries, list):
         raise ToolError('sections debe ser una lista de {id, ...campos}.')
-    updated_ids = []
-    for entry in payload:
-        if not isinstance(entry, dict) or 'id' not in entry:
-            continue
-        section = DiagnosticSection.objects.filter(
-            pk=entry['id'], diagnostic_id=diagnostic.id,
-        ).first()
-        if section is None:
-            continue
-        serializer = DiagnosticSectionUpdateSerializer(section, data=entry, partial=True)
-        if serializer.is_valid():
-            serializer.save()
-            updated_ids.append(section.id)
-    if updated_ids:
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.SECTION_UPDATED,
-            description=f'{len(updated_ids)} secciones actualizadas en bloque (vía MCP).',
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
-    return _detail(diagnostic)
+    try:
+        action(diagnostic, entries, **options)
+    except SectionRefused as exc:
+        raise ToolError(f'{exc}. {exc.hint}') from exc
+    return diagnostic
+
+
+def _prepare_sections(arguments):
+    """Refuse it in the preview, before asking anyone to confirm a change that cannot be saved."""
+    _with_sections(check_sections, arguments)
+    return arguments
+
+
+def bulk_update_diagnostic_sections(arguments):
+    return _detail(_with_sections(update_sections, arguments, source=' (vía MCP)'))
 
 
 def update_diagnostic_status(arguments):
@@ -186,33 +174,40 @@ def update_diagnostic_status(arguments):
     return _detail(diagnostic)
 
 
-def _send(diagnostic, kind):
-    from content.services.diagnostic_email_service import DiagnosticEmailService
-    if kind == 'initial':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_initial_to_client
-    else:
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_final_to_client
-    try:
-        diagnostic_service.transition_status(
-            diagnostic, target, actor_type=DiagnosticChangeLog.ActorType.SELLER,
+def _require_ready(diagnostic):
+    """An incomplete diagnostic does not leave, as in the Panel: the answer names what is missing."""
+    blockers = diagnostic_service.build_scorecard(diagnostic)['blockers']
+    if blockers:
+        raise ToolError(
+            'El diagnóstico no está listo para enviarse. Falta completar: '
+            + '; '.join(check['label'] for check in blockers) + '.',
+            details={'blockers': [check['key'] for check in blockers]},
         )
+
+
+def _require_switched_on(kind):
+    from content.services.diagnostic_email_service import DiagnosticEmailService
+    if DiagnosticEmailService.is_switched_off(kind):
+        raise ToolError(f'No se puede enviar ({kind}): ese correo está apagado en las plantillas de email.')
+
+
+def _prepare_send(arguments, *, kind):
+    """Refuse it in the preview, before asking anyone to confirm a send that cannot happen."""
+    _require_ready(_get_diagnostic_or_error(arguments.get('diagnostic_id')))
+    _require_switched_on(kind)
+    return arguments
+
+
+def _send(diagnostic, kind):
+    _require_ready(diagnostic)
+    _require_switched_on(kind)
+    try:
+        delivery = diagnostic_service.send_to_client(diagnostic, kind, via=' (vía MCP)')
     except ValueError as exc:
         raise ToolError(f'No se puede enviar ({kind}): {exc}')
-    try:
-        email_ok = email_fn(diagnostic)
-    except Exception:
-        email_ok = False
-    if email_ok:
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
-            description=f'Email «{kind}» enviado al cliente (vía MCP).',
-            actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
-        )
     payload = _detail(diagnostic)
-    payload['email_ok'] = bool(email_ok)
+    payload['email_ok'] = delivery['ok']
+    payload['email_delivery'] = delivery
     return payload
 
 
@@ -420,6 +415,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
             'required': ['diagnostic_id'],
         },
         'handler': bulk_update_diagnostic_sections,
+        'prepare_arguments': _prepare_sections,
     },
     {
         'name': 'update_diagnostic_status',
@@ -439,12 +435,16 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Transiciona a SENT y envía el documento inicial al cliente por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_initial,
+        'prepare_arguments': partial(_prepare_send, kind='initial'),
+        'durable_execution': True,
     },
     {
         'name': 'send_final',
         'description': 'Transiciona a SENT (final, con pricing) y envía el documento final por email.',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': send_final,
+        'prepare_arguments': partial(_prepare_send, kind='final'),
+        'durable_execution': True,
     },
     {
         'name': 'mark_in_analysis',

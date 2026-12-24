@@ -1,6 +1,6 @@
 export default {
   brand: 'Project App.',
-  pageTitle: 'Enlace seguro | Project App.',
+  pageTitle: "Enlace seguro {'|'} Project App.",
   createTitle: 'Comparte información sensible de forma segura',
   createSubtitle: 'Genera un enlace de un solo uso para enviarle contraseñas, llaves o datos confidenciales al equipo de ProjectApp. Sólo nuestro equipo podrá abrirlo.',
   type: 'Tipo de información',

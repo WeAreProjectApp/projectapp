@@ -13,6 +13,7 @@ from accounts.billing_models import (
 from accounts.models import Project, ProjectContract, UserProfile
 from accounts.services.hosting_context import reconcile_hosting
 from content.mcp.common_tools import build_common_tools
+from content.mcp.confirmation import requires_durable_confirmation
 from content.mcp.connectors import CONNECTORS
 from content.mcp.context import McpExecutionContext, use_mcp_context
 from content.mcp.contracts import MCP_MODEL_CONTRACTS
@@ -45,7 +46,9 @@ def _billing_tools():
 
 
 def _call(tools, context, name, arguments):
-    with use_mcp_context(context):
+    # Same boundary as the endpoint: a durable confirmation owns its transactions.
+    durable = name == 'confirm_action' and requires_durable_confirmation(arguments, tools, context)
+    with use_mcp_context(context, atomic_history=not durable):
         _, response = handle_message(_rpc(name, arguments), tools, context=context)
     return response['result']['structuredContent']
 

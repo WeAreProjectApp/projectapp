@@ -1,4 +1,4 @@
-⚠️ PROPUESTA SIN SEGUIMIENTO — {{ proposal_title }}
+{% autoescape off %}⚠️ PROPUESTA SIN SEGUIMIENTO — {{ proposal_title }}
 
 La propuesta para {{ client_name }} lleva {{ days_inactive }} días sin actividad de seguimiento.
 El cliente ya revisó la propuesta — cada día sin contacto reduce las probabilidades de cierre.
@@ -12,4 +12,4 @@ Detalles:
 🚨 Toma acción ahora: {{ edit_url }}
 
 ---
-Escalación automática — ProjectApp.co
+Escalación automática — ProjectApp.co{% endautoescape %}

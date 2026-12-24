@@ -107,6 +107,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useBlogStore } from '~/stores/blog';
 import { useConfirmModal } from '~/composables/useConfirmModal';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import BasePagination from '~/components/base/BasePagination.vue';
 import BaseActionButton from '~/components/base/BaseActionButton.vue';
@@ -121,6 +122,7 @@ definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 const blogStore = useBlogStore();
 const posts = computed(() => blogStore.posts);
 const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal();
+const notify = usePanelNotify();
 const actionsRow = ref(null);
 const blogColumns = [
   { key: 'title_es', label: 'Título', mobile: 'primary' },
@@ -198,7 +200,8 @@ function handleDuplicate(post) {
     // encajar la copia en el array local dejaba la página con una fila de más
     // y el total sin actualizar.
     onConfirm: async () => {
-      await blogStore.duplicatePost(post.id);
+      const result = await blogStore.duplicatePost(post.id);
+      if (!result.success) notify.error('No se pudo duplicar el post.');
       await blogStore.fetchAdminPosts(blogStore.adminPagination.page);
     },
   });
@@ -211,7 +214,8 @@ function handleDelete(post) {
     variant: 'danger',
     confirmText: 'Eliminar',
     onConfirm: async () => {
-      await blogStore.deletePost(post.id);
+      const result = await blogStore.deletePost(post.id);
+      if (!result.success) notify.error('No se pudo eliminar el post.');
       blogStore.fetchAdminPosts(blogStore.adminPagination.page);
     },
   });

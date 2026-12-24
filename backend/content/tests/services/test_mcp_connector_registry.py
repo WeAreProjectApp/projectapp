@@ -17,6 +17,7 @@ from content.mcp.platform_billing_tools import PLATFORM_BILLING_TOOLS
 from content.mcp.registry import normalize_tools, public_tool, with_sensitive_confirmation
 from content.mcp.module_catalog import INFRASTRUCTURE_TOOLS
 from content.mcp.schema_backlog import DEFERRED_SCHEMA_BACKLOG, GENERIC_ADAPTER_BACKLOG, UNDESCRIBED_ARGUMENT_BACKLOG
+from content.mcp.sensitive_changes import confirm_sensitive_changes
 
 
 AREAS = ('ledger', 'billing', 'cards')
@@ -41,6 +42,8 @@ def _accounting_contract(area):
     slug = f'accounting-{area}'
     area_tools = [tool for tool in ACCOUNTING_TOOLS if tool['area'] == area]
     domain = with_sensitive_confirmation([*area_tools, *PARITY_TOOLS[area], *EXTRA_TOOLS[area]])
+    for tool in domain:
+        confirm_sensitive_changes(tool)
     if area == 'ledger':
         for tool in domain:
             if tool['name'] in {'create_income', 'update_income'}:
@@ -52,9 +55,16 @@ def _accounting_contract(area):
     return _contract_tools(normalize_tools([*domain, *common], slug))
 
 
+def _literal(node):
+    """What the printed line evaluates to; with no names left, frozenset({}) holds the literal of a dict."""
+    if isinstance(node, ast.Call):
+        return frozenset(ast.literal_eval(node.args[0]))
+    return ast.literal_eval(node)
+
+
 def _backlog_values(source):
     assignments = [node for node in ast.parse(source).body if isinstance(node, ast.Assign)]
-    return {node.targets[0].id: ast.literal_eval(node.value.args[0] if isinstance(node.value, ast.Call) else node.value) for node in assignments}
+    return {node.targets[0].id: _literal(node.value) for node in assignments}
 
 
 @pytest.mark.parametrize('slug', sorted(CONNECTORS))

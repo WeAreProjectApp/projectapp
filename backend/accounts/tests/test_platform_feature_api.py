@@ -127,6 +127,7 @@ def test_project_summary_omits_disabled_module_data(client_api, client_user, pro
     assert response.status_code == 200
     assert response.data['bugs_open_count'] is None
     assert response.data['phases_total_amount'] is None
+    assert response.data['phases_totals'] is None
     assert response.data['next_hosting_payment'] is None
 
 

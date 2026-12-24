@@ -26,7 +26,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
 
-from content.models import Document, DocumentFolder, HostingRecord
+from content.models import Document, DocumentFolder, HostingRecord, ProposalSection
 from content.models.business_proposal import BusinessProposal
 from content.serializers.proposal_clients import ProposalClientSerializer
 
@@ -1323,6 +1323,65 @@ class TestProposalCreateWithClientId:
         assert proposal.client_name == 'Nueva Cuenta'
         assert proposal.client_email == 'nueva@gmail.com'
         assert proposal.client_phone == '+57 320 555 0000'
+
+    def test_the_greeting_follows_the_proposal_to_its_new_client(
+        self, admin_client, real_client_with_proposal, orphan_client,
+    ):
+        """Falla si la página pública y el PDF siguen saludando al cliente anterior."""
+        proposal = real_client_with_proposal.proposals.get()
+        ProposalSection.objects.create(
+            proposal=proposal, section_type='greeting', title='Saludo', order=1,
+            content_json={'clientName': 'Activa Mendoza', 'inspirationalQuote': 'Crear juntos'},
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]), {'client_id': orphan_client.pk}, format='json',
+        )
+
+        assert response.status_code == 200
+        [section] = response.data['sections']
+        assert section['content_json'] == {
+            'clientName': 'Huerfano Solo', 'inspirationalQuote': 'Crear juntos',
+        }
+        assert proposal.sections.get().content_json['clientName'] == 'Huerfano Solo'
+
+    @pytest.mark.parametrize('written', ['Equipo de ventas', ''])
+    def test_a_greeting_that_is_not_the_previous_name_stays_as_written(
+        self, admin_client, real_client_with_proposal, orphan_client, written,
+    ):
+        """Falla si cambiar de cliente pisa un saludo escrito a propósito o llena uno vacío."""
+        proposal = real_client_with_proposal.proposals.get()
+        ProposalSection.objects.create(
+            proposal=proposal, section_type='greeting', title='Saludo', order=1,
+            content_json={'clientName': written},
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]), {'client_id': orphan_client.pk}, format='json',
+        )
+
+        assert response.status_code == 200
+        assert proposal.sections.get().content_json == {'clientName': written}
+
+    def test_renaming_the_client_of_a_proposal_leaves_its_greeting(
+        self, admin_client, real_client_with_proposal,
+    ):
+        """Falla si corregir el nombre del mismo cliente reescribe el saludo que ya leyó."""
+        proposal = real_client_with_proposal.proposals.get()
+        ProposalSection.objects.create(
+            proposal=proposal, section_type='greeting', title='Saludo', order=1,
+            content_json={'clientName': 'Activa Mendoza'},
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_name': 'Activa Mendoza Ruiz', 'propagate_client_updates': True},
+            format='json',
+        )
+
+        assert response.status_code == 200
+        assert response.data['client_name'] == 'Activa Mendoza Ruiz'
+        assert proposal.sections.get().content_json == {'clientName': 'Activa Mendoza'}
 
     def test_proposal_relink_without_registered_email_clears_previous_recipient(
         self, admin_client, real_client_with_proposal,

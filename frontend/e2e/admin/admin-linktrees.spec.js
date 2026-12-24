@@ -159,6 +159,29 @@ test.describe('Admin Linktrees', () => {
     await expect(page.getByTestId('linktree-buttons-error')).toContainText('exactamente 1 botón principal');
   });
 
+  // Falla si un botón agregado mientras un guardado contesta pasa por guardado: al irse, se perdería sin preguntar.
+  test('a button added while a save is answering is still not saved', {
+    tag: [...ADMIN_LINKTREES, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await setupLinktreesMock(page, { trees: [existingTree] });
+    await page.route(`**/api/linktrees/admin/${TREE_ID}/update/`, async (route) => {
+      await held;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(existingTree) });
+    });
+    await page.goto(`/panel/linktrees/${TREE_ID}/edit`);
+    await page.getByTestId('linktree-button-label-0').fill('Hablemos en LinkedIn');
+    await page.getByTestId('linktree-save').click();
+
+    await page.getByTestId('linktree-add-button').click();
+    answer();
+
+    await expect(page.getByText('Linktree guardado')).toBeVisible();
+    await expect(page.getByTestId('linktree-button-row-1')).toBeVisible();
+    await expect(page.getByTestId('linktree-unsaved-notice')).toContainText('Botones sin guardar');
+  });
+
   test('confirming the delete removes the linktree', {
     tag: [...ADMIN_LINKTREES, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

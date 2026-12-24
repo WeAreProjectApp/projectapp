@@ -5,8 +5,9 @@ import HostingDecisionSummary from './HostingDecisionSummary.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import { get_request, create_request } from '~/stores/services/request_http'
 import { INPUT_FIELD_BASE, INPUT_FIELD_SIZE } from '~/components/base/inputClasses'
+import { formatDate, formatDateTime } from '~/utils/formatDate'
 const props = defineProps({ projectId: { type: [String, Number], required: true }, returnTo: { type: Object, default: null }, returnMissing: { type: Boolean, default: false } })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const selection = ref(null), applied = ref(false)
 const localePath = useLocalePath()
 const inventory = ref(null), overview = ref(null), error = ref(''), loading = ref(false), saving = ref(false)
@@ -15,12 +16,13 @@ const evidence = ref({ group_id: null, label: '', payment_ids: [], cycle_ids: []
 const preview = ref(null), previewType = ref('')
 const fieldClass = `${INPUT_FIELD_BASE} ${INPUT_FIELD_SIZE.md || ''}`
 const cycles = computed(() => (overview.value?.accounting_sources || []).flatMap(row => row.cycles))
-let sequence = 0, mutationSequence = 0
-onBeforeUnmount(() => { sequence += 1; mutationSequence += 1 })
+let sequence = 0, mutationSequence = 0, mounted = true
+onBeforeUnmount(() => { sequence += 1; mutationSequence += 1; mounted = false })
 async function load() {
   const request = ++sequence
   mutationSequence += 1
-  loading.value = true; saving.value = false; inventory.value = null; overview.value = null; preview.value = null; error.value = ''
+  loading.value = true; saving.value = false; applied.value = false
+  inventory.value = null; overview.value = null; preview.value = null; error.value = ''
   try {
     const result = await get_request(`admin/billing-context/projects/${props.projectId}/hosting/`)
     if (request !== sequence) return
@@ -42,7 +44,7 @@ async function review(type) {
   if (!inventory.value || saving.value) return
   const request = ++mutationSequence
   const projectId = props.projectId
-  saving.value = true; error.value = ''; preview.value = null
+  saving.value = true; error.value = ''; preview.value = null; applied.value = false
   const data = { ...(type === 'identity' ? identity.value : evidence.value), expected_version: inventory.value.version }
   const payload = JSON.parse(JSON.stringify(data))
   try {
@@ -57,11 +59,14 @@ async function apply() {
   if (!current || saving.value) return
   const request = ++mutationSequence
   const projectId = props.projectId
+  // Typing while it is applied starts a new decision, but the server already has this one.
+  const stillHere = () => mounted && projectId === props.projectId
   saving.value = true; error.value = ''
   try {
     await create_request(`admin/billing-context/projects/${projectId}/${previewType.value === 'identity' ? 'hosting' : 'evidence'}/`, current.payload)
-    if (request === mutationSequence) { await load(); applied.value = true }
-  } catch (err) { if (request === mutationSequence) error.value = err.response?.data?.detail || 'No se pudo aplicar. Actualiza el inventario si cambió.' }
+    if (stillHere()) await load()
+    if (stillHere()) applied.value = true
+  } catch (err) { if (stillHere()) error.value = err.response?.data?.detail || 'No se pudo aplicar. Actualiza el inventario si cambió.' }
   finally { if (request === mutationSequence) saving.value = false }
 }
 watch([identity, evidence], () => { preview.value = null; mutationSequence += 1; saving.value = false }, { deep: true, flush: 'sync' })
@@ -105,7 +110,7 @@ watch(() => props.projectId, load, { immediate: true })
         <label class="block text-sm">Grupo<select :value="evidence.group_id || ''" :class="fieldClass" @change="editGroup($event.target.value)"><option value="">Nuevo grupo</option><option v-for="group in overview.evidence_groups" :key="group.id" :value="group.id">#{{ group.id }} · {{ group.label }}</option></select></label>
         <label class="block text-sm">Nombre de la obligación<input v-model="evidence.label" required :class="fieldClass" /></label>
         <fieldset class="space-y-2"><legend class="text-sm">Pagos existentes de suscripción</legend><label v-for="payment in overview.subscription?.payments || []" :key="payment.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.payment_ids" type="checkbox" :value="payment.id" />#{{ payment.id }} · {{ payment.billing_period_start }} — {{ payment.billing_period_end }} · {{ payment.amount }} · {{ payment.status }}</label></fieldset>
-        <fieldset class="space-y-2"><legend class="text-sm">Ciclos contables pagados existentes</legend><label v-for="cycle in cycles" :key="cycle.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.cycle_ids" type="checkbox" :value="cycle.id" />#{{ cycle.id }} · origen #{{ cycle.hosting_record_id }} · {{ cycle.paid_at }} · {{ cycle.amount }}</label></fieldset>
+        <fieldset class="space-y-2"><legend class="text-sm">Ciclos contables pagados existentes</legend><label v-for="cycle in cycles" :key="cycle.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.cycle_ids" type="checkbox" :value="cycle.id" />#{{ cycle.id }} · origen #{{ cycle.hosting_record_id }} · {{ formatDate(cycle.paid_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ cycle.amount }}</label></fieldset>
         <fieldset class="space-y-2"><legend class="text-sm">Cuentas asociadas al hosting</legend><label v-for="account in inventory.hosting_accounts" :key="account.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.document_ids" type="checkbox" :value="account.id" />#{{ account.id }} · {{ account.public_number }} · {{ account.total }} · {{ account.commercial_status }}</label></fieldset>
         <label class="block text-sm">Razón y evidencia de equivalencia<textarea v-model="evidence.reason" required :class="fieldClass" /></label>
         <BaseButton type="submit" :loading="saving" textPolicy="wrap">Previsualizar conciliación de evidencias</BaseButton>
@@ -120,7 +125,7 @@ watch(() => props.projectId, load, { immediate: true })
       <details class="space-y-2">
         <summary class="cursor-pointer font-semibold text-text-default">{{ t('hostingBilling.history') }}</summary>
         <p v-if="!inventory.events.length" class="text-sm text-text-muted">Sin decisiones administrativas registradas.</p>
-        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ event.created_at }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
+        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ formatDateTime(event.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
       </details>
     </template>
   </section>

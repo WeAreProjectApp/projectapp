@@ -2,6 +2,7 @@ import json
 import re
 from copy import deepcopy
 from urllib.parse import urlencode
+from uuid import UUID
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
@@ -16,6 +17,7 @@ from content.mcp.actor import mcp_actor
 from content.mcp.context import current_mcp_context
 from content.mcp.errors import normalize_error
 from content.mcp.protocol import ToolError
+from content.mcp.schema_policy import ASKED_KEY
 from content.mcp.upload_tools import consume_upload, store_artifact
 from content.models import McpUpload
 from content.services.uploaded_pdf_service import pdf_bridge_artifacts
@@ -86,9 +88,12 @@ def _artifact_payload(response, operation, route_kwargs=None):
 
 
 def _impact_for(operation, arguments):
+    data = arguments.get('data')
+    values = {**(data if isinstance(data, dict) else {}), **arguments}
+    shown = {'action', 'mode', *_never_assumed(operation['payload_schema'] or {})}
     identifiers = {
-        key: value for key, value in arguments.items()
-        if key.endswith(('_id', '_ids')) or key in {'action', 'mode'}
+        key: value for key, value in values.items()
+        if key.endswith(('_id', '_ids')) or key in shown
     }
     return {
         'summary': operation['confirmation_message'],
@@ -115,10 +120,14 @@ _PATH_DESCRIPTIONS = {
 }
 
 
-def _path_properties(path_params, *, explicit=False):
+def _is_uuid(schemas, name):
+    return (schemas or {}).get(name, {}).get('format') == 'uuid'
+
+
+def _path_properties(path_params, *, explicit=False, schemas=None):
     properties = {}
     for name in path_params:
-        if name.endswith('_id'):
+        if name.endswith('_id') and not _is_uuid(schemas, name):
             properties[name] = (
                 {'type': 'integer', 'minimum': 1}
                 if explicit else {'type': ['integer', 'string']}
@@ -131,6 +140,7 @@ def _path_properties(path_params, *, explicit=False):
                 'Id del recurso que se consulta o modifica; entero positivo.'
                 if name.endswith('_id') else f'Valor de {name} en la ruta del Panel, como texto.',
             )
+            properties[name].update((schemas or {}).get(name, {}))
     return properties
 
 
@@ -145,13 +155,42 @@ def _field_error(field, message, *, code='invalid'):
     _validation_error({field: [serializers.ErrorDetail(message, code=code)]}, message=message)
 
 
-def _check_unknown_fields(values, properties):
-    unknown = set(values) - set(properties)
-    if unknown:
+def _refuse_unknown_fields(names):
+    if names:
         _validation_error({
             name: [serializers.ErrorDetail('Campo desconocido o de solo lectura.', code='unknown_field')]
-            for name in sorted(unknown)
+            for name in sorted(names)
         })
+
+
+def _check_unknown_fields(values, properties):
+    _refuse_unknown_fields(set(values) - set(properties))
+
+
+def _require(names, values):
+    missing = [name for name in names if name not in values]
+    if missing:
+        _validation_error({
+            name: [serializers.ErrorDetail(f'{name} es obligatorio.', code='required')]
+            for name in missing
+        }, message=f'{missing[0]} es obligatorio.' if len(missing) == 1 else None)
+
+
+def _unknown_inside(value, schema, path=''):
+    """Where a closed object, also inside a list, gets a field that it does not publish: ``buttons.0.url``."""
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _unknown_inside(item, schema.get('items', {}), f'{path}{index}.')
+        return
+    closed = [option['properties'] for option in (schema, *schema.get('oneOf', ()))
+              if option.get('additionalProperties') is False and 'properties' in option]
+    if not isinstance(value, dict) or len(closed) != 1:
+        return
+    for name, item in value.items():
+        if name in closed[0]:
+            yield from _unknown_inside(item, closed[0][name], f'{path}{name}.')
+        else:
+            yield f'{path}{name}'
 
 
 def _merge_alias(values, arguments, alias):
@@ -173,6 +212,24 @@ def _allows_null(schema):
         or schema.get('nullable') is True
         or any(_allows_null(option) for key in ('anyOf', 'oneOf') for option in schema.get(key, []))
     )
+
+
+def _never_assumed(schema):
+    """The required fields that a view takes for an order when they are missing: for none, as a client, or for its default."""
+    fields = {name: schema.get('properties', {}).get(name, {}) for name in schema.get('required', [])}
+    return [name for name, field in fields.items() if field.get(ASKED_KEY) or _allows_null(field)]
+
+
+def _check_payload(operation, arguments):
+    """Refuse what a Panel view would not: a field that it drops inside a list, or a missing one that it fills in by itself."""
+    schema = operation['payload_schema']
+    values = arguments.get('data') or {}
+    if not isinstance(values, dict):
+        _field_error('data', 'query y data deben ser objetos JSON.')
+    values = {**values, **{name: arguments[name] for name in schema['properties'] if name in arguments}}
+    _refuse_unknown_fields(set(_unknown_inside(values, schema)))
+    _require(_never_assumed(schema), values)
+    return arguments
 
 
 def encode_query_value(value, *, encoding='csv', field='query'):
@@ -235,9 +292,47 @@ def _request_for(method, url, *, query, data, files, if_match):
     )
 
 
-@pdf_bridge_artifacts
-@transaction.atomic
-def _execute(operation, arguments):
+def _mark_uploads(uploads, status):
+    for upload in uploads:
+        upload.status = status
+        upload.consumed_at = timezone.now() if status == McpUpload.STATUS_CONSUMED else None
+        upload.save(update_fields=['status', 'consumed_at', 'updated_at'])
+
+
+def _read_uploads(operation, args):
+    """Lock the files a tool names and hand them over as the Panel receives them."""
+    files = {}
+    uploads = []
+    for argument_name, config in operation['asset_fields'].items():
+        asset_id = args.pop(argument_name, None)
+        if not asset_id:
+            continue
+        asset_ids = asset_id if config.get('many') else [asset_id]
+        if not isinstance(asset_ids, list) or not asset_ids or any(not isinstance(item, str) for item in asset_ids):
+            _field_error(argument_name, f'{argument_name} debe contener identificadores de archivo.')
+        if len(set(asset_ids)) != len(asset_ids):
+            _field_error(argument_name, 'No repitas archivos adjuntos.', code='duplicate')
+        attachments = []
+        for selected_asset_id in asset_ids:
+            upload = consume_upload(
+                selected_asset_id,
+                allowed_content_types=set(config.get('content_types') or []),
+            )
+            with upload.file.open('rb') as source:
+                attachments.append(SimpleUploadedFile(
+                    upload.filename, source.read(), content_type=upload.content_type,
+                ))
+            uploads.append(upload)
+        files[config['field']] = attachments if config.get('many') else attachments[0]
+    return files, uploads
+
+
+def _call_panel(operation, arguments, *, spent=None):
+    """Run the Panel endpoint behind a tool; the caller owns the transaction.
+
+    A durable caller has none and passes ``spent``, a list that receives the
+    files taken before the endpoint runs.
+    """
     if operation['name'] == 'update_pdf_document':
         from content.models import Document
         if not Document.objects.filter(pk=arguments.get('document_id'), content_format='pdf').exists():
@@ -269,7 +364,12 @@ def _execute(operation, arguments):
         value = args.pop(name, None)
         if value in (None, ''):
             _field_error(name, f'{name} es obligatorio.', code='required')
-        if explicit and name.endswith('_id'):
+        if _is_uuid(operation.get('path_schemas'), name):
+            try:
+                value = UUID(str(value))
+            except ValueError:
+                _field_error(name, f'{name} debe ser un UUID válido.')
+        elif explicit and name.endswith('_id'):
             if isinstance(value, str) and re.fullmatch(r'[0-9]+', value):
                 try:
                     value = int(value)
@@ -291,42 +391,26 @@ def _execute(operation, arguments):
         _check_unknown_fields(query, query_fields)
         declared = {name: args.pop(name) for name in query_fields if name in args}
         _merge_alias(query, declared, 'query')
-        missing = [name for name in query_schema.get('required', []) if name not in query]
-        if missing:
-            _validation_error({
-                name: [serializers.ErrorDetail(f'{name} es obligatorio.', code='required')]
-                for name in missing
-            }, message=f'{missing[0]} es obligatorio.' if len(missing) == 1 else None)
+        _require(query_schema.get('required', []), query)
     if_match = args.pop('if_match', '') or ''
-    files = {}
-    uploads = []
-    for argument_name, config in operation['asset_fields'].items():
-        asset_id = args.pop(argument_name, None)
-        if not asset_id:
-            continue
-        asset_ids = asset_id if config.get('many') else [asset_id]
-        if not isinstance(asset_ids, list) or not asset_ids or any(not isinstance(item, str) for item in asset_ids):
-            _field_error(argument_name, f'{argument_name} debe contener identificadores de archivo.')
-        if len(set(asset_ids)) != len(asset_ids):
-            _field_error(argument_name, 'No repitas archivos adjuntos.', code='duplicate')
-        attachments = []
-        for selected_asset_id in asset_ids:
-            upload = consume_upload(
-                selected_asset_id,
-                allowed_content_types=set(config.get('content_types') or []),
-            )
-            with upload.file.open('rb') as source:
-                attachments.append(SimpleUploadedFile(
-                    upload.filename, source.read(), content_type=upload.content_type,
-                ))
-            uploads.append(upload)
-        files[config['field']] = attachments if config.get('many') else attachments[0]
+    if spent is None:
+        files, uploads = _read_uploads(operation, args)
+    else:
+        # The row locks end with this block, so the files are spent at once: no
+        # other confirmation may send them while this one is on its way.
+        with transaction.atomic():
+            files, uploads = _read_uploads(operation, args)
+            _mark_uploads(uploads, McpUpload.STATUS_CONSUMED)
+        spent.extend(uploads)
     if is_get:
         query.update(args)
     else:
         if payload_schema is not None:
             _check_unknown_fields(data, payload_schema.get('properties', {}))
             _merge_alias(data, args, 'data')
+            if envelope_aliases and query_schema is not None:
+                # Documents and projects still leave the inside of an object to their serializers.
+                _check_payload(operation, arguments)
         else:
             data.update(args)
     query = _encode_query(query, query_schema)
@@ -350,11 +434,25 @@ def _execute(operation, arguments):
         message, code, details = _error_message(response.data, response.status_code)
         raise ToolError(message, code=code, details=details)
     payload = _json_safe(response.data)
-    for upload in uploads:
-        upload.status = McpUpload.STATUS_CONSUMED
-        upload.consumed_at = upload.consumed_at or timezone.now()
-        upload.save(update_fields=['status', 'consumed_at', 'updated_at'])
+    if spent is None:
+        _mark_uploads(uploads, McpUpload.STATUS_CONSUMED)
     return payload
+
+
+@pdf_bridge_artifacts
+@transaction.atomic
+def _execute(operation, arguments):
+    return _call_panel(operation, arguments)
+
+
+def _execute_durably(operation, arguments):
+    """Run a durable tool; a rejection means that nothing left, so its files are available again."""
+    spent = []
+    try:
+        return _call_panel(operation, arguments, spent=spent)
+    except ToolError:
+        _mark_uploads(spent, McpUpload.STATUS_COMPLETE)
+        raise
 
 
 def panel_operation(
@@ -371,7 +469,13 @@ def panel_operation(
     payload_schema=None,
     query_schema=None,
     envelope_aliases=True,
+    durable=False,
+    path_schemas=None,
 ):
+    # A durable tool spends its confirmation and its files first and then runs
+    # outside any transaction, for endpoints that save before they send something out.
+    if durable and not requires_confirmation:
+        raise ValueError('Durable operations need a confirmation.')
     if len(description.strip()) < 40:
         description = (
             f'{description.rstrip(".")} usando las validaciones vigentes del Panel.'
@@ -387,6 +491,7 @@ def panel_operation(
         'asset_fields': asset_fields or {},
         'payload_schema': payload_schema,
         'query_schema': query_schema,
+        'path_schemas': path_schemas or {},
         'envelope_aliases': envelope_aliases,
     }
     properties = {
@@ -407,11 +512,13 @@ def panel_operation(
         },
     }
     explicit = payload_schema is not None or query_schema is not None
-    if explicit and (not envelope_aliases or query_schema is not None):
+    # These tools publish their fields one by one, each with what it is for.
+    flat = not envelope_aliases or query_schema is not None
+    if explicit and flat:
         properties = {
             **(payload_schema.get('properties', {}) if payload_schema is not None else {}),
             **(query_schema.get('properties', {}) if query_schema is not None else {}),
-            **_path_properties(path_params, explicit=True),
+            **_path_properties(path_params, explicit=True, schemas=path_schemas),
             'if_match': properties['if_match'],
         }
     elif payload_schema is not None:
@@ -423,12 +530,12 @@ def panel_operation(
         properties.pop('query', None)
     for argument_name, config in operation['asset_fields'].items():
         asset_schema = {'type': 'string', 'format': 'uuid'}
-        if not envelope_aliases:
+        if flat:
             asset_schema['description'] = 'UUID del asset temporal subido; aporta su archivo validado al Panel.'
         properties[argument_name] = (
             {'type': 'array', 'items': asset_schema, 'minItems': 1, 'uniqueItems': True,
              **({'description': 'UUIDs de los assets temporales subidos; al menos uno y sin repetir.'}
-                if not envelope_aliases else {})}
+                if flat else {})}
             if config.get('many') else asset_schema
         )
     tool = {
@@ -465,4 +572,10 @@ def panel_operation(
         }
     if requires_confirmation:
         tool['impact_builder'] = lambda arguments: _impact_for(operation, arguments)
+        if envelope_aliases and query_schema is not None and payload_schema is not None:
+            # Nobody is asked to confirm what would be refused afterwards.
+            tool['prepare_arguments'] = lambda arguments: _check_payload(operation, arguments)
+    if durable:
+        tool['handler'] = lambda arguments: _execute_durably(operation, arguments)
+        tool['durable_execution'] = True
     return tool

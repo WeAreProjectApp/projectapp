@@ -5,7 +5,7 @@ const props = defineProps({ projectId: { type: [String, Number], required: true 
 const store = usePlatformBillingStore()
 const localePath = useLocalePath()
 const { t, locale } = useI18n()
-const money = value => new Intl.NumberFormat(locale.value, { style: 'currency', currency: 'COP' }).format(Number(value))
+const money = (value, currency) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: currency || 'COP' }).format(Number(value))
 const accountsHref = () => localePath({ path: `/platform/projects/${props.projectId}/collection-accounts`, query: { nature: 'hosting' } })
 watch(() => props.projectId, id => store.fetchHosting(id), { immediate: true })
 </script>
@@ -48,7 +48,7 @@ watch(() => props.projectId, id => store.fetchHosting(id), { immediate: true })
               <li v-for="reference in group.evidence" :key="`${reference.kind}-${reference.id}`">
                 <NuxtLink v-if="reference.kind === 'account'" :to="localePath(`/platform/collection-accounts/${reference.id}`)" class="text-text-brand">{{ t('platformBilling.account') }} #{{ reference.id }}</NuxtLink>
                 <span v-else>{{ t(`platformBilling.evidenceKinds.${reference.kind}`) }} #{{ reference.id }}</span>
-                · {{ money(reference.amount) }} · {{ t(`platformBilling.states.${reference.status}`) }}
+                · {{ money(reference.amount, reference.currency) }} · {{ t(`platformBilling.states.${reference.status}`) }}
               </li>
             </ul>
           </div>

@@ -264,6 +264,16 @@ describe('useDiagnosticsStore', () => {
     expect(result.success).toBe(true)
   })
 
+  it.each([
+    ['resendInitial', 'diagnostics/1/send-initial/'],
+    ['resendFinal', 'diagnostics/1/send-final/'],
+  ])('%s asks the server to repeat that email', async (action, url) => {
+    create_request.mockResolvedValueOnce({ data: mockDiagnostic({ status: 'sent' }) })
+    const result = await store[action](1)
+    expect(create_request).toHaveBeenCalledWith(url, { resend: true })
+    expect(result.success).toBe(true)
+  })
+
   it('markInAnalysis falls back to a Spanish message on failure', async () => {
     create_request.mockRejectedValueOnce({ response: { data: {} } })
     const result = await store.markInAnalysis(1)

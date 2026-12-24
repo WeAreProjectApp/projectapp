@@ -11,6 +11,7 @@ jest.mock('../../utils/diagnosticNextAction', () => ({
 
 import { mount } from '@vue/test-utils';
 import { getDiagnosticNextAction } from '../../utils/diagnosticNextAction';
+import BaseRichTextContent from '../../components/base/BaseRichTextContent.vue';
 import DiagnosticActionsModal from '../../components/WebAppDiagnostic/DiagnosticActionsModal.vue';
 
 const draftDiagnostic = {
@@ -33,6 +34,8 @@ function mountModal(props = {}) {
   return mount(DiagnosticActionsModal, {
     props: { visible: true, diagnostic: draftDiagnostic, ...props },
     global: {
+      // It draws the description of each action.
+      components: { BaseRichTextContent },
       stubs: {
         Teleport: { template: '<div><slot /></div>' },
         Transition: { template: '<div><slot /></div>' },
@@ -104,6 +107,15 @@ describe('DiagnosticActionsModal', () => {
       });
 
       expect(wrapper.find('[data-testid="diagnostic-action-resend"]').exists()).toBe(true);
+    });
+
+    it('says the resend repeats the final email once it was sent', () => {
+      const wrapper = mountModal({
+        diagnostic: { ...sentDiagnostic, final_sent_at: '2026-04-16T10:00:00Z' },
+      });
+
+      expect(wrapper.find('[data-testid="diagnostic-action-resend"]').text())
+        .toContain('Vuelve a enviar el email del diagnóstico final.');
     });
   });
 

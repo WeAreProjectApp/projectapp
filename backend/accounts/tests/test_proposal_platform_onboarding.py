@@ -138,12 +138,8 @@ def test_relaunch_keeps_a_project_with_contractual_delivery(proposal_with_delive
 
 
 @pytest.mark.django_db
-@patch(
-    'content.services.proposal_email_service.ProposalEmailService.send_acceptance_confirmation',
-    return_value=True,
-)
 def test_legacy_link_requires_review_before_sync(
-    mock_send, proposal_with_deliverable, admin_user,
+    proposal_with_deliverable, admin_user,
 ):
     """Keep a legacy proposal pending until its platform review is completed."""
     proposal_with_deliverable.platform_onboarding_completed_at = None
@@ -171,10 +167,6 @@ def test_acceptance_preserves_original_document_locations_without_review(
         patch(
             'accounts.services.proposal_platform_onboarding.sync_technical_resources_for_deliverable',
             return_value={'ok': True, 'detail': 'synced'},
-        ),
-        patch(
-            'content.services.proposal_email_service.ProposalEmailService.send_acceptance_confirmation',
-            return_value=True,
         ),
     ):
         handle_proposal_accepted_for_platform(
@@ -293,9 +285,8 @@ def test_acceptance_does_not_create_project_for_existing_client(
 
 
 @pytest.mark.django_db
-@patch('content.services.proposal_email_service.ProposalEmailService.send_acceptance_confirmation', return_value=True)
 @patch('accounts.services.proposal_platform_onboarding.sync_technical_resources_for_deliverable')
-def test_unreviewed_acceptance_skips_resource_sync(mock_sync, mock_email, proposal_with_deliverable, admin_user):
+def test_unreviewed_acceptance_skips_resource_sync(mock_sync, proposal_with_deliverable, admin_user):
     """An unreviewed proposal never invokes the resource synchronization path."""
     mock_sync.return_value = {'ok': False, 'error': 'no_technical_section', 'detail': 'No section'}
     proposal_with_deliverable.platform_onboarding_completed_at = None
@@ -313,10 +304,9 @@ def test_unreviewed_acceptance_skips_resource_sync(mock_sync, mock_email, propos
 
 
 @pytest.mark.django_db
-@patch('content.services.proposal_email_service.ProposalEmailService.send_acceptance_confirmation', return_value=True)
 @patch('accounts.services.proposal_platform_onboarding.sync_technical_resources_for_deliverable')
 def test_unreviewed_acceptance_does_not_create_internal_stages(
-    mock_sync, mock_email, proposal_with_deliverable, admin_user,
+    mock_sync, proposal_with_deliverable, admin_user,
 ):
     """Unreviewed acceptance leaves internal stage tracking untouched."""
     from content.models import ProposalProjectStage
@@ -334,10 +324,9 @@ def test_unreviewed_acceptance_does_not_create_internal_stages(
 
 
 @pytest.mark.django_db
-@patch('content.services.proposal_email_service.ProposalEmailService.send_acceptance_confirmation', return_value=True)
 @patch('accounts.services.proposal_platform_onboarding.sync_technical_resources_for_deliverable')
 def test_repeated_unreviewed_acceptance_leaves_internal_stages_empty(
-    mock_sync, mock_email, proposal_with_deliverable, admin_user,
+    mock_sync, proposal_with_deliverable, admin_user,
 ):
     """Repeated unreviewed acceptance cannot initialize internal execution stages."""
     from content.models import ProposalProjectStage

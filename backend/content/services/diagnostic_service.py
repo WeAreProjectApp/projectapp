@@ -8,13 +8,15 @@ edits each section through the section editor.
 
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 
 from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from accounts.services.proposal_client_service import build_client_display_name
+from accounts.services.proposal_client_service import build_client_display_name, update_client_profile
+from content.api_errors import ProposalActionError
 from content.models import (
     DiagnosticChangeLog,
     DiagnosticDefaultConfig,
@@ -22,8 +24,10 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.seeds.diagnostic_template import default_sections
+from content.services.after_email import after_email
 from content.utils import format_cop_email
 
+logger = logging.getLogger(__name__)
 
 DEFAULT_PAYMENT_INITIAL_PCT = 60
 DEFAULT_PAYMENT_FINAL_PCT = 40
@@ -75,17 +79,47 @@ def _classify_size(value: int, thresholds: tuple[int, int]) -> str:
     return 'Grande'
 
 
+def _mapping(value) -> dict:
+    """An object of the free JSON, or an empty one when something else was stored in its place."""
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _is_percentage(value) -> bool:
+    try:
+        return value in (None, '') or 0 <= float(value) <= 100
+    except (TypeError, ValueError):
+        return False
+
+
+def readable_payment_terms(value) -> bool:
+    """Empty, or an object with at least one of the two percentages that the client sees."""
+    if not value:
+        return True
+    stored = [value[key] for key in ('initial_pct', 'final_pct') if key in value] if isinstance(value, dict) else []
+    return bool(stored) and all(_is_percentage(pct) for pct in stored)
+
+
 def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
     """Build the variable map used by section components to hydrate headings.
 
     Kept for backward compatibility with email templates and for the
     radiography section renderer which shows pricing/metrics pulled from
-    ``diagnostic.radiography`` + pricing fields.
+    ``diagnostic.radiography`` + pricing fields. Both are free JSON: a value
+    with another shape leaves its variable empty and never breaks the page.
     """
-    radiography = diagnostic.radiography or {}
+    radiography = _mapping(diagnostic.radiography)
     payment = diagnostic.payment_terms or {}
-    initial_pct = payment.get('initial_pct')
-    final_pct = payment.get('final_pct')
+    # Payment terms nobody can read stay empty: the default split would look like something agreed.
+    readable = readable_payment_terms(payment)
+    initial_pct = payment.get('initial_pct') if readable else ''
+    final_pct = payment.get('final_pct') if readable else ''
     if initial_pct is None or final_pct is None:
         cfg = get_default_config(diagnostic.language)
         if cfg is not None:
@@ -93,9 +127,9 @@ def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
                 initial_pct = cfg.payment_initial_pct
             if final_pct is None:
                 final_pct = cfg.payment_final_pct
-    stack = radiography.get('stack', {}) or {}
-    backend_stack = stack.get('backend', {}) or {}
-    frontend_stack = stack.get('frontend', {}) or {}
+    stack = _mapping(radiography.get('stack'))
+    backend_stack = _mapping(stack.get('backend'))
+    frontend_stack = _mapping(stack.get('frontend'))
     modules = radiography.get('modules') or []
 
     if isinstance(modules, list) and modules:
@@ -148,12 +182,12 @@ def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
         'ci_files_count': radiography.get('ci_files_count', ''),
         'docker_files_count': radiography.get('docker_files_count', ''),
 
-        'entities_size': _classify_size(int(entities or 0), (15, 50)),
-        'routes_size': _classify_size(int(routes or 0), (30, 100)),
-        'frontend_routes_size': _classify_size(int(fe_routes or 0), (15, 50)),
-        'components_size': _classify_size(int(components or 0), (20, 80)),
-        'integrations_size': _classify_size(int(integrations or 0), (3, 7)),
-        'modules_size': _classify_size(int(modules_count or 0), (4, 8)),
+        'entities_size': _classify_size(_count(entities), (15, 50)),
+        'routes_size': _classify_size(_count(routes), (30, 100)),
+        'frontend_routes_size': _classify_size(_count(fe_routes), (15, 50)),
+        'components_size': _classify_size(_count(components), (20, 80)),
+        'integrations_size': _classify_size(_count(integrations), (3, 7)),
+        'modules_size': _classify_size(_count(modules_count), (4, 8)),
     }
 
 
@@ -264,6 +298,7 @@ def create_diagnostic(
     return diagnostic
 
 
+@transaction.atomic
 def transition_status(
     diagnostic: WebAppDiagnostic,
     new_status: str,
@@ -316,6 +351,42 @@ def transition_status(
     return diagnostic
 
 
+@transaction.atomic
+def save_general_data(serializer, *, description: str) -> WebAppDiagnostic:
+    """Save a validated edit of the general data, the client profile when asked, and its log entry.
+
+    All of it or nothing: an email that belongs to another user leaves the
+    diagnostic as it was, and the ``ProposalActionError`` says what to do.
+    """
+    propagate = serializer.validated_data.get('propagate_client_updates', False)
+    diagnostic = serializer.save()
+    if propagate:
+        try:
+            update_client_profile(
+                diagnostic.client,
+                name=diagnostic.client_name or None,
+                email=diagnostic.client_email or None,
+                phone=diagnostic.client_phone or None,
+                company=diagnostic.client_company or None,
+            )
+        except ValueError as exc:
+            raise ProposalActionError(
+                str(exc),
+                code='client_email_taken',
+                hint=(
+                    'No se guardó ningún cambio. Escribe otro correo, o guarda sólo en este '
+                    'diagnóstico, sin actualizar el perfil del cliente.'
+                ),
+            ) from exc
+    log_change(
+        diagnostic,
+        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
+        description=description,
+        actor_type=DiagnosticChangeLog.ActorType.SELLER,
+    )
+    return diagnostic
+
+
 def register_view(diagnostic: WebAppDiagnostic) -> WebAppDiagnostic:
     """Increment view_count and refresh last_viewed_at."""
     WebAppDiagnostic.objects.filter(pk=diagnostic.pk).update(
@@ -345,6 +416,116 @@ def log_change(
         old_value=str(old_value or ''),
         new_value=str(new_value or ''),
         actor_type=actor_type or '',
+    )
+
+
+def log_email_sent(diagnostic: WebAppDiagnostic, *, description: str, actor_type: str) -> None:
+    """Log an email that already left: its failure must not ask the seller to send it again."""
+    with after_email(f'activity of diagnostic {diagnostic.pk}'):
+        log_change(
+            diagnostic, change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
+            description=description, actor_type=actor_type,
+        )
+
+
+# What a send stamps, given back when its email does not leave.
+SEND_STATE_FIELDS = ('status', 'initial_sent_at', 'final_sent_at', 'expires_at')
+
+# The last email can be repeated while the client has not moved past it.
+RESENDABLE_STATUSES = frozenset({
+    WebAppDiagnostic.Status.SENT,
+    WebAppDiagnostic.Status.VIEWED,
+})
+
+
+def last_sent_kind(diagnostic: WebAppDiagnostic) -> str:
+    """The email a resend repeats: the final one once it went out, the initial one before."""
+    return 'final' if diagnostic.final_sent_at else 'initial'
+
+
+def send_to_client(
+    diagnostic: WebAppDiagnostic,
+    kind: str,
+    *,
+    resend: bool = False,
+    via: str = '',
+) -> dict:
+    """Send the initial or final email of a diagnostic and report what happened.
+
+    The status is saved before the email leaves, so a second request for the
+    same send finds it taken. An email the server could not deliver gives the
+    diagnostic back the state it had; a client without an address keeps it as
+    sent, and the seller shares the link. ``resend`` repeats the last email of a
+    diagnostic already sent, without touching its state.
+
+    Returns ``{'ok', 'reason', 'detail'}``, as the proposal sends do. Raises
+    ``ValueError`` when the diagnostic cannot be sent from its status.
+    """
+    from content.services.diagnostic_email_service import DiagnosticEmailService
+
+    previous = {field: getattr(diagnostic, field) for field in SEND_STATE_FIELDS}
+    if not resend:
+        transition_status(
+            diagnostic, WebAppDiagnostic.Status.SENT,
+            actor_type=DiagnosticChangeLog.ActorType.SELLER,
+        )
+    elif diagnostic.status not in RESENDABLE_STATUSES or kind != last_sent_kind(diagnostic):
+        raise ValueError(f'invalid_transition: {diagnostic.status} → resend')
+
+    if not DiagnosticEmailService.has_client_email(diagnostic):
+        return {
+            'ok': False,
+            'reason': 'placeholder_email',
+            'detail': 'El cliente no tiene correo: compártele el enlace.',
+        }
+
+    send = (
+        DiagnosticEmailService.send_final_to_client
+        if kind == 'final'
+        else DiagnosticEmailService.send_initial_to_client
+    )
+    try:
+        sent = send(diagnostic)
+    except Exception:
+        logger.exception('Email send failed for diagnostic %s (%s)', diagnostic.uuid, kind)
+        sent = False
+
+    if not sent:
+        if resend:
+            detail = 'No se pudo reenviar el correo. Inténtalo de nuevo.'
+        else:
+            _restore_unsent(diagnostic, previous)
+            detail = 'No se pudo enviar el correo y el diagnóstico quedó como estaba. Inténtalo de nuevo.'
+        return {'ok': False, 'reason': 'send_failed', 'detail': detail}
+
+    verb = 'reenviado' if resend else 'enviado'
+    log_email_sent(
+        diagnostic,
+        description=f'Email «{kind}» {verb} al cliente{via}.',
+        actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+    )
+    return {'ok': True, 'reason': 'sent', 'detail': ''}
+
+
+@transaction.atomic
+def _restore_unsent(diagnostic: WebAppDiagnostic, previous: dict) -> None:
+    """Give back the state a send had stamped, unless it moved while the email was failing."""
+    current = WebAppDiagnostic.objects.select_for_update().get(pk=diagnostic.pk)
+    if current.status != diagnostic.status:
+        diagnostic.refresh_from_db(fields=SEND_STATE_FIELDS)
+        return
+    stamped = diagnostic.status
+    for field, value in previous.items():
+        setattr(diagnostic, field, value)
+    diagnostic.save(update_fields=[*SEND_STATE_FIELDS, 'updated_at'])
+    log_change(
+        diagnostic,
+        change_type=DiagnosticChangeLog.ChangeType.STATUS_CHANGE,
+        field_name='status',
+        old_value=stamped,
+        new_value=diagnostic.status,
+        description='El correo no salió: el diagnóstico vuelve a como estaba.',
+        actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
     )
 
 
@@ -492,7 +673,7 @@ def build_scorecard(diagnostic: WebAppDiagnostic) -> dict:
         {
             'key': 'payment_terms',
             'label': 'Formas de pago definidas',
-            'passed': bool(diagnostic.payment_terms),
+            'passed': bool(diagnostic.payment_terms) and readable_payment_terms(diagnostic.payment_terms),
             'blocker': False,
         },
     ])

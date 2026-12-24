@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { dropErrorPage } from '~/stores/services/normalize_api_error'
+import { pageLanguage } from '~/utils/requestLanguage'
 
 export const PLATFORM_STORAGE_KEYS = {
   accessToken: 'platform_access_token',
@@ -153,6 +155,9 @@ function getPlatformApiInstance() {
 
   if (!hasPlatformInterceptors) {
     platformApiInstance.interceptors.request.use((config) => {
+      const language = pageLanguage()
+      if (language) config.headers = { 'Accept-Language': language, ...(config.headers || {}) }
+
       if (config.skipPlatformAuth) return config
 
       const hasAuthorizationHeader = config.headers?.Authorization || config.headers?.authorization
@@ -172,6 +177,7 @@ function getPlatformApiInstance() {
     platformApiInstance.interceptors.response.use(
       (response) => response,
       async (error) => {
+        dropErrorPage(error)
         if (error.response?.data?.code === 'feature_disabled') {
           const { usePlatformFeaturesStore } = await import('~/stores/platform-features')
           usePlatformFeaturesStore().markDisabled(error.response.data.feature)
@@ -200,6 +206,7 @@ function getPlatformApiInstance() {
           }
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
+          dropErrorPage(refreshError)
           clearPlatformSession()
           redirectToPlatformLogin()
           throw refreshError

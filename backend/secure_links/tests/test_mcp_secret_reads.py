@@ -322,7 +322,7 @@ def test_unknown_secure_link_argument_is_not_persisted_in_mcp_metadata(
         'link_id': link.pk, 'tenant_id': marker,
     })
 
-    assert error_code(rejected) == 'VALIDATION_ERROR'
+    assert error_code(rejected) == 'unknown_field'
     assert marker not in str(list(McpRequestLog.objects.values()))
     assert McpActionIntent.objects.exists() is False
 

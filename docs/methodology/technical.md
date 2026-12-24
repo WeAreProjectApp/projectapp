@@ -38,7 +38,7 @@ Catálogo compartido con globales y excepciones por cliente; la excepción preva
 
 ## Accesos autorizados — 2026-11-05
 
-Accesos requiere google-auth y GOOGLE_OAUTH_CLIENT_ID propio. Desafíos y cuotas compartidas en DB con bloqueos por usuario/bucket. ACCESS_TRUSTED_PROXY_IPS se configura sólo con proxies conocidos. Ver docs/AUTHORIZED_ACCESS.md; migración accounts.0091 mediante deploy.
+Accesos requiere google-auth y GOOGLE_OAUTH_CLIENT_ID propio. Desafíos y cuotas compartidas en DB con bloqueos por usuario/bucket. Los pedidos se cuentan por la IP que agrega nginx. Ver docs/AUTHORIZED_ACCESS.md; migración accounts.0091 mediante deploy.
 
 > **IA de Plataforma y voz — 2026-10-24:** configuración compartida de chatbot y
 
@@ -730,6 +730,8 @@ On the admin edit page, the notes modal reuses `PATCH documents/:id/update/` wit
 only those four fields. `useUnsavedGuard.commit(keys)` re-baselines that saved subset
 without clearing unrelated page edits. On the create page the same modal runs in
 draft mode and performs no request until the complete document is created.
+Saving a whole editor goes through `useUnsavedGuard.beginSave()`: what was sent counts
+as saved, and what is written while the server answers stays on screen as pending.
 
 ### Task Queue (for async features)
 
@@ -1031,6 +1033,9 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
 - Session/CSRF APIs: `GET|POST /api/project-states/`, catalog update/retire/merge,
   `POST /api/projects/<id>/state-transitions/preview/`, apply at
   `/state-transitions/`, and `GET /state-history/`.
+- Nothing reopens what a suspension closed. The preview of the way back lists it in
+  `cancelled_incomes` and `archived_payments`, counted from the last day the project
+  billed, and the transition modal shows both totals before confirming.
 - Nuxt uses the Options-API `project_states.js` store and the same
   `StateCatalogManager` / `StateHistoryModal` primitives as Documents. The project
   transition modal is specific because it must collect financial decisions.
@@ -1366,7 +1371,7 @@ description and preserves its credentials, active state and last-use timestamp.
 ### Backend Patterns
 
 - **Function-based views** (`@api_view`) — all DRF views are FBV, not class-based
-- **Service layer** — business logic in `content/services/` (47 modules: ProposalService, ProposalEmailService, ProposalPdfService, ProposalStageTracker, ContractPdfService, EmailTemplateRegistry, PdfUtils, DocumentPdfService, MarkdownParser, CollectionAccountService, CollectionAccountPdfService, TechnicalDocumentPdf, TechnicalDocumentFilter, PlatformOnboardingPdf, DiagnosticService, DiagnosticEmailService, DiagnosticPdfService, DiagnosticDocumentsService, AccountingService, AccountingExportService, AccountingEmailService, AccountingCardReminderService, plus the `content/mcp/` tool package) and in `accounts/services/` (delivery_workflow, delivery_documents, delivery_access, archive, client_flow_notifications, credential_cipher, hosting_billing, image_utils, impersonation, notifications, onboarding, password_reset, payment_history, payment_notifications, project_access, project_phases, proposal_client_service, proposal_platform_onboarding, technical_resources_sync, tokens, verification, wompi). Services are class-based with `@classmethod` static methods (matching `ProposalEmailService`), or function modules for stateless flows. `proposal_client_service` is the silent variant of `accounts/services/onboarding.create_client` — same User+UserProfile shape but **never sends invitation emails**, so the proposal admin panel can create/reuse clients without triggering platform onboarding.
+- **Service layer** — business logic in `content/services/` (47 modules: ProposalService, ProposalEmailService, ProposalPdfService, ProposalStageTracker, ContractPdfService, EmailTemplateRegistry, PdfUtils, DocumentPdfService, MarkdownParser, CollectionAccountService, CollectionAccountPdfService, TechnicalDocumentPdf, TechnicalDocumentFilter, DiagnosticService, DiagnosticEmailService, DiagnosticPdfService, DiagnosticDocumentsService, AccountingService, AccountingExportService, AccountingEmailService, AccountingCardReminderService, plus the `content/mcp/` tool package) and in `accounts/services/` (delivery_workflow, delivery_documents, delivery_access, archive, client_flow_notifications, credential_cipher, hosting_billing, image_utils, impersonation, notifications, onboarding, password_reset, payment_history, payment_notifications, project_access, project_phases, proposal_client_service, proposal_platform_onboarding, technical_resources_sync, tokens, verification, wompi). Services are class-based with `@classmethod` static methods (matching `ProposalEmailService`), or function modules for stateless flows. `proposal_client_service` is the silent variant of `accounts/services/onboarding.create_client` — same User+UserProfile shape but **never sends invitation emails**, so the proposal admin panel can create/reuse clients without triggering platform onboarding.
 - **Public proposal tracking** — document retrieval and commercial evidence are separate boundaries. `proposal_tracking_service.py` is the only writer for qualified proposal heartbeats; `proposal_tracking.py` validates the anonymous payload before any row changes. Drafts and staff previews return `skipped`.
 - **Model layer** — thin models with properties (`is_expired`, `days_remaining`, `public_url`)
 - **Huey tasks** — async operations: reminders, expiration, engagement-based emails, project-stage deadline scans, hosting recurring billing (`accounts/tasks.py::auto_charge_due_subscriptions` — daily 06:00 UTC, charges due hosting payments with the subscription's stored Wompi payment source)
@@ -1673,7 +1678,7 @@ projectapp/
 │   │   ├── serializers/         # DRF serializers (proposal + proposal_tracking, blog, portfolio, contact, proposal_clients, diagnostic, accounting, document, mcp)
 │   │   ├── views/               # 19 FBV modules (proposal is dominant; blog, portfolio, diagnostic, diagnostic_template, accounting, accounting_export, document*, email_templates, standalone_email, task, mcp_blog, contact, proposal_clients)
 │   │   ├── mcp/                 # MCP protocol, actor, field contracts + nine module catalogs (including communications and LinkedIn)
-│   │   ├── services/            # 30 service/support modules (proposal_*, contract_pdf_service, document_pdf_service, markdown_parser, linkedin_service, collection_account*, technical_document*, document_type_*, platform_onboarding_pdf, diagnostic_* (service/email/pdf/documents), accounting_* (service/export/email/card_reminder))
+│   │   ├── services/            # 30 service/support modules (proposal_*, contract_pdf_service, document_pdf_service, markdown_parser, linkedin_service, collection_account*, technical_document*, document_type_*, diagnostic_* (service/email/pdf/documents), accounting_* (service/export/email/card_reminder))
 │   │   ├── tasks.py             # Huey async tasks (incl. durable first-view retry/reconciliation, stage deadlines and card reminders)
 │   │   ├── templates/emails/    # 73 content email templates (37 HTML + 36 TXT)
 │   │   ├── migrations/          # 163 migrations (latest: 0164_pocket_draws_to_company_ledger.py)

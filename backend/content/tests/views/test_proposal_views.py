@@ -202,6 +202,24 @@ class TestRetrievePublicProposal:
         proposal.refresh_from_db()
         assert proposal.status == 'expired'
 
+    @pytest.mark.parametrize(('status', 'notice'), [
+        ('draft', True), ('negotiating', False), ('accepted', False),
+        ('rejected', False), ('finished', False),
+    ])
+    def test_opening_it_past_its_date_keeps_the_status(self, api_client, sent_proposal, status, notice):
+        """Fails if a visit after the deadline undoes an acceptance or a negotiation."""
+        BusinessProposal.objects.filter(pk=sent_proposal.pk).update(
+            status=status, expires_at=timezone.now() - timedelta(days=30),
+        )
+
+        response = api_client.get(reverse(
+            'retrieve-public-proposal', kwargs={'proposal_uuid': sent_proposal.uuid},
+        ))
+
+        sent_proposal.refresh_from_db()
+        assert response.status_code == 200
+        assert (sent_proposal.status, 'expired_meta' in response.data) == (status, notice)
+
     def test_does_not_change_status_from_draft_to_viewed(self, api_client, proposal):
         url = reverse('retrieve-public-proposal', kwargs={'proposal_uuid': proposal.uuid})
         api_client.get(url)
@@ -453,11 +471,13 @@ class TestRespondToProposal:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_negotiation_confirmation')
     def test_negotiating_proposal_returns_200(
         self, mock_confirm, mock_notify, mock_response, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         url = reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid})
-        response = api_client.post(
-            url, {'action': 'negotiating', 'comment': 'Adjust scope please'}, format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                url, {'action': 'negotiating', 'comment': 'Adjust scope please'}, format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'negotiating'
@@ -1078,6 +1098,23 @@ class TestCreateProposalFromJSON:
         assert proposal.client.user.email == 'json-client@example.com'
         assert proposal.client_name == 'JSON Client'
 
+    def _import(self, admin_client, name, email):
+        payload = {**self._minimal_payload(), 'client_name': name, 'client_email': email}
+        response = admin_client.post(
+            reverse('create-proposal-from-json'), payload, format='json',
+        )
+        return BusinessProposal.objects.get(pk=response.data['id'])
+
+    @pytest.mark.parametrize('sample', ['usuario@temp.example.com', 'client@example.com'])
+    def test_sample_email_never_joins_two_imports_under_one_client(self, admin_client, sample):
+        """Fails if the second import ends up under the client of the first one."""
+        ana = self._import(admin_client, 'Ana Vega', sample)
+        beto = self._import(admin_client, 'Beto Gil', sample)
+
+        assert ana.client_id != beto.client_id
+        assert (ana.client_name, beto.client_name) == ('Ana Vega', 'Beto Gil')
+        assert (ana.client_email, beto.client_email) == ('', '')
+
     def test_links_existing_client_when_client_id_is_provided(self, admin_client, diag_client_profile):
         url = reverse('create-proposal-from-json')
         payload = self._minimal_payload()
@@ -1424,6 +1461,41 @@ class TestUpdateProposalFromJSON:
             self._url(proposal.id), self._minimal_payload(), format='json',
         )
         assert response.data['client_name'] == 'Updated Client'
+
+    def test_update_without_an_email_keeps_the_client(
+        self, admin_client, proposal, proposal_section, diag_client_profile,
+    ):
+        """Fails if re-importing the content moves the proposal to a new client."""
+        proposal.client = diag_client_profile
+        proposal.save(update_fields=['client'])
+
+        response = admin_client.put(
+            self._url(proposal.id), self._minimal_payload(), format='json',
+        )
+
+        assert response.status_code == 200
+        proposal.refresh_from_db()
+        assert proposal.title == 'Updated Title'
+        assert proposal.client_id == diag_client_profile.pk
+        assert proposal.client_email == 'contact@acme.com'
+        assert response.data['warnings'] == [
+            'La propuesta sigue a nombre de Ana Cliente. '
+            'Para pasarla a Updated Client, cámbiale el cliente en la edición.',
+        ]
+
+    @pytest.mark.parametrize('name', ['ana  cliente', 'ACME'], ids=['name', 'company'])
+    def test_update_is_quiet_when_the_name_is_of_its_own_client(
+        self, admin_client, proposal, proposal_section, diag_client_profile, name,
+    ):
+        proposal.client = diag_client_profile
+        proposal.save(update_fields=['client'])
+
+        response = admin_client.put(
+            self._url(proposal.id), {**self._minimal_payload(), 'client_name': name}, format='json',
+        )
+
+        assert response.status_code == 200
+        assert 'warnings' not in response.data
 
     def test_updates_personalized_email_message(
         self, admin_client, proposal, proposal_section,
@@ -1868,13 +1940,16 @@ class TestCreateShareLink:
         assert ProposalShareLink.objects.count() == 1
 
     @patch('content.services.proposal_email_service.ProposalEmailService.send_share_notification', return_value=True)
-    def test_sends_share_notification(self, mock_notify, api_client, sent_proposal):
+    def test_sends_share_notification(
+        self, mock_notify, api_client, sent_proposal, django_capture_on_commit_callbacks,
+    ):
         """Creating a share link triggers a notification email to the sales team."""
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'name': 'Bob', 'email': 'bob@co.com'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'name': 'Bob', 'email': 'bob@co.com'},
+                format='json',
+            )
         assert response.status_code == 201
         mock_notify.assert_called_once()
 
@@ -1900,14 +1975,18 @@ class TestCreateShareLink:
         'content.services.proposal_email_service.ProposalEmailService.send_share_notification',
         side_effect=Exception('SMTP error'),
     )
-    def test_still_creates_link_when_notification_fails(self, mock_notify, api_client, sent_proposal):
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'name': 'Bob'},
-            format='json',
-        )
+    def test_still_creates_link_when_notification_fails(
+        self, mock_notify, api_client, sent_proposal, django_capture_on_commit_callbacks,
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'name': 'Bob'},
+                format='json',
+            )
         assert response.status_code == 201
         assert ProposalShareLink.objects.count() == 1
+        mock_notify.assert_called_once()
 
 
 class TestRetrieveSharedProposal:
@@ -2635,12 +2714,14 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_schedules_reengagement_for_budget_rejection(
         self, mock_thank, mock_notify, mock_schedule, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'action': 'rejected', 'reason': 'presupuesto alto'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'action': 'rejected', 'reason': 'presupuesto alto'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'
@@ -2650,13 +2731,15 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_does_not_schedule_reengagement_for_non_budget_rejection(
         self, mock_thank, mock_notify, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         with patch('content.tasks.send_rejection_reengagement.schedule') as mock_schedule:
-            response = api_client.post(
-                self._url(sent_proposal.uuid),
-                {'action': 'rejected', 'reason': 'another option'},
-                format='json',
-            )
+            with django_capture_on_commit_callbacks(execute=True):
+                response = api_client.post(
+                    self._url(sent_proposal.uuid),
+                    {'action': 'rejected', 'reason': 'another option'},
+                    format='json',
+                )
             assert response.status_code == 200
             mock_schedule.assert_not_called()
 
@@ -2664,13 +2747,15 @@ class TestRespondReengagement:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_rejection_sends_thank_you_email(
         self, mock_thank, mock_notify, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         """Falla si retirar la aceptación pública también elimina el correo de rechazo."""
-        response = api_client.post(
-            self._url(sent_proposal.uuid),
-            {'action': 'rejected'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                self._url(sent_proposal.uuid),
+                {'action': 'rejected'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'
@@ -3366,13 +3451,15 @@ class TestReengagementException:
     @patch('content.services.proposal_email_service.ProposalEmailService.send_rejection_thank_you')
     def test_still_returns_200_when_reengagement_fails(
         self, mock_thank, mock_notify, mock_schedule, api_client, sent_proposal,
+        django_capture_on_commit_callbacks,
     ):
         """Rejection response succeeds even when reengagement scheduling raises."""
-        response = api_client.post(
-            reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid}),
-            {'action': 'rejected', 'reason': 'presupuesto muy alto'},
-            format='json',
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client.post(
+                reverse('respond-to-proposal', kwargs={'proposal_uuid': sent_proposal.uuid}),
+                {'action': 'rejected', 'reason': 'presupuesto muy alto'},
+                format='json',
+            )
         assert response.status_code == 200
         sent_proposal.refresh_from_db()
         assert sent_proposal.status == 'rejected'
@@ -3518,8 +3605,8 @@ class TestRevisitAlertException:
 # ---------------------------------------------------------------------------
 
 class TestGetClientIpXForwardedFor:
-    def test_uses_x_forwarded_for_header(self, api_client, sent_proposal):
-        """X-Forwarded-For header is used to extract client IP."""
+    def test_records_the_address_added_by_the_web_server(self, api_client, sent_proposal):
+        """A visit keeps the address that nginx saw, the last one of X-Forwarded-For."""
         payload = {
             'session_id': 'sess-xff',
             'sections': [
@@ -3530,7 +3617,7 @@ class TestGetClientIpXForwardedFor:
         url = reverse('track-proposal-engagement', kwargs={'proposal_uuid': sent_proposal.uuid})
         api_client.post(url, payload, format='json', HTTP_X_FORWARDED_FOR='10.20.30.40, 1.2.3.4')
         event = ProposalViewEvent.objects.get(session_id='sess-xff')
-        assert event.ip_address == '10.20.30.40'
+        assert event.ip_address == '1.2.3.4'
 
 
 # ---------------------------------------------------------------------------

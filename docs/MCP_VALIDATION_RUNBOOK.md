@@ -64,7 +64,7 @@ inventario estático y matriz: [PA-221](audits/PA-221/README.md).
    con `tools/list`, permisos y confirmaciones reales. Los pendientes de retiro
    siguen visibles; los retirados se excluyen del catálogo operativo, no ofrecen
    herramientas y rechazan el acceso con 410.
-4. En Operations **3.2.0**, comprobar las ocho acciones de Monitoring para
+4. En Operations **4.0.0**, comprobar las ocho acciones de Monitoring para
    catálogo, casos, notas, estados, reportes y vínculo de recursos. Usan las
    mismas vistas y validaciones administrativas del Panel. Estado y vínculo
    exigen confirmación sensible; el estado exige además versión vigente.
@@ -568,9 +568,12 @@ despliegue ni asignación de una versión nueva.
 4. **Framework — validación central.** En schemas cerrados, probar un campo
    desconocido y uno required ausente: `details.errors` conserva `field`,
    `code` (`unknown_field` o `required`) y `message`. La validación central
-   cubre el nivel superior, usa `accepted_arguments_schema` si existe y, por
-   defecto, se activa en `documents`/`projects`; una tool puede optar mediante
-   `strict_arguments`. Un schema abierto queda fuera de este control y los
+   cubre el nivel superior y usa `accepted_arguments_schema` si existe. Un campo
+   desconocido se rechaza en todos los conectores, también en una consulta: una
+   lista sin filtrar no se contesta como si lo estuviera. Lo que falta lo dice
+   la validación central en `documents`/`projects`/`data-integrity` y en las
+   tools con `strict_arguments`; en las demás, su handler. Con
+   `strict_arguments=False` una tool queda afuera. Un schema abierto también, y los
    serializers/handlers conservan la validación de tipos y reglas de negocio.
    Comprobar que `blockers`, `planned`, `impact_hash` y `can_apply` mantienen
    su estructura al normalizar un error. Si el serializer tiene un campo
@@ -601,11 +604,17 @@ despliegue ni asignación de una versión nueva.
    `preview_project_client_change` con `project_id` y `client_profile_id`
    devuelve `can_apply`, `blockers`, `blocker_counts`, `planned.move`,
    `planned.detach`, `financial_history` e `impact_hash` independiente del modo.
+   `proposals` nombra las propuestas del cliente actual: con `move` pasan al
+   nuevo (`records.proposals_move`) y con `detach` conservan su cliente
+   (`records.proposals_keep`). `resources` cuenta los recursos y sus archivos por
+   tipo: con `move` siguen en el proyecto y con `detach` quedan archivados
+   (`records.resources_archive`). `mode_question` trae la pregunta del panel con sus 2
+   respuestas: `change_project_client` sin `mode` no crea un intent.
    Comparar con el evaluador compartido y las tres guardas. Un proyecto con
    historia, incluida una suscripción cancelada, no crea un intent al llamar
    `change_project_client` con el hash vigente: devuelve
    `PROJECT_CLIENT_CHANGE_BLOCKED` y `details.blockers[].resolution:
-   create_new_project`. Si el bloqueo aparece antes de `confirm_action`, el
+   create_new_project` (o `hide_from_client`). Si el bloqueo aparece antes de `confirm_action`, el
    rechazo añade `details.guard_code` y conserva dueño e historia.
 10. **Cambio de cliente — impacto obsoleto.** Con preview inicialmente
     permitido, cambiar el conjunto vinculado y enviar el hash anterior como
@@ -637,9 +646,28 @@ despliegue ni asignación de una versión nueva.
     generar otro ciclo. Simular al proveedor; no intentar un cobro real.
 14. **Hosting — automatismos y rechecks.** El pago manual conserva cancelación
     o pausa; `_generate_next_payment` omite archivados y no genera para esas
-    suscripciones. La tarjeta guardada se revalida bajo lock antes de Wompi y
-    `_onboard_due_phases` relee sus estados bajo lock. PATCH `status` de la
-    suscripción devuelve 400 `subscription_lifecycle_required`. Registrar el
+    suscripciones. Registrarlo anula y archiva el cobro abierto de ese periodo,
+    con el pago que lo saldó en su historial, y programa el cobro siguiente.
+    Sin cobro abierto no programa ninguno. El monto de un cobro que empieza ese
+    día salda sólo ese cobro. Con otro monto, la duración elegida cuenta
+    únicamente contra un solo cobro del ciclo en curso; un cobro anterior a la
+    próxima fecha, varios juntos o una suscripción cancelada o en pausa exigen
+    el valor exacto. Cuando el valor es exacto, el periodo del pago sale de los
+    cobros. Responde 409 sin escribir si un cobro sigue en proceso en Wompi
+    (`payment_in_flight`), si el pago cubre sólo una parte y no empieza con él
+    (`open_charge_period_mismatch`) o si el monto no alcanza o no es el exacto
+    (`open_charge_amount_mismatch`). Saldar un periodo anterior no retrocede la
+    fecha del próximo cobro. Si esa fecha ya pasó y la suscripción estaba
+    suspendida o tiene tarjeta guardada, el próximo cobro es el del primer
+    periodo que todavía no empezó: los vencidos no se programan, uno abierto que
+    nunca se intentó cobrar, o que la suspensión dejó a medio reintentar, queda
+    anulado y archivado, y los administradores reciben un aviso con las fechas y
+    cuánto suman, para registrarlos a mano si corresponde. Con los 3 intentos
+    hechos, o con reintentos en curso en una suscripción activa, el cobro abierto
+    queda como está. La tarjeta guardada se revalida bajo lock antes de
+    Wompi y `_onboard_due_phases` relee sus estados bajo lock.
+    PATCH `status` de la suscripción devuelve 400
+    `subscription_lifecycle_required`. Registrar el
     trade-off: los locks siguen durante la llamada externa y su polling;
     **claim-then-call** es seguimiento pendiente.
 15. **UI y E2E.** En Cambiar cliente, un preview bloqueado muestra los motivos
@@ -998,8 +1026,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - Las herramientas nativas de propuestas actualizadas publican argumentos planos. Los sobres
   `data`/`query` y aliases históricos admitidos siguen funcionando en ejecución;
   el uso de sobres se registra como `deprecated_envelope`. Su forma privada
-  `accepted_arguments_schema` nunca se publica. Los adaptadores genéricos
-  pendientes permanecen en el backlog. El puente Panel compartido aún publica
+  `accepted_arguments_schema` nunca se publica. No queda ningún adaptador
+  genérico: todos publican sus campos. El puente Panel compartido aún publica
   `data` en algunos payloads explícitos (por ejemplo, `update_proposal_settings`
   y `review_proposal_approval`); su proyección plana depende del trabajo paralelo.
 - La confirmación depende de cada herramienta y de sus instrucciones. Las que
@@ -1012,9 +1040,17 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
   `upload_asset_chunk`, `complete_upload` y `abort_upload`. Tamaño, MIME y
   SHA-256 se verifican antes de que un `asset_id` pueda consumirse; descargas y
   exports se entregan como artefactos firmados temporales.
+- Esos archivos se guardan en almacenamiento privado, en `mcp-temporary/`, hasta
+  que vencen: quince minutos, o una hora si es un video.
+  `cleanup_mcp_temporary_files` los retira cada cinco minutos, también los que
+  una herramienta ya usó, y conserva su registro. Hasta entonces, una petición
+  repetida se reconoce por el contenido del mismo asset. Los que se guardaron
+  antes con otro nombre no cambian de lugar.
 - La auditoría conserva las 200 entradas más recientes por conector con
   request ID, credencial, herramienta, riesgo, resultado/error, duración e IDs
   de objetos afectados. No persiste cuerpos completos ni secretos.
+  Esas 200 son de sus credenciales: los pedidos rechazados en la entrada tienen
+  su propia lista, con los 50 más recientes.
 
 ## Invariantes
 
@@ -1027,7 +1063,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - La política de `schema_policy.py` exige objetos cerrados, argumentos tipados y
   descritos, sin combinadores de raíz; los objetos libres necesitan motivo
   documentado. `schema_backlog.py` mantiene excepciones que sólo pueden reducirse
-  para adaptadores genéricos, descripciones pendientes y esquemas diferidos.
+  para descripciones pendientes y esquemas diferidos; la de adaptadores genéricos
+  está vacía y no admite ninguno.
   Los objetos de propuestas con campos definidos rechazan claves desconocidas
   también en listas y objetos anidados.
 - Los esquemas publicados son el contrato; esta rama no añade un validador
@@ -1694,9 +1731,9 @@ real y su historial, pero no renueva hosting ni crea nuevos avisos o cargos.
    `project_reassignment_required = true`; `review_proposal_approval` (salvo
    `action=defer`) responde `RETAINED_PROJECT` antes de crear una confirmación.
 5. Un `PermissionDenied` de un servicio llamado por una herramienta nativa
-   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR` y el log
-   técnico guarda sólo el tipo de excepción y los frames `archivo:línea:función`,
-   nunca su mensaje.
+   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR`, deshace
+   lo que la herramienta alcanzó a guardar y el log técnico guarda sólo el tipo
+   de excepción y los frames `archivo:línea:función`, nunca su mensaje.
 
 ### Proyectos: traslado auditado de datos conservados
 
@@ -3293,6 +3330,30 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - Crear y completar mantienen la confirmación sensible MCP y los permisos del panel. `document_pending` no habilita acceder a otro proyecto/cliente ni cambiar una asociación completa a pendiente.
 - La lectura pública conserva las cuentas propias emitidas con documento pendiente y su estado público `pending`, sin exponer la marca ni su autoría. El filtro público `nature=pending` incluye también los históricos sin asociación; los filtros administrativos de documento pendiente siguen contando sólo decisiones explícitas. Se conservan los bloqueos de borradores y de relaciones incoherentes entre cliente, proyecto e ingreso.
 - Verificar: creación sin marca rechaza vacíos; con marca crea/emite/envía; list/read distinguen históricos; campos de auditoría falsificados y vínculos parciales son rechazados; completar con versión antigua falla; completar correctamente retira el filtro y el radar. Pruebas focales: `accounts/tests/billing/test_pending_document_mcp.py`.
+
+## Contabilidad — cuentas de cobro enviadas por correo (2026-12-23)
+
+- `create_collection_account`, `send_hosting_collection_account` y `resend_collection_account` consumen la confirmación antes de ejecutar, y el correo sale con la cuenta ya guardada, como en el panel.
+- Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, consultar la cuenta con `list_collection_accounts` y su correo con `list_accounting_email_logs` antes de pedir otra vista previa.
+- Un rechazo también la consume: corregir el motivo y pedir una vista previa nueva. Un reenvío que falla queda registrado como intento fallido.
+- Verificar: crear una cuenta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_collection_account_delivery.py`.
+
+## Comercial — propuestas y diagnósticos enviados por correo (2026-12-23)
+
+- `send_proposal`, `resend_proposal`, `send_multi_proposal`, `bulk_action_proposals`, `update_proposal_status`, `send_proposal_documents`, `send_proposal_discount_offer`, `send_initial`, `send_final`, `send_diagnostic_email` y `send_diagnostic_attachments` consumen la confirmación antes de ejecutar. El correo sale con el estado y el PDF archivado ya guardados. En un envío conjunto se guardan todas las propuestas antes del único correo; en un reenvío masivo, cada una antes del suyo.
+- Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, el recibo dice de qué propuesta o diagnóstico se trata: consultar su estado con `get_proposal` o `get_diagnostic`, y sus correos con `list_client_emails` o `list_diagnostic_emails`, antes de pedir otra vista previa.
+- Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo. Un correo de documentos o de oferta que falla queda en Emails como intento fallido.
+- Si el correo de una propuesta no sale, la propuesta igual queda enviada y la respuesta trae `email_delivery.ok: false` con el motivo, como en el panel: corregirlo y usar `resend_proposal`. En un reenvío masivo, `affected` cuenta sólo las que salieron y `not_sent` nombra las demás con su motivo. Cada reenvío queda en la actividad de la propuesta.
+- 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza. Si iba en un envío conjunto, se rechaza entero y dice cuál se acaba de enviar.
+- `send_initial` y `send_final` rechazan un diagnóstico incompleto en la vista previa, y otra vez al confirmar. Piden lo mismo que el panel: correo y nombre del cliente, inversión, 1 sección habilitada y, si su sección lo está, la radiografía. La respuesta dice qué falta: se completa con `update_diagnostic` o `update_diagnostic_section`.
+- Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
+
+## Correos escritos desde el asistente, con archivos (2026-12-23)
+
+- `send_email` (Comunicaciones), `send_branded_email` y `send_custom_proposal_email` (Propuestas y Comercial) consumen la confirmación y sus archivos antes de ejecutar. Mientras el correo sale, ningún otro envío puede usar esos archivos.
+- Si el envío se rechaza o el correo no sale, los archivos vuelven a quedar disponibles: corregir el motivo y pedir una vista previa nueva con los mismos identificadores. El intento fallido queda en Emails y cuenta para la espera de 1 minuto entre envíos, como en el panel.
+- Si `confirm_action` responde `status: unknown`, los archivos quedan gastados. Consultar `list_email_history`, `list_branded_emails` o `list_proposal_emails` antes de subirlos otra vez.
+- Verificar: mandarse un correo de prueba con un archivo; el mismo identificador no sirve para otro envío. Pruebas focales: `content/tests/views/test_mcp_proposal_delivery.py` y `content/tests/views/test_mcp_communications.py`.
 
 ## Contratación estatal — procurement
 

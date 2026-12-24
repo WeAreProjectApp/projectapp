@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { normalize } from '~/utils/requirementFilters'
+import { formatDateTime } from '~/utils/formatDate'
 import BaseButton from '~/components/base/BaseButton.vue'
 
 const props = defineProps({ catalog: { type: Object, required: true }, pending: Boolean, preview: Object })
@@ -106,7 +107,7 @@ defineExpose({ edit })
       </template>
     </div>
     <details v-if="catalog.history?.length"><summary>Historial reciente</summary>
-      <p v-for="event in catalog.history" :key="event.id">{{ event.created_at }} · {{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</p>
+      <p v-for="event in catalog.history" :key="event.id">{{ formatDateTime(event.created_at) }} · {{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</p>
     </details>
   </section>
 </template>

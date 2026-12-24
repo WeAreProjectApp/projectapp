@@ -66,6 +66,17 @@ test.describe('Platform Appi', () => {
     await expect.poll(() => conversations).toBe(0)
   })
 
+  test('keeps the question and shows the error when the connection drops', { tag: [...PLATFORM_APPI_AVAILABILITY, '@role:platform-client', '@outcome:failure'] }, async ({ page }) => {
+    // Bug caught: one failed request closes the chat without a word and hides what the client wrote.
+    let dropped = false
+    await setupAppi(page, { request: ({ apiPath }) => (dropped && /^platform\/(ai|chatbot)\//.test(apiPath) ? json({ detail: 'Sin conexión' }, 503) : null) })
+    await visitClientProject(page); await openAppi(page)
+    dropped = true
+    await page.getByTestId('appi-question').fill('¿Cómo va mi proyecto?'); await page.getByTestId('appi-send').click()
+    await expect(page.getByRole('alert')).toHaveText('No pudimos completar la operación. Revisa tu conexión e inténtalo de nuevo.')
+    await expect(page.getByTestId('appi-question')).toHaveValue('¿Cómo va mi proyecto?')
+  })
+
   test('offers only global guidance without a selected project', { tag: [...PLATFORM_APPI_GUIDANCE_BOUNDARY, '@role:platform-client', '@outcome:display'] }, async ({ page }) => {
     // quality: allow-deep-link (authenticated project list is the Appi shell entry; the test clicks an owned project before exercising the Appi widget)
     // Bug caught: project-scoped prompts are offered against ambiguous all-projects context.
@@ -291,7 +302,7 @@ test.describe('Platform Appi', () => {
     await setupAppi(page, { appiCapabilities: capabilities({ chatbot: { enabled: true, available: true, voice_available: true } }), request: ({ apiPath, method, route }) => {
       if (apiPath === 'platform/ai/transcriptions/' && method === 'POST') return json({ id: 'transcription-2', status: 'pending' })
       if (apiPath === 'platform/ai/transcriptions/transcription-2/' && method === 'GET') return json({ id: 'transcription-2', status: 'failed' })
-      if (apiPath === 'platform/chatbot/conversations/42/messages/' && method === 'POST') { const body = JSON.parse(route.request().postData() || '{}'); requestIds.push(body.request_id); sends += 1; return sends === 1 ? json({ detail: 'Sin conexión' }, 503) : json(readyMessage({ answer: { text: 'Reintento confirmado.', verified_at: '2026-10-24T12:00:00Z', sources: [], actions: [] } })) }
+      if (apiPath === 'platform/chatbot/conversations/42/messages/' && method === 'POST') { const body = JSON.parse(route.request().postData() || '{}'); if (body.transcription_id) return json({ detail: 'La transcripción no está disponible para esta consulta.' }, 409); requestIds.push(body.request_id); sends += 1; return sends === 1 ? json({ detail: 'Sin conexión' }, 503) : json(readyMessage({ answer: { text: 'Reintento confirmado.', verified_at: '2026-10-24T12:00:00Z', sources: [], actions: [] } })) }
       return null
     } })
     await visitClientProject(page); await openAppi(page)

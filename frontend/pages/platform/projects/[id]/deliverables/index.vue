@@ -141,7 +141,7 @@
     <!-- Create modal -->
     <Teleport to="body">
       <Transition name="modal-overlay">
-        <div v-if="isCreateOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" @click.self="isCreateOpen = false">
+        <div v-if="isCreateOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="w-full max-w-md rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <h2 class="mb-5 text-lg font-bold text-text-default">Subir recurso</h2>
@@ -336,6 +336,7 @@
                   </BaseButton>
                 </div>
               </div>
+              <p v-if="versionError" role="alert" class="mb-4 text-sm text-danger-strong">{{ versionError }}</p>
               <div class="flex justify-end gap-3">
                 <BaseButton variant="ghost" size="md" @click="isVersionUploadOpen = false">Cancelar</BaseButton>
                 <BaseButton variant="accent" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
@@ -354,6 +355,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { usePageEntrance } from '~/composables/usePageEntrance'
+import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import { usePlatformDeliverablesStore } from '~/stores/platform-deliverables'
@@ -423,6 +425,7 @@ const versionAcceptedExtension = computed(() => categoryAcceptInfo(detailItem.va
 const versionAcceptedExtensionLabel = computed(() => categoryAcceptInfo(detailItem.value?.category).label)
 
 const isCreateOpen = ref(false)
+const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
 const createForm = reactive({ title: '', description: '', category: 'other' })
 const selectedFile = ref(null)
 const createError = ref('')
@@ -432,6 +435,7 @@ const downloadingFile = ref('')
 const downloadError = ref('')
 const isVersionUploadOpen = ref(false)
 const versionFile = ref(null)
+const versionError = ref('')
 
 function categoryLabel(cat) {
   const map = {
@@ -532,15 +536,16 @@ async function downloadResource(file) {
   }
 }
 
-function openUploadVersion() { versionFile.value = null; isVersionUploadOpen.value = true }
-function handleVersionSelect(event) { versionFile.value = event.target.files?.[0] || null }
-function handleVersionDrop(event) { versionFile.value = event.dataTransfer.files?.[0] || null }
+function openUploadVersion() { versionFile.value = null; versionError.value = ''; isVersionUploadOpen.value = true }
+function handleVersionSelect(event) { versionFile.value = event.target.files?.[0] || null; versionError.value = '' }
+function handleVersionDrop(event) { versionFile.value = event.dataTransfer.files?.[0] || null; versionError.value = '' }
 
 async function handleUploadVersion() {
   if (!versionFile.value || !detailItem.value) return
   const fd = new FormData()
   fd.append('file', versionFile.value)
   const result = await store.uploadNewVersion(projectId.value, detailItem.value.id, fd)
+  versionError.value = result.success ? '' : result.message
   if (result.success) { detailItem.value = result.data; isVersionUploadOpen.value = false }
 }
 

@@ -17,7 +17,7 @@ const mockProposals = [
   { id: 1, title: 'Quick Log Proposal', client_name: 'Log Client', client_email: 'log@test.com', status: 'sent', total_investment: '5000000', currency: 'COP', view_count: 3, heat_score: 5, is_active: true },
 ];
 
-function setupMock(page) {
+function setupMock(page, { logStatus = 201 } = {}) {
   return mockApi(page, async ({ apiPath, route }) => {
     if (apiPath === 'auth/check/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
@@ -30,6 +30,9 @@ function setupMock(page) {
     }
     if (apiPath === 'proposals/alerts/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify([]) };
+    }
+    if (apiPath === 'proposals/1/log-activity/' && logStatus !== 201) {
+      return { status: logStatus, contentType: 'application/json', body: JSON.stringify({ detail: 'error' }) };
     }
     if (apiPath === 'proposals/1/log-activity/') {
       return { status: 201, contentType: 'application/json', body: JSON.stringify({ id: 99, change_type: 'call', description: 'Test call', created_at: new Date().toISOString() }) };
@@ -112,6 +115,21 @@ test.describe('Quick Log Activity from Proposals List', () => {
     await expect(input).toHaveAttribute('aria-invalid', 'true');
     const errorId = await input.getAttribute('aria-describedby');
     await expect(modal.locator(`#${errorId}`)).toHaveText('Escribe la descripción de la actividad.');
+  });
+
+  test('a quick-log that is not stored keeps its window open with the description', {
+    tag: ['@outcome:failure', ...ADMIN_PROPOSAL_QUICK_LOG, '@role:admin'],
+  }, async ({ page }) => {
+    // Bug caught: the window closed as if the call had been recorded, and its description was gone.
+    await setupMock(page, { logStatus: 500 });
+    await openQuickLogModal(page);
+    const input = page.getByTestId('proposal-quick-log-description');
+    await input.fill('Seguimiento telefónico');
+
+    await page.getByTestId('proposal-quick-log-submit').click();
+
+    await expect(page.getByText('No se pudo registrar la actividad. Inténtalo de nuevo.')).toBeVisible();
+    await expect(input).toHaveValue('Seguimiento telefónico');
   });
 
   test('submitting quick-log sends API request and closes modal', {

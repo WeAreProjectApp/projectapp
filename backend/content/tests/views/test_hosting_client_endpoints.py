@@ -382,6 +382,28 @@ class TestSnapshotFollowsTheClient:
     are the PREVIOUS client's contact data, and billing_email prefers the
     stored override — a stale email routes the cuenta al buzón equivocado."""
 
+    @pytest.mark.parametrize(('email', 'billed_to'), [
+        ('cliente_9@temp.example.com', ''),
+        ('beto@example.co', 'beto@example.co'),
+    ], ids=['without-email', 'with-email'])
+    def test_only_an_address_that_receives_mail_is_saved_as_the_one_to_bill(
+        self, super_client, make_client_profile, email, billed_to,
+    ):
+        """Fails if a client without email is billed at the address generated for it."""
+        old = make_client_profile(email='kore@example.co')
+        new = make_client_profile(company='', first_name='Beto', last_name='Gil', email=email)
+        hosting = make_hosting(client=old, client_name='Kore', client_email='kore@example.co')
+
+        response = super_client.patch(
+            f'/api/accounting/hostings/{hosting.pk}/update/', {'client': new.pk}, format='json',
+        )
+
+        assert response.status_code == 200, response.data
+        hosting.refresh_from_db()
+        assert hosting.client_name == 'Beto Gil'
+        assert hosting.client_email == billed_to
+        assert hosting.billing_email == billed_to
+
     def test_reassigning_the_client_refreshes_the_billing_snapshot(
         self, super_client, make_client_profile,
     ):
@@ -434,6 +456,32 @@ class TestSnapshotFollowsTheClient:
         # The explicit contact survives; the rest still points at the new client.
         assert hosting.client_email == 'facturacion@vastago.com.co'
         assert hosting.client_name == 'Vastago SAS'
+
+    def test_a_new_client_without_data_keeps_none_of_the_previous_one(
+        self, super_client, make_client_profile,
+    ):
+        """The form sends the four fields: what the new client lacks goes blank."""
+        old = make_client_profile(company='Kore SAS', email='kore@example.co')
+        new = make_client_profile(company='', email='cliente_9@temp.example.com')
+        hosting = make_hosting(
+            client=old, client_name='Kore SAS', client_email='kore@example.co',
+            client_identification='900111222-3',
+        )
+
+        response = super_client.patch(
+            f'/api/accounting/hostings/{hosting.pk}/update/',
+            {
+                'client': new.pk, 'client_name': 'Beto Ruiz', 'client_email': '',
+                'client_contact_name': 'Beto Ruiz', 'client_identification': '',
+            },
+            format='json',
+        )
+
+        assert response.status_code == 200, response.data
+        hosting.refresh_from_db()
+        assert hosting.client_name == 'Beto Ruiz'
+        assert hosting.client_identification == ''
+        assert hosting.billing_email == ''
 
     def test_bulk_assign_refreshes_and_audits_the_snapshot(
         self, super_client, make_client_profile,

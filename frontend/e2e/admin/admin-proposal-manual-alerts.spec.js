@@ -27,7 +27,7 @@ const mockAlerts = [
 
 const dashboardData = { total_proposals: 2, conversion_rate: 0, avg_time_to_first_view: null, avg_time_to_response: null, status_distribution: {}, top_rejection_reasons: [], monthly_trends: [], avg_value_by_status: {} };
 
-function setupMock(page, { alerts = mockAlerts, proposals = mockProposals } = {}) {
+function setupMock(page, { alerts = mockAlerts, proposals = mockProposals, beforeCreate = () => {} } = {}) {
   let currentAlerts = [...alerts];
   return mockApi(page, async ({ route, apiPath }) => {
     if (apiPath === 'auth/check/') return authCheck;
@@ -39,6 +39,7 @@ function setupMock(page, { alerts = mockAlerts, proposals = mockProposals } = {}
     }
     if (apiPath === 'proposals/alerts/create/' && route.request().method() === 'POST') {
       const payload = route.request().postDataJSON();
+      await beforeCreate(payload);
       const newAlert = {
         id: proposals.find(p => p.id === payload.proposal)?.id || 1,
         client_name: proposals.find(p => p.id === payload.proposal)?.client_name || 'Test',
@@ -131,6 +132,32 @@ test.describe('Admin Proposal Manual Alerts', () => {
     await expect(
       page.getByText(/Revisar cotización pendiente|2 alertas en 1 propuesta\(s\)\./)
     ).toBeVisible({ timeout: 10000 });
+  });
+
+  test('a double click on "Crear" creates the reminder once', {
+    tag: [...ADMIN_PROPOSAL_MANUAL_ALERTS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const sent = [];
+    let answer;
+    const answered = new Promise((resolve) => { answer = resolve; });
+    await setupMock(page, {
+      beforeCreate: (payload) => {
+        sent.push(payload.message);
+        return answered;
+      },
+    });
+    await gotoProposalPanel(page);
+    await page.getByRole('button', { name: 'Crear recordatorio' }).click();
+    await page.locator('select').filter({ hasText: 'Seleccionar...' }).selectOption('1');
+    const message = page.getByPlaceholder('Ej: Llamar al cliente para seguimiento...');
+    await message.fill('Llamar el lunes');
+
+    // The server answers after the second click, so both clicks land on the same request.
+    await page.getByRole('button', { name: 'Crear', exact: true }).dblclick();
+    answer();
+
+    await expect(message).toBeHidden();
+    expect(sent).toEqual(['Llamar el lunes']);
   });
 
   test('dismiss button removes a manual alert from the list', {

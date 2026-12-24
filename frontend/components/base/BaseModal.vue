@@ -141,7 +141,14 @@ function close() {
   emit('close')
 }
 
+/** Whether something was typed or chosen in the dialog since it opened. */
+const edited = ref(false)
+watch(() => props.modelValue, () => { edited.value = false })
+
 function onBackdrop() {
+  // A click outside is easily an accident, so it never throws away what was
+  // typed in a form. The form's own buttons and Escape still do.
+  if (edited.value && ['form', 'form-wide', 'wizard'].includes(props.kind)) return
   if (props.closeOnBackdrop) close()
 }
 
@@ -187,6 +194,8 @@ watch(
           :class="[sizeClass, $slots.footer ? footerHeightClass : [paddingClass, heightClass]]"
           :data-modal-kind="kind || size"
           :data-floating-layer-open="floatingLayerCount > 0 ? 'true' : undefined"
+          @input="edited = true"
+          @change="edited = true"
         >
           <template v-if="$slots.footer">
             <div

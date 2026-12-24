@@ -106,7 +106,9 @@ def test_mcp_rejects_unknown_folder_arguments(api_client, communications_connect
     })
 
     assert response.data['result']['isError'] is True
-    assert 'Campos no permitidos: unexpected.' in response.data['result']['content'][0]['text']
+    assert response.data['result']['structuredContent']['error']['details']['errors'] == [{
+        'field': 'unexpected', 'code': 'unknown_field', 'message': 'Campo desconocido o de solo lectura.',
+    }]
     assert CommunicationFolder.objects.filter(client=client).exists() is False
 
 

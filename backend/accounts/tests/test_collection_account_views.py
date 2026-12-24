@@ -9,6 +9,7 @@ from accounts.models import Project, ProjectContract, UserProfile
 from content.models import Document, DocumentType, ProjectRetentionContext
 from content.models.document_collection_account import DocumentCollectionAccount
 from content.models.document_item import DocumentItem
+from content.services.collection_account_service import mark_collection_account_paid
 
 User = get_user_model()
 
@@ -401,7 +402,7 @@ class TestCollectionAccountAuditTrail:
         assert change['new'] == 'CA Test Project'
 
     def test_issue_and_paid_leave_their_status_rows(
-        self, admin_client, client_user_obj,
+        self, admin_client, admin_user, client_user_obj,
     ):
         created = admin_client.post(
             BASE_URL, _create_payload(client_user_id=client_user_obj.id),
@@ -411,8 +412,7 @@ class TestCollectionAccountAuditTrail:
 
         issued = admin_client.post(f'{BASE_URL}{account_id}/issue/')
         assert issued.status_code == 200, issued.json()
-        paid = admin_client.post(f'{BASE_URL}{account_id}/mark-paid/')
-        assert paid.status_code == 200, paid.json()
+        mark_collection_account_paid(Document.objects.get(pk=account_id), acting_user=admin_user)
 
         statuses = [
             next(c for c in row.changes if c['field'] == 'commercial_status')

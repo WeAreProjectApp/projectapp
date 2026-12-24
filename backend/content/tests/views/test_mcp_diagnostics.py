@@ -7,6 +7,8 @@ import pytest
 from accounts.services import proposal_client_service
 from content.models import (
     DiagnosticChangeLog,
+    EmailTemplateConfig,
+    McpActionIntent,
     McpConnector,
     WebAppDiagnostic,
 )
@@ -232,21 +234,23 @@ class TestDiagnosticsMcpHandlers:
         })
         assert response.data['result']['isError'] is True
 
-    def test_bulk_update_applies_valid_and_skips_unknown(
+    def test_bulk_update_saves_every_section_of_the_list(
         self, api_client, diagnostics_connector, seeded_diagnostic,
     ):
-        section = seeded_diagnostic.sections.first()
+        first, second = seeded_diagnostic.sections.all()[:2]
         _, token = diagnostics_connector
         response = _call_confirmed(api_client, token, 'bulk_update_diagnostic_sections', {
             'diagnostic_id': seeded_diagnostic.id,
             'sections': [
-                {'id': section.id, 'title': 'Bulk actualizada'},
-                {'id': 999999, 'title': 'Fantasma'},
+                {'id': first.id, 'title': 'Bulk actualizada'},
+                {'id': second.id, 'is_enabled': False},
             ],
         })
         assert response.data['result']['isError'] is False
-        section.refresh_from_db()
-        assert section.title == 'Bulk actualizada'
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert first.title == 'Bulk actualizada'
+        assert second.is_enabled is False
 
     def test_bulk_update_rejects_non_list_payload(
         self, api_client, diagnostics_connector, seeded_diagnostic,
@@ -273,28 +277,86 @@ class TestDiagnosticsMcpHandlers:
         return_value=True,
     )
     def test_send_initial_transitions_and_flags_email_ok(
-        self, _mock_send, api_client, diagnostics_connector, seeded_diagnostic,  # noqa: PT019
+        self, _mock_send, api_client, diagnostics_connector, diagnostic,  # noqa: PT019
     ):
         _, token = diagnostics_connector
         response = _call_confirmed(api_client, token, 'send_initial', {
-            'diagnostic_id': seeded_diagnostic.id,
+            'diagnostic_id': diagnostic.id,
         })
         assert _payload(response)['email_ok'] is True
-        seeded_diagnostic.refresh_from_db()
-        assert seeded_diagnostic.status == 'sent'
+        diagnostic.refresh_from_db()
+        assert diagnostic.status == 'sent'
 
     @patch(
         'content.services.diagnostic_email_service.DiagnosticEmailService.send_initial_to_client',
         side_effect=Exception('SMTP down'),
     )
     def test_send_initial_flags_email_failure(
-        self, _mock_send, api_client, diagnostics_connector, seeded_diagnostic,  # noqa: PT019
+        self, _mock_send, api_client, diagnostics_connector, diagnostic,  # noqa: PT019
     ):
         _, token = diagnostics_connector
         response = _call_confirmed(api_client, token, 'send_initial', {
-            'diagnostic_id': seeded_diagnostic.id,
+            'diagnostic_id': diagnostic.id,
         })
         assert _payload(response)['email_ok'] is False
+
+    def test_a_switched_off_email_is_refused_and_changes_nothing(
+        self, api_client, diagnostics_connector, diagnostic, mailoutbox,
+    ):
+        # Bug caught: the assistant marks it sent although the panel turned that email off.
+        _, token = diagnostics_connector
+        arguments = {'diagnostic_id': diagnostic.id}
+        preview = _call(api_client, token, 'send_initial', arguments)
+        EmailTemplateConfig.objects.create(template_key='diagnostic_initial_sent', is_active=False)
+
+        confirmed = _call(api_client, token, 'confirm_action', {
+            'confirmation_id': _payload(preview)['confirmation_id'],
+        })
+        refused = _call(api_client, token, 'send_initial', arguments)
+
+        for response in (confirmed, refused):
+            assert 'apagado' in response.data['result']['structuredContent']['error']['message']
+        diagnostic.refresh_from_db()
+        assert diagnostic.status == 'draft'
+        assert mailoutbox == []
+
+    @pytest.mark.parametrize('tool', ['send_initial', 'send_final'])
+    def test_an_incomplete_diagnostic_is_refused_before_its_preview(
+        self, api_client, diagnostics_connector, diagnostic, tool,
+    ):
+        # Bug caught: the assistant emails a client a diagnostic without its price or its radiography.
+        diagnostic.investment_amount = None
+        diagnostic.radiography = {}
+        diagnostic.save(update_fields=['investment_amount', 'radiography'])
+        _, token = diagnostics_connector
+
+        response = _call(api_client, token, tool, {'diagnostic_id': diagnostic.id})
+
+        error = response.data['result']['structuredContent']['error']
+        assert error['message'] == (
+            'El diagnóstico no está listo para enviarse. '
+            'Falta completar: Inversión > $0; Radiografía completada.'
+        )
+        assert error['details'] == {'blockers': ['investment_amount', 'radiography']}
+        assert not McpActionIntent.objects.filter(tool_name=tool).exists()
+
+    def test_a_diagnostic_that_lost_its_price_after_the_preview_does_not_leave(
+        self, api_client, diagnostics_connector, diagnostic, mailoutbox,
+    ):
+        # Bug caught: only the preview checks, and what was deleted before confirming goes out anyway.
+        _, token = diagnostics_connector
+        preview = _call(api_client, token, 'send_initial', {'diagnostic_id': diagnostic.id})
+        confirmation = _payload(preview)['confirmation_id']
+        diagnostic.investment_amount = 0
+        diagnostic.save(update_fields=['investment_amount'])
+
+        response = _call(api_client, token, 'confirm_action', {'confirmation_id': confirmation})
+
+        diagnostic.refresh_from_db()
+        error = response.data['result']['structuredContent']['error']
+        assert error['details'] == {'blockers': ['investment_amount']}
+        assert diagnostic.status == 'draft'
+        assert mailoutbox == []
 
     def test_mark_in_analysis_moves_sent_to_negotiating(
         self, api_client, diagnostics_connector, a_client,

@@ -185,14 +185,17 @@
 <script setup>
 import { reactive, ref } from 'vue';
 import { usePortfolioWorksStore } from '~/stores/portfolio_works';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 const localePath = useLocalePath();
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const portfolioStore = usePortfolioWorksStore();
+const notify = usePanelNotify();
 const errorMsg = ref('');
 const mode = ref('manual');
 const publishMode = ref('draft');
@@ -203,6 +206,11 @@ const form = reactive({
   project_url: '', cover_image_url: '',
   order: 0,
 });
+
+const CREATE_NOTICE = {
+  rejected: 'No se pudo crear el proyecto.',
+  unknown: 'No llegó la respuesta del servidor y no sabemos si el proyecto quedó creado. Antes de crearlo otra vez, revisa el portafolio en otra pestaña.',
+};
 
 async function handleSubmit() {
   errorMsg.value = '';
@@ -216,7 +224,7 @@ async function handleSubmit() {
     commitBaseline();
     navigateTo(localePath(`/panel/portfolio/${result.data.id}/edit`));
   } else {
-    errorMsg.value = 'Error al crear el proyecto. Revisa los campos.';
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE, fieldLabels);
   }
 }
 
@@ -236,6 +244,7 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   commit: commitBaseline,
   confirmState,
   handleConfirmed,
@@ -298,6 +307,8 @@ async function downloadTemplate() {
       a.href = url; a.download = 'portfolio-template.json';
       document.body.appendChild(a); a.click();
       document.body.removeChild(a); URL.revokeObjectURL(url);
+    } else {
+      notify.error({ title: 'No se pudo descargar la plantilla', detail: 'Intenta de nuevo.' });
     }
   } finally { isDownloading.value = false; }
 }
@@ -324,7 +335,8 @@ async function handleJsonSubmit() {
     commitBaseline();
     navigateTo(localePath(`/panel/portfolio/${result.data.id}/edit`));
   } else {
-    errorMsg.value = 'Error al crear desde JSON. Revisa los campos.';
+    // Sin nombres de campo: lo que se corrige es el JSON, y sus claves son las del servidor.
+    errorMsg.value = saveErrorNotice(result.errors, CREATE_NOTICE);
   }
 }
 </script>

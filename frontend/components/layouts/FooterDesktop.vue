@@ -7,7 +7,7 @@
         muted
         loop
         playsinline
-        preload="auto"
+        preload="none"
       >
         <source src="~/assets/videos/presentationPrevPc.mp4" type="video/mp4">
         <p class="sr-only">Video showcasing our web design and development services</p>
@@ -121,7 +121,7 @@
               </NuxtLink>
             </div>
             <h3 class="hidden me-4 mb-4 text-lg font-regular text-white opacity-40 lg:block">
-              {{ globalMessages.copyright || '©2026 Project App.' }}
+              {{ copyright }}
             </h3>
           </div>
         </div>
@@ -199,6 +199,7 @@ import { XMarkIcon } from '@heroicons/vue/24/outline';
 import ArrowUpRightIcon from '@heroicons/vue/20/solid/ArrowUpRightIcon';
 import { useGlobalMessages } from '~/composables/useMessages';
 import { useFreeResources } from '~/composables/useFreeResources';
+import { withBogotaYear } from '~/utils/formatDate';
 
 // Cargar componentes de Lottie de forma convencional
 import { Vue3Lottie } from "vue3-lottie";
@@ -217,6 +218,7 @@ onMounted(async () => {
 const localePath = useLocalePath();
 const { t } = useI18n();
 const { globalMessages } = useGlobalMessages('footer');
+const copyright = computed(() => withBogotaYear(globalMessages.value?.copyright || '©{year} Project App.'));
 
 // Animación de estado de carga
 const isLoading = ref(true);
@@ -351,7 +353,7 @@ onMounted(() => {
   // Verificar que window esté definido
   if (typeof window === 'undefined') return;
 
-  // Lazy-load: play background video only when footer is visible
+  // Lazy-load: the background video is downloaded only by whoever gets to the footer
   if (mainVideo.value) {
     videoObserver = new IntersectionObserver(
       ([entry]) => {
@@ -361,7 +363,8 @@ onMounted(() => {
           mainVideo.value?.pause();
         }
       },
-      { threshold: 0.1 }
+      // One screen ahead, so the video has a head start.
+      { rootMargin: '0px 0px 100% 0px', threshold: 0.1 }
     );
     videoObserver.observe(mainVideo.value);
   }

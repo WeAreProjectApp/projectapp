@@ -375,6 +375,16 @@ describe('usePlatformApi interceptors', () => {
       expect(result.headers.Authorization).toBe('Bearer acc-token')
     })
 
+    // Bug caught: the portal in English answers in the language of a browser in Spanish, or the login screen does.
+    it.each([true, false])('asks for the language of the page (without a session: %s)', (skipPlatformAuth) => {
+      window.history.pushState({}, '', '/en-us/platform/login')
+
+      const result = requestInterceptor({ skipPlatformAuth, headers: { 'X-Custom': 'value' } })
+
+      expect(result.headers).toMatchObject({ 'Accept-Language': 'en', 'X-Custom': 'value' })
+      window.history.pushState({}, '', '/')
+    })
+
     it('attaches token when config has no headers property', () => {
       localStorage.setItem('platform_access_token', 'acc-token')
       const config = {}
@@ -417,6 +427,16 @@ describe('usePlatformApi interceptors', () => {
       }
 
       await expect(responseErrorInterceptor(error)).rejects.toBe(error)
+    })
+
+    it('drops the page that answered in place of the API', async () => {
+      // Bug caught: a client reads the page of the proxy, letter by letter, where the reason goes.
+      const error = {
+        config: { url: 'some-url/' },
+        response: { status: 502, data: '<html><title>502 Bad Gateway</title></html>' },
+      }
+
+      await expect(responseErrorInterceptor(error)).rejects.toMatchObject({ response: { status: 502, data: null } })
     })
 
     it('handles error with no config property', async () => {
@@ -615,7 +635,9 @@ describe('usePlatformApi interceptors', () => {
         __esModule: true,
         default: {
           create: jest.fn(() => inst),
-          post: jest.fn().mockRejectedValue(new Error('refresh failed')),
+          post: jest.fn().mockRejectedValue(Object.assign(new Error('refresh failed'), {
+            response: { status: 502, data: '<html><title>502 Bad Gateway</title></html>' },
+          })),
         },
       }))
 
@@ -627,7 +649,10 @@ describe('usePlatformApi interceptors', () => {
         response: { status: 401 },
       }
 
-      await expect(responseErrorInterceptor(error3)).rejects.toThrow('refresh failed')
+      await expect(responseErrorInterceptor(error3)).rejects.toMatchObject({
+        message: 'refresh failed',
+        response: { status: 502, data: null },
+      })
 
       expect(localStorage.getItem('platform_access_token')).toBeNull()
       expect(localStorage.getItem('platform_refresh_token')).toBeNull()

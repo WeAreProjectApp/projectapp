@@ -100,6 +100,22 @@ const generatedProposalSnapshot = {
   ],
 };
 
+const otherDocument = { ...mockDocument, id: 2, title: 'Acuerdo de Brisa', content_markdown: '# Acuerdo' };
+
+const jsonAnswer = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+// El listado con 2 documentos: `read` contesta la lectura de cada uno, y `save` el guardado del primero.
+async function mockTwoDocuments(page, read, save) {
+  await mockApi(page, async ({ apiPath, method }) => {
+    if (apiPath === 'auth/check/') return authCheck;
+    if (apiPath === 'documents/') return jsonAnswer([mockDocument, otherDocument]);
+    if (/^document-(folders|tags|states|state-groups)\/$/.test(apiPath)) return jsonAnswer([]);
+    if (apiPath === 'documents/1/update/' && method === 'PATCH') return save();
+    const id = /^documents\/(\d+)\/detail\/$/.exec(apiPath)?.[1];
+    return id ? read(id) : null;
+  });
+}
+
 async function mockResponsiveHeaderApi(page) {
   await mockApi(page, async ({ apiPath }) => {
     if (apiPath === 'auth/check/') return authCheck;
@@ -853,6 +869,129 @@ test.describe('Admin Document Edit', () => {
 
     expect(request.postDataJSON().title).toBe('Contrato Actualizado');
     await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+  });
+
+  test('renaming a document keeps the content somebody else wrote meanwhile', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Bug this catches: saving one field sends back the rest as it was when the page
+    // opened, over what a teammate or a connector saved in between.
+    const contentByOther = '# Contrato\n\nCláusula que escribió otra persona.';
+    let stored = { ...mockDocument };
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+        stored = { ...stored, ...route.request().postDataJSON() };
+      }
+      if (['documents/1/detail/', 'documents/1/update/'].includes(apiPath)) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(stored) };
+      }
+      return null;
+    });
+    await page.goto('/panel/documents/1/edit');
+    const titleInput = page.getByRole('textbox', { name: /^Título$/i });
+    await expect(titleInput).toHaveValue('Contrato de Servicios');
+    stored = { ...stored, content_markdown: contentByOther };
+
+    await titleInput.fill('Contrato renovado');
+    await page.getByTestId('doc-save').click();
+
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    expect(stored).toEqual({ ...mockDocument, title: 'Contrato renovado', content_markdown: contentByOther });
+    const editor = page.locator('#edit-markdown-source').locator('..');
+    await editor.getByRole('tab', { name: /^(Fuente|Source)$/ }).click();
+    await expect(editor.getByTestId('rich-text-source-input')).toHaveValue(contentByOther);
+  });
+
+  test('what is typed while the document saves stays pending', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Bug this catches: the page takes for saved the text typed after sending, and it
+    // is lost on leaving without a warning.
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'documents/1/detail/') return { status: 200, contentType: 'application/json', body: JSON.stringify(mockDocument) };
+      if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+        await held;
+        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...mockDocument, title: 'Contrato renovado' }) };
+      }
+      return null;
+    });
+    await page.goto('/panel/documents/1/edit');
+    const titleInput = page.getByRole('textbox', { name: /^Título$/i });
+    await titleInput.fill('Contrato renovado');
+    const requestPromise = page.waitForRequest(
+      (request) => request.url().includes('/api/documents/1/update/')
+        && request.method() === 'PATCH',
+    );
+    await page.getByTestId('doc-save').click();
+    await requestPromise;
+
+    await titleInput.fill('Contrato renovado y firmado');
+    answer();
+
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    await expect(titleInput).toHaveValue('Contrato renovado y firmado');
+    await expect(page.getByTestId('doc-unsaved-notice')).toContainText('Título sin guardar');
+  });
+
+  // Falla si, mientras carga un documento o cuando no se puede leer, el encabezado dice el que se había abierto antes.
+  test('a document that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    let answerOther;
+    const held = new Promise((resolve) => { answerOther = resolve; });
+    await mockTwoDocuments(page, async (id) => {
+      if (id === '1') return jsonAnswer(mockDocument);
+      await held;
+      return jsonAnswer({ detail: 'El servidor no pudo leer el documento.' }, 500);
+    });
+    const title = page.getByTestId('doc-editor-title');
+
+    await page.goto('/panel/documents');
+    await page.getByTestId('document-open-1').click();
+    await expect(title).toHaveText(mockDocument.title);
+    await page.getByTestId('doc-editor-header').getByRole('link', { name: /^Volver a/ }).click();
+    await page.getByTestId('document-open-2').click();
+
+    await expect(title).toHaveText('Editar Documento');
+    answerOther();
+    await expect(page.getByText('No se pudo cargar el documento', { exact: true })).toBeVisible();
+    await expect(title).toHaveText('Editar Documento');
+    await expect(page.getByTestId('document-detail-id')).toHaveCount(0);
+  });
+
+  // Falla si lo que contesta un guardado que tarda pone al documento anterior en la página del que se abrió después.
+  test('the document opened after a slow save stays on its page', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const renamed = { ...mockDocument, title: 'Contrato renovado' };
+    let saved = false;
+    let answerSave;
+    const held = new Promise((resolve) => { answerSave = resolve; });
+    await mockTwoDocuments(page, async (id) => {
+      if (id === '2') return jsonAnswer(otherDocument);
+      if (saved) await held;
+      return jsonAnswer(saved ? renamed : mockDocument);
+    }, () => { saved = true; return jsonAnswer(renamed); });
+    const title = page.getByTestId('doc-editor-title');
+
+    await page.goto('/panel/documents');
+    await page.getByTestId('document-open-1').click();
+    await page.getByRole('textbox', { name: /^Título$/i }).fill(renamed.title);
+    await page.getByTestId('doc-save').click();
+    await expect.poll(() => saved).toBe(true);
+    await page.getByTestId('doc-editor-header').getByRole('link', { name: /^Volver a/ }).click();
+    await page.getByTestId('confirm-modal-secondary').click();
+    await page.getByTestId('document-open-2').click();
+    await expect(title).toHaveText(otherDocument.title);
+
+    answerSave();
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    await expect(title).toHaveText(otherDocument.title);
+    await expect(page.getByTestId('document-detail-id')).toHaveText('#2');
   });
 
   test('picking another folder in the picker saves its id', {

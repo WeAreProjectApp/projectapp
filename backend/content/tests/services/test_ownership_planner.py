@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from accounts.models import DeliveryDocumentLink, Project, ProjectContract
+from accounts.services.proposal_client_service import build_client_display_name
 
 from content.models import (
     Document,
@@ -16,6 +17,7 @@ from content.services.document_ownership_planner import (
     CLIENT_POLICIES,
     OwnershipPlanError,
     apply_ownership_plan,
+    follow_client_in_copies,
     plan_ownership,
 )
 from content.tests.mcp_parity import assert_no_writes, ownership_state
@@ -323,3 +325,25 @@ def test_destination_owner_override_replaces_the_folder_owner(owners):
     assert plan['rows'][0]['after']['folder_or_parent_id'] == owners.destination.pk
     owners.destination.refresh_from_db()
     assert owners.destination.client_user_id == owners.owner.user_id
+
+
+@pytest.mark.parametrize(('previous', 'written'), [('foreign', 'Original client'), ('owner', 'Sede norte')])
+def test_a_document_names_a_new_client_only_when_it_changes_hands(owners, superuser, previous, written):
+    """Fails if the destination client's PDF names the previous one, or if a plain move rewrites the name."""
+    document = Document.objects.create(title='Acta', document_type=owners.kind,
+                                       client_user=getattr(owners, previous).user, client_name=written)
+
+    apply_ownership_plan({'document_ids': [document.pk], 'destination_folder_id': owners.destination.pk,
+                          'client_policy': 'inherit'}, actor=superuser)
+
+    document.refresh_from_db()
+    assert document.client_user == owners.owner.user
+    assert document.client_name == (build_client_display_name(owners.owner) if previous == 'foreign' else written)
+
+
+def test_a_calculator_document_keeps_its_frozen_data(owners):
+    """Fails if a move tries to write the client on a document that only its module can change."""
+    document = Document(title='Calculadora', metadata={'requirement_calculator': {'kind': 'project'}})
+
+    assert follow_client_in_copies(document, owners.owner.user) == []
+    assert document.client_name == ''

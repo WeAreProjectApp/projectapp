@@ -13,5 +13,6 @@
 - **Branches:**
   - [Branch A — no discount] `discount_percent = 0` → the action is hidden.
   - [Branch B — no email] Client without an email → the action is hidden.
+  - [Branch C — closed proposal] Accepted, rejected or finished → the action is hidden, and the server rejects the send.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-discount-offer.spec.js`

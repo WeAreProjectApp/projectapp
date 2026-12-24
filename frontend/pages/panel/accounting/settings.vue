@@ -13,14 +13,14 @@
 
     <!-- Error -->
     <AccountingErrorState
-      v-if="store.error === 'settings_failed' && !store.settings"
+      v-if="loadFailed && !store.settings"
       title="No se pudo cargar la configuración"
       :retrying="store.isLoading"
       @retry="loadSettings"
     />
 
     <!-- Loading -->
-    <div v-else-if="store.isLoading && !store.settings" class="text-center py-16 text-text-subtle text-sm">
+    <div v-else-if="!store.settings" class="text-center py-16 text-text-subtle text-sm">
       Cargando configuración...
     </div>
 
@@ -386,9 +386,21 @@ const OVERDUE_FREQUENCY_OPTIONS = [
   { value: 'biweekly', label: 'Quincenal' },
 ];
 
+// Refs sueltos, sin objeto `form`: acá se juntan, con el nombre que usa el aviso.
+const formFields = {
+  notificationsEnabled,
+  cardReminderEnabled,
+  statementReminderEnabled,
+  hostingExpiryReminderEnabled,
+  paymentCalendarEnabled,
+  overdueReminderFrequency,
+  usdExchangeRate,
+  incomeDefaultViewMode,
+  collectionAccountsViewMode,
+  collectionAccountsGroupBy,
+};
+
 /**
- * Refs sueltos, sin objeto `form`: el snapshot los junta a mano.
- *
  * El <ConfirmModal> que ya existe en esta página usa estado local propio
  * (`resetConfirmOpen`), no useConfirmModal, así que el guard monta el suyo sin
  * pisarlo.
@@ -399,6 +411,7 @@ const {
   unsavedDetail,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   discardChanges,
   confirmState,
@@ -406,18 +419,10 @@ const {
   handleSecondaryAction,
   handleCancelled,
 } = useUnsavedGuard({
-  snapshot: () => ({
-    notificationsEnabled: notificationsEnabled.value,
-    cardReminderEnabled: cardReminderEnabled.value,
-    statementReminderEnabled: statementReminderEnabled.value,
-    hostingExpiryReminderEnabled: hostingExpiryReminderEnabled.value,
-    paymentCalendarEnabled: paymentCalendarEnabled.value,
-    overdueReminderFrequency: overdueReminderFrequency.value,
-    usdExchangeRate: usdExchangeRate.value,
-    incomeDefaultViewMode: incomeDefaultViewMode.value,
-    collectionAccountsViewMode: collectionAccountsViewMode.value,
-    collectionAccountsGroupBy: collectionAccountsGroupBy.value,
-  }),
+  snapshot: () => Object.fromEntries(Object.entries(formFields).map(([key, field]) => [key, field.value])),
+  restore: (values) => {
+    Object.entries(values).forEach(([key, value]) => { formFields[key].value = value; });
+  },
   labels: {
     notificationsEnabled: 'notificaciones',
     cardReminderEnabled: 'recordatorio de tarjetas',
@@ -459,8 +464,13 @@ function syncFromSettings(settings) {
   commitBaseline();
 }
 
+// Propio de esta lectura: `store.error` y `store.isLoading` son de toda la
+// contabilidad, y los bloques del formulario los pisan al pedir lo suyo.
+const loadFailed = ref(false);
+
 async function loadSettings() {
   const result = await store.fetchSettings();
+  loadFailed.value = !result.success;
   if (result.success) {
     syncFromSettings(result.data);
   } else {
@@ -493,10 +503,10 @@ async function save() {
     payload.usd_exchange_rate = usdExchangeRate.value;
   }
 
+  const settleSave = beginSave();
   const result = await store.updateSettings(payload);
   if (result.success) {
-    // syncFromSettings re-fija la baseline con el eco del servidor.
-    syncFromSettings(result.data);
+    settleSave(() => syncFromSettings(result.data));
     notify.success('Configuración guardada');
     return true;
   }
@@ -571,6 +581,9 @@ async function doResetTabs() {
   }
 }
 
+// Otra vista contable pudo dejar la configuración en memoria: se muestra ésa, y no
+// los valores con que nace el formulario, mientras llega la del servidor o si falla.
+if (store.settings) syncFromSettings(store.settings);
 onMounted(loadSettings);
 // El refresh vuelve a traer la configuración por encima: que pregunte antes.
 usePanelRefresh(guardedReload);

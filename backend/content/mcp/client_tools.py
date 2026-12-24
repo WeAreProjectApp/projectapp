@@ -28,7 +28,7 @@ from accounts.services import client_deletion, proposal_client_service
 from content.mcp.protocol import ToolError
 from content.mcp.schema_policy import close_root_schemas
 from content.serializers.diagnostic import DiagnosticListSerializer
-from content.serializers.proposal import ProposalListSerializer
+from content.serializers.proposal import PROPOSAL_LIST_RELATED, ProposalListSerializer
 from content.serializers.proposal_clients import (
     ProposalClientSearchSerializer,
     ProposalClientSerializer,
@@ -117,7 +117,7 @@ def list_clients(arguments):
 def get_client(arguments):
     profile = _get_client_or_error(arguments.get('client_id'))
     payload = ProposalClientSerializer(profile).data
-    proposals = profile.proposals.select_related('client__user').order_by('-created_at')
+    proposals = profile.proposals.select_related(*PROPOSAL_LIST_RELATED).order_by('-created_at')
     payload['proposals'] = ProposalListSerializer(proposals, many=True).data
     projects = profile.user.projects.select_related('client__profile').order_by('-created_at')
     payload['projects'] = ProjectListSerializer(projects, many=True).data
@@ -136,9 +136,17 @@ def create_client(arguments):
         raise ToolError('Debes proporcionar al menos un nombre, email o empresa.')
 
     try:
-        profile = proposal_client_service.get_or_create_client_for_proposal(
+        profile = proposal_client_service.create_standalone_client(
             name=name, email=email, phone=phone, company=company,
         )
+    except proposal_client_service.ClientEmailTaken as exc:
+        if exc.client is None:
+            raise ToolError(f'{exc} No se creó ningún cliente.') from exc
+        raise ToolError(
+            f'{exc} No se creó ningún cliente: usa client_id={exc.client.pk}, '
+            'o update_client para cambiar sus datos.',
+            details={'client_id': exc.client.pk},
+        ) from exc
     except ValueError as exc:
         raise ToolError(f'Datos de cliente inválidos: {exc}')
 

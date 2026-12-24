@@ -186,6 +186,18 @@ describe('usePlatformClientsStore', () => {
       expect(result.success).toBe(false)
       expect(store.error).toBe('Email duplicado.')
     })
+
+    it('shows the reason the server gives for a known email', async () => {
+      // Bug caught: the reason of a rejected field was replaced by the generic message.
+      mockPost.mockRejectedValueOnce({
+        response: { status: 400, data: { email: ['Ya existe un usuario con este email.'] } },
+      })
+
+      const result = await store.createClient({ email: 'dup@test.com', first_name: 'A', last_name: 'B' })
+
+      expect(result.message).toBe('Ya existe un usuario con este email.')
+      expect(store.error).toBe('Ya existe un usuario con este email.')
+    })
   })
 
   describe('updateClient', () => {
@@ -349,6 +361,19 @@ describe('usePlatformClientsStore', () => {
   })
 
   describe('createClient filter branches', () => {
+    it('shows the invited client in the list of active clients', async () => {
+      // Fails if the page, which opens on «Activos», hides the client until a reload.
+      store.activeFilter = 'active'
+      store.clients = [SAMPLE_CLIENT]
+      mockPost.mockResolvedValueOnce({ data: { ...SAMPLE_CLIENT, user_id: 2, is_onboarded: false } })
+
+      await store.createClient({
+        email: 'new@test.com', first_name: 'New', last_name: 'Client',
+      })
+
+      expect(store.clients.map((client) => client.user_id)).toEqual([2, 1])
+    })
+
     it('skips prepending to list when activeFilter is inactive', async () => {
       store.activeFilter = 'inactive'
       store.clients = [SAMPLE_CLIENT]

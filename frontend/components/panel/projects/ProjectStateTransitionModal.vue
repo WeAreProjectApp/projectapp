@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from '#imports';
 import { useProjectStateStore } from '~/stores/project_states';
 import { stateBadgeVariant } from '~/utils/documentState';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 import ProjectStateHelpBadge from './ProjectStateHelpBadge.vue';
 import ProjectStateChoice from './ProjectStateChoice.vue';
 
@@ -77,6 +78,18 @@ const impactMessages = computed(() => {
   }
   if (['suspended', 'completed', 'decommissioned'].includes(preview.value.target_effect) && preview.value.future_payments?.length) {
     messages.push(`${preview.value.future_payments.length} cobros futuros de hosting se archivarán.`);
+  }
+  // Only the way back from a suspension fills these two lists.
+  if (preview.value.cancelled_incomes?.length) {
+    messages.push(`Ingresos esperados que se cancelaron al suspender: ${preview.value.cancelled_incomes.length}. No vuelven solos: siguen en estado Cancelado. Registra de nuevo los que correspondan.`);
+  }
+  if (preview.value.archived_payments?.length) {
+    // Paying a charge that stayed open schedules the following one, unless the subscription was paused or cancelled.
+    const renews = ['active', 'pending'].includes(preview.value.subscription?.status);
+    const next = renews && preview.value.open_payments?.length
+      ? 'el siguiente se programa cuando se pague el cobro que quedó pendiente'
+      : 'define cómo se cobrará el próximo período';
+    messages.push(`Cobros de hosting que se archivaron al suspender: ${preview.value.archived_payments.length}. No vuelven solos y reactivar el proyecto no programa otros: ${next}.`);
   }
   if (['completed', 'decommissioned'].includes(preview.value.target_effect)) {
     messages.push(`${preview.value.active_hostings?.length || 0} hostings activos se desactivarán y la suscripción dejará de generar cobros.`);
@@ -219,7 +232,7 @@ async function applyState() {
         v-if="useExactTime"
         v-model="effectiveAt"
         type="datetime-local"
-        :max="new Date().toISOString().slice(0, 16)"
+        :max="toLocalDatetime(new Date())"
         aria-label="Fecha efectiva de la transición"
         class="w-full rounded-lg border border-input-border bg-input-bg px-3 py-2 text-sm panel-portrait:max-w-[17rem]"
       />

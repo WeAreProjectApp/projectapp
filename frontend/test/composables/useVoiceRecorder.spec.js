@@ -121,6 +121,22 @@ describe('useVoiceRecorder', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:voice-note')
   })
 
+  it('releases a microphone granted after the recording was cancelled', async () => {
+    // Falla si cerrar el chat mientras el navegador pide permiso deja el micrófono grabando.
+    let resolveMedia
+    navigator.mediaDevices.getUserMedia.mockImplementationOnce(() => new Promise((resolve) => { resolveMedia = resolve }))
+    const wrapper = mount(RecorderProbe)
+
+    await wrapper.get('[data-testid="record-start"]').trigger('click')
+    await wrapper.get('[data-testid="record-stop"]').trigger('click')
+    resolveMedia(stream)
+    await Promise.resolve()
+
+    expect(track.stop).toHaveBeenCalledTimes(1)
+    expect(FakeMediaRecorder.instances).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('releases a microphone granted after the component unmounts', async () => {
     // Falla si cerrar el formulario mientras aparece el permiso deja un micrófono activo.
     let resolveMedia

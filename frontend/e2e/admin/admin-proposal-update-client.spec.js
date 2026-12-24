@@ -57,6 +57,103 @@ test.describe('Admin Proposal Update Client', () => {
     });
   });
 
+  // Falla si una propuesta que ya se abrió cambia de cliente y nadie avisa que su enlace nombra al anterior.
+  test('says that a link somebody has still names the previous client', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const opened = { ...initialProposal, slug: 'cliente-actual', view_count: 3 };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(opened);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([reassignedClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        return json({ ...opened, client_name: reassignedClient.name, client: reassignedClient });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByText('El enlace sigue a nombre de «Cliente Actual».')).toBeVisible();
+  });
+
+  // Falla si el teléfono y la empresa del cliente anterior se guardan en la ficha del que se acaba de elegir.
+  test('leaves blank the contact data that the new client lacks', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const bareClient = { ...reassignedClient, phone: '', company: '' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let saved = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(initialProposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([bareClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saved = route.request().postDataJSON();
+        return json({ ...initialProposal, client_name: bareClient.name, client_phone: '', client: bareClient });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+
+    await expect(page.getByTestId('edit-client-name')).toHaveValue('Cliente Nuevo');
+    await expect(page.getByTestId('edit-client-phone')).toHaveValue('');
+    await expect(page.getByTestId('edit-client-company')).toHaveValue('');
+
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByRole('alert')).toContainText('Cambios guardados.');
+    expect(saved).toMatchObject({ client_id: 702, client_phone: '', client_company: '' });
+  });
+
+  // Falla si, al quitar al cliente, lo que se escribe se guarda en su ficha; o si volver a él trae datos distintos de los guardados.
+  test('asks for a client before saving and restores what was saved for the linked one', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const proposal = { ...initialProposal, client_email: 'solo-esta-propuesta@example.com' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let saves = 0;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(proposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([initialProposal.client]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saves += 1;
+        return json(proposal);
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    const picker = page.getByTestId('proposal-edit-client-autocomplete');
+    const email = page.getByTestId('edit-client-email');
+    await expect(email).toHaveValue('solo-esta-propuesta@example.com');
+
+    await page.getByRole('button', { name: /^(Limpiar selección de cliente|Clear client selection)$/ }).click();
+    await picker.press('Escape');
+    await expect(picker).toHaveValue('');
+    await expect(email).toHaveValue('');
+
+    await email.fill('otra-persona@example.com');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Elige un cliente antes de guardar.' })).toBeVisible();
+    expect(saves).toBe(0);
+
+    await picker.fill('actual');
+    await page.getByTestId('client-autocomplete-option-701').click();
+    await expect(email).toHaveValue('solo-esta-propuesta@example.com');
+  });
+
   test('reassigns the proposal to a different client and syncs snapshot fields', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
@@ -123,5 +220,95 @@ test.describe('Admin Proposal Update Client', () => {
     expect(capturedPayload.client_email).toBe('nuevo@example.com');
 
     await expect(page.getByRole('alert')).toContainText('Cambios guardados.');
+  });
+
+  // Falla si, al pasar la propuesta a otro cliente, nadie avisa que el saludo escrito a mano es de otro.
+  test('says that a greeting written by hand still names someone else', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const greeted = {
+      ...initialProposal,
+      sections: [{
+        id: 9, section_type: 'greeting', title: 'Saludo', order: 0, is_enabled: true,
+        content_json: { clientName: 'Equipo de Cliente Actual' },
+      }],
+    };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(greeted);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([reassignedClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        return json({ ...greeted, client_name: reassignedClient.name, client: reassignedClient });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByText('El saludo sigue a nombre de «Equipo de Cliente Actual».')).toBeVisible();
+  });
+
+  // Falla si se corrige el nombre del cliente y nadie avisa que la página y el PDF siguen saludando al anterior.
+  test('says that the greeting keeps the name before it was corrected', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const greeted = {
+      ...initialProposal,
+      sections: [{
+        id: 9, section_type: 'greeting', title: 'Saludo', order: 0, is_enabled: true,
+        content_json: { clientName: 'Cliente Actual' },
+      }],
+    };
+    const corrected = { client_name: 'Clienta Actual', client: { ...initialProposal.client, name: 'Clienta Actual' } };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(greeted);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') return json({ ...greeted, ...corrected });
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('edit-client-name').fill('Clienta Actual');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByText('El saludo sigue a nombre de «Cliente Actual».')).toBeVisible();
+  });
+
+  // Falla si «Guardar cliente» le saca al contrato los datos de quien firma sin decirlo antes.
+  test('says before saving that the contract data will be asked again', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const signed = { ...initialProposal, contract_signer_on_client_change: 'ask_again' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(signed);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([reassignedClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        return json({
+          ...signed, client_name: reassignedClient.name, client: reassignedClient, contract_signer_on_client_change: '',
+        });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    const notice = page.getByTestId('proposal-contract-signer-notice');
+    await expect(notice).toContainText('Se van a pedir de nuevo los datos del contrato');
+
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Cambios guardados.' })).toBeVisible();
+    await expect(notice).toBeHidden();
   });
 });

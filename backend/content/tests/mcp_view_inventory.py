@@ -22,6 +22,10 @@ from content.tests.mcp_schema_rules import CONNECTORS, schema_problems
 
 _CHANNELS = {'query_params': 'query', 'GET': 'query', 'data': 'data', 'FILES': 'files'}
 _MISSING = object()
+_PATH_SAMPLES = {
+    'entity_type': 'project',
+    **dict.fromkeys(('share_uuid', 'card_id', 'linktree_id'), '00000000-0000-4000-8000-000000000001'),
+}
 
 
 def _literal(node, bindings):
@@ -405,7 +409,7 @@ def inventory_tool(connector, tool, *, definitions=None):
     }
     if operation:
         try:
-            params = {name: 'project' if name == 'entity_type' else 1 for name in operation['path_params']}
+            params = {name: _PATH_SAMPLES.get(name, 1) for name in operation['path_params']}
             row['path'] = reverse(operation['route_name'], kwargs=params)
             view = _unwrap_view(resolve(row['path']).func, operation['method'])
             row['view'] = f'{view.__module__}.{view.__name__}'

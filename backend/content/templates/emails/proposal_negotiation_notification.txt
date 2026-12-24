@@ -1,4 +1,4 @@
-[NEGOCIANDO] Propuesta: {{ proposal_title }} — {{ client_name }}
+{% autoescape off %}[NEGOCIANDO] Propuesta: {{ proposal_title }} — {{ client_name }}
 
 El cliente {{ client_name }} quiere aceptar la propuesta con cambios de alcance.
 
@@ -14,4 +14,4 @@ El cliente está interesado pero quiere ajustar alcance. ¡Momento ideal para co
 
 Ver propuesta: {{ edit_url }}
 
-© 2026 ProjectApp.co
+© {% bogota_year %} ProjectApp.co{% endautoescape %}

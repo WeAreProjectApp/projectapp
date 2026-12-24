@@ -21,7 +21,7 @@ export default {
     data_deletion: 'Eliminación de datos',
     contact: 'Contacto',
     phone_label: 'Teléfono',
-    copyright: '© 2026 ProjectApp. Waiter es un producto de ProjectApp.',
+    copyright: '© {year} ProjectApp. Waiter es un producto de ProjectApp.',
   },
 
   company: {

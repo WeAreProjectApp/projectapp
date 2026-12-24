@@ -9,6 +9,7 @@
   "description": "Admin records notes / call / meeting / followup events from the Actividad tab (POST /activity/create/). Timeline shows auto-logged events (created, status change, section updated, email sent, accepted, rejected) alongside manual notes.",
   "expectedSpecs": 1,
   "outcomes": [
-    "success"
+    "success",
+    "failure"
   ]
 }
