@@ -1097,6 +1097,7 @@ import { formatMoney as formatMoneyRaw } from '~/utils/formatMoney';
 import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
 import { greetingNotice } from '~/utils/proposalGreeting';
 import { contractSignerNotice } from '~/utils/contractSigner';
+import { clientLinkNotice } from '~/utils/clientLink';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import ClientFilterPanel from '~/components/clients/ClientFilterPanel.vue';
 import ClientArchiveModal from '~/components/clients/ClientArchiveModal.vue';
@@ -1887,7 +1888,8 @@ async function refreshClientDetail(clientId) {
 // Drag & drop: reassign proposals/diagnostics between clients
 // -------------------------------------------------------------------
 
-const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName, contractSigner }
+// linkName: the name its link was made with, which may not be the one in the card.
+const draggingItem = ref(null); // { type, id, title, sourceClientId, sourceClientName, linkName, contractSigner }
 const dragOverClientId = ref(null);
 const dragOverZoneKey = ref(null); // `${clientId}:${type}` for the proposals/diagnostics zones
 const touchReassignItem = ref(null);
@@ -1906,6 +1908,7 @@ function openTouchReassign(client, type, item) {
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    linkName: item.client_name || client.name,
     contractSigner: item.contract_signer_on_client_change,
   };
 }
@@ -1926,6 +1929,7 @@ function onRowDragStart(event, client, type, item) {
     title: item.title,
     sourceClientId: client.id,
     sourceClientName: client.name,
+    linkName: item.client_name || client.name,
     contractSigner: item.contract_signer_on_client_change,
   };
   // Sin setData, Firefox no inicia el drag nativo (no dispara dragover/drop).
@@ -2009,13 +2013,15 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
     action: {
       label: 'Deshacer',
       handler: () => reassignItem(
-        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName, contractSigner: '' },
+        { ...dragged, sourceClientId: targetClientId, sourceClientName: targetName, linkName: targetName, contractSigner: '' },
         { targetClientId: dragged.sourceClientId, targetName: dragged.sourceClientName },
       ),
     },
   });
   const greeting = dragged.type === 'proposal' ? greetingNotice(result.data) : null;
   if (greeting) notify.warning(greeting);
+  const link = clientLinkNotice(result.data, dragged.linkName);
+  if (link) notify.warning(link);
 }
 
 // Unlike refreshClientDetail, this refreshes BOTH affected clients and the

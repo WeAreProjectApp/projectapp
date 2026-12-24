@@ -211,6 +211,35 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByRole('combobox', { name: 'Idioma', exact: true })).toHaveText('Español');
   });
 
+  // Falla si un diagnóstico que ya se abrió cambia de cliente y nadie avisa que su enlace nombra al anterior.
+  test('says that a link somebody has still names the previous client', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const beto = {
+      id: 702, name: 'Beto Ruiz', email: 'beto@example.com', phone: '', company: '', is_email_placeholder: false,
+    };
+    const opened = buildDiagnostic({
+      client: { ...beto, id: 701, name: 'AcmeCorp', email: 'acme@example.com' }, slug: 'acmecorp',
+    });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(opened);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([beto]);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        return json({ ...opened, client: beto, client_name: beto.name, client_email: beto.email });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByTestId('diagnostic-edit-client-autocomplete').fill('beto');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await page.getByTestId('diagnostic-edit-submit').click();
+
+    await expect(page.getByText('El enlace sigue a nombre de «AcmeCorp».')).toBeVisible();
+  });
+
   test('PATCH to update/ is called when General form is saved', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
