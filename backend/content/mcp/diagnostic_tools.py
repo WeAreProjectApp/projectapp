@@ -305,10 +305,10 @@ def get_diagnostic_template(arguments):
 
 
 def download_diagnostic_attachment(arguments):
-    attachment = DiagnosticAttachment.objects.filter(
-        pk=arguments.get('attachment_id'), diagnostic_id=arguments.get('diagnostic_id'),
-    ).first()
-    if attachment is None:
+    diagnostic = _get_diagnostic_or_error(arguments.get('diagnostic_id'))
+    try:
+        attachment = diagnostic.attachments.get(pk=int(arguments.get('attachment_id')))
+    except (DiagnosticAttachment.DoesNotExist, TypeError, ValueError):
         raise ToolError('Ese diagnóstico no tiene ese adjunto.', code='NOT_FOUND')
     return download_record_file(attachment.file)
 

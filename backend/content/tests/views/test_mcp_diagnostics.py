@@ -419,6 +419,19 @@ class TestDiagnosticAttachmentDownload:
         assert response.data['result']['structuredContent']['error']['code'] == 'NOT_FOUND'
         assert not McpUpload.objects.exists()
 
+    def test_an_id_that_is_not_a_number_is_said_like_a_missing_one(
+        self, api_client, diagnostics_connector, a_client,
+    ):
+        """Fails if a mistyped id breaks the call instead of saying that there is no such attachment."""
+        diagnostic = WebAppDiagnostic.objects.create(client=a_client, status='draft')
+        _, token = diagnostics_connector
+
+        response = _call(api_client, token, 'download_diagnostic_attachment', {
+            'diagnostic_id': diagnostic.id, 'attachment_id': 'anexo',
+        })
+
+        assert response.data['result']['structuredContent']['error']['code'] == 'NOT_FOUND'
+
     def test_a_file_that_is_gone_is_said(self, api_client, diagnostics_connector, a_client):
         """Fails if a lost file breaks the call instead of saying that it is not available."""
         diagnostic = WebAppDiagnostic.objects.create(client=a_client, status='draft')
