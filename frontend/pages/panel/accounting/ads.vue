@@ -432,7 +432,7 @@ const {
     deleteErrorTitle: 'No se pudo eliminar el gasto en Ads',
     deleteTitle: 'Eliminar gasto en Ads',
     deleteMessage: (record) =>
-      `Esto eliminará el gasto del ${record.spend_date} por ${money(record.amount)} ` +
+      `Esto eliminará el gasto del ${formatDate(record.spend_date)} por ${money(record.amount)} ` +
       'de forma permanente. Esta acción no se puede deshacer.',
   },
   // Refetch: the accumulated column depends on the full history order.

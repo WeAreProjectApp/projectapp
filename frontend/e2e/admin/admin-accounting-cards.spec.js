@@ -364,6 +364,10 @@ test.describe('Admin Accounting Cards', () => {
     await page.getByTestId('cards-actions-1').click();
     await page.getByTestId('cards-action-delete-1').click();
     await expect(page.getByText('Eliminar registro de tarjeta')).toBeVisible();
+    // Bug caught: the notice named the snapshot by its stored date («2026-06-17»).
+    await expect(page.getByText(
+      'Esto eliminará el registro de "T.C 0064" del Mié, 17 jun 2026 de forma permanente.',
+    )).toBeVisible();
     await page.getByTestId('confirm-modal-confirm').click();
     await expect(page.getByText('Registro de tarjeta eliminado')).toBeVisible();
     expect(calls.some((call) => call.method === 'DELETE')).toBe(true);

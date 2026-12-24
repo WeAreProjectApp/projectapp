@@ -249,6 +249,10 @@ test.describe('Admin Accounting Hosting Cycles', () => {
     await expect(
       page.getByRole('heading', { name: 'Eliminar ciclo' }),
     ).toBeVisible();
+    // Bug caught: the notice named the cycle by its stored date («2026-01-02»).
+    await expect(page.getByText(
+      'Se eliminará el ciclo del Vie, 2 ene 2026 por $550.002 COP y se recalculará el total pagado.',
+    )).toBeVisible();
 
     await page.getByTestId('confirm-modal-confirm').click();
 
