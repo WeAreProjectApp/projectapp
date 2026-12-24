@@ -323,6 +323,14 @@ function handleApplyImportJson() {
       const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
       if (result.success) {
         notify.success({ title: 'Propuesta actualizada desde JSON.' });
+        if (result.data?.warnings?.length) {
+          // Stays until it is dismissed: part of the JSON was not used.
+          notify.warning({
+            title: 'Algo del JSON no se usó.',
+            detail: result.data.warnings.join(' '),
+            duration: 0,
+          });
+        }
         jsonImportRaw.value = '';
         jsonImportParsed.value = null;
         jsonImportFileName.value = '';

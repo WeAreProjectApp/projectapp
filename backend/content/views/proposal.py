@@ -621,7 +621,7 @@ def get_proposal_json_template(request):
         'required_fields': ['general.clientName'],
         'optional_metadata': {
             'title': 'Propuesta de ... — Client Name',
-            'client_email': 'client@example.com',
+            'client_email': '',
             'email_intro': (
                 'Mensaje breve y específico: problema del cliente, solución '
                 'propuesta y resultado de negocio esperado.'
@@ -1010,6 +1010,7 @@ def update_proposal_from_json(request, proposal_id):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    from accounts.services import proposal_client_service
     from content.services.proposal_service import apply_proposal_json_update
 
     try:
@@ -1028,6 +1029,11 @@ def update_proposal_from_json(request, proposal_id):
             f'Unknown section keys ignored: {", ".join(unmapped_keys)}. '
             f'Valid keys: {", ".join(sorted(SECTION_KEY_MAP.keys()))}.'
         ]
+    unused_name = proposal_client_service.unused_client_name_warning(
+        proposal.client, serializer.validated_data,
+    )
+    if unused_name:
+        response_data.setdefault('warnings', []).append(unused_name)
     return Response(response_data, status=status.HTTP_200_OK)
 
 

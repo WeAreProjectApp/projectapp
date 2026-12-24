@@ -144,6 +144,10 @@ def update_proposal(arguments):
     payload = _detail(proposal)
     if unmapped_keys:
         payload['warnings'] = [f'Claves de sección ignoradas: {", ".join(unmapped_keys)}.']
+    from accounts.services import proposal_client_service
+    unused_name = proposal_client_service.unused_client_name_warning(proposal.client, serializer.validated_data)
+    if unused_name:
+        payload.setdefault('warnings', []).append(unused_name)
     return payload
 
 
