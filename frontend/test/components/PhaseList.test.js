@@ -80,4 +80,13 @@ describe('PhaseList', () => {
     expect(wrapper.find('[role="alert"]').text()).toBe(shown);
     expect(wrapper.text()).toContain('Diseño');
   });
+
+  // Bug caught: an answer that is not a list throws in the middle of the render, and the links of the page stop working.
+  it('shows the empty message when the answer is not a list', async () => {
+    const wrapper = mountList();
+
+    await wrapper.setProps({ phases: {} });
+
+    expect(wrapper.text()).toContain('Este proyecto no tiene fases vinculadas todavía.');
+  });
 });
