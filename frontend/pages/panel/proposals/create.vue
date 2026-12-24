@@ -1120,6 +1120,7 @@ import { useSellerPrompt } from '~/composables/useSellerPrompt';
 import { useTechnicalPrompt } from '~/composables/useTechnicalPrompt';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { useNewProposalClient } from '~/composables/useNewProposalClient';
 import { detectLegacyTechnicalFormat, downloadMigratedProposalJson, LEGACY_FIELD_LABELS } from '~/utils/proposalJsonMigration';
 import LegacyFormatWarning from '~/components/panel/LegacyFormatWarning.vue';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
@@ -1382,21 +1383,7 @@ function resetEmailMethodPhases() {
   ];
 }
 
-function onClientSelected(client) {
-  if (!client) return;
-  form.client_id = client.id;
-  form.client_name = client.name || form.client_name;
-  form.client_email = client.is_email_placeholder ? '' : client.email || '';
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
-}
-
-function onCreateInlineClient(typedName) {
-  form.client_id = null;
-  if (typedName) {
-    form.client_name = typedName;
-  }
-}
+const { pickClient: onClientSelected, startNewClient: onCreateInlineClient } = useNewProposalClient(form);
 
 const canSendDirectly = computed(() => {
   const candidate = mode.value === 'json' ? jsonForm : form;
@@ -1495,7 +1482,7 @@ const jsonForm = reactive({
   title: '',
   client_id: null,
   client_name: '',
-  client_email: 'usuario@temp.example.com',
+  client_email: '',
   client_phone: '',
   client_company: '',
   project_type: '',
@@ -1530,24 +1517,12 @@ const jsonPreview = computed(() => {
   return { clientName, sectionCount, investment, epicCount };
 });
 
-function onJsonClientSelected(client) {
-  if (!client) {
-    jsonForm.client_id = null;
-    return;
-  }
-  jsonForm.client_id = client.id;
-  jsonForm.client_name = client.name || jsonForm.client_name;
-  jsonForm.client_email = client.is_email_placeholder ? '' : (client.email || '');
-  jsonForm.client_phone = client.phone || jsonForm.client_phone;
-  jsonForm.client_company = client.company || jsonForm.client_company;
-}
-
-function onCreateInlineJsonClient(typedName) {
-  jsonForm.client_id = null;
-  if (typedName) {
-    jsonForm.client_name = typedName;
-  }
-}
+const {
+  pickClient: onJsonClientSelected,
+  startNewClient: onCreateInlineJsonClient,
+  resetClient: resetJsonClient,
+} = useNewProposalClient(jsonForm);
+let importedClientName = '';
 
 watch(
   [() => form.language, () => jsonForm.language],
@@ -1621,10 +1596,15 @@ function parseJson() {
   if (!isFirstParse) return;
 
   const clientName = parsed.general.clientName;
+  // Retouching the same JSON keeps the client chosen below; one for another client
+  // must not inherit the email, which decides who the proposal belongs to.
+  if (clientName !== importedClientName) {
+    importedClientName = clientName;
+    resetJsonClient(clientName);
+    jsonForm.email_intro = '';
+  }
   const proposalTitle = parsed.general?.proposalTitle?.trim();
   jsonForm.title = proposalTitle || `Propuesta — ${clientName}`;
-  jsonForm.client_id = null;
-  jsonForm.client_name = clientName;
   jsonForm.total_investment = parseInvestmentString(parsed.investment?.totalInvestment);
   jsonForm.currency = parsed.investment?.currency || 'COP';
 
@@ -1633,10 +1613,13 @@ function parseJson() {
     ...(rawMeta.optional_metadata || {}),
     ...rawMeta,
   };
-  if (meta.client_email) jsonForm.client_email = meta.client_email;
+  // A client picked from the list wins over what the JSON says about them.
+  if (!jsonForm.client_id) {
+    if (meta.client_email) jsonForm.client_email = meta.client_email;
+    if (meta.client_phone) jsonForm.client_phone = meta.client_phone;
+    if (meta.client_company) jsonForm.client_company = meta.client_company;
+  }
   if (typeof meta.email_intro === 'string') jsonForm.email_intro = meta.email_intro;
-  if (meta.client_phone) jsonForm.client_phone = meta.client_phone;
-  if (meta.client_company) jsonForm.client_company = meta.client_company;
   if (meta.project_type) jsonForm.project_type = meta.project_type;
   if (meta.market_type) jsonForm.market_type = meta.market_type;
   if (meta.language) jsonForm.language = meta.language;
@@ -1652,6 +1635,8 @@ function handleFileUpload(event) {
   const reader = new FileReader();
   reader.onload = (e) => {
     jsonRaw.value = e.target.result;
+    // Another file is another proposal, not an edit of the one on screen.
+    jsonParsed.value = null;
     parseJson();
   };
   reader.readAsText(file);

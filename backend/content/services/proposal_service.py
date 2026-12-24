@@ -4712,6 +4712,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
             email=data.get('client_email', ''),
             phone=data.get('client_phone', ''),
             company=data.get('client_company', ''),
+            current=proposal.client,
         )
         proposal.client = client_profile
 

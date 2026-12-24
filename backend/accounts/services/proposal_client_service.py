@@ -64,6 +64,26 @@ def build_client_display_name(profile):
     return user.email or 'Cliente'
 
 
+def unused_client_name_warning(profile, data):
+    """Say that a proposal payload named a client and the proposal stayed with another.
+
+    ``data`` is the validated payload and ``profile`` the client the proposal
+    ended up with. A name alone never moves a proposal, so an answer without this
+    would read as if the client had changed.
+    """
+    name = ' '.join((data.get('client_name') or '').split())
+    if not name or profile is None or data.get('client') or data.get('client_email'):
+        return ''
+    current = build_client_display_name(profile)
+    own_names = {' '.join(value.split()).casefold() for value in (current, profile.company_name or '')}
+    if name.casefold() in own_names:
+        return ''
+    return (
+        f'La propuesta sigue a nombre de {current}. '
+        f'Para pasarla a {name}, cámbiale el cliente en la edición.'
+    )
+
+
 def _create_user_shell(*, username, email, first_name, last_name):
     """Create an inactive ``User`` with an unusable password."""
     user = User(
@@ -88,7 +108,8 @@ def _resolve_existing_user(normalized_email):
 
 @transaction.atomic
 def get_or_create_client_for_proposal(*, name='', email='', phone='', company='',
-                                      nit='', cedula='', address='', billing_code=None):
+                                      nit='', cedula='', address='', billing_code=None,
+                                      current=None):
     """
     Get-or-create a ``UserProfile`` (role=client) used as the FK target of a
     ``BusinessProposal``. Never sends invitation emails.
@@ -108,7 +129,9 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
         b. If the matched user is an admin, log a warning and fall through
            to placeholder creation (admin accounts are never hijacked).
         c. Otherwise create a fresh ``User`` + ``UserProfile``.
-    2. If ``email`` is empty, create a placeholder profile via 2-step save.
+    2. If no client came out of the email, ``current`` (the client the
+       proposal already has) stays. A name alone never moves a proposal.
+    3. Otherwise create a placeholder profile via 2-step save.
 
     Returns the resolved ``UserProfile`` instance.
     """
@@ -174,6 +197,13 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                 billing_code=billing_code,
             )
             return profile
+
+    if current is not None:
+        _fill_missing_fields(
+            current, company=company, phone=phone,
+            nit=nit, cedula=cedula, address=address, billing_code=billing_code,
+        )
+        return current
 
     # Empty email or admin collision → placeholder.
     return _create_placeholder_profile(

@@ -1098,6 +1098,23 @@ class TestCreateProposalFromJSON:
         assert proposal.client.user.email == 'json-client@example.com'
         assert proposal.client_name == 'JSON Client'
 
+    def _import(self, admin_client, name, email):
+        payload = {**self._minimal_payload(), 'client_name': name, 'client_email': email}
+        response = admin_client.post(
+            reverse('create-proposal-from-json'), payload, format='json',
+        )
+        return BusinessProposal.objects.get(pk=response.data['id'])
+
+    @pytest.mark.parametrize('sample', ['usuario@temp.example.com', 'client@example.com'])
+    def test_sample_email_never_joins_two_imports_under_one_client(self, admin_client, sample):
+        """Fails if the second import ends up under the client of the first one."""
+        ana = self._import(admin_client, 'Ana Vega', sample)
+        beto = self._import(admin_client, 'Beto Gil', sample)
+
+        assert ana.client_id != beto.client_id
+        assert (ana.client_name, beto.client_name) == ('Ana Vega', 'Beto Gil')
+        assert (ana.client_email, beto.client_email) == ('', '')
+
     def test_links_existing_client_when_client_id_is_provided(self, admin_client, diag_client_profile):
         url = reverse('create-proposal-from-json')
         payload = self._minimal_payload()
@@ -1444,6 +1461,41 @@ class TestUpdateProposalFromJSON:
             self._url(proposal.id), self._minimal_payload(), format='json',
         )
         assert response.data['client_name'] == 'Updated Client'
+
+    def test_update_without_an_email_keeps_the_client(
+        self, admin_client, proposal, proposal_section, diag_client_profile,
+    ):
+        """Fails if re-importing the content moves the proposal to a new client."""
+        proposal.client = diag_client_profile
+        proposal.save(update_fields=['client'])
+
+        response = admin_client.put(
+            self._url(proposal.id), self._minimal_payload(), format='json',
+        )
+
+        assert response.status_code == 200
+        proposal.refresh_from_db()
+        assert proposal.title == 'Updated Title'
+        assert proposal.client_id == diag_client_profile.pk
+        assert proposal.client_email == 'diag@example.com'
+        assert response.data['warnings'] == [
+            'La propuesta sigue a nombre de Ana Cliente. '
+            'Para pasarla a Updated Client, cámbiale el cliente en la edición.',
+        ]
+
+    @pytest.mark.parametrize('name', ['ana  cliente', 'ACME'], ids=['name', 'company'])
+    def test_update_is_quiet_when_the_name_is_of_its_own_client(
+        self, admin_client, proposal, proposal_section, diag_client_profile, name,
+    ):
+        proposal.client = diag_client_profile
+        proposal.save(update_fields=['client'])
+
+        response = admin_client.put(
+            self._url(proposal.id), {**self._minimal_payload(), 'client_name': name}, format='json',
+        )
+
+        assert response.status_code == 200
+        assert 'warnings' not in response.data
 
     def test_updates_personalized_email_message(
         self, admin_client, proposal, proposal_section,

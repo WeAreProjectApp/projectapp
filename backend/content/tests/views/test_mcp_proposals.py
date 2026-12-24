@@ -315,6 +315,27 @@ class TestProposalsMcpHandlers:
         proposal.refresh_from_db()
         assert proposal.title == 'Renovada'
 
+    def test_update_says_when_the_client_name_was_not_used(
+        self, api_client, proposals_connector, make_client_profile,
+    ):
+        """Fails if "rename the client" is answered as if it had been saved."""
+        _, token = proposals_connector
+        client = make_client_profile(first_name='Ana', last_name='Vega')
+        proposal = BusinessProposal.objects.create(
+            title='Original', client_name='Ana Vega', client=client,
+        )
+
+        response = _call(api_client, token, 'update_proposal', {
+            'proposal_id': proposal.id,
+            'title': 'Original',
+            'client_name': 'Beto Gil',
+            'sections': {'general': {'clientName': 'Beto Gil'}},
+        })
+
+        proposal.refresh_from_db()
+        assert proposal.client_id == client.pk
+        assert 'sigue a nombre de Ana Vega' in _payload(response)['warnings'][0]
+
     def test_update_with_invalid_payload_errors(self, api_client, proposals_connector):
         proposal = BusinessProposal.objects.create(title='T', client_name='C')
         _, token = proposals_connector
