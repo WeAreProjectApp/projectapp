@@ -2,6 +2,7 @@
 
 import pytest
 from accounts.models import Project, ProjectContract
+from accounts.services.proposal_client_service import build_client_display_name
 from django.utils import timezone
 
 from content.models import (
@@ -182,3 +183,20 @@ def test_failure_during_undo_restores_migrated_state(migration_case, monkeypatch
     assert ownership_state() == before
     assert Project.objects.count() == count
     assert DocumentOwnershipOperation.objects.count() == 1
+
+
+def test_undo_gives_back_the_name_each_document_printed(migration_case):
+    """Fails if a document that went back still names the client of the undone project."""
+    case = migration_case
+    case.nested.client_name = 'Equipo interno'
+    case.nested.save(update_fields=['client_name'])
+    _plan, report = apply(case, migration_input(case))
+    case.nested.refresh_from_db()
+    assert case.nested.client_name == build_client_display_name(case.owner)
+
+    preview = service.preview_undo_migration(report['migration_id'])
+    service.undo_migration(report['migration_id'], preview['impact_hash'], 'Restaurar', 'undo-names', actor=case.actor)
+
+    case.nested.refresh_from_db()
+    case.loose.refresh_from_db()
+    assert (case.nested.client_name, case.loose.client_name) == ('Equipo interno', '')
