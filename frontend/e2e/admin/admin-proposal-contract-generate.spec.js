@@ -87,8 +87,8 @@ function sentProposalRow() {
   return row;
 }
 
-async function negotiateFromTheList(page) {
-  await page.getByLabel('Cambiar estado de la propuesta').click();
+async function negotiateFromTheList(page, row = page) {
+  await row.getByLabel('Cambiar estado de la propuesta').click();
   await page.getByRole('option', { name: 'En negociación', exact: true }).click();
 }
 
@@ -117,7 +117,7 @@ test.describe('Admin Proposal Contract Generate', () => {
         proposal = { ...proposal, status: 'negotiating', contract_params: route.request().postDataJSON().contract_params };
         return { status: 200, contentType: 'application/json', body: JSON.stringify(proposal) };
       }
-      return buildApiHandler()({ apiPath, method });
+      return buildApiHandler({ proposal })({ apiPath, method });
     });
     await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
     const status = page.getByLabel('Cambiar estado de la propuesta');
@@ -190,6 +190,46 @@ test.describe('Admin Proposal Contract Generate', () => {
 
     await negotiateFromTheList(page);
     await expect(page.getByRole('dialog').getByText('Acuerdo con Acme')).toBeVisible();
+  });
+
+  test('the contract goes to the last proposal chosen when the first one answers late', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si la respuesta tardía de la primera cambia a quién se le guarda el contrato que está en pantalla.
+    const acme = { ...sentProposalRow(), proposal_source_hash: 'acme-v1' };
+    const beta = { ...acme, id: 2, uuid: '22222222-2222-2222-2222-222222222222', client_name: 'Beta SAS', proposal_source_hash: 'beta-v1' };
+    const betaContract = { ...WRITTEN_CONTRACT, custom_contract_markdown: '# Acuerdo con Beta' };
+    const reply = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    const saved = [];
+    let answerAcme;
+    const acmeHeld = new Promise((resolve) => { answerAcme = resolve; });
+    await mockApi(page, async ({ apiPath, method, route }) => {
+      if (apiPath === 'proposals/alerts/') return reply([]);
+      if (apiPath === 'proposals/' && method === 'GET') return reply([acme, beta]);
+      if (apiPath === 'proposals/1/detail/') {
+        await acmeHeld;
+        return reply({ ...acme, contract_params: WRITTEN_CONTRACT });
+      }
+      if (apiPath === 'proposals/2/detail/') return reply({ ...beta, contract_params: betaContract });
+      if (apiPath.endsWith('/contract/save-and-negotiate/')) {
+        saved.push({ to: apiPath, ...route.request().postDataJSON() });
+        return reply({ ...beta, status: 'negotiating' });
+      }
+      return buildApiHandler()({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page, page.getByRole('row').filter({ hasText: 'Acme Corp' }));
+    await negotiateFromTheList(page, page.getByRole('row').filter({ hasText: 'Beta SAS' }));
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Acuerdo con Beta')).toBeVisible();
+
+    const late = page.waitForResponse((response) => response.url().includes('/proposals/1/detail/'));
+    answerAcme();
+    await late;
+    await dialog.getByRole('button', { name: 'Generar contrato y negociar', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    expect(saved).toEqual([{ to: 'proposals/2/contract/save-and-negotiate/', contract_params: betaContract, source_hash: 'beta-v1' }]);
   });
 
   test('Documents tab visible for negotiating proposal with contract section', {
