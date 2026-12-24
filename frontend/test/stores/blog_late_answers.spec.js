@@ -64,6 +64,24 @@ describe('Two posts opened in a row', () => {
   });
 });
 
+describe('The loading mark, which the screens of the blog share', () => {
+  // Falla si la lectura que se dejó, al contestar, apaga el «Cargando» de la lista, que todavía no tiene sus posts.
+  it('stays on for the list when a post asked before it answers', async () => {
+    const store = useBlogStore();
+    const left = pending(get_request);
+    const list = pending(get_request);
+    const reads = [store.fetchAdminPost(3), store.fetchAdminPosts()];
+
+    left.answer(atlas());
+    await reads[0];
+    const meanwhile = store.isLoading;
+    list.answer({ results: [atlas()] });
+    await reads[1];
+
+    expect([meanwhile, store.isLoading]).toEqual([true, false]);
+  });
+});
+
 describe('A post opened while another one is being saved', () => {
   // Falla si lo que contesta un guardado, que tarda, reemplaza al artículo que se abrió mientras tanto.
   it('stays on screen when the save of the one before answers', async () => {
