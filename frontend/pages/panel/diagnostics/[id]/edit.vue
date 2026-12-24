@@ -982,17 +982,19 @@ async function handleUpdate() {
     const result = await store.update(id.value, payload);
     notifyResult(result, 'Diagnóstico actualizado.', 'Error al actualizar.');
     // syncFormGeneral no vuelve a correr acá (su watcher va por id), así que la
-    // baseline se re-fija a mano, y sólo la de lo que se mandó y no se volvió a
-    // tocar. Sólo en éxito: un guardado fallido deja el aviso puesto.
+    // baseline se re-fija a mano. Sólo en éxito: un guardado fallido deja el
+    // aviso puesto.
     if (result?.success) {
-      const untouched = Object.keys(sent).filter((key) => form[key] === sent[key]);
+      // Lo escrito mientras tanto se compara con lo que se mandó, no con lo de
+      // antes: un dato devuelto a su valor anterior también está sin guardar.
+      const typed = Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== sent[key]));
+      const sameClient = form.client_id === sent.client_id;
+      Object.assign(form, sent);
       // Con otro cliente, el servidor completa los datos con los de su ficha:
       // se muestra lo que quedó guardado, que puede no ser lo que se mandó.
-      if (payload.client_id && form.client_id === sent.client_id) {
-        const saved = savedClientFields();
-        untouched.filter((key) => key in saved).forEach((key) => { form[key] = saved[key]; });
-      }
-      commitBaseline(untouched);
+      if (payload.client_id && sameClient) Object.assign(form, savedClientFields());
+      commitBaseline(Object.keys(form));
+      Object.assign(form, typed);
     }
   } finally {
     isSavingGeneral.value = false;

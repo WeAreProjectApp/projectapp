@@ -96,6 +96,7 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(phone).toHaveValue('');
     await expect(page.getByTestId('diagnostic-edit-client-name')).toHaveValue('Beto Ruiz');
     await expect(page.getByTestId('diagnostic-edit-client-company')).toHaveValue('Ruiz SAS');
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toHaveCount(0);
   });
 
   // Falla si guardar los datos generales da por guardado lo que no se mandó: la URL, que tiene su botón, o lo escrito mientras contestaba.
@@ -127,6 +128,45 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'Diagnóstico actualizado.' })).toBeVisible();
     await expect(page.getByTestId('diagnostic-unsaved-notice')).toContainText('Título y URL personalizada sin guardar');
     await expect(title).toHaveValue('Título escrito después');
+  });
+
+  // Falla si lo devuelto a su valor de antes mientras el guardado contesta figura como guardado: en el servidor quedó el otro.
+  test('a value put back while the save answers is still not saved', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const diagnostic = buildDiagnostic({ expires_at: '2027-01-15T15:00:00Z' });
+    const saves = [];
+    let answerSave;
+    const held = new Promise((resolve) => { answerSave = resolve; });
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        saves.push(route.request().postDataJSON());
+        await held;
+        return json({ ...diagnostic, ...saves.at(-1) });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    const expiry = page.getByLabel('Vigencia de la propuesta');
+    const notice = page.getByTestId('diagnostic-unsaved-notice');
+    await expect(expiry).toHaveValue(/^2027-01-15T/, { timeout: 15000 });
+    const expiryBefore = await expiry.inputValue();
+    await title.fill('Título enviado');
+    await expiry.fill('2027-02-20T10:00');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await title.fill(diagnostic.title);
+    await expiry.fill(expiryBefore);
+    answerSave();
+
+    await expect(notice).toContainText('Título y fecha de expiración sin guardar');
+    await page.getByTestId('diagnostic-edit-submit').click();
+    await expect(notice).toHaveCount(0);
+    expect(saves[1]).toMatchObject({ title: diagnostic.title, expires_at: new Date(expiryBefore).toISOString() });
   });
 
   test('edit page renders all navigation tabs', {
