@@ -10,7 +10,8 @@ export default {
         submit: "Enviar mensaje",
         submitting: "Enviando...",
         received: "Recibimos tu mensaje.",
-        error: "No pudimos enviar tu mensaje. Por favor inténtalo de nuevo."
+        error: "No pudimos enviar tu mensaje. Por favor inténtalo de nuevo.",
+        limit: "Ya recibimos varios mensajes desde tu conexión. Inténtalo de nuevo en una hora o escríbenos a team{'@'}projectapp.co."
     },
     budgetOptions: [
         "500-5K",

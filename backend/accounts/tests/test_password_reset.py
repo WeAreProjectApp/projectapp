@@ -1,7 +1,11 @@
 """Tests for the platform password recovery flow."""
+from smtplib import SMTPException
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.db import connection, transaction
+from django.db.models import Sum
 from django.test import override_settings
 from freezegun import freeze_time
 from rest_framework_simplejwt.exceptions import TokenError
@@ -17,6 +21,7 @@ from accounts.services.tokens import (
     get_password_reset_verified_token,
 )
 from accounts.services.verification import create_and_send_otp
+from content.services.email_delivery_service import EmailDeliveryGateway
 
 User = get_user_model()
 pytestmark = pytest.mark.django_db
@@ -83,16 +88,18 @@ def _token_with_incorrect_password_version(user):
 @pytest.fixture
 def reset_user(db):
     """Create an account whose original password anchors reset assertions."""
-    user = User.objects.create_user(
-        username='reset@example.com',
-        email='reset@example.com',
-        password='OldPass123!',
-    )
-    UserProfile.objects.create(
-        user=user,
-        role=UserProfile.ROLE_CLIENT,
-        is_onboarded=True,
-    )
+    # Keep the explicit profile together with its user, before on_commit provisioning.
+    with transaction.atomic():
+        user = User.objects.create_user(
+            username='reset@example.com',
+            email='reset@example.com',
+            password='OldPass123!',
+        )
+        UserProfile.objects.create(
+            user=user,
+            role=UserProfile.ROLE_CLIENT,
+            is_onboarded=True,
+        )
     return user
 
 
@@ -298,6 +305,107 @@ def test_request_cooldown_lapsed_resends(reset_user):
     assert len(mail.outbox) == 2
 
 
+def test_request_stops_sending_codes_after_five_in_an_hour(reset_user):
+    """Fails if asking again keeps producing codes, or voids the last one sent."""
+    mail.outbox = []
+    for minute in (0, 2, 4, 6, 8, 10, 12):
+        with freeze_time(f'2026-05-16 10:{minute:02d}:00'):
+            request_token = request_password_reset(reset_user.email)
+    last_code = VerificationCode.objects.latest('created_at').code
+
+    assert len(mail.outbox) == 5
+    with freeze_time('2026-05-16 10:12:30'):
+        verified_token = verify_reset_code(request_token, last_code)
+        assert int(AccessToken(verified_token)['user_id']) == reset_user.pk
+
+
+def test_request_sends_again_once_the_oldest_code_is_an_hour_old(reset_user):
+    """Fails if an account that reached the hourly limit stays locked out."""
+    for minute in (0, 2, 4, 6, 8):
+        with freeze_time(f'2026-05-16 10:{minute:02d}:00'):
+            request_password_reset(reset_user.email)
+    mail.outbox = []
+
+    with freeze_time('2026-05-16 10:59:00'):
+        request_password_reset(reset_user.email)
+    sent_within_the_hour = len(mail.outbox)
+    with freeze_time('2026-05-16 11:00:30'):
+        request_password_reset(reset_user.email)
+
+    assert sent_within_the_hour == 0
+    assert len(mail.outbox) == 1
+
+
+def test_new_codes_do_not_extend_the_guesses_allowed_in_an_hour(reset_user):
+    """Fails if asking for more codes buys more than 25 guesses in an hour."""
+    for minute in range(0, 60, 5):
+        with freeze_time(f'2026-05-16 10:{minute:02d}:00'):
+            request_token = request_password_reset(reset_user.email)
+            for _ in range(5):
+                with pytest.raises(PasswordResetError):
+                    verify_reset_code(request_token, 'no-code')
+
+    assert VerificationCode.objects.aggregate(total=Sum('attempts'))['total'] == 25
+
+
+@pytest.fixture
+def request_with_failed_delivery(monkeypatch):
+    """Ask for a code while the mail server refuses every message."""
+    def refuse(**kwargs):
+        raise SMTPException('mailbox unavailable')
+
+    def request(user):
+        with monkeypatch.context() as patch:
+            patch.setattr(EmailDeliveryGateway, 'send_plain', refuse)
+            with pytest.raises(SMTPException):
+                request_password_reset(user.email)
+
+    return request
+
+
+def test_failed_delivery_does_not_use_up_the_wait(reset_user, request_with_failed_delivery):
+    """Fails if an email that never left makes the user wait for the next one."""
+    mail.outbox = []
+    request_with_failed_delivery(reset_user)
+
+    request_password_reset(reset_user.email)
+
+    assert len(mail.outbox) == 1
+    assert VerificationCode.objects.filter(user=reset_user).count() == 1
+
+
+def test_failed_delivery_leaves_the_previous_code_working(
+    reset_user, request_with_failed_delivery,
+):
+    """Fails if a failed email voids the code the user already received."""
+    with freeze_time('2026-05-16 10:00:00'):
+        request_token = request_password_reset(reset_user.email)
+    received = VerificationCode.objects.get(user=reset_user).code
+
+    with freeze_time('2026-05-16 10:02:00'):
+        request_with_failed_delivery(reset_user)
+        verified_token = verify_reset_code(request_token, received)
+        assert int(AccessToken(verified_token)['user_id']) == reset_user.pk
+
+
+def test_code_is_not_valid_until_its_email_has_left(reset_user, monkeypatch):
+    """Fails if a code can be tried while its delivery may still fail."""
+    request_token = get_password_reset_request_token(reset_user)
+    errors_while_sending = []
+
+    def try_the_code(**kwargs):
+        with pytest.raises(PasswordResetError) as exc:
+            verify_reset_code(request_token, VerificationCode.objects.get(user=reset_user).code)
+        errors_while_sending.append(exc.value.code)
+
+    monkeypatch.setattr(EmailDeliveryGateway, 'send_plain', try_the_code)
+    request_password_reset(reset_user.email)
+    delivered = VerificationCode.objects.get(user=reset_user)
+
+    assert errors_while_sending == ['invalid_code']
+    assert verify_reset_code(request_token, delivered.code)
+
+
 def test_verify_with_valid_code_returns_verified_token(reset_user):
     """Fails if the correct OTP does not advance recovery authorization."""
     mail.outbox = []
@@ -330,6 +438,48 @@ def test_verify_with_wrong_code_5_times_returns_too_many_attempts(reset_user):
     with pytest.raises(PasswordResetError) as exc:
         verify_reset_code(request_token, '000000')
     assert exc.value.code == 'too_many_attempts'
+
+
+@pytest.fixture
+def simultaneous_request(monkeypatch):
+    """Commit another request's write after the service has read the code."""
+    def arrange(**changes):
+        def is_expired(otp):
+            VerificationCode.objects.filter(pk=otp.pk).update(**changes)
+            return False
+
+        monkeypatch.setattr(VerificationCode, 'is_expired', property(is_expired))
+
+    return arrange
+
+
+@pytest.mark.parametrize('changes', [{'is_used': True}, {'attempts': 5}])
+def test_verify_rejects_a_code_another_request_has_finished(
+    reset_user, simultaneous_request, changes,
+):
+    """Fails if two simultaneous requests both get authority from one code."""
+    request_token = request_password_reset(reset_user.email)
+    code = VerificationCode.objects.latest('created_at').code
+    simultaneous_request(**changes)
+
+    with pytest.raises(PasswordResetError) as exc:
+        verify_reset_code(request_token, code)
+
+    assert exc.value.code == 'invalid_code'
+
+
+def test_verify_counts_a_wrong_guess_on_top_of_a_simultaneous_one(
+    reset_user, simultaneous_request,
+):
+    """Fails if a wrong guess overwrites the attempts counted by another request."""
+    request_token = request_password_reset(reset_user.email)
+    simultaneous_request(attempts=3)
+
+    with pytest.raises(PasswordResetError) as exc:
+        verify_reset_code(request_token, 'no-code')
+
+    assert exc.value.extra == {'attempts_left': 1}
+    assert VerificationCode.objects.get(user=reset_user).attempts == 4
 
 
 def test_verify_with_expired_code_returns_expiry_error(reset_user):
@@ -557,6 +707,47 @@ def test_request_view_rejects_malformed_email(api_client):
         {'email': 'not-an-email'}, format='json',
     )
     assert resp.status_code == 400
+
+
+def test_request_view_answers_the_same_once_the_limit_is_reached(api_client, reset_user):
+    """Fails if reaching the hourly limit changes what the requester sees."""
+    for minute in (0, 2, 4, 6, 8):
+        with freeze_time(f'2026-05-16 10:{minute:02d}:00'):
+            request_password_reset(reset_user.email)
+    mail.outbox = []
+
+    with freeze_time('2026-05-16 10:10:00'):
+        limited, unknown = (
+            api_client.post(
+                '/api/accounts/password-reset/request/', {'email': email}, format='json',
+            )
+            for email in (reset_user.email, 'ghost@example.com')
+        )
+
+    assert mail.outbox == []
+    assert (limited.status_code, unknown.status_code) == (200, 200)
+    assert list(limited.json()) == list(unknown.json()) == ['reset_request_token']
+
+
+@pytest.mark.django_db(transaction=True)
+def test_request_view_emails_the_code_with_no_transaction_open(
+    api_client, reset_user, monkeypatch,
+):
+    """Fails if the account stays locked while its email is being delivered."""
+    open_transactions = []
+    monkeypatch.setattr(
+        EmailDeliveryGateway, 'send_plain',
+        lambda **kwargs: open_transactions.append(connection.in_atomic_block),
+    )
+
+    resp = api_client.post(
+        '/api/accounts/password-reset/request/',
+        {'email': reset_user.email}, format='json',
+    )
+
+    assert resp.status_code == 200
+    assert open_transactions == [False]
+    assert VerificationCode.objects.get(user=reset_user).is_valid
 
 
 def test_verify_view_happy_path(api_client, reset_user):

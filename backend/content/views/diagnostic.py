@@ -12,6 +12,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from rest_framework import status as http_status
 from rest_framework.decorators import (
     api_view,
@@ -56,6 +57,7 @@ from content.views._email_attachment import (
     inline_pdf_response,
     render_markdown_pdf_response,
 )
+from content.views._private_file import private_file_response
 from content.utils import get_client_ip, is_staff_session
 
 logger = logging.getLogger(__name__)
@@ -830,6 +832,19 @@ def upload_diagnostic_attachment(request, diagnostic_id):
         serialize_diagnostic_attachment(attachment),
         status=http_status.HTTP_201_CREATED,
     )
+
+
+# sameorigin: the panel shows the file in a viewer on the same site.
+@xframe_options_sameorigin
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def diagnostic_attachment_file(request, diagnostic_id, attachment_id, filename):
+    """Deliver an attachment to the team; ``filename`` only gives the link its ending."""
+    attachment = get_object_or_404(
+        DiagnosticAttachment,
+        pk=attachment_id, diagnostic_id=diagnostic_id,
+    )
+    return private_file_response(attachment.file)
 
 
 @api_view(['DELETE'])

@@ -80,7 +80,12 @@ test.describe('Admin consulting', () => {
 
   test('opens the public presentation from the distribution card', {
     tag: [...ADMIN_CONSULTING_DISTRIBUTION, '@role:admin', '@outcome:success'],
-  }, async ({ page }) => {
+  }, async ({ page, context }) => {
+    // The popup only counts as opened once its address answers, so the test
+    // answers it: the suite must not depend on reaching the live site.
+    await context.route('https://projectapp.co/**', (route) => route.fulfill({
+      status: 200, contentType: 'text/html', body: '<main>ProjectApp</main>',
+    }));
     await openPanel(page);
     const popupPromise = page.waitForEvent('popup');
 

@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 from socketserver import ThreadingMixIn
+from threading import Lock
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
@@ -222,8 +223,18 @@ def main():
                 start_response(f'{response.status_code} {response.reason_phrase}', list(response.items()))
                 return [response.content]
 
+            # Shared in-memory SQLite cannot wait on concurrent table locks, and
+            # a page can still be asking when the next test writes its fixture.
+            # Serialize this disposable harness; production locks remain in
+            # the domain services, not in this fixture-only server.
+            application_lock = Lock()
+
+            def one_at_a_time(environ, start_response):
+                with application_lock:
+                    return test_application(environ, start_response)
+
             with make_server(
-                '127.0.0.1', args.port, test_application,
+                '127.0.0.1', args.port, one_at_a_time,
                 server_class=ThreadedServer, handler_class=QuietHandler,
             ) as server:
                 server.serve_forever()

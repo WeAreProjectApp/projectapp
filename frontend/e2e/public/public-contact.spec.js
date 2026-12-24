@@ -148,4 +148,31 @@ test.describe('Contact Form Submit', () => {
     await expect(page).toHaveURL('/es-co/contact');
     await expect(submit).toBeEnabled();
   });
+
+  test('asks a visitor over the hourly limit to wait and keeps the message', {
+    tag: [...PUBLIC_CONTACT_SUBMIT, '@role:guest', '@outcome:error'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'new-contact/' && method === 'POST') {
+        return {
+          status: 429,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'contact_limit', detail: 'Too many messages from this address.' }),
+        };
+      }
+      return null;
+    });
+
+    await page.goto('/en-us/contact', { waitUntil: 'domcontentloaded' });
+    const form = page.getByTestId('contact-form');
+    await fillContactForm(form);
+    await form.getByRole('button', { name: 'Send message', exact: true }).click();
+
+    await expect(page.getByTestId('contact-submit-error')).toHaveText(
+      'We already received several messages from your connection. '
+      + 'Please try again in an hour or write to us at team@projectapp.co.',
+      { timeout: 10000 },
+    );
+    await expect(form.getByRole('textbox', { name: 'Full name', exact: true })).toHaveValue('Test User');
+  });
 });

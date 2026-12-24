@@ -2,6 +2,7 @@
 from io import BytesIO
 from django.http import FileResponse
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -14,6 +15,7 @@ from accounts.services.delivery_access import fail, is_admin, project_for_actor
 from accounts.services.delivery_workflow import overview
 from accounts.services.issue_context import capture_context
 from accounts.services.issue_evidence import allowed_documents, attachment_for_actor
+from content.views._private_file import private_file_response
 
 
 def ticket_response(ticket, kind, request, *, status=200, detail=True):
@@ -143,6 +145,19 @@ def issue_attachment_view(request, attachment_id):
     response['Cache-Control'] = 'private, no-store'
     response['X-Content-Type-Options'] = 'nosniff'
     return response
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+@platform_role_boundary
+def issue_screenshot_view(request, project_id, kind, ticket_id):
+    """Deliver the screenshot of a ticket to whoever can read that ticket."""
+    if kind not in issues.MODELS:
+        raise NotFound('Ticket no encontrado.')
+    ticket = issues.get_ticket(project_id, request.user, kind, ticket_id, include_archived=True)
+    if not ticket.screenshot:
+        raise NotFound('El ticket no tiene captura.')
+    return private_file_response(ticket.screenshot)
 
 
 @api_view(['GET'])

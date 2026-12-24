@@ -1,4 +1,5 @@
 from content.models.editorial_text import EditorialTextModel
+from content.storage import PrivateDocumentFile
 from django.db import models
 
 
@@ -48,7 +49,8 @@ class ProposalDocument(EditorialTextModel, models.Model):
         default=DOC_TYPE_OTHER,
     )
     title = models.CharField(max_length=300)
-    file = models.FileField(upload_to='proposal_documents/')
+    file = models.FileField(upload_to='private/proposals/')
+    file.attr_class = PrivateDocumentFile
     custom_type_label = models.CharField(
         max_length=100, blank=True, default='',
         help_text='Custom label when document_type is "other".',

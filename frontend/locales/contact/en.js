@@ -10,7 +10,8 @@ export default {
         submit: "Send message",
         submitting: "Sending...",
         received: "Your message was received.",
-        error: "We could not send your message. Please try again."
+        error: "We could not send your message. Please try again.",
+        limit: "We already received several messages from your connection. Please try again in an hour or write to us at team{'@'}projectapp.co."
     },
     budgetOptions: [
         "500-5K",

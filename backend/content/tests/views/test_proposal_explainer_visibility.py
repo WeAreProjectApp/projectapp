@@ -20,6 +20,7 @@ def eligible_proposal_with_hidden_global_video():
         title='Propuesta pública coherente',
         client_name='Cliente público',
         language='es',
+        status='sent',
         is_active=True,
         show_contract_terms=True,
         show_explainer_video=True,

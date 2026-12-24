@@ -1,5 +1,7 @@
 from django.db import models
 
+from content.storage import PrivateDocumentFile
+
 
 class DiagnosticAttachment(models.Model):
     """Files attached to a WebAppDiagnostic for admin → client sharing.
@@ -33,7 +35,8 @@ class DiagnosticAttachment(models.Model):
         default=DOC_TYPE_OTHER,
     )
     title = models.CharField(max_length=300)
-    file = models.FileField(upload_to='diagnostic_attachments/%Y/%m/')
+    file = models.FileField(upload_to='private/diagnostics/%Y/%m/')
+    file.attr_class = PrivateDocumentFile
     custom_type_label = models.CharField(
         max_length=100, blank=True, default='',
         help_text='Custom label when document_type is "other".',

@@ -1,5 +1,7 @@
 from django.db import models
 
+from content.storage import PrivateDocumentImage
+
 
 def default_service_contract_settings():
     return {
@@ -68,11 +70,12 @@ class CompanySettings(models.Model):
         help_text='City for dispute resolution (Cláusula 17).',
     )
     contractor_signature = models.ImageField(
-        upload_to='signatures/',
+        upload_to='private/signatures/',
         null=True,
         blank=True,
         help_text='Signature image for the contractor (displayed on contract PDFs). PNG with transparent background recommended.',
     )
+    contractor_signature.attr_class = PrivateDocumentImage
 
     service_contract_settings = models.JSONField(default=default_service_contract_settings)
 

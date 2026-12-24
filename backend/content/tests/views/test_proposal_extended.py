@@ -151,7 +151,7 @@ class TestMagicLinkRateLimit:
     def test_rate_limited_when_recent_magic_link_sent(self, api_client, db):
         """Magic link returns 200 without sending when rate-limited."""
         BusinessProposal.objects.create(
-            title='Rate Limit Test', client_name='Client',
+            title='Rate Limit Test', client_name='Client', status='sent',
             client_email='ratelimit@test.com',
             total_investment=Decimal('5000.00'),
             expires_at=FROZEN_NOW + timedelta(days=10),
@@ -179,7 +179,7 @@ class TestMagicLinkRateLimit:
     def test_send_exception_handled_gracefully(self, api_client, db):
         """Magic link handles send_magic_link_email exception gracefully."""
         BusinessProposal.objects.create(
-            title='Exception Test', client_name='Client',
+            title='Exception Test', client_name='Client', status='sent',
             client_email='exception@test.com',
             total_investment=Decimal('5000.00'),
             expires_at=FROZEN_NOW + timedelta(days=10),

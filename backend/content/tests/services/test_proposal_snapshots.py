@@ -21,6 +21,7 @@ from content.services.proposal_snapshot_service import (
     ProposalSnapshotError,
     prepare_proposal_snapshots,
 )
+from content.storage import get_private_storage
 
 pytestmark = pytest.mark.django_db
 User = get_user_model()
@@ -254,7 +255,7 @@ def test_joint_delivery_keeps_each_proposal_scope(scoped_proposal, admin_client,
 
 def test_archive_failure_aborts_the_delivery(proposal):
     """Keep a draft when its PDF cannot be archived before delivery."""
-    storage = Document._meta.get_field('generated_file').storage
+    storage = get_private_storage()
     with (
         patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=b'%PDF file failure'),
         patch.object(storage, 'save', side_effect=OSError('test storage is unavailable')),

@@ -29,6 +29,8 @@ export default {
   documents: 'Optional documents', noDocuments: 'No documents are available for this context.',
   responses: 'Team responses', history: 'Ticket history',
   internal: 'Internal', download: 'Download {title}', downloadError: 'We could not download the document.',
+  screenshot: 'Report screenshot', screenshotLoading: 'Loading the screenshot…',
+  screenshotError: 'We could not load the screenshot. Close this detail and open it again.',
   reopen: 'Still failing', reopenHint: 'Tell us what happens. The bug will return to Reported and keep previous responses.',
   reopenLabel: 'What is still failing', reopenSubmit: 'Respond and reopen', sending: 'Sending…',
   messageRequired: 'Describe what is still failing.', responsePlaceholder: 'Write a new response',

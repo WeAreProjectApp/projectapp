@@ -33,6 +33,7 @@ def test_self_evaluation_is_private(client_api, client_user):
 @pytest.mark.parametrize('url', [
     '/api/accounts/bug-reports/', '/api/accounts/projects/1/bug-reports/',
     '/api/accounts/projects/1/bug-reports/1/',
+    '/api/accounts/projects/1/issue-reports/bug/1/screenshot/',
 ])
 def test_disabled_bug_routes_are_denied(client_api, client_user, url):
     ClientPlatformFeatureSettings.objects.create(user=client_user, values={'platform.bugs': False})

@@ -8,7 +8,7 @@ from django.db import models
 from content.models.history_tracked import HistoryTrackedModel
 
 from content.utils import safe_slug
-from content.storage import get_private_storage
+from content.storage import PrivateDocumentFile, get_private_storage
 
 
 class Document(EditorialTextModel, RetainedProjectModel, HistoryTrackedModel):
@@ -114,11 +114,12 @@ class Document(EditorialTextModel, RetainedProjectModel, HistoryTrackedModel):
     )
     source_version = models.PositiveIntegerField(null=True, blank=True)
     generated_file = models.FileField(
-        upload_to='documents/generated/%Y/%m/',
+        upload_to='private/generated/%Y/%m/',
         blank=True,
         default='',
         help_text='Immutable file generated and stored by a system workflow.',
     )
+    generated_file.attr_class = PrivateDocumentFile
 
     public_number = models.CharField(
         max_length=64,

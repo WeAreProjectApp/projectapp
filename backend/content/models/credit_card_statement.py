@@ -9,6 +9,8 @@ registered in the main ledgers.
 
 from django.db import models
 
+from content.storage import PrivateDocumentFile
+
 from .accounting_base import AccountingRecordBase
 
 
@@ -76,8 +78,9 @@ class CreditCardStatement(AccountingRecordBase):
     due_date = models.DateField(null=True, blank=True)
     # Bank PDF kept as documentation once the statement is processed.
     pdf_file = models.FileField(
-        upload_to='statement_pdfs/%Y/%m/', null=True, blank=True,
+        upload_to='private/statements/%Y/%m/', null=True, blank=True,
     )
+    pdf_file.attr_class = PrivateDocumentFile
 
     class Meta:
         ordering = ['-period_date', 'card_name']

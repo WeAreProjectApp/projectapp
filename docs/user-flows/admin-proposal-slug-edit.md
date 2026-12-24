@@ -12,7 +12,7 @@
   4. Client validates format with regex `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; red error shown for invalid format.
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
-  7. Success state (✓) shown; copy-link button and preview href update to use new slug.
+  7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
   8. [Branch] Admin clicks "Regenerar" to reset slug from client name via `toSlug(clientName)`.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.

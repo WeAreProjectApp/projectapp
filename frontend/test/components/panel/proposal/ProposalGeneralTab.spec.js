@@ -123,7 +123,7 @@ describe('ProposalGeneralTab expiry', () => {
 describe('ProposalGeneralTab registered client details', () => {
   const stored = { id: 17, name: 'Cliente A', email: 'a@example.com', phone: '+573001234567', company: 'Empresa A' };
 
-  function mountClient(proposalOverrides = {}) {
+  function mountClient(proposalOverrides = {}, stubs = {}) {
     const form = createForm({ client_email: 'snapshot@example.com' });
     return mount(ProposalGeneralTab, {
       props: {
@@ -138,6 +138,7 @@ describe('ProposalGeneralTab registered client details', () => {
           TabSplitLayout: { template: '<div><slot name="main" /></div>' },
           BaseTooltip: true,
           ClientAutocomplete: true,
+          ...stubs,
         },
       },
     });
@@ -166,6 +167,30 @@ describe('ProposalGeneralTab registered client details', () => {
     expect(wrapper.get('[data-testid="proposal-general-client-email"]').text()).toBe('a@example.com');
     expect(wrapper.get('[data-testid="proposal-general-client-locked"]').exists()).toBe(true);
     expect(wrapper.findComponent({ name: 'ClientAutocomplete' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  // Fails if the team shares a link that the client cannot open, or if a client loses a readable one.
+  it.each([
+    ['a draft that was never sent', { status: 'draft', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],
+    ['a draft that expired unsent', { status: 'expired', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],
+    ['an expired proposal a client opened', { status: 'expired', sent_at: null, view_count: 1 }, 'cliente-a'],
+    ['a sent proposal', { status: 'sent', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
+    ['a sent proposal moved back to draft', { status: 'draft', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
+    ['a sent proposal that expired', { status: 'expired', sent_at: '2026-12-01T15:00:00Z' }, 'cliente-a'],
+  ])('offers the public link of %s', (_label, state, identifier) => {
+    // The links live in the side column, which the shared stub leaves out.
+    const wrapper = mountClient({
+      uuid: '4f1c2a9e-0000-4000-8000-000000000226', slug: 'cliente-a', ...state,
+    }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+    });
+
+    const links = wrapper.findAll('a[href^="/proposal/"]').map((link) => link.attributes('href').split('?')[0]);
+
+    expect(new Set(links)).toEqual(new Set([`/proposal/${identifier}`]));
     wrapper.unmount();
   });
 });

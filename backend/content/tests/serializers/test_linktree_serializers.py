@@ -101,6 +101,35 @@ class TestButtonCardinalityRules:
         assert serializer.is_valid(), serializer.errors
 
 
+class TestButtonDestinations:
+    def _serializer_for(self, href):
+        return LinktreeCreateUpdateSerializer(
+            data={'handle': 'nuevo', 'name': 'X', 'buttons': [_button('primary', 'Sitio', href=href)]}
+        )
+
+    @pytest.mark.parametrize('href', [
+        'javascript:void(0)', 'JavaScript:void(0)', 'java\tscript:void(0)', 'data:text/plain,x',
+    ])
+    def test_rejects_a_destination_that_is_not_web_mail_or_phone(self, href):
+        """Fails if a button can be saved with a destination other than web, mail or phone."""
+        serializer = self._serializer_for(href)
+
+        assert not serializer.is_valid()
+        assert serializer.errors == {'buttons': [
+            'El destino de «Sitio» debe ser una página web, un correo (mailto:) o un teléfono (tel:).',
+        ]}
+
+    @pytest.mark.parametrize('href', [
+        'https://x.co/a?b=1', 'mailto:hola@x.co', 'tel:+573000000000', 'x.co/perfil', '',
+    ])
+    def test_accepts_web_mail_phone_and_pending_destinations(self, href):
+        """Fails if a common destination, or one still pending, stops being accepted."""
+        serializer = self._serializer_for(href)
+
+        assert serializer.is_valid(), serializer.errors
+        assert serializer.validated_data['buttons'][0]['href'] == href
+
+
 class TestButtonsReplaceSemantics:
     def test_create_persists_nested_buttons_in_order(self):
         serializer = LinktreeCreateUpdateSerializer(

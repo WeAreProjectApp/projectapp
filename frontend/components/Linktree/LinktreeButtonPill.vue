@@ -2,7 +2,7 @@
   <component
     :is="isInteractive ? 'button' : 'a'"
     :type="isInteractive ? 'button' : undefined"
-    :href="isInteractive ? undefined : button.href || undefined"
+    :href="destination"
     :target="isExternal ? '_blank' : undefined"
     :rel="isExternal ? 'noopener' : undefined"
     class="lt-btn"
@@ -24,6 +24,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import { safeHref } from '~/utils/safeHref';
 import LinktreeIcon from './LinktreeIcon.vue';
 
 const props = defineProps({
@@ -35,9 +36,11 @@ const emit = defineEmits(['action']);
 const isInteractive = computed(
   () => ['download-vcard', 'pwa-install'].includes(props.button.kind) || props.button.is_pending
 );
-const isExternal = computed(
-  () => !isInteractive.value && /^https?:/i.test(props.button.href || '')
-);
+const destination = computed(() => {
+  const { href } = props.button;
+  return !isInteractive.value && href && safeHref(href) ? href : undefined;
+});
+const isExternal = computed(() => /^https?:/i.test(destination.value || ''));
 
 const onClick = (event) => {
   if (props.button.is_pending) {

@@ -269,10 +269,16 @@ const ALL_MODULES_PATHS = Object.freeze([
   'frontend/scripts/run-responsive-changed.mjs',
 ]);
 
+// From e2e/, only what decides a responsive result: its specs, the shared
+// helpers, the reporters and the global setup. The other specs run in their own
+// suite, and a flow definition only feeds the coverage report.
 const ALL_MODULES_PREFIXES = Object.freeze([
   'frontend/assets/styles/',
   'frontend/components/base/',
-  'frontend/e2e/',
+  'frontend/e2e/global-setup.js',
+  'frontend/e2e/helpers/',
+  'frontend/e2e/reporters/',
+  'frontend/e2e/responsive/',
   'frontend/layouts/admin.vue',
   'frontend/tailwind.config.js',
 ]);

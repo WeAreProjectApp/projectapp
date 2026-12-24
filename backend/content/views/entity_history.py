@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from content.models.entity_history import EntityHistory, EntityRevision
 from content.services.entity_history import changes_between
 from content.services.entity_history_registry import ENTITIES, canonical_type, entity_model, field_labels
+from content.storage import stored_document_file
 
 
 def _scope(kind, object_id, request):
@@ -151,9 +152,9 @@ def entity_history_file(request, entity_type, object_id, revision_id):
     name = (row.snapshot or {}).get('archived_pdf' if kind == 'proposal' else field_name)
     if not name or not field_name:
         raise Http404('Esta versión no contiene un archivo guardado.')
-    storage = entity_model('document' if kind == 'proposal' else kind)._meta.get_field(field_name).storage
+    stored = stored_document_file(entity_model('document' if kind == 'proposal' else kind), field_name, name)
     try:
-        stream = storage.open(name, 'rb')
+        stream = stored.open('rb')
     except FileNotFoundError:
         raise Http404('El archivo histórico no está disponible.')
     response = FileResponse(stream, content_type='application/pdf')

@@ -143,12 +143,12 @@ def persist_collection_account_pdf(
     )
     digest = hashlib.sha256(pdf).hexdigest()
     filename = f'{safe_slug(document.public_number, "cuenta-de-cobro")}.pdf'
-    storage = document.generated_file.storage
-    stored_name = ''
+    storage, stored_name = None, ''
 
     try:
         document.generated_file.save(filename, ContentFile(pdf), save=False)
-        stored_name = document.generated_file.name
+        # The stored name decides the storage, so both are read after saving.
+        storage, stored_name = document.generated_file.storage, document.generated_file.name
         metadata = dict(document.metadata or {})
         metadata['generated_source'] = source
         metadata['generated_pdf'] = {

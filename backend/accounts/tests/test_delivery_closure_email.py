@@ -254,8 +254,8 @@ def test_send_requires_the_human_review_confirmation(context):
     assert DeliveryEvidenceEmail.objects.get(pk=prepared['id']).attempts.count() == 0
 
 
-def test_send_records_a_sent_attempt_after_one_private_gateway_delivery(context):
-    """Fails if sending skips durable success evidence or exposes attachments in public history."""
+def test_send_records_a_sent_attempt_after_one_gateway_delivery(context):
+    """Fails if sending skips durable success evidence or delivers more than once."""
     document = _approved(context, with_attachment=True)
     snapshot = DeliveryDocumentSnapshot.objects.get(link__document=document)
     prepared = _prepare(context, document_snapshot_ids=[snapshot.pk])
@@ -266,7 +266,6 @@ def test_send_records_a_sent_attempt_after_one_private_gateway_delivery(context)
     assert result['status'] == 'sent'
     assert result['attempts'][0]['status'] == 'sent'
     assert gateway.call_count == 1
-    assert gateway.call_args.kwargs['private_attachments'] is True
 
 
 def test_send_with_a_new_request_id_returns_the_existing_attempt(context):

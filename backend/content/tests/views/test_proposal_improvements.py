@@ -355,6 +355,18 @@ class TestMagicLink:
             response = api_client.post(url, {'email': viewed_proposal.client_email}, format='json')
         assert response.status_code == 200
 
+    def test_magic_link_leaves_out_an_unsent_draft(self, api_client, proposal, viewed_proposal):
+        """Fails if asking for access tells the client about a proposal in preparation."""
+        proposal.client_email = viewed_proposal.client_email
+        proposal.save(update_fields=['client_email'])
+        with patch('content.services.proposal_email_service.ProposalEmailService.send_magic_link_email') as mock_send:
+            response = api_client.post(
+                reverse('request-magic-link'), {'email': viewed_proposal.client_email}, format='json',
+            )
+
+        assert response.status_code == 200
+        assert [row.pk for row in mock_send.call_args.args[1]] == [viewed_proposal.pk]
+
     def test_magic_link_returns_200_for_unknown_email(self, api_client):
         """Magic link endpoint should return 200 even for unknown email (no enumeration)."""
         url = reverse('request-magic-link')

@@ -34,6 +34,21 @@ describe('LinktreeButtonPill', () => {
     expect(wrapper.find('a').attributes('target')).toBe('_blank');
   });
 
+  it.each(['mailto:hola@example.com', 'tel:+573000000000', 'example.com/perfil'])(
+    'keeps %s as the destination',
+    (href) => {
+      // Bug caught: the destination check drops a common link.
+      const wrapper = factory({ href });
+      expect(wrapper.find('a').attributes('href')).toBe(href);
+    },
+  );
+
+  it('leaves the button without a link when its destination is not web, mail or phone', () => {
+    // Bug caught: a destination saved before the check keeps opening something else.
+    const wrapper = factory({ href: 'javascript:void(0)' });
+    expect(wrapper.find('a').attributes('href')).toBeUndefined();
+  });
+
   it('applies the tier modifier class', () => {
     const wrapper = factory({ tier: 'row' });
     expect(wrapper.classes()).toContain('lt-btn--row');

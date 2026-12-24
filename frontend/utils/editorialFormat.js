@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { Marked } from 'marked';
+import { safeHref } from './safeHref';
 
 /** The versioned wire format is Markdown + this finite HTML vocabulary. */
 export const EDITORIAL_FORMAT = 'markdown_html_v1';
@@ -46,10 +47,6 @@ const fragment = (html) => {
   const template = document.createElement('template');
   template.innerHTML = html;
   return template.content;
-};
-const safeHref = (href) => {
-  const compact = href.replace(/[\s\u0000-\u001f\u007f]/g, '');
-  return !/^[a-z][a-z\d+.-]*:/i.test(compact) || /^(https?:|mailto:|tel:)/i.test(compact);
 };
 
 /** Validate BEFORE sanitizing: a mode change must never silently remove data. */

@@ -192,7 +192,11 @@ test.describe('Public consulting', () => {
 
   test('opens the quote request without sending a WhatsApp message', {
     tag: [...PUBLIC_CONSULTING_NEXT_STEP, '@role:guest', '@outcome:success'],
-  }, async ({ page }) => {
+  }, async ({ page, context }) => {
+    // Answered here: the suite must not depend on reaching WhatsApp.
+    await context.route('https://wa.me/**', (route) => route.fulfill({
+      status: 200, contentType: 'text/html', body: '<main>WhatsApp</main>',
+    }));
     await setupApi(page);
     await openFromFooter(page);
     const popupPromise = page.waitForEvent('popup');
@@ -201,10 +205,7 @@ test.describe('Public consulting', () => {
     const popup = await popupPromise;
 
     await expect(page.getByTestId('consulting-whatsapp-cta')).toHaveAttribute('href', program.cta.whatsapp_url);
-    const requestedUrl = new URL(program.cta.whatsapp_url);
-    await expect.poll(() => new URL(popup.url()).origin).toBe('https://api.whatsapp.com');
-    expect(new URL(popup.url()).searchParams.get('phone')).toBe(requestedUrl.pathname.slice(1));
-    expect(new URL(popup.url()).searchParams.get('text')).toBe(requestedUrl.searchParams.get('text'));
+    await expect(popup).toHaveURL(program.cta.whatsapp_url);
     await popup.close();
   });
 

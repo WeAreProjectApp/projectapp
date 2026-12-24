@@ -647,10 +647,13 @@ def _review_uploads(client, proposal, values, files):
 
 
 def _private_blob_names():
+    """Name every private file except the source documents, which each test saves itself."""
     from pathlib import Path
     storage = ProposalApprovalFile._meta.get_field('file').storage
     root = Path(storage.location)
-    return sorted(str(path.relative_to(root)) for path in root.rglob('*') if path.is_file())
+    sources = set(ProposalDocument.objects.values_list('file', flat=True))
+    names = (str(path.relative_to(root)) for path in root.rglob('*') if path.is_file())
+    return sorted(name for name in names if name not in sources)
 
 
 @pytest.fixture

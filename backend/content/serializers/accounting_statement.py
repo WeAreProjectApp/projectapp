@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from django.urls import reverse
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 
@@ -119,7 +120,7 @@ class CreditCardStatementSerializer(PeriodReadMixin, serializers.ModelSerializer
         return str(total)
 
     def get_pdf_file_url(self, obj):
-        return obj.pdf_file.url if obj.pdf_file else None
+        return reverse('statement-pdf', args=[obj.pk]) if obj.pdf_file else None
 
 
 class CreditCardStatementDetailSerializer(CreditCardStatementSerializer):

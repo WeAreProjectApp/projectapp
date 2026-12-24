@@ -3,6 +3,7 @@
 from datetime import date, datetime
 from datetime import timezone as datetime_timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
@@ -805,153 +806,33 @@ class TestCreateProjectSerializerProposalValidation:
 
 
 # =========================================================================
-# ChangeRequestListSerializer.get_screenshot_url (lines 441-443)
-# ChangeRequestDetailSerializer.get_screenshot_url (lines 479-483)
+# get_screenshot_url of bugs and change requests
 # =========================================================================
 
-class TestChangeRequestSerializerScreenshotUrl:
-    """Serialize public screenshot links for change requests."""
+class TestIssueScreenshotUrl:
+    """Point each screenshot to the route that asks for the session."""
 
-    def test_list_serializer_returns_http_url_directly(self):
-        """Keep an absolute public list screenshot link unchanged."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = 'https://cdn.example.com/shot.png'
+    @pytest.mark.parametrize('serializer_class, kind', [
+        (ChangeRequestListSerializer, 'change'),
+        (ChangeRequestDetailSerializer, 'change'),
+        (BugReportListSerializer, 'bug'),
+        (BugReportDetailSerializer, 'bug'),
+    ])
+    def test_links_to_the_route_of_its_ticket(self, serializer_class, kind):
+        """Fails if the link is the address of the file, or the one of another kind of ticket."""
+        ticket = SimpleNamespace(pk=7, project_id=3, screenshot='shot.jpg')
 
-        s = ChangeRequestListSerializer()
-        result = s.get_screenshot_url(mock_obj)
+        url = serializer_class().get_screenshot_url(ticket)
 
-        assert result == 'https://cdn.example.com/shot.png'
+        assert url == f'/api/accounts/projects/3/issue-reports/{kind}/7/screenshot/'
 
-    def test_list_serializer_returns_none_when_no_screenshot(self):
-        """Return no list screenshot link when the screenshot is absent."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = None
-
-        s = ChangeRequestListSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result is None
-
-    def test_list_serializer_builds_absolute_with_request(self):
-        """Expand a relative public list screenshot link against the request origin."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = '/media/shot.png'
-
-        request = factory.get('/')
-        s = ChangeRequestListSerializer(context={'request': request})
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result.startswith('http')
-
-    def test_detail_serializer_returns_http_url_directly(self):
-        """Keep an absolute public detail screenshot link unchanged."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = 'https://cdn.example.com/shot.png'
-
-        s = ChangeRequestDetailSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result == 'https://cdn.example.com/shot.png'
-
-    def test_detail_serializer_returns_none_when_no_screenshot(self):
-        """Return no detail screenshot link when the screenshot is absent."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = None
-
-        s = ChangeRequestDetailSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result is None
-
-    def test_detail_serializer_builds_absolute_with_request(self):
-        """Expand a relative public detail screenshot link against the request origin."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = '/media/shot.png'
-
-        request = factory.get('/')
-        s = ChangeRequestDetailSerializer(context={'request': request})
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result.startswith('http')
-
-
-# =========================================================================
-# BugReportListSerializer.get_screenshot_url (lines 562-566)
-# BugReportDetailSerializer.get_screenshot_url (lines 603-609)
-# =========================================================================
-
-class TestBugReportSerializerScreenshotUrl:
-    """Serialize public screenshot links for issue reports."""
-
-    def test_list_serializer_returns_http_url_directly(self):
-        """Keep an absolute public list screenshot link unchanged."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = 'https://cdn.example.com/bug.png'
-
-        s = BugReportListSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result == 'https://cdn.example.com/bug.png'
-
-    def test_list_serializer_returns_none_when_no_screenshot(self):
-        """Return no list screenshot link when the screenshot is absent."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = None
-
-        s = BugReportListSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result is None
-
-    def test_list_serializer_builds_absolute_with_request(self):
-        """Expand a relative public list screenshot link against the request origin."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = '/media/bug.png'
-
-        request = factory.get('/')
-        s = BugReportListSerializer(context={'request': request})
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result.startswith('http')
-
-    def test_detail_serializer_returns_http_url_directly(self):
-        """Keep an absolute public detail screenshot link unchanged."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = 'https://cdn.example.com/bug.png'
-
-        s = BugReportDetailSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result == 'https://cdn.example.com/bug.png'
-
-    def test_detail_serializer_returns_none_when_no_screenshot(self):
-        """Return no detail screenshot link when the screenshot is absent."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = None
-
-        s = BugReportDetailSerializer()
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result is None
-
-    def test_detail_serializer_builds_absolute_with_request(self):
-        """Expand a relative public detail screenshot link against the request origin."""
-        mock_obj = MagicMock()
-        mock_obj.screenshot = MagicMock()
-        mock_obj.screenshot.url = '/media/bug.png'
-
-        request = factory.get('/')
-        s = BugReportDetailSerializer(context={'request': request})
-        result = s.get_screenshot_url(mock_obj)
-
-        assert result.startswith('http')
+    @pytest.mark.parametrize('serializer_class', [
+        ChangeRequestListSerializer, ChangeRequestDetailSerializer,
+        BugReportListSerializer, BugReportDetailSerializer,
+    ])
+    def test_has_no_link_without_a_screenshot(self, serializer_class):
+        """Fails if a ticket without a screenshot offers to open one."""
+        assert serializer_class().get_screenshot_url(SimpleNamespace(screenshot=None)) is None
 
 
 # =========================================================================

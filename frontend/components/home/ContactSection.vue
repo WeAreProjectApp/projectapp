@@ -72,14 +72,18 @@
         <div ref="formField6" class="pt-8 opacity-0">
           <button
             type="submit"
-            :disabled="isSubmitting"
+            :disabled="submitLocked"
             class="w-full lg:w-auto px-8 lg:px-12 py-4 lg:py-5 text-lg sm:text-xl lg:text-3xl font-medium bg-primary text-bone rounded-full hover:bg-primary-strong transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span v-if="!isSubmitting">{{ messages?.form?.submit || 'Send message' }}</span>
+            <span v-if="!submitLocked">{{ messages?.form?.submit || 'Send message' }}</span>
             <span v-else>{{ messages?.form?.sending || 'Sending...' }}</span>
           </button>
         </div>
-        
+
+        <ContactSubmitError
+          :error="submitError"
+          class="text-xl lg:text-2xl font-light text-danger-strong"
+        />
       </form>
     </div>
   </section>
@@ -91,6 +95,7 @@ import { storeToRefs } from 'pinia'
 import { useLanguageStore } from '~/stores/language'
 import { useContactsStore } from '~/stores/contacts'
 import { useGtagConversions } from '~/composables/useGtagConversions'
+import ContactSubmitError from '~/components/ContactSubmitError.vue'
 import gsap from 'gsap'
 
 import { useMessages } from '~/composables/useMessages'
@@ -101,8 +106,13 @@ const { messages: homeMessages } = useMessages()
 
 const messages = computed(() => homeMessages.value?.contact_section || {})
 
+const { currentLocale } = storeToRefs(useLanguageStore())
 const contactsStore = useContactsStore()
-const { isSubmitting, submitSuccess, submitError } = storeToRefs(contactsStore)
+const { isSubmitting, submitSuccess } = storeToRefs(contactsStore)
+const submitError = ref(null)
+// Stays locked after an accepted message, while the confirmation page opens.
+const hasSubmitted = ref(false)
+const submitLocked = computed(() => isSubmitting.value || hasSubmitted.value)
 const { trackFormSubmission } = useGtagConversions()
 
 const titleRef = ref(null)
@@ -138,10 +148,15 @@ const selectBudget = (option) => {
 }
 
 const handleSubmit = async () => {
+  if (submitLocked.value) return
+
+  submitError.value = null
   const result = await contactsStore.sendContact(form.value)
+  submitError.value = result.success ? null : result.error
   console.log('Contact form result:', result)
   
   if (result.success) {
+    hasSubmitted.value = true
     trackFormSubmission()
     if (typeof window !== 'undefined' && window.fbq) {
       console.log('Facebook Pixel: Contact event tracked')

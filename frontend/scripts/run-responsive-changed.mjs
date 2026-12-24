@@ -57,10 +57,15 @@ function git(...command) {
 
 function resolveChangedFiles() {
   if (process.env.RESPONSIVE_ALL === '1' || args.has('--all')) return null;
-  const base = process.env.RESPONSIVE_BASE_SHA
-    || git('merge-base', 'HEAD', process.env.RESPONSIVE_BASE_REF || 'origin/main');
+  const head = process.env.RESPONSIVE_HEAD_SHA;
+  // From the common ancestor: what main gained later is not a change of this branch.
+  const base = git(
+    'merge-base',
+    process.env.RESPONSIVE_BASE_SHA || process.env.RESPONSIVE_BASE_REF || 'origin/main',
+    head || 'HEAD',
+  );
   const diffArgs = ['diff', '--name-only', '--diff-filter=ACMR', base];
-  if (process.env.RESPONSIVE_HEAD_SHA) diffArgs.push(process.env.RESPONSIVE_HEAD_SHA);
+  if (head) diffArgs.push(head);
   const output = git(...diffArgs);
   return output ? output.split('\n') : [];
 }

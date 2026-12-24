@@ -985,6 +985,9 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - Cada credencial tiene etiqueta, alcance de herramientas, vencimiento y
   revocación propios. El secreto sólo se muestra al crear o rotar; la base
   conserva únicamente SHA-256 y un prefijo enmascarado.
+- Los registros de la aplicación nombran el conector y ocultan lo que sigue en
+  su dirección, en cualquier logger y también en el rastro de un error
+  (`projectapp/log_privacy.py`).
 - Cada conector ejecuta como un principal técnico no interactivo
   `mcp_<slug>`, con contraseña inutilizable. No toma prestada la identidad del
   primer superusuario humano.

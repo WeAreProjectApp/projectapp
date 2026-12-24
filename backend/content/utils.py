@@ -275,6 +275,9 @@ def send_email_notification(subject, message, recipient_email=None):
             template_key='generic_internal_notification',
             classification=DeliveryClassification.INTERNAL,
             fail_silently=False,
+            # The visitor waits for this email: a mail server that hangs must not
+            # outlast the web worker and show an error for a message already saved.
+            connection=EmailDeliveryGateway.bounded_connection(timeout_seconds=10),
         )
         print(f"✅ Email notification sent successfully!")
         return True

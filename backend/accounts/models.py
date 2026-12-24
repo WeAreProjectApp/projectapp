@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from accounts.services.image_utils import optimize_avatar, optimize_image
 from accounts.platform_media_storage import get_platform_resource_storage
-from content.storage import get_private_storage
+from content.storage import PrivateDocumentImage, get_private_storage
 
 
 class UserProfileQuerySet(HistoryQuerySet):
@@ -1056,9 +1056,10 @@ class ChangeRequest(RetainedProjectModel, models.Model):
         help_text='Requirement this change request is about (client picked when filing).',
     )
     screenshot = models.ImageField(
-        upload_to='change_requests/', null=True, blank=True,
+        upload_to='private/change_requests/', null=True, blank=True,
         help_text='Optimized automatically on upload (WhatsApp-like compression).',
     )
+    screenshot.attr_class = PrivateDocumentImage
     is_archived = models.BooleanField(
         default=False,
         db_index=True,
@@ -1189,9 +1190,10 @@ class BugReport(RetainedProjectModel, models.Model):
         help_text='Requirement this bug is about (client picked when filing).',
     )
     screenshot = models.ImageField(
-        upload_to='bug_reports/', null=True, blank=True,
+        upload_to='private/bug_reports/', null=True, blank=True,
         help_text='Optimized automatically on upload (WhatsApp-like compression).',
     )
+    screenshot.attr_class = PrivateDocumentImage
     is_archived = models.BooleanField(
         default=False,
         db_index=True,

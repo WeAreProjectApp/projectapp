@@ -30,6 +30,7 @@ from content.serializers.accounting_statement import (
 )
 from content.services import accounting_statement_service
 from content.utils import today_bogota
+from content.views._private_file import private_file_response
 from content.views.accounting import (
     _delete_record,
     _list_records,
@@ -173,6 +174,19 @@ def upload_statement_pdf(request, record_id):
     except ValueError as exc:
         return error_response_from_exc(exc)
     return Response(CreditCardStatementDetailSerializer(statement).data)
+
+
+@api_view(['GET'])
+@permission_classes([IsSuperUser])
+def statement_pdf(request, record_id):
+    statement = get_object_or_404(CreditCardStatement, pk=record_id)
+    if not statement.pdf_file:
+        return error_response(
+            'El extracto no tiene un PDF adjunto.',
+            code='statement_pdf_missing',
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return private_file_response(statement.pdf_file)
 
 
 @api_view(['DELETE'])

@@ -237,9 +237,10 @@ watch(() => authStore.user?.user_id, async (id) => {
   refreshFeatures()
 })
 
+// A full page load: the next session starts with every store empty.
 async function handleLogout() {
   authStore.logout()
-  await navigateTo(localePath('/platform/login'))
+  await navigateTo(localePath('/platform/login'), { external: true })
 }
 
 const _platformRouteMap = [

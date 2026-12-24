@@ -1,6 +1,7 @@
 from content.serializers.editorial import EditorialModelSerializer
 """Serializers for the WebAppDiagnostic feature."""
 
+from django.urls import reverse
 from rest_framework import serializers
 
 from accounts.models import UserProfile
@@ -119,7 +120,10 @@ def serialize_diagnostic_attachment(att):
         'document_type_display': display,
         'custom_type_label': att.custom_type_label,
         'title': att.title,
-        'file': att.file.url if att.file else None,
+        # The panel takes the preview type and the download name from the end of the link.
+        'file': reverse('diagnostic-attachment-file', args=[
+            att.diagnostic_id, att.pk, att.file.name.rsplit('/', 1)[-1],
+        ]) if att.file else None,
         'is_generated': att.is_generated,
         'uploaded_by_name': (
             att.uploaded_by.get_full_name() or att.uploaded_by.username

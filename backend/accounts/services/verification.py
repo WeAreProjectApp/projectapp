@@ -25,7 +25,13 @@ _OTP_TEMPLATES = {
 def create_and_send_otp(user, purpose=VerificationCode.PURPOSE_ONBOARDING):
     """Create a new OTP for the user and send it via email."""
     otp = VerificationCode.create_for_user(user, purpose=purpose)
+    send_otp(user, otp)
+    return otp
 
+
+def send_otp(user, otp):
+    """Email an existing OTP. Raises when it could not be delivered."""
+    purpose = otp.purpose
     template_base, subject = _OTP_TEMPLATES.get(
         purpose, _OTP_TEMPLATES[VerificationCode.PURPOSE_ONBOARDING],
     )
@@ -54,8 +60,6 @@ def create_and_send_otp(user, purpose=VerificationCode.PURPOSE_ONBOARDING):
         classification=DeliveryClassification.SECURITY,
         fail_silently=False,
     )
-
-    return otp
 
 
 def validate_otp(user, code, purpose=VerificationCode.PURPOSE_ONBOARDING):
