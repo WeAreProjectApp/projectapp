@@ -312,6 +312,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
     next_deliverable = serializers.SerializerMethodField()
     next_hosting_payment = serializers.SerializerMethodField()
     phases_total_amount = serializers.SerializerMethodField()
+    phases_totals = serializers.SerializerMethodField()
     last_activity_at = serializers.SerializerMethodField()
 
     class Meta:
@@ -325,7 +326,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'hosting_start_date',
             'bugs_open_count', 'changes_pending_count', 'next_deliverable',
             'next_hosting_payment',
-            'phases_total_amount',
+            'phases_total_amount', 'phases_totals',
             'last_activity_at',
             'created_at', 'updated_at',
         ]
@@ -344,6 +345,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
                                'next_deliverable': 'platform.resources',
                                'next_hosting_payment': 'platform.hosting',
                                'phases_total_amount': 'platform.delivery',
+                               'phases_totals': 'platform.delivery',
                                'hosting_tiers': 'platform.hosting',
                                'has_subscription': 'platform.hosting',
                                'can_view_client_access': 'platform.project_access'}.items():
@@ -427,16 +429,30 @@ class ProjectListSerializer(serializers.ModelSerializer):
             'plan': sub.plan,
         }
 
-    def get_phases_total_amount(self, obj):
-        if hasattr(obj, '_list_phases_total_amount'):
-            return obj._list_phases_total_amount or 0
-        total = 0
+    def _phase_totals(self, obj):
+        """What the phases add up to, by currency: pesos and dollars never mix."""
+        if hasattr(obj, '_list_phase_totals'):
+            return obj._list_phase_totals
+        totals = {}
         for phase in obj.phases.select_related('business_proposal').all():
             bp = phase.business_proposal
             if bp is None:
                 continue
-            total += getattr(bp, 'total_investment', None) or 0
-        return total
+            totals[bp.currency] = totals.get(bp.currency, 0) + (bp.total_investment or 0)
+        # Two fields read it: one query per project, not two.
+        obj._list_phase_totals = totals
+        return totals
+
+    def get_phases_totals(self, obj):
+        return [
+            {'currency': currency, 'amount': amount}
+            for currency, amount in sorted(self._phase_totals(obj).items()) if amount
+        ]
+
+    def get_phases_total_amount(self, obj):
+        """One number says something only in one currency; ``phases_totals`` has them all."""
+        amounts = [total['amount'] for total in self.get_phases_totals(obj)]
+        return None if len(amounts) > 1 else sum(amounts)
 
     def get_last_activity_at(self, obj):
         # MVP: project's updated_at. Future: MAX across modules — contract stable.
@@ -491,7 +507,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
         from decimal import Decimal
 
         summary = {
-            'first': None, 'investment_total': 0, 'monthly_total': Decimal('0'),
+            'first': None, 'by_currency': {},
             # The project keeps a copy of that proposal's hosting prices, so a
             # hidden one also rules out the legacy values.
             'hides_proposal': self._is_hidden_from_reader(obj, obj._detail_legacy_proposal_owner_id),
@@ -511,8 +527,12 @@ class ProjectDetailSerializer(ProjectListSerializer):
             if summary['first'] is None:
                 summary['first'] = row
             investment = row['business_proposal__total_investment'] or 0
-            summary['investment_total'] += investment
-            summary['monthly_total'] += (
+            priced = summary['by_currency'].setdefault(
+                row['business_proposal__currency'],
+                {'first': row, 'investment': 0, 'monthly': Decimal('0')},
+            )
+            priced['investment'] += investment
+            priced['monthly'] += (
                 Decimal(str(investment)) * Decimal(str(row['business_proposal__hosting_percent']))
                 / Decimal('100') / Decimal('12')
             )
@@ -537,26 +557,31 @@ class ProjectDetailSerializer(ProjectListSerializer):
             return first['business_proposal__title']
         return None if summary['hides_proposal'] else obj._detail_legacy_proposal_title
 
-    def get_phases_total_amount(self, obj):
+    def _phase_totals(self, obj):
         summary = self._phase_summary(obj)
         if summary is None:
-            return super().get_phases_total_amount(obj)
-        return summary['investment_total']
+            return super()._phase_totals(obj)
+        return {currency: priced['investment'] for currency, priced in summary['by_currency'].items()}
 
     def get_hosting_tiers(self, obj):
         """
-        Combined hosting tiers computed from all project phases.
+        Combined hosting tiers computed from the project phases of one currency:
+        the one charged online when any phase uses it, otherwise their own.
         Falls back to the legacy project.hosting_tiers snapshot when no phases exist.
-        Discounts come from Phase 1's proposal (the primary subscription basis).
+        Discounts come from the first of those phases (the primary subscription basis).
         """
         from decimal import Decimal, ROUND_HALF_UP
 
+        from accounts.services.hosting_billing import ONLINE_CURRENCY, billable_online
+
         summary = self._phase_summary(obj)
         if summary is not None:
-            first = summary['first']
-            if first is None:
+            by_currency = summary['by_currency']
+            if not by_currency:
                 return [] if summary['hides_proposal'] else obj.hosting_tiers or []
-            total_monthly = summary['monthly_total']
+            priced = by_currency.get(ONLINE_CURRENCY) or next(iter(by_currency.values()))
+            first = priced['first']
+            total_monthly = priced['monthly']
             disc_q = first['business_proposal__hosting_discount_quarterly']
             disc_s = first['business_proposal__hosting_discount_semiannual']
             disc_n = first['business_proposal__hosting_discount_nine_month']
@@ -566,6 +591,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
             if not phases:
                 return obj.hosting_tiers or []
 
+            phases = [phase for phase in phases if billable_online(phase)] or phases
             total_monthly = Decimal('0')
             for phase in phases:
                 bp = phase.business_proposal

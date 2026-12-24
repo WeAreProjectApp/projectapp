@@ -351,6 +351,21 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
     await expect(page.locator('#platform-project-payments')).not.toContainText('COP');
   });
 
+  test('client whose only phase is in dollars reads who to write to before it starts', {
+    // Bug this catches: "Total a pagar ahora $0 COP" next to a disabled button,
+    // for a plan that will never be charged online.
+    tag: ['@flow:platform-hosting-subscription', '@outcome:display', '@module:platform', '@priority:P1', '@role:platform-client'],
+  }, async ({ page }) => {
+    const upcoming = { ...mockPhaseInDollars, order: 1, hosting_start_date: futureDate(20) };
+    await setupMocksNoSubscription(page, { user: mockPlatformClient, phases: [upcoming] });
+    // quality: allow-deep-link (the authenticated platform root lands on the project list; this journey then clicks the project row and Hosting link like a client)
+    await navigateFromGlobalHostingToProject(page);
+
+    await expect(page.getByTestId('hosting-by-agreement')).toContainText('La propuesta de la fase 1 está en USD');
+    await expect(page.getByRole('button', { name: /activar plan/i })).toHaveCount(0);
+    await expect(page.locator('#platform-project-payments')).not.toContainText('COP');
+  });
+
   test('an active plan lists the phase in dollars apart from its total', {
     // Bug this catches: a phase in USD that never joins the plan still read as
     // one more price in pesos, or as about to be added to it.

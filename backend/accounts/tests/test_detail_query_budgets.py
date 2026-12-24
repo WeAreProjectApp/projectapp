@@ -396,7 +396,7 @@ def _project_financial_detail():
         'Later commercial proposal',
         investment=Decimal('600.00'),
         percent=50,
-        currency='COP',
+        currency='USD',
         quarterly=1,
         semiannual=2,
         nine_month=3,
