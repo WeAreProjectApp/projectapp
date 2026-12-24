@@ -12,6 +12,7 @@ email; transaction/alias changes are silent).
 """
 from content.mcp.actor import mcp_actor
 from content.mcp.protocol import ToolError
+from content.mcp.record_downloads import download_record_file
 from content.mcp.schema_policy import close_root_schemas
 from content.models import (
     CreditCardStatement,
@@ -331,6 +332,13 @@ def list_statements(arguments):
 def get_statement(arguments):
     statement = _get_statement_or_error(arguments.get('statement_id'))
     return CreditCardStatementDetailSerializer(statement).data
+
+
+def download_statement_pdf(arguments):
+    statement = _get_statement_or_error(arguments.get('statement_id'))
+    if not statement.pdf_file:
+        raise ToolError('El extracto no tiene un PDF adjunto.', code='NOT_FOUND')
+    return download_record_file(statement.pdf_file)
 
 
 def delete_statement(arguments):
@@ -661,6 +669,20 @@ STATEMENT_TOOLS = close_root_schemas([
             'required': ['statement_id'],
         },
         'handler': get_statement,
+    },
+    {
+        'name': 'download_statement_pdf',
+        'area': 'cards',
+        'description': (
+            'Entrega el PDF del banco guardado en un extracto como descarga temporal; '
+            'el enlace que trae get_statement pide una sesión del Panel.'
+        ),
+        'input_schema': {
+            'type': 'object',
+            'properties': {'statement_id': {'type': 'integer', 'description': 'ID del extracto.'}},
+            'required': ['statement_id'],
+        },
+        'handler': download_statement_pdf,
     },
     {
         'name': 'delete_statement',

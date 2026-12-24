@@ -23,8 +23,10 @@ from accounts.models import UserProfile
 from accounts.services.proposal_client_service import update_client_profile
 from content.mcp.protocol import ToolError
 from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
+from content.mcp.record_downloads import download_record_file
 from content.mcp.schema_policy import closed_object, close_root_schemas, open_object
 from content.models import (
+    DiagnosticAttachment,
     DiagnosticChangeLog,
     DiagnosticSection,
     WebAppDiagnostic,
@@ -302,6 +304,15 @@ def get_diagnostic_template(arguments):
     }
 
 
+def download_diagnostic_attachment(arguments):
+    attachment = DiagnosticAttachment.objects.filter(
+        pk=arguments.get('attachment_id'), diagnostic_id=arguments.get('diagnostic_id'),
+    ).first()
+    if attachment is None:
+        raise ToolError('Ese diagnóstico no tiene ese adjunto.', code='NOT_FOUND')
+    return download_record_file(attachment.file)
+
+
 # ── Registry ─────────────────────────────────────────────────────────────────
 
 _DIAG_ID_PROP = {'diagnostic_id': {'type': 'integer', 'description': 'ID del diagnóstico.'}}
@@ -337,6 +348,22 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
         'description': 'Devuelve un diagnóstico completo (secciones, adjuntos, historial, transiciones).',
         'input_schema': {'type': 'object', 'properties': _DIAG_ID_PROP, 'required': ['diagnostic_id']},
         'handler': get_diagnostic,
+    },
+    {
+        'name': 'download_diagnostic_attachment',
+        'description': (
+            'Entrega un adjunto de un diagnóstico como descarga temporal; el enlace que '
+            'trae get_diagnostic pide una sesión del Panel.'
+        ),
+        'input_schema': {
+            'type': 'object',
+            'properties': {
+                **_DIAG_ID_PROP,
+                'attachment_id': {'type': 'integer', 'description': 'ID del adjunto, como sale en get_diagnostic.'},
+            },
+            'required': ['diagnostic_id', 'attachment_id'],
+        },
+        'handler': download_diagnostic_attachment,
     },
     {
         'name': 'create_diagnostic',

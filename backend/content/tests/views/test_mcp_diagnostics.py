@@ -3,12 +3,15 @@ import json
 from unittest.mock import patch
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.services import proposal_client_service
 from content.models import (
+    DiagnosticAttachment,
     DiagnosticChangeLog,
     McpActionIntent,
     McpConnector,
+    McpUpload,
     WebAppDiagnostic,
 )
 from content.services import diagnostic_service
@@ -372,3 +375,57 @@ class TestDiagnosticsMcpHandlers:
             'diagnostic_id': seeded_diagnostic.id,
         })
         assert 'pendiente de definir' in _payload(response)['content_markdown']
+
+
+def _attachment(diagnostic, content):
+    return DiagnosticAttachment.objects.create(
+        diagnostic=diagnostic, title='Anexo', document_type='other',
+        file=SimpleUploadedFile('anexo.pdf', content),
+    )
+
+
+def _download(api_client, token, diagnostic, attachment):
+    return _call(api_client, token, 'download_diagnostic_attachment', {
+        'diagnostic_id': diagnostic.id, 'attachment_id': attachment.pk,
+    })
+
+
+@pytest.mark.django_db
+class TestDiagnosticAttachmentDownload:
+    def test_the_assistant_gets_the_file_itself(self, api_client, diagnostics_connector, a_client):
+        """Fails if the assistant is left with the Panel link, which asks for a session it does not have."""
+        diagnostic = WebAppDiagnostic.objects.create(client=a_client, status='draft')
+        attachment = _attachment(diagnostic, b'%PDF annex')
+        _, token = diagnostics_connector
+
+        artifact = _payload(_download(api_client, token, diagnostic, attachment))
+        response = api_client.get(artifact['download_url'])
+
+        assert b''.join(response.streaming_content) == b'%PDF annex'
+        assert artifact['content_type'] == 'application/pdf'
+        assert artifact['filename'].endswith('.pdf')
+
+    def test_an_attachment_of_another_diagnostic_is_not_delivered(
+        self, api_client, diagnostics_connector, a_client, b_client,
+    ):
+        """Fails if an attachment is handed out through a diagnostic that does not hold it."""
+        own = WebAppDiagnostic.objects.create(client=a_client, status='draft')
+        other = WebAppDiagnostic.objects.create(client=b_client, status='draft')
+        attachment = _attachment(own, b'%PDF annex')
+        _, token = diagnostics_connector
+
+        response = _download(api_client, token, other, attachment)
+
+        assert response.data['result']['structuredContent']['error']['code'] == 'NOT_FOUND'
+        assert not McpUpload.objects.exists()
+
+    def test_a_file_that_is_gone_is_said(self, api_client, diagnostics_connector, a_client):
+        """Fails if a lost file breaks the call instead of saying that it is not available."""
+        diagnostic = WebAppDiagnostic.objects.create(client=a_client, status='draft')
+        attachment = _attachment(diagnostic, b'%PDF annex')
+        attachment.file.storage.delete(attachment.file.name)
+        _, token = diagnostics_connector
+
+        response = _download(api_client, token, diagnostic, attachment)
+
+        assert response.data['result']['structuredContent']['error']['code'] == 'NOT_FOUND'

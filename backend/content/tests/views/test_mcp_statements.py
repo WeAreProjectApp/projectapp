@@ -1,8 +1,10 @@
 """Tests for the credit-card statement MCP tools (slug accounting)."""
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.core.files.base import ContentFile
 
 from content.models import (
     CreditCardStatement,
@@ -505,3 +507,30 @@ class TestStatementCrudTools:
         })
         assert _payload(response)['deleted'] is True
         assert MerchantAlias.objects.count() == 0
+
+
+class TestDownloadStatementPdf:
+    def test_the_assistant_gets_the_bank_pdf_itself(self, api_client, accounting_connector, mcp_superuser):
+        """Fails if the assistant is left with the Panel link, which asks for a session it does not have."""
+        statement = CreditCardStatement.objects.create(
+            card_name='Tarjeta', period_date=date(2026, 9, 1), purchases_total='100.00',
+        )
+        statement.pdf_file.save('extracto.pdf', ContentFile(b'%PDF statement'), save=True)
+        _, token = accounting_connector
+
+        artifact = _payload(_call(api_client, token, 'download_statement_pdf', {'statement_id': statement.pk}))
+        response = api_client.get(artifact['download_url'])
+
+        assert b''.join(response.streaming_content) == b'%PDF statement'
+        assert artifact['content_type'] == 'application/pdf'
+
+    def test_a_statement_without_pdf_says_so(self, api_client, accounting_connector, mcp_superuser):
+        """Fails if a statement without its PDF hands out an empty file or breaks the call."""
+        statement = CreditCardStatement.objects.create(
+            card_name='Tarjeta', period_date=date(2026, 9, 1), purchases_total='100.00',
+        )
+        _, token = accounting_connector
+
+        response = _call(api_client, token, 'download_statement_pdf', {'statement_id': statement.pk})
+
+        assert response.data['result']['structuredContent']['error']['code'] == 'NOT_FOUND'
