@@ -43,6 +43,17 @@ _SETTINGS_DESCRIPTIONS = {
 }
 
 
+def accounting_settings_payload():
+    """Every accounting setting that the Panel writes, with what it is for."""
+    # DRF emits Decimal limits; JSON Schema requires JSON numbers.
+    payload = json.loads(json.dumps(
+        writable_schema(AccountingSettingsSerializer, partial=True), default=float,
+    ))
+    for field, schema in payload['properties'].items():
+        schema['description'] = _SETTINGS_DESCRIPTIONS[field]
+    return payload
+
+
 def complete_canonical_schema(tool, slug):
     """Keep legacy schemas intact while publishing complete canonical inputs."""
     name = tool['name']
@@ -68,13 +79,9 @@ def complete_canonical_schema(tool, slug):
         operation = tool['_panel_operation']
         schemas = {'query_schema': closed_object({})}
         if operation['method'] != 'GET':
-            # DRF emits Decimal limits; JSON Schema requires JSON numbers.
-            payload = json.loads(json.dumps(
-                writable_schema(AccountingSettingsSerializer, partial=True), default=float,
-            ))
-            for field, schema in payload['properties'].items():
-                schema['description'] = _SETTINGS_DESCRIPTIONS[field]
-            schemas = {'payload_schema': payload}
+            schemas = {'payload_schema': accounting_settings_payload()}
+        # Only the connector in retirement still takes the older envelopes.
+        tool.pop('accepted_arguments_schema', None)
         tool.update(panel_operation(
             name, tool['description'], operation['route_name'],
             method=operation['method'], envelope_aliases=False,

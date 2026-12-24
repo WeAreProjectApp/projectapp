@@ -163,6 +163,15 @@ def _check_unknown_fields(values, properties):
     _refuse_unknown_fields(set(values) - set(properties))
 
 
+def _require(names, values):
+    missing = [name for name in names if name not in values]
+    if missing:
+        _validation_error({
+            name: [serializers.ErrorDetail(f'{name} es obligatorio.', code='required')]
+            for name in missing
+        }, message=f'{missing[0]} es obligatorio.' if len(missing) == 1 else None)
+
+
 def _unknown_inside(value, schema, path=''):
     """Where a closed object, also inside a list, gets a field that it does not publish: ``buttons.0.url``."""
     if isinstance(value, list):
@@ -199,6 +208,18 @@ def _allows_null(schema):
         or schema.get('nullable') is True
         or any(_allows_null(option) for key in ('anyOf', 'oneOf') for option in schema.get(key, []))
     )
+
+
+def _check_payload(operation, arguments):
+    """Refuse what a Panel view would not: a field that it drops inside a list, or a missing one that it takes for none."""
+    schema = operation['payload_schema']
+    values = arguments.get('data') or {}
+    if not isinstance(values, dict):
+        _field_error('data', 'query y data deben ser objetos JSON.')
+    values = {**values, **{name: arguments[name] for name in schema['properties'] if name in arguments}}
+    _refuse_unknown_fields(set(_unknown_inside(values, schema)))
+    _require([name for name in schema.get('required', []) if _allows_null(schema['properties'].get(name, {}))], values)
+    return arguments
 
 
 def encode_query_value(value, *, encoding='csv', field='query'):
@@ -360,12 +381,7 @@ def _call_panel(operation, arguments, *, spent=None):
         _check_unknown_fields(query, query_fields)
         declared = {name: args.pop(name) for name in query_fields if name in args}
         _merge_alias(query, declared, 'query')
-        missing = [name for name in query_schema.get('required', []) if name not in query]
-        if missing:
-            _validation_error({
-                name: [serializers.ErrorDetail(f'{name} es obligatorio.', code='required')]
-                for name in missing
-            }, message=f'{missing[0]} es obligatorio.' if len(missing) == 1 else None)
+        _require(query_schema.get('required', []), query)
     if_match = args.pop('if_match', '') or ''
     if spent is None:
         files, uploads = _read_uploads(operation, args)
@@ -384,7 +400,7 @@ def _call_panel(operation, arguments, *, spent=None):
             _merge_alias(data, args, 'data')
             if envelope_aliases and query_schema is not None:
                 # Documents and projects still leave the inside of an object to their serializers.
-                _refuse_unknown_fields(set(_unknown_inside(data, payload_schema)))
+                _check_payload(operation, arguments)
         else:
             data.update(args)
     query = _encode_query(query, query_schema)
@@ -546,6 +562,9 @@ def panel_operation(
         }
     if requires_confirmation:
         tool['impact_builder'] = lambda arguments: _impact_for(operation, arguments)
+        if envelope_aliases and query_schema is not None and payload_schema is not None:
+            # Nobody is asked to confirm what would be refused afterwards.
+            tool['prepare_arguments'] = lambda arguments: _check_payload(operation, arguments)
     if durable:
         tool['handler'] = lambda arguments: _execute_durably(operation, arguments)
         tool['durable_execution'] = True

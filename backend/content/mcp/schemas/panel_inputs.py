@@ -24,6 +24,10 @@ def text(description, **limits):
     return {'type': 'string', 'description': description, **limits}
 
 
+def day(description, **limits):
+    return text(f'{description} AAAA-MM-DD.', format='date', **limits)
+
+
 def flag(description, **limits):
     return {'type': 'boolean', 'description': description, **limits}
 
@@ -42,3 +46,7 @@ def money(description, **limits):
 
 def choice(description, *values, **limits):
     return {'type': 'string', 'enum': list(values), 'description': description, **limits}
+
+
+def choices(description, *values, **limits):
+    return {'type': 'array', 'items': {'type': 'string', 'enum': list(values)}, 'description': description, **limits}

@@ -6,15 +6,19 @@ from unittest.mock import patch
 import pytest
 
 from content.mcp.connectors import TOOLS_BY_SLUG
+from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.models import (
     AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, CreditCard, CreditCardStatement,
-    EmailCopyRecipient, Linktree, McpConnector, QRCard,
+    EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector, QRCard,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
+from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
+from content.serializers.linktree import LinktreeButtonWriteSerializer
+from content.services.accounting_history_service import email_log_queryset
 from content.tests.mcp_view_inventory import inventory_tool
 from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
 
@@ -31,17 +35,22 @@ class _Asked(dict):
         return default
 
 
+def _asked_by(read):
+    asked = _Asked()
+    read(asked)
+    return asked.names
+
+
 def _filters_of(kind):
     """The accounting lists share one function, which reads other filters for each kind of record."""
-    asked = _Asked()
-    _apply_filters(base_queryset(_ENTITIES[kind]), asked, _ENTITIES[kind])
-    return asked.names
+    config = _ENTITIES[kind]
+    return _asked_by(lambda params: _apply_filters(base_queryset(config), params, config))
 
 
 TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tools}
 PUBLISHED = sorted({
-    *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS,
-    *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+    *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ADDITIONAL_MODULES_BRIDGE_SCHEMAS,
+    *COMMUNICATIONS_BRIDGE_SCHEMAS, *CONTENT_BRIDGE_SCHEMAS, 'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _CARD = CreditCardCreateUpdateSerializer().fields
@@ -49,6 +58,7 @@ _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
 # The view hands all its data to another function, and that one reads these.
 READ_ELSEWHERE = {
     'create_credit_card': set(_CARD),
+    'list_accounting_email_logs': {*_asked_by(email_log_queryset), 'page'},
     'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
     'resend_email': _RECIPIENTS,
@@ -64,7 +74,9 @@ ASKED_ELSEWHERE = {
 NOT_OFFERED = {
     'create_additional_module_category': {'is_active'},  # The view always creates it active.
     'create_merchant_alias': {'notes'},  # The view takes them and does not save them.
-    'download_email_attachment': {'inline'},  # It only tells a browser how to open the file.
+    # It only tells a browser how to open the file.
+    'download_collection_account_pdf': {'inline'},
+    'download_email_attachment': {'inline'},
     # The file of a cover goes through upload_portfolio_cover.
     'create_portfolio_work': {'cover_image'},
     'update_portfolio_work': {'cover_image'},
@@ -126,6 +138,25 @@ def test_an_upload_asks_for_the_file_that_its_view_reads(name):
 
     assert carriers
     assert carriers <= set(tool['input_schema']['required'])
+
+
+@pytest.mark.parametrize('name', [name for name in PUBLISHED if name.startswith('bulk_assign_')])
+def test_a_bulk_assignment_asks_for_everything_that_its_view_reads(name):
+    """Fails if the new client or project can be left out: the view takes that for none, and unlinks every record."""
+    [serializer] = inventory_tool('panel', TOOLS[name], definitions={})['serializers']
+
+    assert set(TOOLS[name]['input_schema']['required']) == set(serializer['fields'])
+
+
+@pytest.mark.parametrize('name, field, serializer', [
+    ('create_statement_transaction_batch', 'transactions', CreditCardTransactionWriteSerializer),
+    ('update_linktree', 'buttons', LinktreeButtonWriteSerializer),
+])
+def test_an_item_of_a_list_takes_what_its_serializer_writes(name, field, serializer):
+    """Fails if the Panel starts to save one more field of each item, and the assistant is refused when it sends it."""
+    published = TOOLS[name]['input_schema']['properties'][field]['items']['properties']
+
+    assert set(published) == {item for item, detail in serializer().fields.items() if not detail.read_only}
 
 
 def test_an_email_does_not_leave_without_the_document_it_was_for(call_connector):
@@ -282,3 +313,45 @@ def test_a_refund_is_not_added_to_the_purchases(call_connector):
 
     assert refused['structuredContent']['error']['message'] == f'transactions.0.is_refund: {MESSAGE}'
     assert not statement.transactions.exists()
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+@pytest.mark.parametrize('wrong, message', [
+    (['client_id'], f'client_id: {MESSAGE}'), ([], 'client es obligatorio.'),
+], ids=['renamed', 'missing'])
+def test_a_bulk_assignment_is_not_offered_without_its_client(call_connector, make_client_profile, wrong, message, envelope):
+    """Fails if somebody confirms a new client for their hostings, and all of them are left without one."""
+    owner = make_client_profile()
+    hosting = HostingRecord.objects.create(client=owner, client_name='Ana', monthly_value=1000)
+    fields = {'hosting_ids': [hosting.pk], **dict.fromkeys(wrong, owner.pk)}
+
+    refused = call_connector('accounting', 'bulk_assign_hosting_client', {'data': fields} if envelope else fields)
+
+    assert refused['structuredContent']['error']['message'] == message
+    assert not McpActionIntent.objects.exists()
+
+
+def test_a_bulk_assignment_still_removes_the_client(call_connector, make_client_profile):
+    """Fails if asking for the client also refuses the null that leaves the hostings without one."""
+    hosting = HostingRecord.objects.create(client=make_client_profile(), client_name='Ana', monthly_value=1000)
+
+    offered = call_connector('accounting', 'bulk_assign_hosting_client', {'hosting_ids': [hosting.pk], 'client': None})
+    done = call_connector('accounting', 'confirm_action', {
+        'confirmation_id': offered['structuredContent']['confirmation_id'],
+    })
+
+    hosting.refresh_from_db()
+    assert done['isError'] is False
+    assert hosting.client is None
+
+
+def test_a_filter_takes_several_values(call_connector):
+    """Fails if a list reaches its view as one value that nobody has, and the emails that failed look like none."""
+    EmailLog.objects.bulk_create([
+        EmailLog(template_key='accounting_change', recipient='ana@example.com', status=status)
+        for status in ('sent', 'failed', 'bounced')
+    ])
+
+    listed = call_connector('accounting', 'list_accounting_email_logs', {'status': ['failed', 'bounced']})
+
+    assert {row['status'] for row in listed['structuredContent']['results']} == {'failed', 'bounced'}

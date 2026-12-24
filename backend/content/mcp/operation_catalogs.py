@@ -37,6 +37,7 @@ from content.views.project_administration import AddCommercialPhaseSerializer, R
 from accounts.serializers import UpdateProjectPhaseSerializer
 from content.serializers.project_brand import ProjectBrandAssetUploadSerializer
 from content.mcp.proposal_operations import PROPOSAL_PARITY_TOOLS
+from content.mcp.schemas.accounting_billing_bridge import ACCOUNTING_BILLING_BRIDGE_SCHEMAS
 from content.mcp.schemas.accounting_cards_bridge import ACCOUNTING_CARDS_BRIDGE_SCHEMAS
 from content.mcp.schemas.additional_modules_bridge import ADDITIONAL_MODULES_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
@@ -457,26 +458,26 @@ BILLING_PARITY_TOOLS = [
     _op('create_next_hosting_income', 'Confirma la versión revisada del próximo ingreso esperado.',
         'hosting-next-income', 'POST', ('record_id',), 'sensitive', True,
         payload_schema=FORECAST_CONFIRMATION_SCHEMA, query_schema=closed_object({}), envelope_aliases=False),
-    _op('bulk_assign_hosting_client', 'Asigna cliente a una selección de hostings.', 'bulk-assign-hosting-client', 'POST', risk='sensitive', confirm=True),
-    _op('bulk_assign_hosting_project', 'Asigna proyecto a una selección de hostings.', 'bulk-assign-hosting-project', 'POST', risk='sensitive', confirm=True),
-    _op('list_hosting_cycles', 'Lista ciclos facturados de un hosting.', 'list-hosting-cycles', path=('record_id',)),
-    _op('create_hosting_cycle', 'Registra un ciclo de hosting.', 'create-hosting-cycle', 'POST', ('record_id',), 'sensitive', True),
-    _op('delete_hosting_cycle', 'Elimina un ciclo de hosting permitido.', 'delete-hosting-cycle', 'DELETE', ('record_id', 'cycle_id'), 'sensitive', True),
+    _op('bulk_assign_hosting_client', 'Asigna cliente a una selección de hostings.', 'bulk-assign-hosting-client', 'POST', risk='sensitive', confirm=True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['bulk_assign_hosting_client']),
+    _op('bulk_assign_hosting_project', 'Asigna proyecto a una selección de hostings.', 'bulk-assign-hosting-project', 'POST', risk='sensitive', confirm=True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['bulk_assign_hosting_project']),
+    _op('list_hosting_cycles', 'Lista ciclos facturados de un hosting.', 'list-hosting-cycles', path=('record_id',), **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['list_hosting_cycles']),
+    _op('create_hosting_cycle', 'Registra un ciclo de hosting.', 'create-hosting-cycle', 'POST', ('record_id',), 'sensitive', True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['create_hosting_cycle']),
+    _op('delete_hosting_cycle', 'Elimina un ciclo de hosting permitido.', 'delete-hosting-cycle', 'DELETE', ('record_id', 'cycle_id'), 'sensitive', True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['delete_hosting_cycle']),
     _op('list_collection_accounts', 'Lista cuentas de cobro con filtros del Panel.', 'list-collection-accounts', query_schema=COLLECTION_ACCOUNT_QUERY_SCHEMA),
     _op('get_collection_account', 'Abre una cuenta de cobro con su snapshot.', 'retrieve-collection-account', path=('doc_id',), query_schema=closed_object({})),
-    _op('download_collection_account_pdf', 'Conserva el PDF inmutable como asset temporal.', 'collection-account-pdf', path=('doc_id',)),
-    _op('get_collection_account_next_number', 'Obtiene el siguiente consecutivo disponible.', 'collection-account-next-number'),
+    _op('download_collection_account_pdf', 'Conserva el PDF inmutable como asset temporal.', 'collection-account-pdf', path=('doc_id',), **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['download_collection_account_pdf']),
+    _op('get_collection_account_next_number', 'Obtiene el siguiente consecutivo disponible.', 'collection-account-next-number', **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['get_collection_account_next_number']),
     _op('preview_collection_account', 'Valida y previsualiza una cuenta sin emitirla.', 'preview-collection-account', 'POST', payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA),
     _op('create_collection_account', 'Emite una cuenta de cobro y conserva su PDF inmutable.', 'create-collection-account', 'POST', risk='sensitive', confirm=True, payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA, durable=True),
-    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True, durable=True),
-    _op('mark_collection_account_paid', 'Marca una cuenta emitida como pagada.', 'mark-collection-account-paid', 'POST', ('doc_id',), 'sensitive', True),
-    _op('cancel_collection_account', 'Anula una cuenta de cobro.', 'cancel-collection-account', 'POST', ('doc_id',), 'sensitive', True),
-    _op('delete_collection_account_draft', 'Elimina una cuenta que aún sea borrador.', 'delete-collection-account', 'DELETE', ('doc_id',), 'sensitive', True),
-    _op('list_accounting_email_logs', 'Lista correos contables y sus resultados.', 'list-accounting-email-log'),
-    _op('read_accounting_email_body', 'Abre el cuerpo de un correo contable.', 'accounting-email-log-body', path=('log_id',)),
-    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True, durable=True),
-    _op('get_accounting_settings_full', 'Obtiene configuración de recordatorios y agrupación.', 'get-accounting-settings'),
-    _op('update_accounting_settings_full', 'Actualiza configuración contable.', 'update-accounting-settings', 'PATCH', risk='write'),
+    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True, durable=True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['resend_collection_account']),
+    _op('mark_collection_account_paid', 'Marca una cuenta emitida como pagada.', 'mark-collection-account-paid', 'POST', ('doc_id',), 'sensitive', True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['mark_collection_account_paid']),
+    _op('cancel_collection_account', 'Anula una cuenta de cobro.', 'cancel-collection-account', 'POST', ('doc_id',), 'sensitive', True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['cancel_collection_account']),
+    _op('delete_collection_account_draft', 'Elimina una cuenta que aún sea borrador.', 'delete-collection-account', 'DELETE', ('doc_id',), 'sensitive', True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['delete_collection_account_draft']),
+    _op('list_accounting_email_logs', 'Lista correos contables y sus resultados.', 'list-accounting-email-log', **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['list_accounting_email_logs']),
+    _op('read_accounting_email_body', 'Abre el cuerpo de un correo contable.', 'accounting-email-log-body', path=('log_id',), **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['read_accounting_email_body']),
+    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True, durable=True, **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['retry_accounting_email']),
+    _op('get_accounting_settings_full', 'Obtiene configuración de recordatorios y agrupación.', 'get-accounting-settings', **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['get_accounting_settings_full']),
+    _op('update_accounting_settings_full', 'Actualiza configuración contable.', 'update-accounting-settings', 'PATCH', risk='write', **ACCOUNTING_BILLING_BRIDGE_SCHEMAS['update_accounting_settings_full']),
 ]
 
 

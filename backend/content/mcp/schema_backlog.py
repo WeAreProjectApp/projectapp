@@ -12,23 +12,6 @@ names, stale exemptions and growth beyond the initial sizes.
 """
 
 GENERIC_ADAPTER_BACKLOG = frozenset({
-    # accounting-billing
-    'bulk_assign_hosting_client',
-    'bulk_assign_hosting_project',
-    'cancel_collection_account',
-    'create_hosting_cycle',
-    'delete_collection_account_draft',
-    'delete_hosting_cycle',
-    'download_collection_account_pdf',
-    'get_accounting_settings_full',
-    'get_collection_account_next_number',
-    'list_accounting_email_logs',
-    'list_hosting_cycles',
-    'mark_collection_account_paid',
-    'read_accounting_email_body',
-    'resend_collection_account',
-    'retry_accounting_email',
-    'update_accounting_settings_full',
     # accounting-ledger
     'bulk_assign_income_client',
     'bulk_assign_income_project',
