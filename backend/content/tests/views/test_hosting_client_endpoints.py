@@ -457,6 +457,32 @@ class TestSnapshotFollowsTheClient:
         assert hosting.client_email == 'facturacion@vastago.com.co'
         assert hosting.client_name == 'Vastago SAS'
 
+    def test_a_new_client_without_data_keeps_none_of_the_previous_one(
+        self, super_client, make_client_profile,
+    ):
+        """The form sends the four fields: what the new client lacks goes blank."""
+        old = make_client_profile(company='Kore SAS', email='kore@example.co')
+        new = make_client_profile(company='', email='cliente_9@temp.example.com')
+        hosting = make_hosting(
+            client=old, client_name='Kore SAS', client_email='kore@example.co',
+            client_identification='900111222-3',
+        )
+
+        response = super_client.patch(
+            f'/api/accounting/hostings/{hosting.pk}/update/',
+            {
+                'client': new.pk, 'client_name': 'Beto Ruiz', 'client_email': '',
+                'client_contact_name': 'Beto Ruiz', 'client_identification': '',
+            },
+            format='json',
+        )
+
+        assert response.status_code == 200, response.data
+        hosting.refresh_from_db()
+        assert hosting.client_name == 'Beto Ruiz'
+        assert hosting.client_identification == ''
+        assert hosting.billing_email == ''
+
     def test_bulk_assign_refreshes_and_audits_the_snapshot(
         self, super_client, make_client_profile,
     ):

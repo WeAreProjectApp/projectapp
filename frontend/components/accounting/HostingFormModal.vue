@@ -5,7 +5,7 @@ import { useId, computed, ref, watch } from 'vue'
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue'
 import ProjectSelect from '~/components/accounting/ProjectSelect.vue'
 import ClientFormFields from '~/components/clients/ClientFormFields.vue'
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode'
+import { clientCustomerSnapshot, clientFormPayload, emptyClientForm } from '~/utils/billingCode'
 import { useProposalClientsStore } from '~/stores/proposal_clients'
 import { suggestClient } from '~/utils/clientMatch'
 import { formatMoney } from '~/utils/formatMoney'
@@ -76,10 +76,19 @@ function defaultForm() {
 
 const form = ref(defaultForm())
 
+const BILLING_FIELDS = ['client_name', 'client_email', 'client_contact_name', 'client_identification']
+/**
+ * The billing data that came with the linked client: saved in the record, or
+ * read from the profile just picked. It leaves with that client; what the
+ * operator typed over it stays.
+ */
+let clientBilling = {}
+
 watch(
   () => [props.open, props.record],
   () => {
     if (!props.open) return
+    clientBilling = props.record?.client ? savedBilling() : {}
     if (props.record) {
       form.value = {
         client: props.record.client ?? null,
@@ -136,7 +145,38 @@ function acceptSuggestion() {
   if (match) onClientSelect(match)
 }
 
+function savedBilling() {
+  return Object.fromEntries(BILLING_FIELDS.map((field) => [field, props.record?.[field] ?? '']))
+}
+
+/** The same identity the server prints: a brand never stands next to a personal id. */
+function profileBilling(client) {
+  const customer = clientCustomerSnapshot(client)
+  return {
+    client_name: customer.name,
+    client_email: customer.email,
+    client_contact_name: customer.contact_name,
+    client_identification: customer.identification,
+  }
+}
+
+/**
+ * A collection account goes to `client_email` first, and to the client's own
+ * address only without it: data left behind by the previous client bills the
+ * wrong person. A blank of the new client replaces the old value too.
+ */
+function showBillingOf(client) {
+  // With no client, or back on the one of the record, what was saved applies again.
+  const next = client && client.id !== props.record?.client ? profileBilling(client) : savedBilling()
+  BILLING_FIELDS.forEach((field) => {
+    const empty = client && !form.value[field]
+    if (empty || form.value[field] === clientBilling[field]) form.value[field] = next[field]
+  })
+  clientBilling = client || props.record?.client ? next : {}
+}
+
 function onClientSelect(client) {
+  showBillingOf(client)
   if (!client) {
     form.value.client = null
     form.value.client_display_name = ''
@@ -145,27 +185,17 @@ function onClientSelect(client) {
   form.value.client = client.id
   form.value.client_display_name = client.name || ''
   suggestion.value = null
-  // Seed the billing snapshot, never overwrite what the operator typed.
-  if (!form.value.client_name) {
-    form.value.client_name = client.company || client.name || ''
-  }
-  if (!form.value.client_email && !client.is_email_placeholder) {
-    form.value.client_email = client.email || ''
-  }
-  if (!form.value.client_contact_name) {
-    form.value.client_contact_name = client.name || ''
-  }
-  if (!form.value.client_identification) {
-    form.value.client_identification = client.nit || client.cedula || ''
-  }
 }
 
 function onCreateNewClient(typedName) {
+  // The free text of an old record names the client to create; the name of the
+  // client being replaced does not.
+  const billedName = form.value.client_name === clientBilling.client_name ? '' : form.value.client_name
   inlineClientOpen.value = true
   inlineClientErrors.value = {}
   inlineClient.value = {
     ...emptyClientForm(),
-    name: typedName || form.value.client_name || '',
+    name: typedName || billedName || '',
   }
 }
 
