@@ -830,9 +830,19 @@ def _project_list_projects(queryset, *, for_client=False):
         legacy_proposals = legacy_proposals.filter(
             Q(client__isnull=True) | Q(client__user=F('deliverable__project__client')),
         )
-    phase_totals = phases.order_by().values('project_id').annotate(
-        total=Sum('business_proposal__total_investment'),
-    ).values('total')
+    # One total per currency: pesos and dollars never add up to anything.
+    phase_totals = {
+        currency: Coalesce(
+            Subquery(
+                phases.filter(business_proposal__currency=currency).order_by()
+                .values('project_id').annotate(total=Sum('business_proposal__total_investment'))
+                .values('total'),
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=20, decimal_places=2),
+        )
+        for currency in BusinessProposal.Currency.values
+    }
     first_phase_proposal = phases.order_by('order').values('business_proposal_id')[:1]
     legacy_proposal = legacy_proposals.order_by('deliverable_id').values('pk')[:1]
     projects = list(queryset.select_related(
@@ -851,14 +861,11 @@ def _project_list_projects(queryset, *, for_client=False):
     ).annotate(
         _list_bugs_open_count=Coalesce(Subquery(open_bugs), Value(0)),
         _list_changes_pending_count=Coalesce(Subquery(pending_changes), Value(0)),
-        _list_phases_total_amount=Coalesce(
-            Subquery(phase_totals), Value(0),
-            output_field=DecimalField(max_digits=20, decimal_places=2),
-        ),
         _list_business_proposal_id=Coalesce(
             Subquery(first_phase_proposal), Subquery(legacy_proposal),
             output_field=BusinessProposal._meta.pk,
         ),
+        **{f'_list_phases_total_{currency}': total for currency, total in phase_totals.items()},
     ).order_by('-updated_at'))
     proposal_ids = {
         project._list_business_proposal_id for project in projects
@@ -870,6 +877,9 @@ def _project_list_projects(queryset, *, for_client=False):
     } if proposal_ids else {}
     for project in projects:
         project._list_business_proposal = proposals.get(project._list_business_proposal_id)
+        project._list_phase_totals = {
+            currency: getattr(project, f'_list_phases_total_{currency}') for currency in phase_totals
+        }
     return projects
 
 

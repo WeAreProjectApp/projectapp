@@ -20,7 +20,7 @@ const reportedNames = {
 const project = {
   id: 77, name: 'Proyecto de validación', status: 'active', status_label: 'Activo',
   current_state: { color: 'emerald', operational_effect: 'operating' },
-  progress: 65, bugs_open_count: 3, phases_total_amount: '1200000.00',
+  progress: 65, bugs_open_count: 3, phases_total_amount: 1200000, phases_totals: [{ currency: 'COP', amount: 1200000 }],
   last_activity_at: '2026-10-01T12:00:00Z', client_id: mockPlatformClient.id,
   client_name: 'Cliente de prueba', client_email: 'cliente@example.test',
   changes_pending_count: 2,
