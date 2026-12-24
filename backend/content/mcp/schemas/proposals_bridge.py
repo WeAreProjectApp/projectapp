@@ -25,7 +25,8 @@ _DEFAULT_SECTION = closed_object({
         'Contenido de la sección; sus claves dependen de section_type.', 'Las claves dependen del tipo de sección.',
     ),
     'is_enabled': flag(
-        'false la deja oculta en las propuestas que se crean a mano en el Panel. Las de create_proposal nacen con todas a la vista.',
+        'false la deja oculta en toda propuesta nueva, también en las de create_proposal: '
+        'el texto se guarda y el equipo la muestra desde la propuesta.',
     ),
     'is_wide_panel': flag('Marca de sección ancha. Dejarla como viene en get_proposal_defaults.'),
     'text_formats': TEXT_FORMATS_SCHEMA,
