@@ -31,3 +31,5 @@ La vista previa trae `impact.changes`, 1 fila por cambio con `field`, `target`, 
 `update_proposal` y `update_proposal_from_json` reemplazan todo lo que traen, y un total que no se manda queda en 0: la vista previa lo muestra.
 
 `create_hosting` y `update_hosting` dejan de ofrecer `cycles_count` y `total_paid`. Nunca se guardaban: salen de los ciclos registrados.
+
+`list_hosting` ofrece `valid_to_from` y `valid_to_until`, para listar por vencimiento, y dice que `year`, `date_from` y `date_to` miran el inicio (`valid_from`). `list_notification_recipient` deja de ofrecer `amount_min` y `amount_max`, que no filtraban nada.
