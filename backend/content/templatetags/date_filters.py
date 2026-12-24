@@ -1,8 +1,17 @@
 from django import template
 
-from content.utils import format_bogota_date, format_bogota_datetime
+from content.utils import format_bogota_date, format_bogota_datetime, today_bogota
 
 register = template.Library()
+
+
+@register.simple_tag
+def bogota_year():
+    """The current year in Bogotá, for the notice at the foot of the emails.
+
+    ``{% now "Y" %}`` would follow the active time zone, which is UTC.
+    """
+    return today_bogota().year
 
 
 @register.filter

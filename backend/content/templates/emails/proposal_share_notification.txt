@@ -9,4 +9,4 @@ Detalles:
 Esto es una señal positiva: el cliente está involucrando a más personas en la decisión.
 
 ---
-© 2026 ProjectApp.co | Notificación interna del equipo
+© {% bogota_year %} ProjectApp.co | Notificación interna del equipo

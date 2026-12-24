@@ -11,4 +11,4 @@ Contacta de inmediato para reactivar la propuesta.
 
 Ver propuesta: {{ edit_url }}
 
-© 2026 ProjectApp.co
+© {% bogota_year %} ProjectApp.co
