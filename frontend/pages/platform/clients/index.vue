@@ -202,7 +202,7 @@
               </BaseButton>
             </div>
 
-            <div v-if="inviteError" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-200">
+            <div v-if="inviteError" role="alert" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-200">
               {{ inviteError }}
             </div>
 
