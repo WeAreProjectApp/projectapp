@@ -4365,7 +4365,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   8. Success feedback displays.
 - **Branches:**
   - [Branch A — Preview] Admin clicks "Vista previa" → `GET /api/email-templates/:key/preview/` → modal with rendered HTML iframe.
-  - [Branch B — Reset] Admin clicks "Restaurar" → confirmation modal → `POST /api/email-templates/:key/reset/` → template reverts to defaults.
+  - [Branch B — Reset] Admin clicks "Restaurar" → confirmation modal → `POST /api/email-templates/:key/reset/` → the original texts come back; a template that is off stays off.
   - [Branch C — Disable] Admin toggles template off → emails of this type stop being sent.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-email-templates.spec.js`

@@ -695,7 +695,7 @@
       <div class="p-6 text-center">
         <div class="text-4xl mb-3">⚠️</div>
         <h3 class="text-lg font-bold text-text-default mb-2">¿Restaurar valores originales?</h3>
-        <p class="text-sm text-text-muted mb-6">Esto eliminará las personalizaciones de esta plantilla y volverá al contenido por defecto del sistema.</p>
+        <p class="text-sm text-text-muted mb-6">Esto eliminará las personalizaciones de esta plantilla y volverá al contenido por defecto del sistema. Si el correo está apagado, sigue apagado.</p>
       </div>
       <template #footer>
         <BaseModalActions>
@@ -1275,7 +1275,12 @@ async function confirmResetEmailTemplate() {
     const result = await proposalStore.resetEmailTemplate(emailResetTargetKey.value);
     if (result.success) {
       emailShowResetConfirm.value = false;
-      showFeedback('Plantilla restaurada a los valores originales.', 'success');
+      showFeedback(
+        result.data?.is_active === false
+          ? 'Textos originales restaurados. El correo sigue apagado.'
+          : 'Plantilla restaurada a los valores originales.',
+        'success',
+      );
       await loadEmailTemplates();
       if (emailSelectedTemplate.value === emailResetTargetKey.value) {
         await loadEmailTemplateDetail(emailResetTargetKey.value);

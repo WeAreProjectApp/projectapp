@@ -101,6 +101,17 @@ def _proposal_admin_response(request, proposal, delivery=None):
     return Response(payload, status=status.HTTP_200_OK)
 
 
+def _switched_off_response(template_key, what):
+    """What a manual send answers when the team turned its email off; None when it is on."""
+    from content.services.proposal_email_service import ProposalEmailService
+    if ProposalEmailService._is_template_active(template_key):
+        return None
+    return error_response(
+        f'{what} está apagado en «Plantillas de Email». Enciéndelo ahí y vuelve a enviar.',
+        code='template_disabled',
+    )
+
+
 def _normalize_selected_module_ids(selected, fr_content_json):
     """Thin wrapper around the shared normalizer in ``proposal_service``."""
     from content.services.proposal_service import normalize_selected_module_ids
@@ -3668,6 +3679,10 @@ def send_documents_to_client(request, proposal_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    switched_off = _switched_off_response('proposal_documents_sent', 'El correo con documentos')
+    if switched_off is not None:
+        return switched_off
+
     from content.models import ProposalDocument
     from content.services.pdf_utils import add_watermark_to_pdf, safe_pdf_filename
 
@@ -3810,6 +3825,10 @@ def send_discount_offer(request, proposal_id):
             {'error': f'La propuesta está en estado «{label}» y ya no recibe ofertas.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
+
+    switched_off = _switched_off_response('proposal_urgency', 'El correo de la oferta de descuento')
+    if switched_off is not None:
+        return switched_off
 
     from content.services.proposal_email_service import ProposalEmailService
     sent = ProposalEmailService.send_urgency_email(proposal, force=True)

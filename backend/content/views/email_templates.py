@@ -99,9 +99,10 @@ def email_template_detail(request, template_key):
             **({'text_formats': db_config.text_formats} if db_config and db_config.text_formats else {}),
         })
 
-    # PUT — save overrides
+    # PUT — save overrides. What does not come stays as it was saved: changing one
+    # text must not turn the email back on, nor drop the texts it does not mention.
     content_overrides = request.data.get('content_overrides', {})
-    is_active = request.data.get('is_active', True)
+    is_active = request.data.get('is_active', db_config.is_active if db_config else True)
 
     if not isinstance(content_overrides, dict):
         return Response(
@@ -120,10 +121,16 @@ def email_template_detail(request, template_key):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Strip empty values from overrides
-    cleaned = {k: v for k, v in content_overrides.items() if v}
+    # An empty text goes back to the original one.
+    saved = {k: v for k, v in db_config.content_overrides.items() if k in valid_keys} if db_config else {}
+    cleaned = {k: v for k, v in {**saved, **content_overrides}.items() if v}
     from content.services.editorial_format import validate_formats
-    text_formats = validate_formats('emailtemplateconfig', {'content_overrides': cleaned}, request.data.get('text_formats', getattr(db_config, 'text_formats', {})))
+    formats = request.data.get('text_formats', getattr(db_config, 'text_formats', {}))
+    if isinstance(formats, dict):
+        # A text that went back to the original one leaves no format behind.
+        gone = {f'/content_overrides/{key}' for key in valid_keys - cleaned.keys()}
+        formats = {pointer: value for pointer, value in formats.items() if pointer not in gone}
+    text_formats = validate_formats('emailtemplateconfig', {'content_overrides': cleaned}, formats)
 
     if db_config:
         db_config.content_overrides = cleaned
@@ -209,7 +216,7 @@ def email_template_preview(request, template_key):
 @permission_classes([IsAdminUser])
 def email_template_reset(request, template_key):
     """
-    POST — Delete the DB override for a template, reverting to defaults.
+    POST — Put the original texts back. An email that is off stays off.
     """
     entry = get_template_entry(template_key)
     if not entry:
@@ -218,12 +225,18 @@ def email_template_reset(request, template_key):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    deleted_count, _ = EmailTemplateConfig.objects.filter(
-        template_key=template_key,
-    ).delete()
+    config = EmailTemplateConfig.objects.filter(template_key=template_key).first()
+    is_active = config.is_active if config else True
+    if config and not is_active:
+        config.content_overrides = {}
+        config.text_formats = {}
+        config.save(update_fields=['content_overrides', 'text_formats', 'updated_at'])
+    elif config:
+        config.delete()
 
     return Response({
         'status': 'reset',
-        'deleted': deleted_count > 0,
+        'deleted': config is not None,
         'template_key': template_key,
+        'is_active': is_active,
     })
