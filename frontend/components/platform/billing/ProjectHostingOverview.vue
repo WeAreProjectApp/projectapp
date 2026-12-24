@@ -5,7 +5,7 @@ const props = defineProps({ projectId: { type: [String, Number], required: true 
 const store = usePlatformBillingStore()
 const localePath = useLocalePath()
 const { t, locale } = useI18n()
-const money = (value, currency = 'COP') => new Intl.NumberFormat(locale.value, { style: 'currency', currency }).format(Number(value))
+const money = (value, currency) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: currency || 'COP' }).format(Number(value))
 const accountsHref = () => localePath({ path: `/platform/projects/${props.projectId}/collection-accounts`, query: { nature: 'hosting' } })
 watch(() => props.projectId, id => store.fetchHosting(id), { immediate: true })
 </script>
