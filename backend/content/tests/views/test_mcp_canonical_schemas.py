@@ -107,16 +107,17 @@ def test_accounting_settings_write_requires_confirmation(accounting_credential, 
     assert current['notifications_enabled'] is False
 
 
+@pytest.mark.parametrize('arguments', [
+    {'notifications_enabled': False, 'unexpected_setting': True},
+    {'data': {'notifications_enabled': False}},
+], ids=['unknown', 'envelope'])
 def test_accounting_settings_unknown_field_creates_no_intent(
     accounting_credential,
     accounting_settings,
+    arguments,
 ):
     with pytest.raises(ToolError) as rejected:
-        _invoke(
-            accounting_credential,
-            'update_accounting_settings',
-            {'notifications_enabled': False, 'unexpected_setting': True},
-        )
+        _invoke(accounting_credential, 'update_accounting_settings', arguments)
 
     accounting_settings.refresh_from_db()
     assert rejected.value.code == 'unknown_field'

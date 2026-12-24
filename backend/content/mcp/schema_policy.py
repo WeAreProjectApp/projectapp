@@ -3,6 +3,7 @@ from copy import deepcopy
 
 
 OPEN_REASON_KEY = 'x-mcp-open-reason'
+ASKED_KEY = 'x-mcp-asked'
 _COMBINATORS = ('anyOf', 'oneOf', 'allOf')
 
 

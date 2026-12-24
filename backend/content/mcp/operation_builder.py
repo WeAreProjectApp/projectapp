@@ -15,6 +15,7 @@ def _op(
     query_schema=None,
     envelope_aliases=True,
     durable=False,
+    path_schemas=None,
 ):
     return panel_operation(
         name,
@@ -30,4 +31,5 @@ def _op(
         query_schema=query_schema,
         envelope_aliases=envelope_aliases,
         durable=durable,
+        path_schemas=path_schemas,
     )

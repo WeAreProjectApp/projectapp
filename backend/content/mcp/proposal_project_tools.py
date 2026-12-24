@@ -3,24 +3,15 @@ from content.mcp.operation_builder import _op
 from content.mcp.proposal_schemas import check_known_fields, guarded_arguments, writable_schema
 from content.mcp.protocol import ToolError
 from content.mcp.requirement_category_schemas import LINK
+from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from rest_framework.exceptions import ValidationError
 from content.serializers.proposal_project_reassignment import ProposalProjectReassignmentSerializer
 
 
 PREVIEW = _op('preview_proposal_project_reassignment',
               'Revisa fases, recursos, archivos y bloqueos antes de trasladar la propuesta a otro proyecto del mismo cliente, también desde los datos conservados de un proyecto eliminado.',
-              'proposal-project-reassignment', path=('proposal_id',))
-HOSTING_OPTIONS = {
-    'hosting_start_date': {'type': 'string', 'format': 'date',
-                           'description': 'Nueva fecha de inicio de hosting para las fases trasladadas (AAAA-MM-DD).'},
-    'accept_hosting_start': {'type': 'boolean',
-                             'description': 'Acepta que una fase vencida empiece a cobrarse en el hosting activo del destino.'},
-}
-PREVIEW['input_schema']['properties']['target_project_id'] = {'type': 'integer', 'minimum': 1}
-PREVIEW['input_schema']['properties'].update(HOSTING_OPTIONS)
-PREVIEW['input_schema']['properties']['query'].update(properties={
-    'target_project_id': {'type': 'integer', 'minimum': 1}, **HOSTING_OPTIONS,
-}, additionalProperties=False)
+              'proposal-project-reassignment', path=('proposal_id',),
+              **PROPOSALS_BRIDGE_SCHEMAS['preview_proposal_project_reassignment'])
 
 REASSIGN_SCHEMA = writable_schema(ProposalProjectReassignmentSerializer)
 REASSIGN_SCHEMA['properties']['category_merge'] = LINK

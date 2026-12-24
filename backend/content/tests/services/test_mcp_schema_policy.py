@@ -22,7 +22,7 @@ from content.mcp.schema_policy import (
 )
 
 
-GENERIC_ADAPTER_CEILING = 272
+GENERIC_ADAPTER_CEILING = 0
 UNDESCRIBED_CEILING = 273
 DEFERRED_CEILING = 7
 ALL_TOOLS = tuple(tool for tools in TOOLS_BY_SLUG.values() for tool in tools)
