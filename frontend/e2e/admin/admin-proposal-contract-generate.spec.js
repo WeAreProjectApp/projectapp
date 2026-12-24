@@ -192,6 +192,27 @@ test.describe('Admin Proposal Contract Generate', () => {
     await expect(page.getByRole('dialog').getByText('Acuerdo con Acme')).toBeVisible();
   });
 
+  test('the contract window takes the client the proposal has now, not the one on the list', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si la ventana completa los datos con la fila, que puede tener el cliente de hace horas.
+    const proposal = { ...sentProposalRow(), contract_params: null };
+    const oldRow = { ...sentProposalRow(), client_name: 'Cliente Anterior', client_email: 'anterior@example.com' };
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'proposals/alerts/') return { status: 200, contentType: 'application/json', body: '[]' };
+      if (apiPath === 'proposals/' && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify([oldRow]) };
+      }
+      return buildApiHandler({ proposal })({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page);
+
+    const client = page.getByRole('dialog').getByRole('group', { name: 'EL CONTRATANTE (cliente)' });
+    await expect(client.getByLabel('Nombre completo')).toHaveValue('Acme Corp');
+    await expect(client.getByLabel('Email de notificación')).toHaveValue('acme@example.com');
+  });
+
   test('the contract goes to the last proposal chosen when the first one answers late', {
     tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
