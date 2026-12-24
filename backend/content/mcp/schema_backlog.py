@@ -1,7 +1,7 @@
 """Shrink-only backlogs for the MCP input-schema policy.
 
-Generic adapters retain a server-validated Panel payload until an explicit
-schema is ready; their root argument descriptions are also deferred.
+Generic adapters hand their data to a Panel view without saying which fields
+it reads. None is left, and a new one has to publish its fields.
 Undescribed arguments track strict tools whose root
 properties still need prose. Deferred schemas belong to other in-flight
 changes and temporarily skip structural and description auditing.
@@ -12,27 +12,6 @@ names, stale exemptions and growth beyond the initial sizes.
 """
 
 GENERIC_ADAPTER_BACKLOG = frozenset({
-    # commercial
-    'create_partnership_agreement',
-    'delete_hour_package',
-    'download_partnership_signed_pdf',
-    'get_financing_program',
-    'get_hour_package',
-    'get_hour_package_settings',
-    'get_partnership_agreement',
-    'get_partnership_client_context',
-    'get_partnership_settings',
-    'list_hour_packages',
-    'list_partnership_agreements',
-    'list_partnership_templates',
-    'publish_partnership_policy',
-    'render_financing_program_pdf',
-    'render_partnership_agreement_pdf',
-    'restore_default_hour_packages',
-    'transition_partnership_agreement',
-    'update_hour_package_settings',
-    'update_partnership_agreement',
-    'upload_partnership_signed_pdf',
 })
 
 UNDESCRIBED_ARGUMENT_BACKLOG = frozenset({

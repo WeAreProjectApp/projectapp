@@ -1,7 +1,8 @@
 # El asistente ve qué campos acepta cada herramienta
 
-155 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
-de campos, cada uno con su descripción:
+Las 175 herramientas que pasaban los datos tal cual al Panel ahora publican su
+lista de campos, cada uno con su descripción. No queda ninguna así, y una nueva
+tiene que publicarlos:
 
 | Conector | Herramientas |
 |---|---|
@@ -14,6 +15,8 @@ de campos, cada uno con su descripción:
 | `accounting` y `accounting-ledger` | 15 de ingresos, pagos recurrentes, historial y exportaciones |
 | `commercial` | 7 de clientes y 20 de diagnósticos |
 | `commercial` y `proposals` | 37 de propuestas |
+| `programs` y `partnership-program` | 14 del Programa de Alianza |
+| `offerings` | 6 de paquetes de requerimientos |
 
 - Un campo que no existe se rechaza con su nombre y no se guarda ni se envía
   nada. Antes, un correo pedido con un documento bajo otro nombre salía sin él.
@@ -58,6 +61,13 @@ de campos, cada uno con su descripción:
   propuesta ya desactivada la volvía a abrir para el cliente. Una vista previa
   del correo dice qué parte de cada fase recibe. `get_proposal_defaults` recibe
   `lang`: con otro nombre devolvía los textos en español.
+- **Programa de Alianza:** publicar una política muestra sus 7 condiciones en la
+  confirmación, y sin una de ellas no llega a ofrecerse. Un acuerdo dice qué
+  lleva cada cuota de `installment_schedule`; con la primera fecha bajo otro
+  nombre, antes las cuotas empezaban el mes siguiente.
+- **Paquetes de requerimientos:** un precio con otro nombre se rechaza; antes la
+  respuesta decía que estaba bien y no cambiaba. Volver a los iniciales muestra
+  en la confirmación de qué país son los que se borran.
 - Las herramientas que suben un archivo piden `asset_id` como obligatorio.
 - Un id de tarjeta QR, de Linktree o de enlace compartido mal escrito se nombra.
   Antes contestaba un error interno.

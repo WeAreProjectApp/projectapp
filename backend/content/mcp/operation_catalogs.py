@@ -46,6 +46,8 @@ from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHE
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.mcp.schemas.diagnostics_bridge import DIAGNOSTICS_BRIDGE_SCHEMAS
 from content.mcp.schemas.documents_bridge import DOCUMENTS_BRIDGE_SCHEMAS
+from content.mcp.schemas.hour_packages_bridge import HOUR_PACKAGES_BRIDGE_SCHEMAS
+from content.mcp.schemas.partnership_bridge import PARTNERSHIP_BRIDGE_SCHEMAS
 from content.mcp.schemas.projects_bridge import PROJECTS_BRIDGE_SCHEMAS
 from content.services.document_write_service import DOCUMENT_WRITE_SCHEMA
 from accounts.serializers_billing_context import HostingAccountEmissionSerializer
@@ -341,16 +343,16 @@ COMMERCIAL_PARITY_TOOLS = [
     _op('get_explainer_video_settings', 'Obtiene si el catálogo y el Programa de Alianza muestran su video explicativo a los clientes.', 'explainer-video-settings'),
     _op('update_explainer_video_settings', 'Muestra u oculta el video explicativo del catálogo o del Programa de Alianza en la vista pública.', 'update-explainer-video-settings', 'PATCH', risk='write'),
     _op('render_additional_modules_pdf', 'Genera el catálogo de módulos como asset temporal.', 'admin-additional-module-catalog-pdf', 'POST', **ADDITIONAL_MODULES_BRIDGE_SCHEMAS['render_additional_modules_pdf']),
-    _op('list_hour_packages', 'Lista paquetes de requerimientos y sus precios.', 'list-admin-hour-packages'),
-    _op('get_hour_package', 'Abre un paquete de requerimientos.', 'retrieve-admin-hour-package', path=('package_id',)),
+    _op('list_hour_packages', 'Lista paquetes de requerimientos y sus precios.', 'list-admin-hour-packages', **HOUR_PACKAGES_BRIDGE_SCHEMAS['list_hour_packages']),
+    _op('get_hour_package', 'Abre un paquete de requerimientos.', 'retrieve-admin-hour-package', path=('package_id',), **HOUR_PACKAGES_BRIDGE_SCHEMAS['get_hour_package']),
     _editorial_catalog_op('create_hour_package', 'Crea un paquete de requerimientos.', 'create-hour-package', HourPackageCreateUpdateSerializer),
     _editorial_catalog_op('update_hour_package', 'Actualiza un paquete de requerimientos.', 'update-hour-package', HourPackageCreateUpdateSerializer, partial=True, path=('package_id',)),
-    _op('delete_hour_package', 'Elimina un paquete de requerimientos permitido.', 'delete-hour-package', 'DELETE', ('package_id',), 'sensitive', True),
-    _op('get_hour_package_settings', 'Obtiene ajustes de paquetes de requerimientos.', 'hour-package-settings'),
-    _op('update_hour_package_settings', 'Actualiza ajustes de paquetes de requerimientos.', 'update-hour-package-settings', 'PATCH', risk='write'),
-    _op('restore_default_hour_packages', 'Restaura el catálogo inicial de paquetes.', 'restore-default-hour-packages', 'POST', risk='sensitive', confirm=True),
-    _op('get_financing_program', 'Obtiene el Programa de Alianza: financiación, custodia, paquete mensual y exclusividad conceptual de Project App. sólo en la modalidad de cinco años.', 'public-financing-program'),
-    _op('render_financing_program_pdf', 'Genera el PDF del Programa de Alianza como asset temporal.', 'public-financing-program-pdf'),
+    _op('delete_hour_package', 'Elimina un paquete de requerimientos permitido.', 'delete-hour-package', 'DELETE', ('package_id',), 'sensitive', True, **HOUR_PACKAGES_BRIDGE_SCHEMAS['delete_hour_package']),
+    _op('get_hour_package_settings', 'Obtiene ajustes de paquetes de requerimientos.', 'hour-package-settings', **HOUR_PACKAGES_BRIDGE_SCHEMAS['get_hour_package_settings']),
+    _op('update_hour_package_settings', 'Actualiza ajustes de paquetes de requerimientos.', 'update-hour-package-settings', 'PATCH', risk='write', **HOUR_PACKAGES_BRIDGE_SCHEMAS['update_hour_package_settings']),
+    _op('restore_default_hour_packages', 'Restaura el catálogo inicial de paquetes.', 'restore-default-hour-packages', 'POST', risk='sensitive', confirm=True, **HOUR_PACKAGES_BRIDGE_SCHEMAS['restore_default_hour_packages']),
+    _op('get_financing_program', 'Obtiene el Programa de Alianza: financiación, custodia, paquete mensual y exclusividad conceptual de Project App. sólo en la modalidad de cinco años.', 'public-financing-program', **PARTNERSHIP_BRIDGE_SCHEMAS['get_financing_program']),
+    _op('render_financing_program_pdf', 'Genera el PDF del Programa de Alianza como asset temporal.', 'public-financing-program-pdf', **PARTNERSHIP_BRIDGE_SCHEMAS['render_financing_program_pdf']),
 ]
 
 

@@ -1026,8 +1026,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - Las herramientas nativas de propuestas actualizadas publican argumentos planos. Los sobres
   `data`/`query` y aliases históricos admitidos siguen funcionando en ejecución;
   el uso de sobres se registra como `deprecated_envelope`. Su forma privada
-  `accepted_arguments_schema` nunca se publica. Los adaptadores genéricos
-  pendientes permanecen en el backlog. El puente Panel compartido aún publica
+  `accepted_arguments_schema` nunca se publica. No queda ningún adaptador
+  genérico: todos publican sus campos. El puente Panel compartido aún publica
   `data` en algunos payloads explícitos (por ejemplo, `update_proposal_settings`
   y `review_proposal_approval`); su proyección plana depende del trabajo paralelo.
 - La confirmación depende de cada herramienta y de sus instrucciones. Las que
@@ -1055,7 +1055,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - La política de `schema_policy.py` exige objetos cerrados, argumentos tipados y
   descritos, sin combinadores de raíz; los objetos libres necesitan motivo
   documentado. `schema_backlog.py` mantiene excepciones que sólo pueden reducirse
-  para adaptadores genéricos, descripciones pendientes y esquemas diferidos.
+  para descripciones pendientes y esquemas diferidos; la de adaptadores genéricos
+  está vacía y no admite ninguno.
   Los objetos de propuestas con campos definidos rechazan claves desconocidas
   también en listas y objetos anidados.
 - Los esquemas publicados son el contrato; esta rama no añade un validador

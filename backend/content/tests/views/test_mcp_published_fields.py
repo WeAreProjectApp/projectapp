@@ -16,15 +16,18 @@ from content.mcp.schemas.clients_bridge import CLIENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.mcp.schemas.diagnostics_bridge import DIAGNOSTICS_BRIDGE_SCHEMAS
+from content.mcp.schemas.hour_packages_bridge import HOUR_PACKAGES_BRIDGE_SCHEMAS
+from content.mcp.schemas.partnership_bridge import PARTNERSHIP_BRIDGE_SCHEMAS
 from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from content.models import (
     AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, BusinessProposal, CreditCard,
-    CreditCardStatement, DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, HostingRecord, Linktree,
-    McpActionIntent, McpConnector, McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
+    CreditCardStatement, DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, FinancingAgreement, HostingRecord,
+    HourPackageSettings, Linktree, McpActionIntent, McpConnector, McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
 from content.serializers.diagnostic import ConfidentialityParamsSerializer, DiagnosticDefaultConfigSerializer
+from content.serializers.financing import FinancingAgreementWriteSerializer
 from content.serializers.linktree import LinktreeButtonWriteSerializer
 from content.services.accounting_export_service import EXPORT_SECTIONS
 from content.services.accounting_history_service import (
@@ -65,7 +68,8 @@ TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tool
 PUBLISHED = sorted({
     *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ACCOUNTING_LEDGER_BRIDGE_SCHEMAS,
     *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *CLIENTS_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS,
-    *CONTENT_BRIDGE_SCHEMAS, *DIAGNOSTICS_BRIDGE_SCHEMAS, *PROPOSALS_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+    *CONTENT_BRIDGE_SCHEMAS, *DIAGNOSTICS_BRIDGE_SCHEMAS, *HOUR_PACKAGES_BRIDGE_SCHEMAS, *PARTNERSHIP_BRIDGE_SCHEMAS,
+    *PROPOSALS_BRIDGE_SCHEMAS, 'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _CARD = CreditCardCreateUpdateSerializer().fields
@@ -74,6 +78,13 @@ _RECIPIENTS = {'recipient_emails', 'cc_emails', 'recipient_email'}
 
 def _written_by(serializer):
     return {name for name, field in serializer().fields.items() if not field.read_only}
+
+
+def _refused_without(serializer):
+    """What a serializer that also edits asks for by hand, and only to create."""
+    empty = serializer(data={})
+    empty.is_valid()
+    return set(empty.errors)
 
 
 # The view hands all its data to another function, and that one reads these.
@@ -100,7 +111,9 @@ READ_ELSEWHERE = {
 ASKED_ELSEWHERE = {
     'create_credit_card': {name for name, field in _CARD.items() if field.required},
     'create_diagnostic_activity': {'description'},
+    'create_partnership_agreement': _refused_without(FinancingAgreementWriteSerializer),
     'create_statement_transaction_batch': {'transactions'},
+    'render_financing_program_pdf': set(),
     # Only a separate closing has to say which contract, and then the view explains it.
     'render_proposal_contract_pdf': set(),
     'render_proposal_draft_contract_pdf': set(),
@@ -118,6 +131,8 @@ NOT_OFFERED = {
     'get_diagnostic_defaults': {'language'},
     'get_proposal_defaults': {'language'},
     'update_diagnostic_defaults': {'lang'},
+    # One view for every action of an agreement: these belong to transition_partnership_agreement.
+    'upload_partnership_signed_pdf': {'completion_note', 'cancellation_reason'},
 }
 
 
@@ -478,11 +493,20 @@ def test_the_texts_of_the_other_language_are_not_lost(call_connector, name, fiel
     assert not McpActionIntent.objects.exists()
 
 
-def test_who_confirms_sees_which_texts_are_about_to_be_deleted(call_connector):
-    """Fails if somebody confirms to go back to the original texts without knowing in which language."""
-    offered = call_connector('commercial', 'reset_diagnostic_defaults', {'language': 'en'})
+@pytest.mark.parametrize('slug, name, fields', [
+    ('commercial', 'reset_diagnostic_defaults', {'language': 'en'}),
+    ('offerings', 'restore_default_hour_packages', {'nationality': 'USA'}),
+    ('programs', 'publish_partnership_policy', {
+        'minimum_project_value_cop': 10000000, 'maximum_project_value_cop': 50000000, 'financing_months': 10,
+        'maximum_financed_percent': 40, 'late_hosting_increase_percent': 2, 'installment_due_day_start': 1,
+        'installment_due_day_end': 5,
+    }),
+], ids=['texts', 'packages', 'policy'])
+def test_who_confirms_sees_what_is_about_to_change(call_connector, slug, name, fields):
+    """Fails if somebody confirms without knowing which texts or packages are deleted, or which conditions are published."""
+    offered = call_connector(slug, name, fields)
 
-    assert offered['structuredContent']['impact']['resources'] == {'language': 'en'}
+    assert offered['structuredContent']['impact']['resources'] == fields
 
 
 @pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
@@ -536,3 +560,23 @@ def test_a_phase_takes_everything_that_the_email_shows():
     phases = TOOLS['preview_proposal_email']['input_schema']['properties']['email_method_phases']
 
     assert set(phases['items']['properties']) == set(DEFAULT_METHOD_PHASES[0])
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_a_price_is_not_left_as_it_was_while_the_answer_says_it_changed(call_connector, envelope):
+    """Fails if the packages keep their price after the assistant said that it was changed."""
+    HourPackageSettings.objects.update_or_create(pk=1, defaults={'xs_price_cop': 50000})
+    fields = {'xs_price': 60000}
+
+    refused = call_connector('offerings', 'update_hour_package_settings', {'data': fields} if envelope else fields)
+
+    assert refused['structuredContent']['error']['message'] == f'xs_price: {MESSAGE}'
+    assert HourPackageSettings.load().xs_price_cop == 50000
+
+
+def test_an_agreement_does_not_start_to_be_paid_on_another_date(call_connector):
+    """Fails if the first payment falls next month, because the assistant called its date another way."""
+    refused = call_connector('programs', 'create_partnership_agreement', {'first_payment_date': '2026-11-03'})
+
+    assert refused['structuredContent']['error']['message'] == f'first_payment_date: {MESSAGE}'
+    assert not FinancingAgreement.objects.exists()

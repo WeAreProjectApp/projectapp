@@ -21,7 +21,7 @@ def writes(fields=None, required=(), **path_schemas):
 
 
 def asked(schema):
-    """A required field that its view fills in by itself when it is missing: the connector refuses instead."""
+    """A required field that the connector itself asks for, before any confirmation, where it is shown with its value."""
     return {**schema, ASKED_KEY: True}
 
 
