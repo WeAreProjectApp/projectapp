@@ -1,6 +1,6 @@
 export default {
   title: "Consultoría y asesoría",
-  metaTitle: "Consultoría y asesoría empresarial | ProjectApp",
+  metaTitle: "Consultoría y asesoría empresarial {'|'} ProjectApp",
   metaDescription: "Conoce la salud de tu empresa y prioriza mejoras con tecnología y automatización.",
   serviceType: "Consultoría empresarial para mejora de procesos y automatización",
   spanish: 'Español',

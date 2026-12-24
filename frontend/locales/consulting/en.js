@@ -1,6 +1,6 @@
 export default {
   title: "Consulting and advisory",
-  metaTitle: "Business consulting and advisory | ProjectApp",
+  metaTitle: "Business consulting and advisory {'|'} ProjectApp",
   metaDescription: "Understand your business health and prioritize technology and automation improvements.",
   serviceType: "Business consulting for process improvement and automation",
   spanish: 'Español',

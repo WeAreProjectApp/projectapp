@@ -16,7 +16,7 @@ export default {
   "filter": "Aplicar filtros",
   "clear": "Limpiar",
   "advanced": "Más filtros",
-  "keywordHelp": "Palabras clave o códigos UNSPSC. Los demás filtros deben cumplirse también. Separa las frases con | y las selecciones con comas.",
+  "keywordHelp": "Palabras clave o códigos UNSPSC. Los demás filtros deben cumplirse también. Separa las frases con {'|'} y las selecciones con comas.",
   "search": "Buscar texto",
   "keywords": "Palabras clave",
   "unspsc_codes": "Códigos UNSPSC",
