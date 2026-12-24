@@ -300,7 +300,7 @@ EMAIL_TEMPLATE_REGISTRY = {
 
     'proposal_urgency': {
         'name': 'Urgencia con Descuento',
-        'description': 'Se envía al día 15 cuando hay descuento activo.',
+        'description': 'La oferta de descuento. No sale sola: la envía el equipo desde la propuesta.',
         'category': 'client',
         'html_template': 'emails/proposal_urgency.html',
         'txt_template': 'emails/proposal_urgency.txt',
