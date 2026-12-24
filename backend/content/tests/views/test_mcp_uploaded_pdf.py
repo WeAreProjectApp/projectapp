@@ -62,7 +62,7 @@ def test_chunks_create_a_searchable_private_pdf(api_client, access):
     assert McpUpload.objects.get(pk=asset_id).status == McpUpload.STATUS_CONSUMED
     listed = rpc(api_client, access, 'list_documents', {'search': 'singular'})
     assert created['id'] in [row['id'] for row in listed['structuredContent']['results']]
-    assert McpUpload.objects.get(pk=asset_id).file.name.startswith('mcp-document-uploads/')
+    assert storages['private'].exists(McpUpload.objects.get(pk=asset_id).file.name)
 
 
 def test_read_returns_file_metadata_without_storage_path(api_client, access):
@@ -79,7 +79,7 @@ def test_download_asset_matches_original(api_client, access):
     assert result['isError'] is False, result
     output = McpUpload.objects.get(pk=result['structuredContent']['asset_id'])
     assert output.file.read() == Document.objects.get(pk=doc['id']).uploaded_pdf.read()
-    assert output.file.name.startswith('mcp-document-uploads/')
+    assert storages['private'].exists(output.file.name)
     with pytest.raises(ValueError, match='authenticated access'):
         _ = output.file.url
 
