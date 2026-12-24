@@ -169,7 +169,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { usePortfolioWorksStore } from '~/stores/portfolio_works';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
@@ -268,7 +268,7 @@ function populateForm(w) {
   contentJsonEnRaw.value = w.content_json_en && Object.keys(w.content_json_en).length
     ? JSON.stringify(w.content_json_en, null, 2) : '{}';
   // Único punto de hidratación de la página: cubre la carga, el refresh y el
-  // repoblado que dispara el watch tras guardar o subir la portada.
+  // guardado. Subir la portada no pasa por acá: pisaría lo que falta guardar.
   commitBaseline();
 }
 
@@ -292,8 +292,6 @@ onMounted(reloadWork);
 // El refresh repuebla el formulario por encima: que pregunte antes.
 usePanelRefresh(guardedReload);
 
-watch(work, (w) => { if (w) populateForm(w); });
-
 async function handleSave() {
   errorMsg.value = '';
   successMsg.value = '';
@@ -314,11 +312,9 @@ async function handleSave() {
   const result = await portfolioStore.updateWork(Number(route.params.id), payload);
   if (result.success) {
     work.value = result.data;
+    populateForm(work.value);
     successMsg.value = 'Proyecto guardado correctamente.';
     setTimeout(() => { successMsg.value = ''; }, 3000);
-    // El watch sobre `work` repuebla y re-baseliniza; esto cubre el caso en que
-    // la respuesta no cambie la referencia.
-    commitBaseline();
     return true;
   }
   errorMsg.value = 'Error al guardar. Revisa los campos.';
