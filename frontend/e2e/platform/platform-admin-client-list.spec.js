@@ -188,7 +188,7 @@ test.describe('Platform Admin Client List', () => {
     await dialog.getByLabel('Apellido', { exact: true }).fill('Persona');
     await dialog.getByRole('button', { name: 'Crear e invitar' }).click();
 
-    await expect(dialog.getByText('Ya existe un usuario con este email.')).toBeVisible();
+    await expect(dialog.getByRole('alert')).toHaveText('Ya existe un usuario con este email.');
     await expect(dialog.getByLabel('Email', { exact: true })).toHaveValue('active@e2e-test.com');
   });
 
