@@ -83,16 +83,17 @@ def payload_keeps_client(proposal, data):
 
 
 def typed_client_copy(proposal, data):
-    """Client data written on a proposal that its JSON payload repeats or leaves out.
+    """Client data written on a proposal that new content from JSON leaves in place.
 
     A proposal copies its client's record, and the panel lets the team edit that
-    copy for one proposal. Copying the record again would undo the edit.
+    copy for one proposal. Copying the record again would undo the edit. The name
+    stays whatever the payload says: an export brings back the greeting's, and a
+    name never moves a proposal. The phone stays when it is repeated or left out.
     """
-    typed = {name: getattr(proposal, name) for name in ('client_name', 'client_email', 'client_phone')}
-    return {
-        name: value for name, value in typed.items()
-        if value and _comparable(data.get(name) or value) == _comparable(value)
-    }
+    typed = {'client_name': proposal.client_name, 'client_email': proposal.client_email}
+    if _comparable(data.get('client_phone') or proposal.client_phone) == _comparable(proposal.client_phone):
+        typed['client_phone'] = proposal.client_phone
+    return {name: value for name, value in typed.items() if value}
 
 
 def unused_client_name_warning(proposal, data):
@@ -141,7 +142,7 @@ def _resolve_existing_user(normalized_email):
 @transaction.atomic
 def get_or_create_client_for_proposal(*, name='', email='', phone='', company='',
                                       nit='', cedula='', address='', billing_code=None,
-                                      current=None):
+                                      current=None, current_phone=''):
     """
     Get-or-create a ``UserProfile`` (role=client) used as the FK target of a
     ``BusinessProposal``. Never sends invitation emails.
@@ -165,12 +166,17 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
        proposal already has) stays. A name alone never moves a proposal.
     3. Otherwise create a placeholder profile via 2-step save.
 
+    ``current_phone`` is the phone written on that proposal. The JSON tab sends
+    it when the JSON has none, so nobody but ``current`` is given that number.
+
     Returns the resolved ``UserProfile`` instance.
     """
     normalized = (email or '').strip().lower()
     first_name, last_name = _split_name(name)
     company = (company or '').strip()
     phone = (phone or '').strip()[:30]
+    repeats_current = current is not None and _comparable(phone) == _comparable(current_phone)
+    phone_for_others = '' if repeats_current else phone
     nit = (nit or '').strip()[:32]
     cedula = (cedula or '').strip()[:20]
     address = (address or '').strip()[:512]
@@ -187,7 +193,7 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                     role=UserProfile.ROLE_CLIENT,
                     is_onboarded=False,
                     company_name=company,
-                    phone=phone,
+                    phone=phone_for_others,
                     nit=nit,
                     cedula=cedula,
                     address=address,
@@ -198,7 +204,8 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
             if existing_profile.role == UserProfile.ROLE_CLIENT:
                 # Reuse — opportunistically fill missing fields.
                 _fill_missing_fields(
-                    existing_profile, company=company, phone=phone,
+                    existing_profile, company=company,
+                    phone=phone if existing_profile == current else phone_for_others,
                     nit=nit, cedula=cedula, address=address, billing_code=billing_code,
                 )
                 _maybe_fill_user_names(existing_user, first_name, last_name)
@@ -222,7 +229,7 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                 role=UserProfile.ROLE_CLIENT,
                 is_onboarded=False,
                 company_name=company,
-                phone=phone,
+                phone=phone_for_others,
                 nit=nit,
                 cedula=cedula,
                 address=address,

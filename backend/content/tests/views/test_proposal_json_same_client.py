@@ -73,6 +73,7 @@ def test_contact_written_on_the_proposal_stays(admin_client, ana_proposal, ana, 
     ana_proposal.refresh_from_db()
     assert ana_proposal.title == 'Tienda nueva'
     assert ana_proposal.client_id == ana.pk
+    assert ana_proposal.client_name == 'Ana Vega, Compras'
     assert ana_proposal.client_email == 'compras@example.com'
     assert ana_proposal.client_phone == '+57 300 111 1111'
     assert UserProfile.objects.count() == clients
@@ -107,10 +108,11 @@ def test_repeating_the_address_with_another_name_says_who_keeps_it(admin_client,
     'name', ['ana  vega', 'Ana Vega, Compras', 'equipo de compras'], ids=['client', 'proposal', 'greeting'],
 )
 def test_a_name_the_proposal_already_uses_gives_no_warning(admin_client, ana_proposal, name):
-    """Fails if importing back the proposal's own export always warns."""
+    """Fails if importing back the proposal's own export warns, or drops the name written on it."""
     data = _by_panel(admin_client, ana_proposal, _payload(name, **OWN_CONTACT))
 
     assert data['title'] == 'Tienda nueva'
+    assert data['client_name'] == 'Ana Vega, Compras'
     assert 'warnings' not in data
 
 
@@ -122,6 +124,55 @@ def test_address_of_another_client_moves_a_proposal_without_project(admin_client
     assert ana_proposal.client_name == 'Beto Gil'
     assert ana_proposal.client_email == 'beto@example.com'
     assert 'warnings' not in data
+
+
+@pytest.mark.parametrize('address', ['beto@example.com', 'nuevo@example.com'], ids=['known', 'new'])
+def test_the_next_client_does_not_get_the_phone_of_the_previous_one(admin_client, ana_proposal, beto, address):
+    """Fails if the phone the JSON tab fills in ends up on the record of somebody else."""
+    phone_from_the_proposal = ana_proposal.client_phone
+
+    _by_panel(admin_client, ana_proposal, _payload(client_email=address, client_phone=phone_from_the_proposal))
+
+    ana_proposal.refresh_from_db()
+    assert ana_proposal.client.user.email == address
+    assert ana_proposal.client.phone == ''
+    assert ana_proposal.client_phone == ''
+
+
+def test_the_next_client_gets_the_phone_the_json_brings(admin_client, ana_proposal, beto):
+    _by_panel(admin_client, ana_proposal, _payload(client_email='beto@example.com', client_phone='+57 311 222 2222'))
+
+    beto.refresh_from_db()
+    assert beto.phone == '+57 311 222 2222'
+    ana_proposal.refresh_from_db()
+    assert ana_proposal.client_phone == '+57 311 222 2222'
+
+
+def test_the_phone_still_completes_the_record_of_the_same_client(admin_client, ana_proposal, ana):
+    """Fails if the address on the client's own record is taken for somebody else's."""
+    ana.phone = ''
+    ana.save(update_fields=['phone'])
+
+    _by_panel(
+        admin_client, ana_proposal, _payload(client_email='ana@example.com', client_phone=ana_proposal.client_phone),
+    )
+
+    ana.refresh_from_db()
+    assert ana.phone == '+57 300 111 1111'
+    ana_proposal.refresh_from_db()
+    assert ana_proposal.client_id == ana.pk
+    assert ana_proposal.client_phone == '+57 300 111 1111'
+
+
+def test_a_proposal_without_a_client_hands_its_phone_to_the_one_it_takes(admin_client):
+    """Fails if an old proposal loses the only phone it had when its client is created."""
+    proposal = BusinessProposal.objects.create(title='Tienda', client_name='Ana Vega', **OWN_CONTACT)
+
+    _by_panel(admin_client, proposal, _payload('Ana Vega', **OWN_CONTACT))
+
+    proposal.refresh_from_db()
+    assert proposal.client.user.email == 'compras@example.com'
+    assert proposal.client.phone == '+57 300 111 1111'
 
 
 @pytest.mark.parametrize('asks_for', ['known-address', 'new-address', 'client-id'])

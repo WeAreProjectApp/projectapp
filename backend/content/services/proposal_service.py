@@ -4630,7 +4630,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     data = dict(validated_data)
     sections_data = data.pop('sections')
     # Read before the payload is written over the proposal.
-    previous_client = proposal.client
+    previous_client, previous_phone = proposal.client, proposal.client_phone
     keeps_client = proposal_client_service.payload_keeps_client(proposal, data)
     typed_copy = proposal_client_service.typed_client_copy(proposal, data) if keeps_client else {}
     explicit_client = data.pop('client', None)
@@ -4663,6 +4663,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
             phone=data.get('client_phone', ''),
             company=data.get('client_company', ''),
             current=proposal.client,
+            current_phone=previous_phone,
         )
         proposal.client = client_profile
 
