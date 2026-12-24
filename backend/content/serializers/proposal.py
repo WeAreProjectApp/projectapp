@@ -34,8 +34,17 @@ from content.serializers.proposal_clients import (
 from content.utils import validate_editable_slug, validate_email_domain_mx
 
 
+# Sample addresses this system hands out itself: the one the import form used to
+# start with and the one in the JSON template. They belong to nobody, and looking
+# a client up by one files every proposal that keeps it under the same client.
+SAMPLE_CLIENT_EMAILS = frozenset({'usuario@temp.example.com', 'client@example.com'})
+
+
 def _validate_client_email_mx(value):
-    """Shared field validator: reject emails whose domain has no MX/A records."""
+    """Shared field validator: a sample address counts as no email, and a domain
+    with no MX/A records is rejected."""
+    if value and value.strip().lower() in SAMPLE_CLIENT_EMAILS:
+        return ''
     if value and not validate_email_domain_mx(value):
         raise serializers.ValidationError(
             'El dominio de este correo no puede recibir emails (sin registros MX).'
