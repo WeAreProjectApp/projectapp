@@ -51,6 +51,8 @@ npm install
 npm run dev
 ```
 
+The browser tests (`npm run e2e`) need a browser of their own. Download it once: `npx playwright install chromium`.
+
 ### 5. Useful commands
 
 ```bash
