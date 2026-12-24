@@ -83,6 +83,19 @@ describe('ProposalContractRow', () => {
     expect(wrapper.emitted('edit')).toEqual([[]]);
   });
 
+  it.each([
+    ['warns that a stored contract lost who signs it', { doc }, { contract_city: 'Medellín' }, true],
+    ['stays quiet while the contract names who signs', { doc }, { client_cedula: '52.111.222' }, false],
+    ['stays quiet before there is a contract', { doc: null }, {}, false],
+    ['stays quiet when the contract can no longer change', { doc, actionsDisabled: true }, {}, false],
+  ])('%s', (_label, props, contractParams, warned) => {
+    // Falla si el contrato del cliente anterior sigue en Documentos y nadie avisa antes de enviarlo.
+    const wrapper = mountRow({ ...props, proposal: { ...proposal, contract_params: contractParams } });
+
+    expect(wrapper.find('[data-testid="proposal-contract-signer-missing-combined"]').exists()).toBe(warned);
+    expect(wrapper.text().includes('Faltan los datos de quien firma.')).toBe(warned);
+  });
+
   it('hides generation while the contract is locked', () => {
     // Falla si una propuesta enviada o vista ofrece generar un contrato antes de negociar.
     const wrapper = mountRow({ variant: CONTRACT_VARIANTS.product, actionsDisabled: true });

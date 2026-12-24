@@ -4621,6 +4621,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     from content.services.module_requirements_catalog import (
         seed_module_technical_requirements,
     )
+    from content.services.proposal_contract_signer import release_signer
     from content.services.proposal_module_links import (
         ensure_functional_requirements_item_ids,
         normalize_technical_document_module_links,
@@ -4640,6 +4641,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
         'reminder_days', 'urgency_reminder_days', 'discount_percent',
         'show_contract_terms', 'show_explainer_video', 'email_intro', 'service_contract_approved', 'text_formats',
     ]
+    previous_client_id = proposal.client_id
     tracked_old = {}
     for field in metadata_fields:
         tracked_old[field] = str(getattr(proposal, field, ''))
@@ -4696,6 +4698,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
                 actor_type='seller',
                 description=f'JSON import — {field}: {old_val} → {new_val}',
             )
+    release_signer(proposal, previous_client_id)
 
     updated_sections = []
     all_sections = list(proposal.sections.all())

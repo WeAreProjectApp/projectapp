@@ -155,4 +155,35 @@ test.describe('Admin Proposal Update Client', () => {
 
     await expect(page.getByText('El saludo sigue a nombre de «Equipo de Cliente Actual».')).toBeVisible();
   });
+
+  // Falla si «Guardar cliente» le saca al contrato los datos de quien firma sin decirlo antes.
+  test('says before saving that the contract data will be asked again', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const signed = { ...initialProposal, contract_signer_on_client_change: 'ask_again' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(signed);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([reassignedClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        return json({
+          ...signed, client_name: reassignedClient.name, client: reassignedClient, contract_signer_on_client_change: '',
+        });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    const notice = page.getByTestId('proposal-contract-signer-notice');
+    await expect(notice).toContainText('Se van a pedir de nuevo los datos del contrato');
+
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Cambios guardados.' })).toBeVisible();
+    await expect(notice).toBeHidden();
+  });
 });

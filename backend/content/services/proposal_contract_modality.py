@@ -16,6 +16,7 @@ from content.serializers.proposal_contract_modality import ContractModalitySeria
 from content.services import contract_variants as variants
 from content.services.entity_history import history_operation, link_evidence
 from content.services.proposal_audit import log_proposal_change
+from content.services.proposal_contract_signer import signer_released_since
 
 logger = logging.getLogger(__name__)
 MAX_PDF_BYTES = 18 * 1024 * 1024
@@ -101,6 +102,9 @@ def _restore_snapshot(proposal, snapshot_id):
     snapshot = ProposalContractSnapshot.objects.filter(proposal=proposal, pk=snapshot_id).first()
     if snapshot is None:
         raise ContractModalityError('No existe esa instantánea en esta propuesta.', 'NOT_FOUND', 404)
+    if signer_released_since(proposal, snapshot.created_at):
+        raise ContractModalityError('Esa versión es de cuando la propuesta era de otro cliente y lleva sus datos. '
+            'Genera el contrato de nuevo desde Documentos.', 'PREVIOUS_CLIENT_SNAPSHOT', 409)
     return snapshot
 
 
