@@ -4618,6 +4618,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
     from accounts.services import proposal_client_service
     from content.models import ProposalChangeLog, ProposalSection
     from content.serializers.proposal import SECTION_KEY_MAP, SECTION_TYPE_TO_KEY
+    from content.services.client_link_service import follow_client_in_link
     from content.services.module_requirements_catalog import (
         seed_module_technical_requirements,
     )
@@ -4698,6 +4699,7 @@ def apply_proposal_json_update(proposal, validated_data, *, actor=None):
                 actor_type='seller',
                 description=f'JSON import — {field}: {old_val} → {new_val}',
             )
+    follow_client_in_link(proposal, previous_client_id, tracked_old['client_name'])
     release_signer(proposal, previous_client_id)
 
     updated_sections = []
