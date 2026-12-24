@@ -180,6 +180,137 @@ describe('HostingFormModal', () => {
     expect(payload.client_email).toBe('pagos@otro.co');
   });
 
+  describe('when the client changes', () => {
+    // Un cliente recién creado: no tiene correo, empresa ni identificación.
+    const BARE_CLIENT = {
+      id: 9,
+      name: 'Beto Ruiz',
+      company: '',
+      email: 'cliente_9@temp.example.com',
+      nit: '',
+      cedula: '',
+      is_email_placeholder: true,
+    };
+    const BARE_BILLING = {
+      client_name: 'Beto Ruiz',
+      client_email: '',
+      client_contact_name: 'Beto Ruiz',
+      client_identification: '',
+    };
+    const SAVED_BILLING = {
+      client_name: 'MIMITTOS',
+      client_email: 'pagos@mimittos.example',
+      client_contact_name: 'Daniel Felipe Corredor',
+      client_identification: '901234567',
+    };
+    const LINKED_RECORD = {
+      ...LEGACY_RECORD,
+      ...SAVED_BILLING,
+      client: CLIENT.id,
+      client_display_name: CLIENT.name,
+    };
+
+    function shownBilling(wrapper) {
+      const value = (testId) => wrapper.get(`[data-testid="${testId}"]`).element.value;
+      return {
+        client_name: value('hosting-form-client-name'),
+        client_email: value('hosting-form-client-email'),
+        client_contact_name: value('hosting-form-contact'),
+        client_identification: value('hosting-form-identification'),
+      };
+    }
+
+    async function pick(wrapper, client) {
+      wrapper.findComponent(ClientAutocompleteStub).vm.$emit('select', client);
+      await flushPromises();
+    }
+
+    // Falla si los datos del cliente anterior siguen en pantalla o viajan al guardar.
+    it('replaces the saved billing data, blanks included', async () => {
+      const wrapper = mountModal({ record: LINKED_RECORD });
+      await flushPromises();
+
+      await pick(wrapper, BARE_CLIENT);
+      await wrapper.find('form').trigger('submit');
+
+      expect(shownBilling(wrapper)).toEqual(BARE_BILLING);
+      expect(wrapper.emitted('submit')[0][0]).toMatchObject({ client: 9, ...BARE_BILLING });
+    });
+
+    // Falla si un hosting nuevo conserva los datos del primer cliente que se eligió.
+    it('replaces the data a previous pick filled in', async () => {
+      const wrapper = mountModal();
+      await flushPromises();
+
+      await pick(wrapper, CLIENT);
+      await pick(wrapper, BARE_CLIENT);
+
+      expect(shownBilling(wrapper)).toEqual(BARE_BILLING);
+    });
+
+    // Falla si cambiar de cliente borra el correo que el operador acaba de escribir.
+    it('keeps the email typed over the picked one', async () => {
+      const wrapper = mountModal();
+      await flushPromises();
+      await pick(wrapper, CLIENT);
+      await wrapper.get('[data-testid="hosting-form-client-email"]').setValue('pagos@otro.co');
+
+      await pick(wrapper, BARE_CLIENT);
+
+      expect(shownBilling(wrapper)).toEqual({ ...BARE_BILLING, client_email: 'pagos@otro.co' });
+    });
+
+    // Falla si volver al cliente del registro pierde el correo de facturación que tenía guardado.
+    it('brings the saved data back with the client of the record', async () => {
+      const wrapper = mountModal({ record: LINKED_RECORD });
+      await flushPromises();
+
+      await pick(wrapper, BARE_CLIENT);
+      await pick(wrapper, CLIENT);
+
+      expect(shownBilling(wrapper)).toEqual(SAVED_BILLING);
+    });
+
+    // Falla si quitar al cliente deja sus datos en un hosting nuevo.
+    it('undoes the pick when the client is cleared', async () => {
+      const wrapper = mountModal();
+      await flushPromises();
+
+      await pick(wrapper, CLIENT);
+      await pick(wrapper, null);
+
+      expect(shownBilling(wrapper)).toEqual({
+        client_name: '', client_email: '', client_contact_name: '', client_identification: '',
+      });
+    });
+
+    // Falla si enlazar un registro antiguo borra el nombre que traía escrito.
+    it('keeps the free text of an old record that had no client', async () => {
+      const wrapper = mountModal({ record: LEGACY_RECORD });
+      await flushPromises();
+
+      await pick(wrapper, CLIENT);
+
+      expect(shownBilling(wrapper)).toEqual({
+        ...SAVED_BILLING, client_name: 'Jimmy & Daniel - Mimittos', client_email: CLIENT.email,
+      });
+    });
+
+    // Falla si «Crear nuevo» propone el nombre del cliente que se está reemplazando.
+    it('starts a new client without the name of the previous one', async () => {
+      const wrapper = mountModal({ record: LINKED_RECORD });
+      await flushPromises();
+
+      await pick(wrapper, null);
+      wrapper.findComponent(ClientAutocompleteStub).vm.$emit('create-new', '');
+      await flushPromises();
+
+      expect(
+        wrapper.get('[data-testid="hosting-form-inline-client-name"]').element.value,
+      ).toBe('');
+    });
+  });
+
   it('suggests the matching client when editing a legacy record', async () => {
     const wrapper = mountModal({ record: { ...LEGACY_RECORD } });
     await flushPromises();
