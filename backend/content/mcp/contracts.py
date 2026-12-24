@@ -363,14 +363,14 @@ MCP_MODEL_CONTRACTS = {
             'content.HostingRecord',
             read_only=(
                 'id created_at updated_at expiry_notice_target '
-                'expiry_notice_last_sent_at expiry_notice_count billing_requested_at'
+                'expiry_notice_last_sent_at expiry_notice_count billing_requested_at '
+                'cycles_count total_paid'
             ),
             read_write=(
                 'vat_rate '
                 'notes client project client_name client_email client_contact_name '
                 'client_identification domain_url monthly_value payment_modality '
-                'benefit valid_from valid_to cycles_count payment_per_cycle '
-                'total_paid is_active'
+                'benefit valid_from valid_to payment_per_cycle is_active'
             ),
             excluded=_excluded(_AUDIT_INTERNAL, 'source_ref created_by'),
         ),
