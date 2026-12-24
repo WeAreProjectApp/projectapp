@@ -75,7 +75,8 @@ DIAGNOSTICS_BRIDGE_SCHEMAS = {
     }),
     'send_diagnostic_attachments': writes({
         'attachment_ids': numbers(
-            'Adjuntos que se envían, de list_diagnostic_attachments. El que no sea de este diagnóstico no sale, y no se avisa.',
+            'Adjuntos que se envían, de list_diagnostic_attachments. Si uno no es de este diagnóstico o le falta el archivo, '
+            'el correo no sale y el error lo dice.',
         ),
         'documents': {
             'type': 'array', 'items': {'type': 'string', 'enum': [DiagnosticAttachment.DOC_TYPE_CONFIDENTIALITY]},
@@ -139,7 +140,8 @@ DIAGNOSTICS_BRIDGE_SCHEMAS = {
         'reminder_days': count('Días de recordatorio. El Panel los guarda; hoy ningún aviso los usa.'),
         'urgency_reminder_days': count('Días de urgencia. El Panel los guarda; hoy ningún aviso los usa.'),
         'default_slug_pattern': text(
-            'Modelo de la dirección pública. {client_name} pone el nombre del cliente. Vacío, va ese nombre.', maxLength=200,
+            'Modelo de la dirección pública. {client_name} pone el nombre del cliente y {year}, el año en que se crea. '
+            'Vacío, va ese nombre.', maxLength=200,
         ),
     }, ('language',)),
     'reset_diagnostic_defaults': writes({

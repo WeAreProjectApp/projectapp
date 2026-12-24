@@ -114,8 +114,8 @@ PROPOSALS_BRIDGE_SCHEMAS = {
             'llevan los suyos.', maximum=365,
         ),
         'default_slug_pattern': text(
-            'Modelo de la dirección pública. {client_name} pone el nombre del cliente y {project_type}, el tipo de proyecto. '
-            'Vacío, va el nombre del cliente.', maxLength=200,
+            'Modelo de la dirección pública. {client_name} pone el nombre del cliente, {project_type}, el tipo de proyecto, y '
+            '{year}, el año en que se crea. Vacío, va el nombre del cliente.', maxLength=200,
         ),
     }, ('language',)),
     'reset_proposal_defaults': writes({
