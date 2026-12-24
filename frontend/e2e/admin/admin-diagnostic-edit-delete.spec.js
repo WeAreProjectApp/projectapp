@@ -94,7 +94,7 @@ test.describe('Admin Diagnostic — Edit page', () => {
       if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(buildDiagnostic());
       if (apiPath === `diagnostics/${other.id}/detail/`) {
         await held;
-        return json({ error: 'No se pudo leer.' }, 500);
+        return json({ error: 'El servidor no pudo leer el diagnóstico.' }, 500);
       }
       return null;
     });
@@ -107,8 +107,31 @@ test.describe('Admin Diagnostic — Edit page', () => {
 
     await expect(page.getByText('Cargando…', { exact: true })).toBeVisible();
     answerOther();
-    await expect(page.getByText('No se encontró el diagnóstico.')).toBeVisible();
+    await expect(page.getByText('El servidor no pudo leer el diagnóstico.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Volver a diagnósticos' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Diagnóstico — AcmeCorp' })).toHaveCount(0);
+  });
+
+  // Falla si General se queda con los datos de la visita anterior: guardar los manda todos, y pisa lo que otra persona cambió.
+  test('the General tab opens again with what is stored now', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let stored = buildDiagnostic();
+    await mockApi(page, async ({ apiPath }) => {
+      const body = { 'diagnostics/': [stored], [`diagnostics/${DIAG_ID}/detail/`]: stored }[apiPath];
+      if (apiPath === 'auth/check/') return authOk;
+      return body ? { status: 200, contentType: 'application/json', body: JSON.stringify(body) } : null;
+    });
+
+    await page.goto('/panel/diagnostics');
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+    const title = page.getByTestId('diagnostic-edit-title');
+    await expect(title).toHaveValue('Diagnóstico — AcmeCorp', { timeout: 15000 });
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+    stored = buildDiagnostic({ title: 'Cambiado por otra persona' });
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+
+    await expect(title).toHaveValue('Cambiado por otra persona');
   });
 
   test('General tab shows client name and language', {
