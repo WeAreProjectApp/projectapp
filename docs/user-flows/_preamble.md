@@ -797,6 +797,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch E — Cuenta emitida] Con una cuenta de cobro emitida (`collection_account_locked`) no se ofrece la salida de guardar: quedan dos, porque el backend rechazaría el PATCH.
   - [Branch F — Crear] En `/panel/documents/create` no hay versión guardada a la que volver: el aviso no ofrece guardar ni descartar, y crear con éxito desarma el guard para que la redirección al editor no interrumpa. Llegar con `?folder=` no ensucia el formulario pese a la sugerencia de cliente por carpeta, aunque el selector de carpeta ya muestre su ruta.
   - [Branch G — Buscar no es editar] Escribir en el selector de cliente o en el de carpeta sin elegir nada no levanta aviso: la selección enlazada se restaura al cerrar.
+  - [Branch H — Escribir mientras se guarda] Los campos no se bloquean durante el guardado. Lo que cambia mientras el servidor contesta queda en pantalla y sin guardar, aunque el campo vuelva a su valor anterior: el siguiente guardado lo manda.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-unsaved-guard.spec.js`
 
@@ -816,6 +817,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Cambio de pestaña] Pasar a Redactar no abre ningún modal y no descarta lo pendiente; al volver, el valor editado sigue ahí. La URL suelta el `?tab=` del modo por defecto a propósito.
   - [Branch B — Guardar y salir] El botón primario dispara el PUT de `emails/defaults/` y recién entonces navega.
   - [Branch C — Campos sin guardado propio] El borrador de la pestaña Redactar (destinatario, asunto, secciones, adjuntos) queda **fuera** del aviso: ese contenido no se guarda, se envía. Es "sin enviar", no "sin guardar", y mezclarlos confundiría las dos cosas.
+  - [Branch D — Escribir mientras se guarda] Cuenta como guardado lo que se mandó, no lo que haya en pantalla cuando llega la respuesta: lo escrito mientras tanto ni se pisa ni se da por guardado.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-panel-unsaved-guard.spec.js`
 

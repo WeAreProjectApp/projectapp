@@ -160,6 +160,7 @@ const {
   unsavedTitle,
   unsavedDetail,
   commit: commitBaseline,
+  beginSave,
   confirmState,
   handleConfirmed,
   handleSecondaryAction,
@@ -226,12 +227,13 @@ function applyFieldErrors(errors) {
 
 async function handleSubmit() {
   errorMsg.value = '';
+  const settleSave = beginSave();
   const result = await hourPackagesStore.updatePackage(packageId, { ...form });
   if (result.success) {
     notify.success('Paquete actualizado.');
-    // Ya está persistido: re-fijar la baseline desarma el guard para que la
-    // vuelta al listado no pregunte nada.
-    commitBaseline();
+    // Con lo mandado ya guardado, la vuelta al listado no pregunta nada; sólo si
+    // se siguió escribiendo mientras el servidor contestaba.
+    settleSave();
     router.push(localePath('/panel/hour-packages'));
   } else {
     applyFieldErrors(result.errors);

@@ -1046,6 +1046,7 @@ const {
   unsavedDetail,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   guardedExport,
   discardChanges,
@@ -1548,17 +1549,20 @@ async function handleSave() {
   // Se capturan ANTES de guardar: guardar limpia la lista, y se puede seguir
   // escribiendo mientras el servidor contesta.
   const savedLabels = [...dirtyLabels.value];
-  const sent = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, JSON.stringify(value)]));
+  const settleSave = beginSave();
 
   const result = await documentStore.updateDocument(route.params.id, payload, { refreshDetail: true });
   if (result.success) {
+    settleSave();
     if (editableModuleContract.value) {
       loadedContractEtag.value = result.data?.etag || loadedContractEtag.value;
+      // El motivo es de este guardado y se vacía; el que se escribió mientras tanto es del siguiente.
+      const nextNote = isFieldDirty('change_note') ? form.change_note : '';
       form.change_note = '';
+      commitBaseline(['change_note']);
+      form.change_note = nextNote;
       moduleContractConflict.value = false;
     }
-    // Lo que se escribió mientras se guardaba sigue sin guardar.
-    commitBaseline(Object.keys(sent).filter((key) => JSON.stringify(form[key]) === sent[key]));
     if (result.data && !result.refreshFailed) {
       // Lo que no se tocó acá muestra lo que hay guardado, aunque lo haya cambiado otra persona.
       const saved = savedFields(result.data);
@@ -1566,7 +1570,7 @@ async function handleSave() {
       untouched.forEach((key) => { form[key] = saved[key]; });
       commitBaseline(untouched);
       applyAssociationSnapshot(result.data);
-      clientDisplayName.value = result.data.client_display_name || clientDisplayName.value;
+      if (!isFieldDirty('client')) clientDisplayName.value = result.data.client_display_name || clientDisplayName.value;
     }
     // Confirmar QUÉ se guardó, no sólo que algo se guardó: sin eso la duda
     // pasa al otro lado —no se sabe si guardó o si el aviso sólo desapareció—.

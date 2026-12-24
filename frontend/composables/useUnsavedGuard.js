@@ -55,7 +55,12 @@ const EXPORT_VERBS = {
  *                     lo reportan sus hijos (propuestas no tiene formulario).
  *
  * Contrato de `save`: persiste y devuelve truthy en éxito. NO debe navegar —
- * se la llama desde dentro de un guard de navegación.
+ * se la llama desde dentro de un guard de navegación. Fija lo guardado con
+ * `beginSave()`, no con `commit()`.
+ *
+ * `restore(valores)` pone en pantalla los campos que recibe, con las claves de
+ * `snapshot()`. Lo necesita sólo la página que se vuelve a llenar con la
+ * respuesta de un guardado.
  */
 export function useUnsavedGuard({
   snapshot = null,
@@ -66,6 +71,7 @@ export function useUnsavedGuard({
   blockedReason = '',
   reload = null,
   discard = null,
+  restore = null,
   confirm = null,
 } = {}) {
   // No hay <ConfirmModal> global: cada página monta el suyo. Una página que ya
@@ -102,6 +108,38 @@ export function useUnsavedGuard({
         baseline.value[key] = current[key];
       }
     });
+  }
+
+  /**
+   * Se puede seguir escribiendo mientras un guardado contesta, y eso todavía no
+   * se guardó: ni se da por guardado ni se pisa con la respuesta.
+   *
+   * Se llama justo antes de mandar y, lo que devuelve, cuando el servidor dijo
+   * que sí. Cuenta como guardado lo que se MANDÓ, no lo que haya en pantalla: un
+   * campo que volvió a lo de antes durante la espera también queda pendiente,
+   * porque en el servidor está el otro.
+   *
+   * La página que se vuelve a llenar con la respuesta pasa cómo (`refill`) y
+   * declara `restore`. Se llena como si nadie hubiera escrito, y lo escrito
+   * vuelve encima; todo en el mismo instante, así que ningún vigilante alcanza a
+   * ver los valores de paso.
+   */
+  function beginSave() {
+    const sent = readSnapshot();
+    return function settleSave(refill = null) {
+      if (!refill) {
+        baseline.value = sent;
+        return;
+      }
+      const onScreen = snapshot();
+      const current = readSnapshot();
+      const written = Object.keys(current).filter((key) => current[key] !== sent[key]);
+      const valuesOf = (read) => Object.fromEntries(written.map((key) => [key, read(key)]));
+      restore(valuesOf((key) => JSON.parse(sent[key] ?? 'null')));
+      refill();
+      commit();
+      restore(valuesOf((key) => onScreen[key]));
+    };
   }
 
   const dirtyKeys = computed(() => {
@@ -270,6 +308,7 @@ export function useUnsavedGuard({
     unsavedSummary,
     canSaveNow,
     commit,
+    beginSave,
     guardedReload,
     guardedExport,
     discardChanges,

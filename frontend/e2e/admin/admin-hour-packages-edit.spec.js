@@ -30,6 +30,30 @@ test.describe('Admin requirement package edit', () => {
     await expect(page).toHaveURL(/\/panel\/hour-packages$/);
   });
 
+  test('asks before dropping what was typed while the save was answering', { tag: [...ADMIN_HOUR_PACKAGES_EDIT, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    // Bug caught: the page goes back to the catalog by itself and drops the quota corrected after pressing save.
+    const detail = { ...colombiaPackages[1], id: 3 };
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await mockRequirementPackages(page, { detail });
+    await page.route('**/api/hour-packages/admin/3/update/', async (route) => {
+      await held;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...detail, m_count: 10 }) });
+    });
+    await page.goto('/es-co/panel/hour-packages/3/edit', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('package-m-count').fill('10');
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+
+    await page.getByTestId('package-m-count').fill('12');
+    answer();
+
+    await expect(page.getByTestId('confirm-modal-confirm')).toHaveText('Salir sin guardar');
+    await page.getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(page).toHaveURL(/\/hour-packages\/3\/edit$/);
+    await expect(page.getByTestId('package-m-count')).toHaveValue('12');
+    await expect(page.getByTestId('hour-package-unsaved-notice')).toContainText('Cupos M sin guardar');
+  });
+
   test('server composition error keeps zeroed quotas', { tag: [...ADMIN_HOUR_PACKAGES_EDIT, '@role:admin', '@outcome:error'] }, async ({ page }) => {
     // Bug caught: a rejected empty composition discards the operator's quotas.
     const detail = { ...colombiaPackages[1], id: 3 };

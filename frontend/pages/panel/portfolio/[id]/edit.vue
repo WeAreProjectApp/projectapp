@@ -213,6 +213,7 @@ const {
   labels: fieldLabels,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   discardChanges,
   confirmState,
@@ -246,6 +247,11 @@ const {
   },
   save: handleSave,
   reload: reloadWork,
+  restore: ({ contentJsonEs, contentJsonEn, ...fields }) => {
+    Object.assign(form, fields);
+    if (contentJsonEs !== undefined) contentJsonEsRaw.value = contentJsonEs;
+    if (contentJsonEn !== undefined) contentJsonEnRaw.value = contentJsonEn;
+  },
 });
 
 function populateForm(w) {
@@ -316,10 +322,11 @@ async function handleSave() {
     content_json_en,
   };
 
+  const settleSave = beginSave();
   const result = await portfolioStore.updateWork(Number(route.params.id), payload);
   if (result.success) {
     work.value = result.data;
-    populateForm(work.value);
+    settleSave(() => populateForm(work.value));
     successMsg.value = 'Proyecto guardado correctamente.';
     setTimeout(() => { successMsg.value = ''; }, 3000);
     return true;

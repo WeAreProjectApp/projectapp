@@ -346,4 +346,33 @@ test.describe('Admin shared module contract documents', () => {
       expect(state.document.contract_version).toBe(21);
     });
   }
+
+  // Bug caught: the answer of a save clears the reason already typed for the next change.
+  test('keeps the change reason typed while a save is answering', {
+    tag: [
+      ...ADMIN_BUILDING_WITH_US_CONTRACT, ...ADMIN_DOCUMENT_EDIT, ...ADMIN_PROGRAM_CONTRACT_EDIT,
+      '@role:admin', '@outcome:success',
+    ],
+  }, async ({ page }) => {
+    const [contract] = contractVariants;
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await installContractApi(page, contract, createState(contract));
+    await page.route(`**/api/documents/${contract.documentId}/update/`, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await openDocumentEditor(page, contract);
+    await fillContractSource(page, `${contract.initialMarkdown}\n\nPrimera cláusula.`);
+    const reason = page.getByTestId('doc-contract-change-note');
+    await reason.fill('Aclara la primera cláusula.');
+    await page.getByTestId('doc-save').click();
+
+    await reason.fill('Aclara la segunda cláusula.');
+    answer();
+
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('doc-unsaved-notice')).toContainText('Motivo del cambio contractual sin guardar');
+    await expect(reason).toHaveValue('Aclara la segunda cláusula.');
+  });
 });
