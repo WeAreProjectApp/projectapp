@@ -472,6 +472,7 @@ const {
   unsavedDetail,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   confirmState,
   handleConfirmed,
   handleSecondaryAction,
@@ -637,6 +638,7 @@ async function onSave() {
   for (const field of FORM_FIELDS) payload[field] = form[field];
   payload.buttons = form.buttons.map((button, index) => ({ ...button, order: index }));
 
+  const settleSave = beginSave();
   const result = await store.updateLinktree(route.params.id, payload);
   if (!result.success) {
     const errors = result.errors || {};
@@ -649,7 +651,7 @@ async function onSave() {
     return false;
   }
   notify.success({ title: 'Linktree guardado' });
-  commitBaseline();
+  settleSave();
   return true;
 }
 </script>

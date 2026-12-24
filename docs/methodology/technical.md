@@ -730,6 +730,8 @@ On the admin edit page, the notes modal reuses `PATCH documents/:id/update/` wit
 only those four fields. `useUnsavedGuard.commit(keys)` re-baselines that saved subset
 without clearing unrelated page edits. On the create page the same modal runs in
 draft mode and performs no request until the complete document is created.
+Saving a whole editor goes through `useUnsavedGuard.beginSave()`: what was sent counts
+as saved, and what is written while the server answers stays on screen as pending.
 
 ### Task Queue (for async features)
 

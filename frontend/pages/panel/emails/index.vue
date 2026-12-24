@@ -724,6 +724,7 @@ const {
   unsavedDetail,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   discardChanges,
   confirmState,
   handleConfirmed,
@@ -739,6 +740,10 @@ const {
   labels: { greeting: 'saludo', footer: 'cierre', signer: 'firmante' },
   save: handleSaveDefaults,
   reload: loadDefaults,
+  restore: (values) => {
+    const fields = { greeting: cfgGreeting, footer: cfgFooter, text_formats: cfgTextFormats, signer: cfgSigner };
+    Object.entries(values).forEach(([key, value]) => { fields[key].value = value; });
+  },
 });
 
 const availableVariables = computed(() => emailStore.defaults?.available_variables || []);
@@ -785,6 +790,7 @@ async function loadDefaults() {
 }
 
 async function handleSaveDefaults() {
+  const settleSave = beginSave();
   const result = await emailStore.saveDefaults({
     greeting: cfgGreeting.value.trim(),
     footer: cfgFooter.value.trim(),
@@ -792,8 +798,7 @@ async function handleSaveDefaults() {
     signer: cfgSigner.value,
   });
   if (result.success && result.data) {
-    // applyDefaults re-fija la baseline con el eco del servidor.
-    applyDefaults(result.data);
+    settleSave(() => applyDefaults(result.data));
     notify.success({ title: 'Valores por defecto guardados' });
     return true;
   }

@@ -531,6 +531,7 @@ const {
   labels: fieldLabels,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   discardChanges,
   confirmState,
@@ -803,11 +804,12 @@ async function handleSubmit() {
     payload.cover_image_url = form.cover_image_url;
   }
 
+  const settleSave = beginSave();
   const result = await blogStore.updatePost(route.params.id, payload);
   if (result.success) {
     successMsg.value = 'Post actualizado correctamente.';
     setTimeout(() => { successMsg.value = ''; }, 3000);
-    commitBaseline();
+    settleSave();
     return true;
   }
   errorMsg.value = saveErrorNotice(result.errors, { rejected: 'No se pudo actualizar el post.' }, fieldLabels);
