@@ -60,7 +60,10 @@ tiene que publicarlos:
   del que tiene, y ahora lo dice. Antes, pedirle `is_active=false` a una
   propuesta ya desactivada la volvía a abrir para el cliente. Una vista previa
   del correo dice qué parte de cada fase recibe. `get_proposal_defaults` recibe
-  `lang`: con otro nombre devolvía los textos en español.
+  `lang`: con otro nombre devolvía los textos en español. Cambiar o restaurar los
+  valores base pide `language`, igual que en los diagnósticos, y una clave que una
+  sección no tiene se nombra: guardada, el Panel ya no podía crear una propuesta a
+  mano.
 - **Programa de Alianza:** publicar una política muestra sus 7 condiciones en la
   confirmación, y sin una de ellas no llega a ofrecerse. Un acuerdo dice qué
   lleva cada cuota de `installment_schedule`; con la primera fecha bajo otro

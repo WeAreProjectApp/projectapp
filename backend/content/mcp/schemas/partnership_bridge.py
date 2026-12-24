@@ -72,8 +72,8 @@ _AGREEMENT = {
             'amount': money('Valor de la cuota.', minimum=0.01),
         }, ('due_date', 'amount')),
         'description': (
-            'Todas las cuotas, cuando no son iguales: una por mes de la política, en orden, y que sumen lo financiado. Si cambia el '
-            'valor, el aporte o la moneda y no va, se rehacen iguales.'
+            'Todas las cuotas, cuando no son iguales: una por mes de la política, en orden, y que sumen lo financiado. Si va '
+            'alguno de total_value, initial_payment o currency, aunque no cambie, y no van las cuotas, se rehacen iguales.'
         ),
     },
     'contract_markdown': text(

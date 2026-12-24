@@ -41,6 +41,10 @@ def number(description, **limits):
     return {'type': 'integer', 'minimum': 1, 'description': description, **limits}
 
 
+def count(description, **limits):
+    return {'type': 'integer', 'minimum': 0, 'description': description, **limits}
+
+
 def numbers(description, **limits):
     return {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}, 'description': description, **limits}
 

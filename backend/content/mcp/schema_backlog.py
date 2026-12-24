@@ -107,7 +107,6 @@ UNDESCRIBED_ARGUMENT_BACKLOG = frozenset({
     'remove_proposal_personalized_video',
     'render_proposal_email_markdown_pdf',
     'reorder_proposal_sections',
-    'reset_proposal_defaults',
     'restore_default_partnership_program_video',
     'restore_default_proposal_generic_video',
     'restore_proposal_contract_snapshot',
@@ -133,7 +132,6 @@ UNDESCRIBED_ARGUMENT_BACKLOG = frozenset({
     'update_proposal_contract',
     'update_proposal_contract_modality',
     'update_proposal_contract_template',
-    'update_proposal_defaults',
     'update_proposal_from_json',
     'update_proposal_section',
     'update_proposal_service_settings',
@@ -173,6 +171,5 @@ UNDESCRIBED_ARGUMENT_BACKLOG = frozenset({
 DEFERRED_SCHEMA_BACKLOG = {
     # commercial
     'update_email_template': 'Esquema de proposal_operations/proposal_schemas: pertenece al otro agente de esta rama; pendiente de su barrido.',
-    'update_proposal_defaults': 'Esquema de proposal_operations/proposal_schemas: pertenece al otro agente de esta rama; pendiente de su barrido.',
     'update_proposal_settings': 'Esquema de proposal_operations/proposal_schemas: pertenece al otro agente de esta rama; pendiente de su barrido.',
 }

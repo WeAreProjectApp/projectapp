@@ -2,17 +2,13 @@
 from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
 from content.mcp.schema_policy import closed_object, open_object
 from content.mcp.schemas.communications_bridge import EMAIL_BODY, EMAIL_RECIPIENTS
-from content.mcp.schemas.panel_inputs import asked, choice, flag, money, number, numbers, reads, text, writes
+from content.mcp.schemas.panel_inputs import asked, choice, count, flag, money, number, numbers, reads, text, writes
 from content.models import DiagnosticAttachment, DiagnosticChangeLog, DiagnosticDefaultConfig, DiagnosticSection
 from content.views.diagnostic_template import TEMPLATES
 
 _DIAGNOSTIC_ID = {'description': 'Id del diagnóstico, de list_diagnostics.'}
 _SECTION_ID = {'description': 'Id de la sección, de get_diagnostic.'}
 _LANGUAGES = DiagnosticDefaultConfig.Language.values
-
-
-def _count(description, **limits):
-    return {'type': 'integer', 'minimum': 0, 'description': description, **limits}
 
 
 def _name(whose):
@@ -41,7 +37,7 @@ _CONFIDENTIALITY = closed_object({
 _DEFAULT_SECTION = closed_object({
     'section_type': choice('Tipo de sección. Con otro, el diagnóstico nuevo nace sin ella.', *DiagnosticSection.SectionType.values),
     'title': text('Título de la sección.'),
-    'order': _count('Lugar en el diagnóstico: la menor va primero.'),
+    'order': count('Lugar en el diagnóstico: la menor va primero.'),
     'content_json': open_object(
         'Contenido de la sección; sus claves dependen de section_type.', 'Las claves dependen del tipo de sección.',
     ),
@@ -134,16 +130,16 @@ DIAGNOSTICS_BRIDGE_SCHEMAS = {
                 'Partir de las de get_diagnostic_defaults. Omitida, no cambian.'
             ),
         },
-        'payment_initial_pct': _count('Porcentaje del pago inicial. Con payment_final_pct suma 100.', maximum=100),
-        'payment_final_pct': _count('Porcentaje del pago final. Con payment_initial_pct suma 100.', maximum=100),
+        'payment_initial_pct': count('Porcentaje del pago inicial. Con payment_final_pct suma 100.', maximum=100),
+        'payment_final_pct': count('Porcentaje del pago final. Con payment_initial_pct suma 100.', maximum=100),
         'default_currency': choice('Moneda de la inversión.', *DiagnosticDefaultConfig.Currency.values),
         'default_investment_amount': money('Valor de la inversión; null lo deja sin valor.', type=['number', 'string', 'null']),
         'default_duration_label': text('Duración que se muestra; por ejemplo, 4 semanas.', maxLength=80),
-        'expiration_days': _count('Días que sigue vigente un diagnóstico desde que se envía por primera vez.'),
-        'reminder_days': _count('Días de recordatorio. El Panel los guarda; hoy ningún aviso los usa.'),
-        'urgency_reminder_days': _count('Días de urgencia. El Panel los guarda; hoy ningún aviso los usa.'),
+        'expiration_days': count('Días que sigue vigente un diagnóstico desde que se envía por primera vez.'),
+        'reminder_days': count('Días de recordatorio. El Panel los guarda; hoy ningún aviso los usa.'),
+        'urgency_reminder_days': count('Días de urgencia. El Panel los guarda; hoy ningún aviso los usa.'),
         'default_slug_pattern': text(
-            'Modelo de la dirección pública. {client_name} pone el nombre del cliente y {year}, el año.', maxLength=200,
+            'Modelo de la dirección pública. {client_name} pone el nombre del cliente. Vacío, va ese nombre.', maxLength=200,
         ),
     }, ('language',)),
     'reset_diagnostic_defaults': writes({

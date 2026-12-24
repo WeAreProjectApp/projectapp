@@ -1,7 +1,8 @@
 """What each proposal tool takes: the fields that its Panel view reads, and no others."""
-from content.mcp.schema_policy import closed_object
-from content.mcp.schemas.panel_inputs import choice, day, flag, number, reads, text, writes
-from content.models import BusinessProposal
+from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
+from content.mcp.schema_policy import closed_object, open_object
+from content.mcp.schemas.panel_inputs import asked, choice, count, day, flag, money, number, reads, text, writes
+from content.models import BusinessProposal, ProposalDefaultConfig, ProposalSection
 from content.services.contract_variants import VARIANTS
 from content.services.proposal_formalization_service import DOCUMENTS
 from content.services.proposal_stage_tracker import ProposalStageTracker
@@ -14,6 +15,21 @@ _PAGE = {'page': number('Página desde 1, con 20 correos cada una.', default=1)}
 _VARIANT = {'variant': choice(
     'Qué contrato. Con cierre único, combined o nada; con cierre separado hay que decir product o service.', *VARIANTS,
 )}
+_LANGUAGES = ProposalDefaultConfig.Language.values
+# A proposal created by hand in the Panel saves every key that its default sections have: one that no section knows stops it.
+_DEFAULT_SECTION = closed_object({
+    'section_type': choice('Tipo de sección.', *ProposalSection.SectionType.values),
+    'title': text('Título de la sección.', maxLength=255),
+    'order': count('Lugar en la propuesta: la menor va primero.'),
+    'content_json': open_object(
+        'Contenido de la sección; sus claves dependen de section_type.', 'Las claves dependen del tipo de sección.',
+    ),
+    'is_enabled': flag(
+        'false la deja oculta en las propuestas que se crean a mano en el Panel. Las de create_proposal nacen con todas a la vista.',
+    ),
+    'is_wide_panel': flag('Marca de sección ancha. Dejarla como viene en get_proposal_defaults.'),
+    'text_formats': TEXT_FORMATS_SCHEMA,
+}, ('section_type', 'title', 'order', 'content_json'))
 
 PROPOSALS_BRIDGE_SCHEMAS = {
     'export_proposal_json': reads(proposal_id=_PROPOSAL_ID),
@@ -59,7 +75,51 @@ PROPOSALS_BRIDGE_SCHEMAS = {
         'page_size': number('Entradas por página, hasta 50.', maximum=50, default=20),
         'cursor': text('El next_cursor de la página anterior. Omitido, trae las más nuevas.'),
     }, proposal_id=_PROPOSAL_ID),
-    'get_proposal_defaults': reads({'lang': choice('Idioma de los valores.', 'es', 'en', default='es')}),
+    'get_proposal_defaults': reads({'lang': choice('Idioma de los valores.', *_LANGUAGES, default='es')}),
+    'update_proposal_defaults': writes({
+        'language': asked(choice('Idioma de los valores que cambian.', *_LANGUAGES)),
+        'sections_json': {
+            'type': 'array', 'items': _DEFAULT_SECTION,
+            'description': (
+                'Todas las secciones con las que nace una propuesta: reemplazan a las que hay, y vacía vuelven las originales. '
+                'Partir de las de get_proposal_defaults. Omitida, no cambian.'
+            ),
+        },
+        'base_updated_at': text(
+            'El updated_at de get_proposal_defaults. Con sections_json, si alguien guardó después se rechaza en vez de pisarlo.',
+            type=['string', 'null'],
+        ),
+        'text_formats': TEXT_FORMATS_SCHEMA,
+        'default_currency': choice(
+            'Moneda. El Panel la guarda; hoy ninguna propuesta nueva la toma.', *ProposalDefaultConfig.Currency.values,
+        ),
+        'default_total_investment': money('Inversión. El Panel la guarda; hoy ninguna propuesta nueva la toma.', minimum=0),
+        'default_discount_percent': count(
+            'Descuento, en porcentaje. El Panel lo guarda; hoy ninguna propuesta nueva lo toma.', maximum=100,
+        ),
+        'hosting_percent': count(
+            'Precio de referencia del hosting de una propuesta nueva, como porcentaje de la inversión.', maximum=100,
+        ),
+        'hosting_discount_nine_month': count('Descuento del hosting que se paga cada 9 meses, en porcentaje.', maximum=100),
+        'hosting_discount_semiannual': count('Descuento del hosting que se paga cada 6 meses, en porcentaje.', maximum=100),
+        'hosting_discount_quarterly': count('Descuento del hosting que se paga cada 3 meses, en porcentaje.', maximum=100),
+        'expiration_days': number('Días de vigencia de una propuesta nueva que no trae su fecha.', maximum=365),
+        'reminder_days': count(
+            'Días desde el envío hasta el recordatorio, para las que se crean a mano en el Panel. Las de create_proposal '
+            'llevan los suyos.', maximum=365,
+        ),
+        'urgency_reminder_days': count(
+            'Días desde el envío hasta el aviso de urgencia, para las que se crean a mano en el Panel. Las de create_proposal '
+            'llevan los suyos.', maximum=365,
+        ),
+        'default_slug_pattern': text(
+            'Modelo de la dirección pública. {client_name} pone el nombre del cliente y {project_type}, el tipo de proyecto. '
+            'Vacío, va el nombre del cliente.', maxLength=200,
+        ),
+    }, ('language',)),
+    'reset_proposal_defaults': writes({
+        'language': asked(choice('Idioma que vuelve a los valores originales.', *_LANGUAGES)),
+    }, ('language',)),
     'list_email_templates': reads(),
     'get_email_template': reads(template_key=_TEMPLATE_KEY),
     'preview_email_template': reads(template_key=_TEMPLATE_KEY),

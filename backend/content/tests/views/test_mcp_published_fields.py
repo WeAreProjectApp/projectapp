@@ -22,18 +22,21 @@ from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from content.models import (
     AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, BusinessProposal, CreditCard,
     CreditCardStatement, DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, FinancingAgreement, HostingRecord,
-    HourPackageSettings, Linktree, McpActionIntent, McpConnector, McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
+    HourPackageSettings, Linktree, McpActionIntent, McpConnector, McpUpload, ProposalDefaultConfig, ProposalSection, QRCard,
+    RecurringPayment, WebAppDiagnostic,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
 from content.serializers.diagnostic import ConfidentialityParamsSerializer, DiagnosticDefaultConfigSerializer
 from content.serializers.financing import FinancingAgreementWriteSerializer
 from content.serializers.linktree import LinktreeButtonWriteSerializer
+from content.serializers.proposal import ProposalDefaultConfigSerializer
 from content.services.accounting_export_service import EXPORT_SECTIONS
 from content.services.accounting_history_service import (
     CHANGES_FILTER_KEYS, SENDS_FILTER_KEYS, change_log_queryset, email_log_queryset,
 )
 from content.services.proposal_email_service import DEFAULT_METHOD_PHASES
+from content.services.proposal_service import DEFAULT_SECTIONS, DEFAULT_SECTIONS_EN
 from content.tests.mcp_view_inventory import inventory_tool
 from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
 from content.views.accounting_export import _HISTORY_SECTIONS
@@ -106,6 +109,7 @@ READ_ELSEWHERE = {
     'update_additional_module_category': {'slug', 'name_es', 'name_en'},
     'update_credit_card': set(_CARD),
     'update_diagnostic_defaults': _written_by(DiagnosticDefaultConfigSerializer),
+    'update_proposal_defaults': {*_written_by(ProposalDefaultConfigSerializer), 'base_updated_at'},
 }
 # What a view refuses to go without, when it is not in a serializer of its own.
 ASKED_ELSEWHERE = {
@@ -131,6 +135,7 @@ NOT_OFFERED = {
     'get_diagnostic_defaults': {'language'},
     'get_proposal_defaults': {'language'},
     'update_diagnostic_defaults': {'lang'},
+    'update_proposal_defaults': {'lang'},
     # One view for every action of an agreement: these belong to transition_partnership_agreement.
     'upload_partnership_signed_pdf': {'completion_note', 'cancellation_reason'},
 }
@@ -481,27 +486,37 @@ def test_a_recurring_payment_keeps_its_place(call_connector):
     ('reset_diagnostic_defaults', {'lang': 'en'}, f'lang: {MESSAGE}'),
     ('reset_diagnostic_defaults', {}, 'language es obligatorio.'),
     ('update_diagnostic_defaults', {'default_duration_label': '4 weeks'}, 'language es obligatorio.'),
-], ids=['renamed', 'missing-to-reset', 'missing-to-update'])
+    ('reset_proposal_defaults', {'lang': 'en'}, f'lang: {MESSAGE}'),
+    ('reset_proposal_defaults', {}, 'language es obligatorio.'),
+    ('update_proposal_defaults', {'expiration_days': 10}, 'language es obligatorio.'),
+    ('update_proposal_defaults', {'data': {'expiration_days': 10}}, 'language es obligatorio.'),
+], ids=[
+    'diagnostic-renamed', 'diagnostic-missing-to-reset', 'diagnostic-missing-to-update',
+    'proposal-renamed', 'proposal-missing-to-reset', 'proposal-missing-to-update', 'proposal-missing-to-update-data',
+])
 def test_the_texts_of_the_other_language_are_not_lost(call_connector, name, fields, message):
     """Fails if the Spanish texts are deleted or replaced by an order that was about the English ones."""
     DiagnosticDefaultConfig.objects.create(language='es', default_duration_label='4 semanas')
+    ProposalDefaultConfig.objects.create(language='es', expiration_days=30)
 
     refused = call_connector('commercial', name, fields)
 
     assert refused['structuredContent']['error']['message'] == message
     assert DiagnosticDefaultConfig.objects.get(language='es').default_duration_label == '4 semanas'
+    assert ProposalDefaultConfig.objects.get(language='es').expiration_days == 30
     assert not McpActionIntent.objects.exists()
 
 
 @pytest.mark.parametrize('slug, name, fields', [
     ('commercial', 'reset_diagnostic_defaults', {'language': 'en'}),
+    ('commercial', 'reset_proposal_defaults', {'language': 'en'}),
     ('offerings', 'restore_default_hour_packages', {'nationality': 'USA'}),
     ('programs', 'publish_partnership_policy', {
         'minimum_project_value_cop': 10000000, 'maximum_project_value_cop': 50000000, 'financing_months': 10,
         'maximum_financed_percent': 40, 'late_hosting_increase_percent': 2, 'installment_due_day_start': 1,
         'installment_due_day_end': 5,
     }),
-], ids=['texts', 'packages', 'policy'])
+], ids=['diagnostic-texts', 'proposal-texts', 'packages', 'policy'])
 def test_who_confirms_sees_what_is_about_to_change(call_connector, slug, name, fields):
     """Fails if somebody confirms without knowing which texts or packages are deleted, or which conditions are published."""
     offered = call_connector(slug, name, fields)
@@ -544,6 +559,28 @@ def test_a_language_is_not_answered_with_the_texts_of_another(call_connector):
     refused = call_connector('commercial', 'get_proposal_defaults', {'language': 'en'})
 
     assert refused['structuredContent']['error']['message'] == f'language: {MESSAGE}'
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_a_default_section_does_not_stop_the_proposals_created_by_hand(call_connector, envelope):
+    """Fails if the Panel cannot create a proposal any more, because a default section was saved with a key that none has."""
+    fields = {'language': 'es', 'sections_json': [
+        {'section_type': 'greeting', 'title': 'Saludo', 'order': 0, 'content_json': {}, 'visibility': 'both'},
+    ]}
+
+    refused = call_connector('commercial', 'update_proposal_defaults', {'data': fields} if envelope else fields)
+
+    assert refused['structuredContent']['error']['message'] == f'sections_json.0.visibility: {MESSAGE}'
+    assert not ProposalDefaultConfig.objects.exists()
+
+
+def test_a_default_section_takes_what_a_new_proposal_saves():
+    """Fails if an original section cannot be sent back as it came, or if a key is offered that a new proposal cannot save."""
+    sections = TOOLS['update_proposal_defaults']['input_schema']['properties']['sections_json']
+    offered = set(sections['items']['properties'])
+
+    assert {key for section in (*DEFAULT_SECTIONS, *DEFAULT_SECTIONS_EN) for key in section} <= offered
+    assert offered <= {field.name for field in ProposalSection._meta.get_fields()}
 
 
 def test_an_email_is_not_shown_with_a_phase_without_its_name(call_connector, sent_proposal):
