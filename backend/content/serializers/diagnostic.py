@@ -17,6 +17,7 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.services import diagnostic_service
+from content.services.diagnostic_agreement_signer import release_agreement_signer
 from content.services.editorial_format import validate_nested_formats
 from content.utils import validate_editable_slug
 
@@ -270,6 +271,7 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
                 setattr(diagnostic, name, value)
             if written:
                 diagnostic.save(update_fields=[*written])
+            release_agreement_signer(diagnostic)
         return diagnostic
 
 
