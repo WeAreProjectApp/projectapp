@@ -608,7 +608,7 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
             return value
         if value < timezone.now():
             raise serializers.ValidationError(
-                'Expiration date must be in the future.'
+                'La fecha de expiración debe ser futura.'
             )
         return value
 
@@ -637,7 +637,7 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
                 client_email = attrs.get('client_email', getattr(self.instance, 'client_email', ''))
             if not client_email:
                 raise serializers.ValidationError({
-                    'client_email': 'Client email is required when sending a proposal.',
+                    'client_email': 'Una propuesta enviada necesita el correo del cliente.',
                 })
         return attrs
 
@@ -904,7 +904,7 @@ class ProposalFromJSONSerializer(serializers.Serializer):
             return value
         if value < timezone.now():
             raise serializers.ValidationError(
-                'Expiration date must be in the future.'
+                'La fecha de expiración debe ser futura.'
             )
         return value
 
