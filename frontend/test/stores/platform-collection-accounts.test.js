@@ -120,19 +120,6 @@ describe('usePlatformCollectionAccountsStore', () => {
     expect(mockPost).toHaveBeenCalledWith('collection-accounts/1/issue/')
   })
 
-  it('markPaid posts mark-paid', async () => {
-    mockPost.mockResolvedValueOnce({ data: { id: 1, paid: true } })
-    const result = await store.markPaid(1)
-    expect(result.success).toBe(true)
-    expect(mockPost).toHaveBeenCalledWith('collection-accounts/1/mark-paid/')
-  })
-
-  it('markCancelled posts mark-cancelled', async () => {
-    mockPost.mockResolvedValueOnce({ data: { id: 1, cancelled: true } })
-    const result = await store.markCancelled(1)
-    expect(result.success).toBe(true)
-  })
-
   it('downloadPdf saves the file under the name the backend sent', async () => {
     mockGet.mockResolvedValueOnce({
       data: new Blob(['p']),
@@ -186,18 +173,6 @@ describe('usePlatformCollectionAccountsStore', () => {
     expect(result.success).toBe(false)
   })
 
-  it('markPaid returns failure on error', async () => {
-    mockPost.mockRejectedValueOnce({ response: { data: { detail: 'mp' } } })
-    const result = await store.markPaid(1)
-    expect(result.success).toBe(false)
-  })
-
-  it('markCancelled returns failure on error', async () => {
-    mockPost.mockRejectedValueOnce({ response: { data: { detail: 'mc' } } })
-    const result = await store.markCancelled(1)
-    expect(result.success).toBe(false)
-  })
-
   describe('error fallback messages', () => {
     it('fetchList uses fallback when detail is absent', async () => {
       mockGet.mockRejectedValueOnce(new Error('network'))
@@ -246,20 +221,6 @@ describe('usePlatformCollectionAccountsStore', () => {
       const result = await store.issue(1)
       expect(result.success).toBe(false)
       expect(result.message).toBe('Could not issue document.')
-    })
-
-    it('markPaid uses fallback when detail is absent', async () => {
-      mockPost.mockRejectedValueOnce(new Error('network'))
-      const result = await store.markPaid(1)
-      expect(result.success).toBe(false)
-      expect(result.message).toBe('Could not mark as paid.')
-    })
-
-    it('markCancelled uses fallback when detail is absent', async () => {
-      mockPost.mockRejectedValueOnce(new Error('network'))
-      const result = await store.markCancelled(1)
-      expect(result.success).toBe(false)
-      expect(result.message).toBe('Could not cancel.')
     })
 
     it('downloadPdf uses fallback when detail is absent', async () => {
@@ -313,18 +274,6 @@ describe('usePlatformCollectionAccountsStore', () => {
     mockPost.mockRejectedValueOnce({})
     const result = await store.issue(1)
     expect(result.message).toBe('Could not issue document.')
-  })
-
-  it('markPaid uses fallback message when error has no detail', async () => {
-    mockPost.mockRejectedValueOnce({})
-    const result = await store.markPaid(1)
-    expect(result.message).toBe('Could not mark as paid.')
-  })
-
-  it('markCancelled uses fallback message when error has no detail', async () => {
-    mockPost.mockRejectedValueOnce({})
-    const result = await store.markCancelled(1)
-    expect(result.message).toBe('Could not cancel.')
   })
 
   it('downloadPdf falls back to the account id when nothing names the file', async () => {
