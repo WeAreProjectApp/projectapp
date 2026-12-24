@@ -82,7 +82,8 @@ def customer_snapshot_defaults(profile):
     )
     return {
         'name': name,
-        'email': profile.user.email or '',
+        # A generated address receives nothing: blank says the client has none.
+        'email': '' if profile.is_email_placeholder else (profile.user.email or ''),
         'identification': identification,
         'identification_type': identification_type,
         'contact_name': full_name,
