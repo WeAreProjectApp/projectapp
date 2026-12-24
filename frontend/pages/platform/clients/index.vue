@@ -425,10 +425,6 @@ async function handleCreateClient() {
   pageMessageVariant.value = 'success'
   pageMessage.value = 'Cliente creado e invitación enviada correctamente.'
   closeInviteModal()
-
-  if (activeFilter.value === 'inactive') {
-    await loadClients()
-  }
 }
 
 async function handleResendInvite(client) {
