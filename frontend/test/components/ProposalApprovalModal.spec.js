@@ -102,6 +102,24 @@ describe('ProposalApprovalModal',()=>{
     expect(wrapper.get('[data-testid="approval-project"]').element.value).toBe('');
     expect(wrapper.get('[data-testid="approval-project"]').text()).not.toContain('Proyecto del cliente');
   });
+  // Falla si la revisión adjunta el contrato sin decir a nombre de quién está.
+  it('says who signs the contract that goes in the packet',async()=>{
+    await open({proposal:{id:3,title:'Sitio',contract_params:{client_full_name:'Ana Vega'}}});
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('El contrato está a nombre de «Ana Vega».');
+  });
+  // Falla si se aprueba con otro cliente sin saber que el contrato adjunto es del anterior.
+  test.each([
+    ['another client is chosen','approval-client'],
+    ['a new client is created','approval-toggle-client'],
+  ])('warns that the contract is of the previous client when %s',async(_case,trigger)=>{
+    await open();
+    await wrapper.get(`[data-testid="${trigger}"]`).trigger('click');
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toContain('a nombre de «Cliente» y se adjunta tal como está');
+
+    await wrapper.get('[role="switch"]').trigger('click');
+    expect(wrapper.find('[data-testid="approval-contract-owner"]').exists()).toBe(false);
+  });
   it('stages a new client until the final confirmation',async()=>{
     await open();await wrapper.get('[data-testid="approval-toggle-client"]').trigger('click');
     await wrapper.get('[data-testid="new-client-name"]').setValue('Cliente nuevo');

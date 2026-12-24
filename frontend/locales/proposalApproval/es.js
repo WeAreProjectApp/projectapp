@@ -1,5 +1,7 @@
 export default {
   productOnly: 'Sólo contrato de producto; el servicio no está aprobado.',
+  contractOwner: 'El contrato está a nombre de «{name}».',
+  contractOfAnother: 'El contrato está a nombre de «{name}» y se adjunta tal como está. Si firma otro cliente, cambia primero el cliente de la propuesta y genera el contrato de nuevo, o adjunta aquí el correcto.',
   reviewRevision: 'El cliente y proyecto se conservan. Revisa los documentos antes de confirmar una nueva versión.',
   confirmRevision: 'Confirmar nueva versión',
   product: 'Contrato de producto', service: 'Contrato de servicio',

@@ -1,5 +1,7 @@
 export default {
   productOnly: 'Product contract only; the service is not approved.',
+  contractOwner: 'The contract is in the name of “{name}”.',
+  contractOfAnother: 'The contract is in the name of “{name}” and goes as it is. If another client signs, change the client of the proposal first and generate the contract again, or attach the right one here.',
   reviewRevision: 'Client and project stay linked. Review the documents before confirming a new revision.',
   confirmRevision: 'Confirm new revision',
   product: 'Product contract', service: 'Service contract',
