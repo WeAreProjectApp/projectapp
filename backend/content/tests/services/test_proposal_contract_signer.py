@@ -1,8 +1,10 @@
 """A proposal that changes hands lets go of who signed for its previous client."""
 
+import json
 import uuid
 
 import pytest
+from django.core.files.base import ContentFile
 from django.urls import reverse
 
 from content.models import (
@@ -13,12 +15,18 @@ from content.models import (
     EmailLog,
     EntityHistory,
     ProposalContractSnapshot,
+    ProposalDocument,
 )
+from content.services.formalization_content import FormalizationError
+from content.services.proposal_formalization_service import contract_attachments
 
 pytestmark = pytest.mark.django_db
 
 SIGNER = {'client_full_name': 'Ana Vega', 'client_cedula': '52.111.222', 'client_email': 'ana@example.com'}
 COMPANY = {'contractor_full_name': 'Project App S.A.S.', 'contract_city': 'Medellín'}
+# A contract with its own text only asks for the text and the date before it is sent.
+OWN_TEXT = '# Contrato acordado'
+CUSTOM = {'contract_date': '2026-12-01', 'contract_source': 'custom', 'custom_contract_markdown': OWN_TEXT}
 
 
 @pytest.fixture
@@ -63,6 +71,29 @@ def _email_with(proposal, filename, kind, **log):
     )
 
 
+def _generated_contract(proposal, document_type, **params):
+    """The PDF the team generated for the client the proposal has now."""
+    proposal.contract_params = {**SIGNER, **COMPANY, **params}
+    proposal.save(update_fields=['contract_params', 'contract_modality'])
+    document = ProposalDocument.objects.create(
+        proposal=proposal, document_type=document_type, title='Contrato', is_generated=True, content_markdown=OWN_TEXT,
+    )
+    document.file.save('contrato.pdf', ContentFile(b'%PDF-1.4 Ana Vega'))
+    return document
+
+
+def _by_hand(document):
+    return 'send-documents-to-client', {'documents': [], 'additional_doc_ids': [document.pk]}
+
+
+def _composed(document):
+    return 'send-branded-email', {
+        'recipient_email': 'beto@example.com', 'subject': 'Documentos', 'greeting': 'Hola',
+        'sections': json.dumps(['Van los documentos.']),
+        'doc_refs': json.dumps([{'source': 'proposal_document', 'id': document.pk}]),
+    }
+
+
 def test_the_next_client_is_asked_for_their_own_data(admin_client, ana_proposal, beto):
     """Fails if the contract of the new client can be printed with the ID of the previous one."""
     assert _outcome(admin_client, ana_proposal) == 'ask_again'
@@ -104,10 +135,62 @@ def test_the_history_keeps_what_left_the_contract(admin_client, ana_proposal, be
     assert (entry.old_value, entry.new_value) == ('', '')
 
 
+def test_the_contract_of_the_previous_client_has_to_be_generated_again(admin_client, ana_proposal, beto):
+    """Fails if a contract with its own text, which asks for no ID, still reaches the new client."""
+    contract = _generated_contract(ana_proposal, 'contract', **CUSTOM)
+    assert contract_attachments(ana_proposal, ['contract']) == [('contract', contract)]
+
+    _move(admin_client, ana_proposal, beto)
+
+    ana_proposal.refresh_from_db()
+    with pytest.raises(FormalizationError) as refused:
+        contract_attachments(ana_proposal, ['contract'])
+    assert refused.value.code == 'contract_missing'
+
+
+@pytest.mark.parametrize('email', [_by_hand, _composed], ids=['documents', 'composed'])
+def test_the_contract_of_the_previous_client_is_not_sent_by_its_number(
+    admin_client, ana_proposal, beto, email, mailoutbox,
+):
+    """Fails if naming the stored contract by its number still sends it to the new client."""
+    contract = _generated_contract(ana_proposal, 'contract', **CUSTOM)
+    _move(admin_client, ana_proposal, beto)
+    url_name, payload = email(contract)
+
+    response = admin_client.post(reverse(url_name, args=[ana_proposal.pk]), payload, format='json')
+
+    assert response.status_code == 400
+    assert 'no existe' in response.data['error']
+    assert mailoutbox == []
+
+
+def test_another_modality_does_not_bring_back_the_previous_contract(admin_client, ana_proposal, beto, monkeypatch):
+    """Fails if joining the contracts gives the new client the PDF written for the previous one."""
+    monkeypatch.setattr(
+        'content.services.contract_pdf_service.generate_contract_pdf', lambda *_args, **_kwargs: b'%PDF-1.4 nuevo',
+    )
+    ana_proposal.contract_modality = 'split'
+    _generated_contract(
+        ana_proposal, 'contract_product',
+        product_contract_source='custom', product_custom_contract_markdown=OWN_TEXT,
+    )
+    _move(admin_client, ana_proposal, beto)
+
+    response = admin_client.patch(
+        reverse('update-contract-modality', args=[ana_proposal.pk]), {'contract_modality': 'single'}, format='json',
+    )
+
+    assert response.status_code == 200
+    contract = ana_proposal.proposal_documents.get(document_type='contract', is_archived=False)
+    assert contract.content_markdown == OWN_TEXT
+    assert contract.file.read() == b'%PDF-1.4 nuevo'
+
+
 @pytest.mark.parametrize(('filename', 'kind'), [
     ('Contrato_Desarrollo_Software_Tienda.pdf', 'contract'),
     ('Contrato_Producto_Software_Tienda.pdf', 'formalization_contract_product'),
-], ids=['by-hand', 'formalization'])
+    ('Contrato_Desarrollo_Software_Cuenta_Clara.pdf', 'collection_account'),
+], ids=['by-hand', 'formalization', 'client-named-like-another-kind'])
 def test_a_contract_that_was_sent_keeps_who_signs(admin_client, ana_proposal, beto, filename, kind):
     """Fails if a change of client rewrites a contract the previous one already received."""
     _email_with(ana_proposal, filename, kind)

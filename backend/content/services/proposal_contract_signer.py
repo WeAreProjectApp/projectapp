@@ -2,12 +2,13 @@
 
 ``contract_params`` keeps three values of the person who signs. They were typed
 for one client, so they leave with that client and the next contract asks for
-them again. A contract that was signed or sent keeps its own.
+them again. The generated one is archived: it was written for that client. A
+contract that was signed or sent stays as it is.
 """
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, Max, OuterRef, Q
 
-from content.models import BusinessProposal, EmailAttachmentSnapshot, EmailLog
+from content.models import BusinessProposal, EmailAttachmentSnapshot, EmailLog, ProposalDocument
 from content.services.proposal_audit import log_proposal_change
 
 SIGNER_KEYS = ('client_full_name', 'client_cedula', 'client_email')
@@ -22,6 +23,8 @@ LOG_FIELD = 'contract_params'
 CONTRACT_TEMPLATES = ('proposal_documents_sent', 'proposal_formalization')
 # A draft goes out with every personal value blank, so it names nobody.
 DRAFT_PREFIX = 'Borrador_'
+# An attachment gets its kind from its whole file name, where a client's name can hide a contract.
+FINAL_PREFIX = 'Contrato_'
 
 
 def _names_signer(proposal):
@@ -37,7 +40,7 @@ def _deal_closed(proposal):
 def _with_contract_sent(proposal_ids):
     """The proposals that emailed a contract with its data, or may have."""
     final_contract = EmailAttachmentSnapshot.objects.filter(
-        snapshot=OuterRef('snapshot'), business_kind__contains='contract',
+        Q(business_kind__contains='contract') | Q(filename__startswith=FINAL_PREFIX), snapshot=OuterRef('snapshot'),
     ).exclude(filename__startswith=DRAFT_PREFIX)
     left = ~Q(status__in=(EmailLog.Status.FAILED, EmailLog.Status.SKIPPED))
     carried = Q(Exists(final_contract)) | Q(snapshot__isnull=True, template_key__in=CONTRACT_TEMPLATES)
@@ -68,8 +71,10 @@ def signer_outlook(proposals):
 def release_signer(proposal, previous_client_id):
     """Drop the signer of the previous client from a proposal that changed hands.
 
-    The history of the proposal keeps the values; the log only says they left. A
-    proposal that had no client gets its first one, so its signer stays.
+    The history of the proposal keeps the values; the log only says they left. The
+    generated contract is archived too: one with its own text asks for no signer
+    before it is sent, so nothing else would stop it from reaching the new client.
+    A proposal that had no client gets its first one, so its signer stays.
     """
     if previous_client_id is None or proposal.client_id == previous_client_id:
         return
@@ -79,13 +84,16 @@ def release_signer(proposal, previous_client_id):
         key: value for key, value in proposal.contract_params.items() if key not in SIGNER_KEYS
     }
     proposal.save(update_fields=['contract_params', 'updated_at'])
+    proposal.proposal_documents.filter(
+        is_generated=True, document_type__in=ProposalDocument.CONTRACT_DOC_TYPES,
+    ).update(is_archived=True)
     log_proposal_change(
         proposal, 'updated', field_name=LOG_FIELD,
         description='Contrato: se sacaron el nombre, la cédula y el correo de quien firmaba, '
-                    'porque la propuesta cambió de cliente.',
+                    'porque la propuesta cambió de cliente. Hay que generarlo de nuevo.',
     )
 
 
-def signer_released_since(proposal, moment):
-    """Whether the proposal let go of its signer after ``moment``: what is older names someone else."""
-    return proposal.change_logs.filter(field_name=LOG_FIELD, created_at__gte=moment).exists()
+def signer_released_at(proposal):
+    """When the proposal last let go of its signer, or None: what is older names someone else."""
+    return proposal.change_logs.filter(field_name=LOG_FIELD).aggregate(last=Max('created_at'))['last']

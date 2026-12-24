@@ -1,10 +1,10 @@
 import { contractSignerNotice } from '~/utils/contractSigner';
 
 describe('contractSignerNotice', () => {
-  // Falla si alguien cambia el cliente sin saber que el contrato pierde a quien firma, o dónde quedó.
-  it('says that the contract data will be asked again, and where it stays', () => {
+  // Falla si alguien cambia el cliente sin saber que el contrato pierde a quien firma, dónde quedó o qué le toca hacer.
+  it('says that the contract data will be asked again, where it stays and what to do next', () => {
     expect(contractSignerNotice('ask_again')).toBe(
-      'Se van a pedir de nuevo los datos del contrato: el nombre, la cédula y el correo de quien firma son del cliente anterior. Quedan en el Historial de la propuesta.',
+      'Se van a pedir de nuevo los datos del contrato: el nombre, la cédula y el correo de quien firma son del cliente anterior. Quedan en el Historial de la propuesta. Después, genera el contrato de nuevo. Si tiene un texto propio, revísalo: puede nombrar al cliente anterior.',
     );
   });
 

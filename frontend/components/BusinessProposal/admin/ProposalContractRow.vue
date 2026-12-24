@@ -11,9 +11,6 @@
       <p v-if="doc?.needs_regeneration" class="mt-1 text-xs text-warning-strong" role="status" data-testid="proposal-service-contract-stale">
         Las condiciones del servicio cambiaron. Regenera y revisa el contrato antes de enviarlo.
       </p>
-      <p v-if="signerMissing" class="mt-1 text-xs text-warning-strong" :data-testid="`proposal-contract-signer-missing-${variant.key}`">
-        Faltan los datos de quien firma. Si la propuesta cambió de cliente, este contrato es del anterior: completa sus parámetros para generarlo de nuevo antes de enviarlo.
-      </p>
     </div>
     <div class="flex items-center gap-2 flex-wrap">
       <template v-if="doc">
@@ -55,12 +52,6 @@ const props = defineProps({
 });
 
 defineEmits(['preview', 'edit', 'generate']);
-
-// Every contract is generated with the ID of who signs, so a stored one without it lost its signer.
-const signerMissing = computed(() => (
-  Boolean(props.doc) && !props.actionsDisabled
-  && !String(props.proposal.contract_params?.client_cedula ?? '').trim()
-));
 
 // The single contract keeps its historical URLs; a split closing names its document.
 const query = computed(() => (props.variant.key === 'combined' ? '' : `?variant=${props.variant.key}`));

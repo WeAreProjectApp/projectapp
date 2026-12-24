@@ -1,5 +1,5 @@
 const NOTICES = {
-  ask_again: 'Se van a pedir de nuevo los datos del contrato: el nombre, la cédula y el correo de quien firma son del cliente anterior. Quedan en el Historial de la propuesta.',
+  ask_again: 'Se van a pedir de nuevo los datos del contrato: el nombre, la cédula y el correo de quien firma son del cliente anterior. Quedan en el Historial de la propuesta. Después, genera el contrato de nuevo. Si tiene un texto propio, revísalo: puede nombrar al cliente anterior.',
   kept: 'El contrato ya se firmó o se envió, así que conserva los datos de quien firma. Revísalos en Documentos antes de generar otro.',
 };
 
