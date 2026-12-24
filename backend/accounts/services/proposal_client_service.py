@@ -64,19 +64,52 @@ def build_client_display_name(profile):
     return user.email or 'Cliente'
 
 
-def unused_client_name_warning(profile, data):
-    """Say that a proposal payload named a client and the proposal stayed with another.
+def _comparable(value):
+    """One spelling to compare two names or two addresses."""
+    return ' '.join(str(value or '').split()).casefold()
 
-    ``data`` is the validated payload and ``profile`` the client the proposal
-    ended up with. A name alone never moves a proposal, so an answer without this
-    would read as if the client had changed.
+
+def payload_keeps_client(proposal, data):
+    """Whether a JSON payload leaves a proposal with the client it already has.
+
+    The JSON tab sends back the address the proposal has and the assistant may
+    send none: neither asks for another client. Only a client id or a different
+    address does. A proposal without a client still takes one from its payload.
+    """
+    if proposal.client_id is None or data.get('client'):
+        return False
+    email = _comparable(data.get('client_email'))
+    return not email or email == _comparable(proposal.client_email)
+
+
+def typed_client_copy(proposal, data):
+    """Client data written on a proposal that new content from JSON leaves in place.
+
+    A proposal copies its client's record, and the panel lets the team edit that
+    copy for one proposal. Copying the record again would undo the edit. The name
+    stays whatever the payload says: an export brings back the greeting's, and a
+    name never moves a proposal. The phone stays when it is repeated or left out.
+    """
+    typed = {'client_name': proposal.client_name, 'client_email': proposal.client_email}
+    if _comparable(data.get('client_phone') or proposal.client_phone) == _comparable(proposal.client_phone):
+        typed['client_phone'] = proposal.client_phone
+    return {name: value for name, value in typed.items() if value}
+
+
+def unused_client_name_warning(proposal, data):
+    """Say that a JSON payload names someone else and the proposal stays with its client.
+
+    A name alone never moves a proposal, so an answer without this would read as
+    if the client had changed. Call it before the update: it reads the name the
+    greeting has now, which is the one an export of the proposal brings back.
     """
     name = ' '.join((data.get('client_name') or '').split())
-    if not name or profile is None or data.get('client') or data.get('client_email'):
+    if not name or not payload_keeps_client(proposal, data):
         return ''
-    current = build_client_display_name(profile)
-    own_names = {' '.join(value.split()).casefold() for value in (current, profile.company_name or '')}
-    if name.casefold() in own_names:
+    current = build_client_display_name(proposal.client)
+    greeting = proposal.sections.filter(section_type='greeting').values_list('content_json', flat=True).first() or {}
+    known = (current, proposal.client.company_name, proposal.client_name, greeting.get('clientName'))
+    if _comparable(name) in {_comparable(value) for value in known}:
         return ''
     return (
         f'La propuesta sigue a nombre de {current}. '
@@ -109,7 +142,7 @@ def _resolve_existing_user(normalized_email):
 @transaction.atomic
 def get_or_create_client_for_proposal(*, name='', email='', phone='', company='',
                                       nit='', cedula='', address='', billing_code=None,
-                                      current=None):
+                                      current=None, current_phone=''):
     """
     Get-or-create a ``UserProfile`` (role=client) used as the FK target of a
     ``BusinessProposal``. Never sends invitation emails.
@@ -133,12 +166,17 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
        proposal already has) stays. A name alone never moves a proposal.
     3. Otherwise create a placeholder profile via 2-step save.
 
+    ``current_phone`` is the phone written on that proposal. The JSON tab sends
+    it when the JSON has none, so nobody but ``current`` is given that number.
+
     Returns the resolved ``UserProfile`` instance.
     """
     normalized = (email or '').strip().lower()
     first_name, last_name = _split_name(name)
     company = (company or '').strip()
     phone = (phone or '').strip()[:30]
+    repeats_current = current is not None and _comparable(phone) == _comparable(current_phone)
+    phone_for_others = '' if repeats_current else phone
     nit = (nit or '').strip()[:32]
     cedula = (cedula or '').strip()[:20]
     address = (address or '').strip()[:512]
@@ -155,7 +193,7 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                     role=UserProfile.ROLE_CLIENT,
                     is_onboarded=False,
                     company_name=company,
-                    phone=phone,
+                    phone=phone_for_others,
                     nit=nit,
                     cedula=cedula,
                     address=address,
@@ -166,7 +204,8 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
             if existing_profile.role == UserProfile.ROLE_CLIENT:
                 # Reuse — opportunistically fill missing fields.
                 _fill_missing_fields(
-                    existing_profile, company=company, phone=phone,
+                    existing_profile, company=company,
+                    phone=phone if existing_profile == current else phone_for_others,
                     nit=nit, cedula=cedula, address=address, billing_code=billing_code,
                 )
                 _maybe_fill_user_names(existing_user, first_name, last_name)
@@ -190,7 +229,7 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                 role=UserProfile.ROLE_CLIENT,
                 is_onboarded=False,
                 company_name=company,
-                phone=phone,
+                phone=phone_for_others,
                 nit=nit,
                 cedula=cedula,
                 address=address,

@@ -1477,7 +1477,7 @@ class TestUpdateProposalFromJSON:
         proposal.refresh_from_db()
         assert proposal.title == 'Updated Title'
         assert proposal.client_id == diag_client_profile.pk
-        assert proposal.client_email == 'diag@example.com'
+        assert proposal.client_email == 'contact@acme.com'
         assert response.data['warnings'] == [
             'La propuesta sigue a nombre de Ana Cliente. '
             'Para pasarla a Updated Client, cámbiale el cliente en la edición.',

@@ -100,7 +100,7 @@ const invalidAmountImports = [
   { name: 'invalid thousands grouping', fields: { investment: { totalInvestment: 'COP 2.48.000' } } },
 ];
 
-async function openAmountImport(page, fields, writes, answer = {}) {
+async function openAmountImport(page, fields, writes, answer = {}, refusal = null) {
   await mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
@@ -111,6 +111,7 @@ async function openAmountImport(page, fields, writes, answer = {}) {
     if (apiPath === 'proposals/3/update-from-json/' && method === 'PUT') {
       const body = route.request().postDataJSON();
       writes.push(body);
+      if (refusal) return { status: 400, contentType: 'application/json', body: JSON.stringify(refusal) };
       return {
         status: 200,
         contentType: 'application/json',
@@ -174,6 +175,19 @@ test.describe('Admin Proposal Update From JSON', () => {
 
     await expect(page.getByText('Propuesta actualizada desde JSON.')).toBeVisible();
     await expect(page.getByText(notice)).toBeVisible();
+  });
+
+  // Would catch the reason arriving wrapped in the server's field names, or the pasted JSON being lost.
+  test('shows why a proposal with a project refuses the client of the JSON', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:error', '@role:admin'],
+  }, async ({ page }) => {
+    const reason = 'La propuesta ya tiene proyecto y el JSON trae otro cliente u otro correo.';
+    await openAmountImport(page, amountImports[0].fields, [], {}, { error: reason, code: 'proposal_has_project' });
+
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+    await expect(page.getByTestId('proposal-import-json-textarea')).toHaveValue(/Cliente ficticio/);
   });
 
   test('pasting JSON and confirming calls PUT update-from-json and shows success toast', {
