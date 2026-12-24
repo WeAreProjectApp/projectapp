@@ -1095,6 +1095,7 @@ import { formatDate } from '~/utils/formatDate';
 import { documentStatusLabel } from '~/utils/documentStatus';
 import { formatMoney as formatMoneyRaw } from '~/utils/formatMoney';
 import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { greetingNotice } from '~/utils/proposalGreeting';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import ClientFilterPanel from '~/components/clients/ClientFilterPanel.vue';
 import ClientArchiveModal from '~/components/clients/ClientArchiveModal.vue';
@@ -1998,6 +1999,8 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
       ),
     },
   });
+  const greeting = dragged.type === 'proposal' ? greetingNotice(result.data) : null;
+  if (greeting) notify.warning(greeting);
 }
 
 // Unlike refreshClientDetail, this refreshes BOTH affected clients and the

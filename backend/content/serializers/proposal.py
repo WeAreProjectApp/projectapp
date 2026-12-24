@@ -656,6 +656,12 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         return proposal
 
     def update(self, instance, validated_data):
+        previous_client = instance.client_id, instance.client_name
+        proposal = self._update_with_client(instance, validated_data)
+        proposal_client_service.follow_client_in_greeting(proposal, *previous_client)
+        return proposal
+
+    def _update_with_client(self, instance, validated_data):
         client_inputs = self._pop_client_inputs(validated_data)
         explicit_profile = client_inputs['client']
 

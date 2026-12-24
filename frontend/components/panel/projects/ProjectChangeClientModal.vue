@@ -389,6 +389,13 @@ async function confirmChange() {
       title: `"${props.project.name}" ahora es de ${clientName.value}`,
       detail: parts.join(' · '),
     });
+    const greetings = result.data.greetings_to_review || [];
+    if (greetings.length) {
+      notify.warning({
+        title: 'Revisa a quién saludan las propuestas que se movieron.',
+        detail: greetings.map(({ proposal, greeting }) => `«${proposal}» saluda a «${greeting}»`).join(' · '),
+      });
+    }
     emit('changed', result.data);
     return;
   }

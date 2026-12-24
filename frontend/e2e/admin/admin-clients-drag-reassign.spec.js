@@ -86,7 +86,7 @@ const mockClientDetails = {
   },
 };
 
-function setupMock(page, { onProposalUpdate = null, onDiagnosticUpdate = null } = {}) {
+function setupMock(page, { onProposalUpdate = null, onDiagnosticUpdate = null, movedProposal = {} } = {}) {
   return mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') return authCheck;
 
@@ -111,7 +111,7 @@ function setupMock(page, { onProposalUpdate = null, onDiagnosticUpdate = null } 
       return {
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ ...mockClientDetails[101].proposals[0], client_id: body.client_id }),
+        body: JSON.stringify({ ...mockClientDetails[101].proposals[0], client_id: body.client_id, ...movedProposal }),
       };
     }
 
@@ -166,6 +166,23 @@ test.describe('Admin Clients Drag Reassign', () => {
 
     await expect(page.getByText('"Propuesta Alpha" movido a Ana Martínez.')).toBeVisible();
     expect(updates).toEqual([{ id: 1, body: { client_id: 102 } }]);
+  });
+
+  // Falla si una propuesta se mueve a otro cliente y nadie avisa que su saludo es de otro.
+  test('a moved proposal that greets someone else says so', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMock(page, {
+      movedProposal: {
+        client_name: 'Ana Martínez',
+        sections: [{ section_type: 'greeting', content_json: { clientName: 'Equipo de Carlos' } }],
+      },
+    });
+    await gotoClientsAndExpandCarlos(page);
+
+    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
+
+    await expect(page.getByText('El saludo sigue a nombre de «Equipo de Carlos».')).toBeVisible();
   });
 
   test('dropping a proposal on another client proposals zone PATCHes client_id', {

@@ -466,15 +466,17 @@ def _move_proposal(proposal, new_profile, project):
 
     Its contact data is refreshed like in the proposal editor: the previous
     client's address never stays behind, because reminders are sent to it.
+    Returns the greeting somebody wrote for another name, or ''.
     """
-    from accounts.services.proposal_client_service import sync_snapshot
+    from accounts.services.proposal_client_service import follow_client_in_greeting, sync_snapshot
 
-    old_name = proposal.client_name
+    old_client_id, old_name = proposal.client_id, proposal.client_name
     proposal.client = new_profile
     proposal.client_email = '' if new_profile.is_email_placeholder else (new_profile.user.email or '')
     proposal.save(update_fields=['client', 'client_email', 'updated_at'])
     sync_snapshot(proposal)
     _log_proposal_client(proposal, project, old=old_name, new=proposal.client_name)
+    return follow_client_in_greeting(proposal, old_client_id, old_name)
 
 
 def _keep_proposal(proposal, profile, project):
@@ -609,9 +611,12 @@ def change_client_apply(project, new_profile, mode, user):
     project.save(update_fields=['client', 'updated_at'])
     _log_diff(EntityType.PROJECT, project, old_project_values, user)
 
+    greetings_to_review = []
     for proposal in sets['proposals']:
         if proposal.pk in records['proposals_move']:
-            _move_proposal(proposal, new_profile, project)
+            greeting = _move_proposal(proposal, new_profile, project)
+            if greeting:
+                greetings_to_review.append({'proposal': proposal.title, 'greeting': greeting})
         elif proposal.client_id is None and old_profile is not None:
             _keep_proposal(proposal, old_profile, project)
     for record in sets['hostings']:
@@ -656,6 +661,7 @@ def change_client_apply(project, new_profile, mode, user):
         'detached': detached,
         'detached_communications': detached_communications,
         'archived_resources': plan['archived_resources'],
+        'greetings_to_review': greetings_to_review,
         'skipped': skipped,
     }
 

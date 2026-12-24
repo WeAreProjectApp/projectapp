@@ -20,8 +20,9 @@ jest.mock('../../stores/services/request_http', () => ({
 }));
 
 const mockNotifySuccess = jest.fn();
+const mockNotifyWarning = jest.fn();
 jest.mock('../../composables/usePanelNotify', () => ({
-  usePanelNotify: () => ({ success: mockNotifySuccess }),
+  usePanelNotify: () => ({ success: mockNotifySuccess, warning: mockNotifyWarning }),
 }));
 
 const { get_request, create_request } = require('../../stores/services/request_http');
@@ -273,6 +274,32 @@ describe('ProjectChangeClientModal', () => {
     expect(mockNotifySuccess).toHaveBeenCalledWith({
       title: '"Vastago" ahora es de Juanito',
       detail: '1 desvinculados · 4 recursos archivados',
+    });
+  });
+
+  // Falla si el equipo no se entera de que una propuesta movida sigue saludando a otra persona.
+  it('names the moved proposals whose greeting is for someone else', async () => {
+    create_request.mockResolvedValue({
+      data: {
+        project: { id: 1 },
+        moved: { hostings: 0, incomes: 0, draft_accounts: 0, proposals: 1 },
+        detached: { hostings: 0, incomes: 0, draft_accounts: 0 },
+        detached_communications: 0,
+        greetings_to_review: [{ proposal: 'Tienda en línea', greeting: 'Equipo de Pepito' }],
+        skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
+      },
+    });
+    answerWith(PREVIEW);
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+    await pickReason(wrapper, 'El cliente estaba mal puesto');
+    await confirmButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(mockNotifyWarning).toHaveBeenCalledWith({
+      title: 'Revisa a quién saludan las propuestas que se movieron.',
+      detail: '«Tienda en línea» saluda a «Equipo de Pepito»',
     });
   });
 

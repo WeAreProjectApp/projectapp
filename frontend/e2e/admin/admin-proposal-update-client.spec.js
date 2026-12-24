@@ -124,4 +124,35 @@ test.describe('Admin Proposal Update Client', () => {
 
     await expect(page.getByRole('alert')).toContainText('Cambios guardados.');
   });
+
+  // Falla si, al pasar la propuesta a otro cliente, nadie avisa que el saludo escrito a mano es de otro.
+  test('says that a greeting written by hand still names someone else', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const greeted = {
+      ...initialProposal,
+      sections: [{
+        id: 9, section_type: 'greeting', title: 'Saludo', order: 0, is_enabled: true,
+        content_json: { clientName: 'Equipo de Cliente Actual' },
+      }],
+    };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(greeted);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([reassignedClient]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        return json({ ...greeted, client_name: reassignedClient.name, client: reassignedClient });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('nuevo');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByText('El saludo sigue a nombre de «Equipo de Cliente Actual».')).toBeVisible();
+  });
 });
