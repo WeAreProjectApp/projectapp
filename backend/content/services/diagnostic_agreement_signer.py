@@ -50,9 +50,10 @@ def _redraw(diagnostic):
     if not stored.exists() or _generate_and_save_confidentiality_pdf(diagnostic):
         return
     # Without a new one, the file of the previous client would stay in its place.
+    # The row goes first: a file that could not be deleted is then out of reach.
     for agreement in stored:
-        agreement.file.delete(save=False)
         agreement.delete()
+        agreement.file.delete(save=False)
     diagnostic_service.log_change(
         diagnostic,
         change_type=DiagnosticChangeLog.ChangeType.UPDATED,
