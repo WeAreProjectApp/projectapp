@@ -9,7 +9,7 @@
   1. Admin navigates to `/panel/blog/create`.
   2. Admin clicks "Importar JSON" tab.
   3. Admin pastes or uploads a valid JSON payload.
-  4. Admin submits.
+  4. Admin submits. A rejected import names each key and the reason; without an answer, the page asks to check the list in another tab before creating it again.
   5. API call to `POST /api/blog/admin/create/` with structured content_json.
   6. On success, admin is redirected to blog list.
 - **Coverage:** ✅ Covered

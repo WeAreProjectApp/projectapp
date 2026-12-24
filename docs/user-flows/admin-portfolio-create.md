@@ -10,7 +10,7 @@
   2. Page loads with Manual / Importar JSON tab toggle.
   3. Manual tab is active by default — form renders with ES/EN fieldsets.
   4. Admin fills title, tagline, project URL, cover image, content JSON, SEO fields.
-  5. Admin submits.
+  5. Admin submits. A rejected work names each field and the reason; without an answer, the page asks to check the portfolio in another tab before creating it again.
   6. API call to `POST /api/portfolio/admin/create/`.
   7. On success, admin is redirected to portfolio list.
 - **Branches:**

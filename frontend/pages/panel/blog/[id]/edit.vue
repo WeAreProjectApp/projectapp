@@ -455,6 +455,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import { useIsMobile } from '~/composables/useIsMobile';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
+import { saveErrorNotice } from '~/utils/saveErrorNotice';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
@@ -527,6 +528,7 @@ const {
   hasChanges,
   unsavedTitle,
   unsavedDetail,
+  labels: fieldLabels,
   canSaveNow,
   commit: commitBaseline,
   guardedReload,
@@ -808,7 +810,7 @@ async function handleSubmit() {
     commitBaseline();
     return true;
   }
-  errorMsg.value = 'Error al actualizar el post. Revisa los campos.';
+  errorMsg.value = saveErrorNotice(result.errors, { rejected: 'No se pudo actualizar el post.' }, fieldLabels);
   // Sin re-baseline: un guardado fallido deja el aviso puesto.
   return false;
 }
