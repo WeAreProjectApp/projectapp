@@ -5391,6 +5391,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Branches:**
   - [Branch A] Admin uploads a new cover image via `POST /api/portfolio/admin/:id/upload-cover/`.
   - [Branch B] "Ver en público" link opens the public page in a new tab.
+  - [Failure] A work that cannot be read says so and offers nothing to edit, not even the one opened before; a failed refresh says so and keeps what it had.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-edit.spec.js`
 
@@ -6281,7 +6282,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-platform-help-videos` | admin | P2 | display,success,error,failure | — |
 | `admin-portfolio-create` | admin | P2 | display,success,error | 1 |
 | `admin-portfolio-delete` | admin | P2 | display,success | 1 |
-| `admin-portfolio-edit` | admin | P2 | display,success,error | 1 |
+| `admin-portfolio-edit` | admin | P2 | display,success,error,failure | 1 |
 | `admin-portfolio-list` | admin | P2 | display | 1 |
 | `admin-procurement-alerts` | procurement | P1 | display,success,error,failure | — |
 | `admin-procurement-classification` | procurement | P1 | display,success,error,failure | — |
