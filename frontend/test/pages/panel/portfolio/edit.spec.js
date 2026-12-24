@@ -15,6 +15,7 @@ jest.mock('~/stores/services/request_http', () => ({
 }));
 jest.mock('vue-router', () => ({ onBeforeRouteLeave: jest.fn() }));
 
+import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import EditPage from '~/pages/panel/portfolio/[id]/edit.vue';
 import { usePanelRefreshStore } from '~/stores/panel_refresh';
@@ -48,6 +49,18 @@ async function openWork(id) {
 
 const titleOf = (wrapper) => wrapper.get('#portfolio-edit-title-es').element.value;
 const publicLinkOf = (wrapper) => wrapper.find('a[target="_blank"]');
+
+/** Pick a cover and let the server answer with the work as it is stored, now with that cover. */
+async function uploadCover(wrapper) {
+  global.fetch = jest.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ ...AURORA, cover_image_display: '/media/portfolio/cover/aurora.webp' }),
+  });
+  const picker = wrapper.get('input[type="file"]');
+  Object.defineProperty(picker.element, 'files', { value: [new File(['img'], 'aurora.webp')] });
+  await picker.trigger('change');
+  await flushPromises();
+}
 
 describe('portfolio work edit page', () => {
   beforeEach(() => {
@@ -175,18 +188,24 @@ describe('portfolio work edit page', () => {
   // Fails if the cover that was just uploaded only appears after opening the work again.
   it('shows the cover that was just uploaded', async () => {
     get_request.mockResolvedValueOnce({ data: AURORA });
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ ...AURORA, cover_image_display: '/media/portfolio/cover/aurora.webp' }),
-    });
     const wrapper = await openWork(1);
-    const picker = wrapper.get('input[type="file"]');
-    Object.defineProperty(picker.element, 'files', { value: [new File(['img'], 'aurora.webp')] });
 
-    await picker.trigger('change');
-    await flushPromises();
+    await uploadCover(wrapper);
 
     expect(wrapper.get('img[alt="Cover"]').attributes('src')).toBe('/media/portfolio/cover/aurora.webp');
+    wrapper.unmount();
+  });
+
+  // Fails if uploading the cover brings back the stored texts over the ones typed and not saved yet.
+  it('keeps what was typed and not saved when the cover is uploaded', async () => {
+    get_request.mockResolvedValueOnce({ data: AURORA });
+    const wrapper = await openWork(1);
+    await wrapper.get('#portfolio-edit-title-es').setValue('Tienda Aurora renovada');
+
+    await uploadCover(wrapper);
+
+    expect(titleOf(wrapper)).toBe('Tienda Aurora renovada');
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('Título (ES) sin guardar');
     wrapper.unmount();
   });
 });
