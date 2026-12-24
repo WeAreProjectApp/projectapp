@@ -5297,6 +5297,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin saves changes.
   6. API call to `PATCH /api/blog/admin/:id/update/`.
   7. Success feedback displays.
+- **Failure:** While a post loads, or when it cannot be read, the page says so and never shows the one opened before.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-edit.spec.js`
 
@@ -6123,7 +6124,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-blog-create` | admin | P2 | display,success,error | 1 |
 | `admin-blog-create-from-json` | admin | P2 | display,success,error | 1 |
 | `admin-blog-delete` | admin | P3 | success | 1 |
-| `admin-blog-edit` | admin | P2 | display,success,error | 1 |
+| `admin-blog-edit` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-linkedin-connect` | admin | P2 | display,success,error | 1 |
 | `admin-blog-linkedin-publish` | admin | P2 | display,success,failure | 1 |
 | `admin-blog-list` | admin | P2 | display | 1 |

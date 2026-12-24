@@ -166,6 +166,33 @@ test.describe('Admin Blog Edit', () => {
     expect(saved).toEqual([{ intro: 'Intro nueva' }]);
   });
 
+  // Falla si, cuando no se puede leer un artículo, la pantalla ofrece un formulario vacío o el enlace del abierto antes.
+  test('a post that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const other = { ...existingPost, id: 2, title_es: 'Otro Post', title_en: 'Other Post', slug: 'otro-post' };
+    const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'blog/admin/json-template/') return json(categoriesMock);
+      if (apiPath === 'blog/admin/') return json({ results: [existingPost, other], count: 2, page: 1, page_size: 15, total_pages: 1 });
+      if (apiPath === 'blog/admin/1/detail/') return json(existingPost);
+      if (apiPath === 'blog/admin/2/detail/') return json({ error: 'El servidor no pudo leer el artículo.' }, 500);
+      return null;
+    });
+
+    await page.goto('/panel/blog');
+    const table = page.locator('table');
+    await table.getByRole('link', { name: 'Post Existente' }).click();
+    await expect(page.getByLabel('Título (ES)', { exact: true })).toHaveValue('Post Existente');
+    await page.getByRole('link', { name: 'Volver al blog' }).click();
+    await table.getByRole('link', { name: 'Otro Post' }).click();
+
+    await expect(page.getByText('No se pudo cargar el artículo.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ver en blog' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Guardar Cambios/ })).toHaveCount(0);
+  });
+
   test('shows sources from existing post', {
     tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
