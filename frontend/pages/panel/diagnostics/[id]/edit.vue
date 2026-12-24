@@ -91,22 +91,22 @@
       </template>
     </BaseModal>
 
-    <div v-if="store.isLoading && !store.current" class="py-16 text-center text-text-subtle text-sm">
+    <div class="mb-8">
+      <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
+        <BaseActionIcon action="back" />
+        Volver a diagnósticos
+      </BaseButton>
+    </div>
+
+    <div v-if="!isOpen && !loadError" class="py-16 text-center text-text-subtle text-sm">
       Cargando…
     </div>
 
-    <div v-else-if="!store.current" class="py-16 text-center text-danger-strong text-sm">
-      No se encontró el diagnóstico.
+    <div v-else-if="!isOpen" class="py-16 text-center text-danger-strong text-sm">
+      {{ loadError }}
     </div>
 
     <template v-else>
-      <div class="mb-8">
-        <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
-          <BaseActionIcon action="back" />
-          Volver a diagnósticos
-        </BaseButton>
-      </div>
-
       <!-- Sticky header: title + investment + status -->
       <div
         class="sticky top-0 z-30 -mx-4 px-4 py-3 mb-6 sm:-mx-6 sm:px-6 panel-desktop:-mx-8 panel-desktop:px-8
@@ -527,7 +527,7 @@
               <p class="text-xs text-text-subtle mt-0.5">Representación JSON completa — se actualiza al guardar cambios en otras pestañas.</p>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
-              <BaseButton variant="secondary" size="sm" @click="refreshExportJson">
+              <BaseButton variant="secondary" size="sm" data-testid="diagnostic-json-refresh" @click="refreshExportJson">
                 <BaseActionIcon action="refresh" />
                 Actualizar
               </BaseButton>
@@ -693,6 +693,11 @@ function formatDate(iso) {
 }
 
 const id = computed(() => Number(route.params.id));
+// The store keeps the last diagnostic that was open: it may be another one, or this one as it was on the last visit.
+// Under this address, only its own can be seen and saved, once it was read on this visit.
+const loaded = ref(false);
+const loadError = ref('');
+const isOpen = computed(() => loaded.value && store.current?.id === id.value);
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -1002,11 +1007,12 @@ async function handleUpdate() {
   }
 }
 
-function notifyResult(result, successTitle, failTitle) {
+/** `about` names the diagnostic when the answer takes long, because another one may be on screen by then. */
+function notifyResult(result, successTitle, failTitle, about = '') {
   if (result?.success) {
-    notify.success(successTitle);
+    notify.success({ title: successTitle, detail: about });
   } else {
-    notify.error({ title: result?.message || failTitle, detail: result?.hint || '' });
+    notify.error({ title: result?.message || failTitle, detail: [about, result?.hint].filter(Boolean).join(': ') });
   }
 }
 
@@ -1095,8 +1101,21 @@ function repaintSection(sectionId) {
  * on top of it would overwrite whatever changed since.
  */
 async function loadDiagnostic() {
+  // Refreshing over changes asks first, and says that they are replaced. What is written while it answers stays.
+  const replaced = hasChanges.value;
+  loadError.value = '';
   const result = await store.fetchDetail(id.value);
-  if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
+  if (!result.success) {
+    loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    return;
+  }
+  loaded.value = true;
+  if (replaced || !hasChanges.value) {
+    // Its watcher only runs when the stored one changes, and a refresh usually brings the same.
+    slugDraft.value = store.current?.slug || '';
+    syncFormGeneral();
+  }
+  result.data.sections?.forEach((section) => repaintSection(section.id));
 }
 
 /** Take away the edits waiting to be saved, because other content replaces them. */
@@ -1181,7 +1200,7 @@ onBeforeUnmount(() => {
   // Leaving the page saves the edits that were waiting, instead of dropping them.
   sectionPendingPayload.forEach((edits, sectionId) => {
     if (store.current && edits !== sectionSentPayload.get(sectionId)) {
-      store.updateSection(store.current.id, sectionId, edits);
+      store.updateSection(id.value, sectionId, edits);
     }
   });
 });
@@ -1256,7 +1275,8 @@ let jsonCopiedTimer = null;
 
 async function refreshExportJson() {
   // Pull a fresh copy from the server; store mutation re-renders the computed.
-  await loadDiagnostic();
+  // It replaces the General tab too, so it asks first when something there is not saved.
+  await guardedReload();
 }
 
 async function copyExportJson() {
@@ -1449,6 +1469,7 @@ async function confirmScorecardSend() {
   const kind = scorecardKind.value;
   if (!kind) return;
   scorecardSending.value = true;
+  const { title } = store.current;
   try {
     const r = kind === 'final'
       ? await store.sendFinal(id.value)
@@ -1457,6 +1478,7 @@ async function confirmScorecardSend() {
       r,
       kind === 'final' ? 'Diagnóstico final enviado.' : 'Envío inicial entregado.',
       'Error al enviar.',
+      title,
     );
     if (r?.success) {
       if (kind === 'initial') {
@@ -1514,9 +1536,8 @@ function onDelete() {
 }
 
 onMounted(loadDiagnostic);
-// El refresh pisa el borrador del slug (su watcher sigue a store.current.slug);
-// los datos generales sobreviven porque su watcher va por id. Se pregunta igual
-// antes de recargar.
+// El refresh reemplaza el borrador del slug y los datos generales. Si hay cambios
+// sin guardar, se pregunta antes de recargar.
 usePanelRefresh(guardedReload);
 onUnmounted(() => {
   if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer);

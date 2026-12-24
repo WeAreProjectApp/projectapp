@@ -1986,6 +1986,8 @@ No active browser flow is registered for client profile editing at this time.
 
 **Expected outcome:** Diagnostic fields are updated in the backend and reflected in the UI.
 
+**Failure:** While a diagnostic loads, or when it cannot be read, the page says so and never shows the one opened before.
+
 ---
 
 ### 15.3 Diagnostic Delete
@@ -6195,7 +6197,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-diagnostic-delete` | admin | P2 | success | 1 |
 | `admin-diagnostic-document-preview` | admin | P3 | — | 0 |
 | `admin-diagnostic-documents` | admin | P2 | display,success,error,failure | 1 |
-| `admin-diagnostic-edit` | admin | P2 | success,error | 1 |
+| `admin-diagnostic-edit` | admin | P2 | success,error,failure | 1 |
 | `admin-diagnostic-email` | admin | P2 | display,success,error | 1 |
 | `admin-diagnostic-engagement-score` | admin | P2 | display | 1 |
 | `admin-diagnostic-filters` | admin | P2 | display | 1 |

@@ -192,6 +192,87 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByRole('tab', { name: 'Documentos' })).toBeVisible();
   });
 
+  // Falla si, mientras carga un diagnóstico o cuando no se puede leer, la página muestra el que se había abierto antes.
+  test('a diagnostic that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const other = buildDiagnostic({ id: 56, uuid: 'diag-edit-delete-uuid-5656', title: 'Diagnóstico — Brisa' });
+    const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    let answerOther;
+    const held = new Promise((resolve) => { answerOther = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === 'diagnostics/') return json([buildDiagnostic(), other]);
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(buildDiagnostic());
+      if (apiPath === `diagnostics/${other.id}/detail/`) {
+        await held;
+        return json({ error: 'El servidor no pudo leer el diagnóstico.' }, 500);
+      }
+      return null;
+    });
+
+    await page.goto('/panel/diagnostics');
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+    await expect(page.getByRole('heading', { name: 'Diagnóstico — AcmeCorp' })).toBeVisible({ timeout: 15000 });
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+    await page.getByTestId(`diagnostic-open-${other.id}`).click();
+
+    await expect(page.getByText('Cargando…', { exact: true })).toBeVisible();
+    answerOther();
+    await expect(page.getByText('El servidor no pudo leer el diagnóstico.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Volver a diagnósticos' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Diagnóstico — AcmeCorp' })).toHaveCount(0);
+  });
+
+  // Falla si General se queda con los datos de la visita anterior: guardar los manda todos, y pisa lo que otra persona cambió.
+  test('the General tab opens again with what is stored now', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let stored = buildDiagnostic();
+    await mockApi(page, async ({ apiPath }) => {
+      const body = { 'diagnostics/': [stored], [`diagnostics/${DIAG_ID}/detail/`]: stored }[apiPath];
+      if (apiPath === 'auth/check/') return authOk;
+      return body ? { status: 200, contentType: 'application/json', body: JSON.stringify(body) } : null;
+    });
+
+    await page.goto('/panel/diagnostics');
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+    const title = page.getByTestId('diagnostic-edit-title');
+    await expect(title).toHaveValue('Diagnóstico — AcmeCorp', { timeout: 15000 });
+    await page.getByRole('link', { name: 'Volver a diagnósticos' }).click();
+    stored = buildDiagnostic({ title: 'Cambiado por otra persona' });
+    await page.getByTestId(`diagnostic-open-${DIAG_ID}`).click();
+
+    await expect(title).toHaveValue('Cambiado por otra persona');
+  });
+
+  // Falla si «Actualizar» de la pestaña JSON reemplaza lo escrito en General sin preguntar, o si la URL descartada queda como guardada.
+  test('refreshing the JSON asks before it replaces what was not saved', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic({ slug: 'acmecorp' })) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const title = page.getByTestId('diagnostic-edit-title');
+    const slug = page.getByTestId('diagnostic-slug-input');
+    await title.fill('Título sin guardar', { timeout: 15000 });
+    await slug.fill('otra-url');
+    await page.getByRole('tab', { name: 'JSON' }).click();
+    await page.getByTestId('diagnostic-json-refresh').click();
+    await page.getByRole('button', { name: 'Descartar y actualizar' }).click();
+    await page.getByRole('tab', { name: 'General', exact: true }).click();
+
+    await expect(title).toHaveValue('Diagnóstico — AcmeCorp');
+    await expect(slug).toHaveValue('acmecorp');
+    await expect(page.getByTestId('diagnostic-unsaved-notice')).toHaveCount(0);
+  });
+
   test('General tab shows client name and language', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {

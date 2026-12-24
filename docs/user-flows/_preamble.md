@@ -1984,6 +1984,8 @@ No active browser flow is registered for client profile editing at this time.
 
 **Expected outcome:** Diagnostic fields are updated in the backend and reflected in the UI.
 
+**Failure:** While a diagnostic loads, or when it cannot be read, the page says so and never shows the one opened before.
+
 ---
 
 ### 15.3 Diagnostic Delete
