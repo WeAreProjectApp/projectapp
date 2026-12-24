@@ -126,6 +126,8 @@ describe('panel/clients index page', () => {
     mockStore.createClient.mockReset().mockResolvedValue({ success: true });
     mockStore.deleteClient.mockReset().mockResolvedValue({ success: true });
     jest.useFakeTimers();
+    // The notices are shared by the whole panel: one left by a test would show up in the next.
+    usePanelNotify().clearAll();
   });
 
   afterEach(() => {
@@ -190,7 +192,6 @@ describe('panel/clients index page', () => {
       'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
     ],
   ])('stops the drag of a proposal tied to %s and says why', async (_owner, linkedProject, reason) => {
-    usePanelNotify().clearAll();
     mockStore.clients = [LONG_CLIENT];
     mockStore.fetchClient.mockResolvedValueOnce({
       success: true,
@@ -384,7 +385,7 @@ describe('panel/clients index page', () => {
 
   // Bug caught: a client asked for as archived stays active, and the window closes as if all had gone well.
   it('says that a new client could not be archived', async () => {
-    const { notifications, clearAll } = usePanelNotify();
+    const { notifications } = usePanelNotify();
     mockStore.createClient.mockResolvedValueOnce({ success: true, data: { id: 77 } });
     mockStore.archiveClient = jest.fn().mockResolvedValue({ success: false });
     const wrapper = mountPage();
@@ -398,7 +399,6 @@ describe('panel/clients index page', () => {
 
     expect(mockStore.archiveClient).toHaveBeenCalledWith(77, []);
     expect(notifications.value.map((n) => n.title)).toEqual(['El cliente se creó, pero no se pudo archivar.']);
-    clearAll();
   });
 
   it('debounces search before refetching clients', async () => {
