@@ -39,7 +39,7 @@
                 :key="cycle.id"
                 class="border-t border-border-muted"
               >
-                <td class="px-3 py-2 whitespace-nowrap">{{ cycle.paid_at }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(cycle.paid_at) }}</td>
                 <td class="px-3 py-2">
                   {{ cycle.modality_label }}
                   <span

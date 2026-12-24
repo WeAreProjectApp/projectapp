@@ -173,6 +173,15 @@ describe('StatementDetail inline editing', () => {
 
     expect(td.find('input').exists()).toBe(false);
   });
+
+  // Bug caught: the due date and the date of each transaction came out as stored («2026-06-15»).
+  it('dates the statement and its transactions the way the panel does', () => {
+    const wrapper = mountDetail({ statement: makeStatement({ due_date: '2026-07-17' }) });
+
+    expect(wrapper.text()).toContain('vence Vie, 17 jul 2026');
+    expect(cell(wrapper, 'transaction_date').get('[data-testid="inline-cell-display"]').text())
+      .toBe('Lun, 15 jun 2026');
+  });
 });
 
 const MenuModalStub = {
