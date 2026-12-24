@@ -1434,9 +1434,9 @@ durante el envío bloquea nuevos envíos y el cierre.
   5. Admin clicks "Publicar en LinkedIn" button (disabled if summary is empty or publish in progress).
   6. API call to `POST /api/blog/admin/:id/publish-linkedin/` with `{ lang }`.
   7. Success: success message "Publicado en LinkedIn correctamente." renders and auto-hides after 5s.
-  8. "Última publicación:" timestamp renders with date of last publish.
+  8. "Última publicación:" timestamp renders with date of last publish. If LinkedIn never confirmed it, the page says when it was sent and asks to check the profile.
 - **Branches:**
-  - [Branch A — API error] Publish fails → error message renders in red.
+  - [Branch A — API error] Publish fails → error message renders in red. Without an answer from LinkedIn it says that the post may be published, which cannot be sent again for 10 minutes.
   - [Branch B — Token expired] Backend auto-refreshes token; if refresh token also expired, error is returned.
   - [Branch C — Empty summary] "Publicar en LinkedIn" button is disabled until summary is filled.
 - **Coverage:** ✅ Covered
@@ -2954,7 +2954,7 @@ Two transitions that were previously bundled into other flows now have their own
 - **Routes:** `/panel/linkedin`
 - **API:** `GET /api/linkedin/status/`, `GET /api/linkedin/auth-url/`, `POST /api/linkedin/callback/`, `GET /api/linkedin/posts/`, `POST /api/linkedin/posts/create/`, `PUT /api/linkedin/posts/:id/update/`, `DELETE /api/linkedin/posts/:id/delete/`, `POST /api/linkedin/posts/:id/publish/`
 - **Frontend pages involved:** `/panel/linkedin`, `/auth/linkedin/callback`
-- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
+- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicando…/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
 - **Steps:**
   1. Admin opens `/panel/linkedin` (sidebar: ProjectApp content → LinkedIn).
   2. Connection card loads from `GET /api/linkedin/status/` (connect/reconnect via the same OAuth popup + postMessage flow as the blog).
@@ -2962,7 +2962,7 @@ Two transitions that were previously bundled into other flows now have their own
   4. "Nuevo post" opens the modal → save as draft, or set a future datetime → status `scheduled` + Huey ETA task enqueued.
   5. "Publicar ahora" (confirm modal) → `POST /api/linkedin/posts/:id/publish/` → chip flips to Publicado with link to the LinkedIn post.
 - **Branches:**
-  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed.
+  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed. Without an answer, or if the server is cut halfway, the message says that the post may be published, and the confirmation of a new attempt repeats it.
   - [Branch B — already published] second publish attempt → 409, post immutable (edit blocked).
   - [Branch C — past schedule] `scheduled_at` in the past → 400 validation error.
 - **Coverage:** ✅ Covered

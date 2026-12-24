@@ -200,6 +200,72 @@ class TestPublishToLinkedin:
         assert response.status_code == 200
         assert response.data['success'] is True
 
+    @patch('content.views.linkedin.publish_blog_to_linkedin')
+    def test_a_click_while_it_is_being_sent_does_not_repeat_it(
+        self, mock_publish, admin_client, blog_post_with_summary,
+    ):
+        """Fails if a click that arrives before LinkedIn answers the first one sends the post again."""
+        url = reverse('publish-to-linkedin', kwargs={'post_id': blog_post_with_summary.id})
+        meanwhile = []
+
+        def sending(**_):
+            if mock_publish.call_count == 1:
+                meanwhile.append(admin_client.post(url, {'lang': 'es'}, format='json').status_code)
+            return {'success': True, 'post_id': 'urn:li:share:1', 'message': 'OK'}
+
+        mock_publish.side_effect = sending
+        response = admin_client.post(url, {'lang': 'es'}, format='json')
+
+        assert response.status_code == 200
+        assert meanwhile == [429]
+        assert mock_publish.call_count == 1
+
+    @patch('content.views.linkedin.send_to_linkedin_once', return_value=None)
+    def test_a_turn_taken_by_someone_else_is_told(self, mock_send, admin_client, blog_post_with_summary):
+        """Fails if who lost the turn is told that the post was published."""
+        url = reverse('publish-to-linkedin', kwargs={'post_id': blog_post_with_summary.id})
+        response = admin_client.post(url, {'lang': 'es'}, format='json')
+        assert response.status_code == 409
+        assert 'ya se está enviando' in response.data['error']
+        mock_send.assert_called_once()
+
+    @patch('content.views.linkedin.publish_blog_to_linkedin', return_value={
+        'success': False, 'post_id': '', 'unconfirmed': True, 'message': 'No sabemos si se publicó.',
+    })
+    def test_without_an_answer_it_is_told_and_not_repeated_at_once(
+        self, mock_publish, admin_client, blog_post_with_summary,
+    ):
+        """Fails if the panel gets no reason, or sends the post again before anyone looks at the profile."""
+        url = reverse('publish-to-linkedin', kwargs={'post_id': blog_post_with_summary.id})
+        first = admin_client.post(url, {'lang': 'es'}, format='json')
+        again = admin_client.post(url, {'lang': 'es'}, format='json')
+
+        blog_post_with_summary.refresh_from_db()
+        assert first.status_code == 502
+        assert first.data['error'] == 'No sabemos si se publicó.'
+        assert again.status_code == 429
+        assert mock_publish.call_count == 1
+        assert blog_post_with_summary.linkedin_published_at is not None
+        assert blog_post_with_summary.linkedin_post_id == ''
+
+    @pytest.mark.parametrize('outcome', [
+        {'return_value': {'success': False, 'post_id': '', 'message': 'LinkedIn API error (422): no'}},
+        {'side_effect': ValueError('LinkedIn not connected. Please authorize first.')},
+    ], ids=['rejected', 'not-connected'])
+    def test_a_failed_publish_keeps_the_previous_one(self, outcome, admin_client, blog_post_with_summary):
+        """Fails if a publication that surely did not go out replaces the last one that did."""
+        previous = {'linkedin_published_at': FROZEN_NOW - timedelta(days=30), 'linkedin_post_id': 'urn:li:share:old'}
+        BlogPost.objects.filter(pk=blog_post_with_summary.pk).update(**previous)
+        url = reverse('publish-to-linkedin', kwargs={'post_id': blog_post_with_summary.id})
+
+        with patch('content.views.linkedin.publish_blog_to_linkedin', **outcome):
+            response = admin_client.post(url, {'lang': 'es'}, format='json')
+
+        blog_post_with_summary.refresh_from_db()
+        assert response.status_code in (400, 502)
+        assert blog_post_with_summary.linkedin_published_at == previous['linkedin_published_at']
+        assert blog_post_with_summary.linkedin_post_id == previous['linkedin_post_id']
+
 
 # ---------------------------------------------------------------------------
 # TestAutoPublishOnBlogCreate

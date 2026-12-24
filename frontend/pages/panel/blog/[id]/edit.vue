@@ -223,8 +223,10 @@
                   </template>
                 </BaseControlGate>
               </div>
-              <p v-if="post?.linkedin_published_at" class="text-xs text-text-subtle">
-                Última publicación: {{ new Date(post.linkedin_published_at).toLocaleString() }}
+              <!-- The date is written before sending; the id, when LinkedIn confirms it. -->
+              <p v-if="post?.linkedin_published_at" class="text-xs text-text-subtle" data-testid="blog-linkedin-last-sent">
+                <template v-if="post.linkedin_post_id">Última publicación: {{ new Date(post.linkedin_published_at).toLocaleString() }}</template>
+                <template v-else>Se envió el {{ new Date(post.linkedin_published_at).toLocaleString() }} y LinkedIn no lo confirmó. Revisa tu perfil antes de volver a publicarlo.</template>
               </p>
               <p v-if="linkedinMsg" class="text-sm text-text-brand">{{ linkedinMsg }}</p>
               <p v-if="linkedinError" class="text-sm text-danger-strong">{{ linkedinError }}</p>
