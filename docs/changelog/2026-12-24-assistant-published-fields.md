@@ -1,6 +1,6 @@
 # El asistente ve qué campos acepta cada herramienta
 
-118 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
+155 herramientas que pasaban los datos tal cual al Panel ahora publican su lista
 de campos, cada uno con su descripción:
 
 | Conector | Herramientas |
@@ -13,6 +13,7 @@ de campos, cada uno con su descripción:
 | `accounting` y `accounting-billing` | 16 de hosting, cuentas de cobro, correos y ajustes |
 | `accounting` y `accounting-ledger` | 15 de ingresos, pagos recurrentes, historial y exportaciones |
 | `commercial` | 7 de clientes y 20 de diagnósticos |
+| `commercial` y `proposals` | 37 de propuestas |
 
 - Un campo que no existe se rechaza con su nombre y no se guarda ni se envía
   nada. Antes, un correo pedido con un documento bajo otro nombre salía sin él.
@@ -51,6 +52,11 @@ de campos, cada uno con su descripción:
   con otro nombre, cambiaban o se borraban los de español. Los datos del acuerdo
   de confidencialidad van dentro de `confidentiality_params`, todos los que tenga
   que llevar: el que falta queda en blanco. Sueltos se rechazan.
+- **Propuestas:** `toggle_proposal_active` no recibe un estado: pasa al contrario
+  del que tiene, y ahora lo dice. Antes, pedirle `is_active=false` a una
+  propuesta ya desactivada la volvía a abrir para el cliente. Una vista previa
+  del correo dice qué parte de cada fase recibe. `get_proposal_defaults` recibe
+  `lang`: con otro nombre devolvía los textos en español.
 - Las herramientas que suben un archivo piden `asset_id` como obligatorio.
 - Un id de tarjeta QR, de Linktree o de enlace compartido mal escrito se nombra.
   Antes contestaba un error interno.

@@ -16,10 +16,11 @@ from content.mcp.schemas.clients_bridge import CLIENTS_BRIDGE_SCHEMAS
 from content.mcp.schemas.communications_bridge import COMMUNICATIONS_BRIDGE_SCHEMAS
 from content.mcp.schemas.content_bridge import CONTENT_BRIDGE_SCHEMAS
 from content.mcp.schemas.diagnostics_bridge import DIAGNOSTICS_BRIDGE_SCHEMAS
+from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from content.models import (
-    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, CreditCard, CreditCardStatement,
-    DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, HostingRecord, Linktree, McpActionIntent, McpConnector,
-    McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
+    AdditionalModule, AdditionalModuleCategory, AdditionalModuleShareLink, BusinessProposal, CreditCard,
+    CreditCardStatement, DiagnosticDefaultConfig, EmailCopyRecipient, EmailLog, HostingRecord, Linktree,
+    McpActionIntent, McpConnector, McpUpload, QRCard, RecurringPayment, WebAppDiagnostic,
 )
 from content.serializers.accounting import CreditCardCreateUpdateSerializer
 from content.serializers.accounting_statement import CreditCardTransactionWriteSerializer
@@ -29,9 +30,11 @@ from content.services.accounting_export_service import EXPORT_SECTIONS
 from content.services.accounting_history_service import (
     CHANGES_FILTER_KEYS, SENDS_FILTER_KEYS, change_log_queryset, email_log_queryset,
 )
+from content.services.proposal_email_service import DEFAULT_METHOD_PHASES
 from content.tests.mcp_view_inventory import inventory_tool
 from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
 from content.views.accounting_export import _HISTORY_SECTIONS
+from content.views.proposal_project_reassignment import _hosting_options
 
 
 class _Asked(dict):
@@ -62,7 +65,7 @@ TOOLS = {tool['name']: tool for tools in TOOLS_BY_SLUG.values() for tool in tool
 PUBLISHED = sorted({
     *ACCOUNTING_BILLING_BRIDGE_SCHEMAS, *ACCOUNTING_CARDS_BRIDGE_SCHEMAS, *ACCOUNTING_LEDGER_BRIDGE_SCHEMAS,
     *ADDITIONAL_MODULES_BRIDGE_SCHEMAS, *CLIENTS_BRIDGE_SCHEMAS, *COMMUNICATIONS_BRIDGE_SCHEMAS,
-    *CONTENT_BRIDGE_SCHEMAS, *DIAGNOSTICS_BRIDGE_SCHEMAS, 'get_operations_dashboard',
+    *CONTENT_BRIDGE_SCHEMAS, *DIAGNOSTICS_BRIDGE_SCHEMAS, *PROPOSALS_BRIDGE_SCHEMAS, 'get_operations_dashboard',
 })
 MESSAGE = 'Campo desconocido o de solo lectura.'
 _CARD = CreditCardCreateUpdateSerializer().fields
@@ -84,6 +87,8 @@ READ_ELSEWHERE = {
     'list_client_emails': {'page'},
     'list_credit_cards': _filters_of('credit_card'),
     'list_email_history': {'has_attachments', 'attachment_type'},
+    'list_proposal_activity': {'page_size', 'cursor'},
+    'preview_proposal_project_reassignment': _asked_by(_hosting_options),
     'resend_email': _RECIPIENTS,
     'send_diagnostic_email': {*_RECIPIENTS, 'doc_refs'},
     'send_email': _RECIPIENTS,
@@ -96,6 +101,9 @@ ASKED_ELSEWHERE = {
     'create_credit_card': {name for name, field in _CARD.items() if field.required},
     'create_diagnostic_activity': {'description'},
     'create_statement_transaction_batch': {'transactions'},
+    # Only a separate closing has to say which contract, and then the view explains it.
+    'render_proposal_contract_pdf': set(),
+    'render_proposal_draft_contract_pdf': set(),
 }
 NOT_OFFERED = {
     'create_additional_module_category': {'is_active'},  # The view always creates it active.
@@ -108,6 +116,7 @@ NOT_OFFERED = {
     'update_portfolio_work': {'cover_image'},
     # The language goes where its values go: in the query to read them, and beside them to change them.
     'get_diagnostic_defaults': {'language'},
+    'get_proposal_defaults': {'language'},
     'update_diagnostic_defaults': {'lang'},
 }
 
@@ -476,3 +485,41 @@ def test_an_agreement_does_not_have_a_blank_where_its_client_goes(call_connector
     diagnostic.refresh_from_db()
     assert refused['structuredContent']['error']['message'] == f'confidentiality_params.client_name: {MESSAGE}'
     assert diagnostic.confidentiality_params == {}
+
+
+@pytest.mark.parametrize('envelope', [False, True], ids=['flat', 'data'])
+def test_a_proposal_that_was_closed_does_not_open_again(call_connector, sent_proposal, envelope):
+    """Fails if the client can open a proposal again because the assistant asked to close it when it already was."""
+    BusinessProposal.objects.filter(pk=sent_proposal.pk).update(is_active=False)
+    fields = {'is_active': False}
+
+    refused = call_connector('commercial', 'toggle_proposal_active', {
+        'proposal_id': sent_proposal.pk, **({'data': fields} if envelope else fields),
+    })
+
+    sent_proposal.refresh_from_db()
+    assert refused['structuredContent']['error']['message'] == f'is_active: {MESSAGE}'
+    assert sent_proposal.is_active is False
+
+
+def test_a_language_is_not_answered_with_the_texts_of_another(call_connector):
+    """Fails if the Spanish texts are saved over the English ones, because the assistant got them when it asked for English."""
+    refused = call_connector('commercial', 'get_proposal_defaults', {'language': 'en'})
+
+    assert refused['structuredContent']['error']['message'] == f'language: {MESSAGE}'
+
+
+def test_an_email_is_not_shown_with_a_phase_without_its_name(call_connector, sent_proposal):
+    """Fails if somebody approves an email that has a blank where the name of a phase goes."""
+    refused = call_connector('commercial', 'preview_proposal_email', {
+        'proposal_id': sent_proposal.pk, 'email_method_phases': [{'number': '01', 'name': 'Diagnóstico'}],
+    })
+
+    assert refused['structuredContent']['error']['message'] == f'email_method_phases.0.name: {MESSAGE}'
+
+
+def test_a_phase_takes_everything_that_the_email_shows():
+    """Fails if the email shows one more thing of a phase, and the assistant is refused when it sends it."""
+    phases = TOOLS['preview_proposal_email']['input_schema']['properties']['email_method_phases']
+
+    assert set(phases['items']['properties']) == set(DEFAULT_METHOD_PHASES[0])

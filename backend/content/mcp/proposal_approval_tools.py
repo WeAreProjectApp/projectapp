@@ -9,6 +9,7 @@ from rest_framework.exceptions import ValidationError
 from content.mcp.operation_builder import _op
 from content.mcp.proposal_schemas import check_known_fields, guarded_arguments, writable_schema
 from content.mcp.protocol import ToolError
+from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from content.mcp.upload_tools import consume_upload, _validate_declared_content
 from content.serializers.panel_projects import CreatePanelProjectSerializer
 from content.serializers.proposal_approval import ApprovalCustomDocumentSerializer, ProposalApprovalSerializer
@@ -192,7 +193,7 @@ def _mutation(name, description, *, launch=False):
 
 PREVIEW_TOOL = _op('get_proposal_approval',
                    'Consulta cliente, proyecto y archivos del cierre sin crear ningún registro.',
-                   'proposal-approval', path=('proposal_id',))
+                   'proposal-approval', path=('proposal_id',), **PROPOSALS_BRIDGE_SCHEMAS['get_proposal_approval'])
 _preview_bridge = PREVIEW_TOOL['handler']
 PREVIEW_TOOL['handler'] = lambda arguments: _safe_payload(_preview_bridge(arguments))
 
@@ -211,5 +212,5 @@ PROPOSAL_APPROVAL_TOOLS = [
               launch=True),
     _op('download_proposal_approval_file',
         'Descarga un archivo privado del cierre autorizado como asset temporal de esta credencial.',
-        'proposal-approval-file-download', path=('proposal_id', 'file_id')),
+        'proposal-approval-file-download', path=('proposal_id', 'file_id'), **PROPOSALS_BRIDGE_SCHEMAS['download_proposal_approval_file']),
 ]
