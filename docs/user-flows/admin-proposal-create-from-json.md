@@ -20,5 +20,6 @@
   - [Branch C — Partial sections] Unspecified sections default to template defaults.
   - [Branch D — `_meta` key] Stripped from sections before saving.
   - [Branch E — Missing message] Draft creation remains valid, but "Crear y Enviar" stays unavailable until a message is provided.
+  - [Branch F — Template unavailable] If the JSON template cannot be copied or downloaded, a notice says so and the buttons are ready again.
 - **Coverage:** ✅ Covered — JSON flattening/persistence and direct-send gating are exercised in the create E2E spec; serializer/API persistence are pytest-covered.
 - **E2E Spec:** `e2e/admin/admin-proposal-create.spec.js`
