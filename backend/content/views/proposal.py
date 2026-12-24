@@ -3725,7 +3725,7 @@ def send_documents_to_client(request, proposal_id):
 
         from content.services.proposal_shared_documents import resolved_source_document
         extra_docs = ProposalDocument.objects.filter(
-            proposal=proposal, pk__in=additional_ids,
+            proposal=proposal, pk__in=additional_ids, is_archived=False,
         )
         if len(extra_docs) != len(set(additional_ids)):
             missing.append('un documento que ya no existe')
@@ -3857,7 +3857,7 @@ def _resolve_proposal_doc_refs(proposal, doc_refs):
       - ``commercial_pdf``  → commercial proposal PDF (ProposalPdfService)
       - ``technical_pdf``   → technical document PDF
       - ``proposal_document`` (with ``id``) → uploaded ProposalDocument file, or
-        the one that replaced it
+        the one that replaced it; never an archived one
     """
     import mimetypes
 
@@ -3878,7 +3878,7 @@ def _resolve_proposal_doc_refs(proposal, doc_refs):
                if isinstance(r, dict) and r.get('source') == 'proposal_document']
     docs_by_id = {
         doc.pk: doc
-        for doc in ProposalDocument.objects.filter(proposal=proposal, pk__in=doc_ids)
+        for doc in ProposalDocument.objects.filter(proposal=proposal, pk__in=doc_ids, is_archived=False)
     } if doc_ids else {}
 
     out = []

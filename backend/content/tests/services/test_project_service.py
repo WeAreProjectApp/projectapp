@@ -31,6 +31,7 @@ from content.models import (
     DocumentFolder,
     HostingRecord,
     IncomeRecord,
+    ProposalSection,
 )
 from content.services import project_service
 from content.services.document_type_utils import (
@@ -508,6 +509,31 @@ class TestApplyProposals:
 
         proposal.refresh_from_db()
         assert proposal.client_email == ''
+
+    @pytest.mark.parametrize(('written', 'shown', 'to_review'), [
+        ('Contacto anterior', 'Juana Pérez', []),
+        ('Equipo de ventas', 'Equipo de ventas', [{'proposal': 'Sitio web', 'greeting': 'Equipo de ventas'}]),
+    ])
+    def test_move_takes_the_greeting_along_or_names_it_for_review(
+        self, superuser, make_client_profile, written, shown, to_review,
+    ):
+        """Falla si la propuesta saluda al cliente anterior, o si pisa sin avisar un saludo escrito a mano."""
+        old = make_client_profile()
+        project = make_project(old)
+        proposal = make_proposal(old, project, superuser)
+        greeting = ProposalSection.objects.create(
+            proposal=proposal, section_type='greeting', title='Saludo', order=1,
+            content_json={'clientName': written},
+        )
+
+        result = project_service.change_client_apply(
+            project, make_client_profile(first_name='Juana', last_name='Pérez'),
+            project_service.MODE_MOVE, superuser,
+        )
+
+        greeting.refresh_from_db()
+        assert greeting.content_json == {'clientName': shown}
+        assert result['greetings_to_review'] == to_review
 
     @pytest.mark.parametrize('linked', [True, False])
     def test_detach_leaves_the_proposal_with_the_previous_client(
