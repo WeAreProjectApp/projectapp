@@ -1094,7 +1094,11 @@ async function loadDiagnostic() {
     return;
   }
   loaded.value = true;
-  if (replaced || !hasChanges.value) syncFormGeneral();
+  if (replaced || !hasChanges.value) {
+    // Its watcher only runs when the stored one changes, and a refresh usually brings the same.
+    slugDraft.value = store.current?.slug || '';
+    syncFormGeneral();
+  }
   result.data.sections?.forEach((section) => repaintSection(section.id));
 }
 
@@ -1255,7 +1259,8 @@ let jsonCopiedTimer = null;
 
 async function refreshExportJson() {
   // Pull a fresh copy from the server; store mutation re-renders the computed.
-  await loadDiagnostic();
+  // It replaces the General tab too, so it asks first when something there is not saved.
+  await guardedReload();
 }
 
 async function copyExportJson() {
