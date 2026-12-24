@@ -517,14 +517,13 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts`
-- **API:** `GET /api/accounts/collection-accounts/` (optional query params for admin filters)
-- **Description:** Global list of collection accounts; admin sees filters and “New collection account”; client sees “My collection accounts”. Table rows link to detail via Open.
+- **API:** `GET /api/accounts/collection-accounts/` (optional query params for the filters)
+- **Description:** Global list of collection accounts, grouped by project and context, with filters. Rows link to the detail.
 - **Steps:**
   1. User navigates to `/platform/collection-accounts`.
   2. List loads from API → table shows number, title, status, total, due date.
-  3. User clicks Open → navigates to `/platform/collection-accounts/:id`.
-  4. **[Admin]** User applies project/status filters and Apply filters → list refreshes.
-  5. **[Admin]** User clicks New collection account → modal → `POST /api/accounts/collection-accounts/` → redirect to new detail (covered in E2E).
+  3. User clicks a row → navigates to `/platform/collection-accounts/:id`.
+  4. User changes a filter → list refreshes.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -534,13 +533,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts/:id`
-- **API:** `GET/PATCH /api/accounts/collection-accounts/:id/`, `POST .../issue/`, `GET .../pdf/`
-- **Description:** Single document view: status, amounts, line items; Download PDF; admin action Issue while it is a draft. It is marked as paid or cancelled from the panel.
+- **API:** `GET /api/accounts/collection-accounts/:id/`, `GET .../pdf/`
+- **Description:** Single document view: status, amounts, line items; Download PDF. It is issued, marked as paid or cancelled from the panel.
 - **Steps:**
   1. User opens detail from list or direct URL.
   2. Document loads → title, public number, status, totals, line items render.
   3. User clicks Download PDF → PDF downloaded (blob).
-  4. **[Admin — draft]** User clicks Issue → status becomes issued.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -550,12 +548,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/projects/:id/collection-accounts`
-- **API:** `GET /api/accounts/projects/:id/collection-accounts/`
-- **Description:** Project-scoped list of collection accounts with Open links to shared detail route.
+- **API:** `GET /api/accounts/collection-accounts/?project_id=:id`
+- **Description:** Project-scoped list of collection accounts; rows link to the shared detail route.
 - **Steps:**
   1. User navigates from project hub or URL to `/platform/projects/:projectId/collection-accounts`.
   2. List loads → cards or rows per account with status.
-  3. User clicks Open → `/platform/collection-accounts/:id`.
+  3. User clicks a row → `/platform/collection-accounts/:id`.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
