@@ -5,6 +5,7 @@ import pytest
 from django.urls import reverse
 
 from content.models import LinkedInPost
+from content.services.linkedin_post_service import publish_linkedin_post_now
 
 pytestmark = pytest.mark.django_db
 
@@ -61,3 +62,28 @@ def test_failed_post_can_be_retried(mock_pub, admin_client):
     post.refresh_from_db()
     assert post.status == LinkedInPost.STATUS_PUBLISHED
     assert post.error_message == ''
+
+
+@patch(SVC, return_value={
+    'success': False, 'post_id': '', 'unconfirmed': True, 'message': 'No sabemos si se publicó.',
+})
+def test_the_panel_is_told_why_it_failed(mock_pub, admin_client):
+    """Fails if the reason stays in the server: the panel then says to try again, and that publishes it twice."""
+    post = LinkedInPost.objects.create(commentary='Hola')
+    resp = admin_client.post(reverse('publish-linkedin-post', args=[post.id]))
+    post.refresh_from_db()
+    assert resp.status_code == 502
+    assert resp.data['error'] == 'No sabemos si se publicó.'
+    assert post.status == LinkedInPost.STATUS_FAILED
+    assert post.error_message == 'No sabemos si se publicó.'
+
+
+@patch(SVC, side_effect=RuntimeError('unreadable token'))
+def test_an_unexpected_error_does_not_leave_it_published(mock_pub):
+    """Fails if an error that is not a ValueError leaves as published a post that never went out."""
+    post = LinkedInPost.objects.create(commentary='Hola')
+    with pytest.raises(RuntimeError):
+        publish_linkedin_post_now(post)
+    post.refresh_from_db()
+    assert post.status == LinkedInPost.STATUS_FAILED
+    assert 'no se publicó nada' in post.error_message

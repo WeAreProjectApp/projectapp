@@ -9,6 +9,7 @@
  *   - Create modal saves a draft and the list refreshes.
  *   - Publish now (with confirm) flips the row to published.
  *   - Publish API failure surfaces an inline error message.
+ *   - Without an answer nothing says that the post is, or is not, published.
  *
  * All API endpoints are mocked — no real LinkedIn calls.
  */
@@ -65,6 +66,7 @@ function setupPageMock(page, {
   linkedinStatus = connectedStatus,
   posts = [draftPost],
   publishResponse = null,
+  postsAfterPublish = posts,
 } = {}) {
   // Mutable list so create/publish can update what the list returns
   const state = { posts: [...posts] };
@@ -83,7 +85,10 @@ function setupPageMock(page, {
       return { status: 201, contentType: 'application/json', body: JSON.stringify(created) };
     }
     if (apiPath === 'linkedin/posts/1/publish/' && route.request().method() === 'POST') {
-      if (publishResponse) return publishResponse;
+      if (publishResponse) {
+        state.posts = postsAfterPublish;
+        return publishResponse;
+      }
       state.posts = [publishedPost];
       return { status: 200, contentType: 'application/json', body: JSON.stringify(publishedPost) };
     }
@@ -233,5 +238,45 @@ test.describe('Admin LinkedIn module', () => {
     await expect(page.getByText(/LinkedIn API error/)).toBeVisible();
     // The failure must not have flipped the row — it stays in "Borrador", never reaches "Publicado".
     await expect(page.locator('tbody').getByText('Publicado', { exact: true })).not.toBeVisible();
+  });
+
+  // Falla si, cuando el servidor se corta a mitad del envío, el aviso invita a repetirlo o la fila dice «Publicado».
+  test('a publication cut halfway is not shown as published', {
+    tag: [...ADMIN_LINKEDIN_MODULE, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setupPageMock(page, {
+      publishResponse: { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' },
+      postsAfterPublish: [{ ...draftPost, status: 'published' }],
+    });
+    await gotoModule(page);
+
+    await chooseRowAction(page, {
+      kebab: 'linkedin-post-actions-1',
+      menu: 'linkedin-post-actions-modal',
+      action: 'linkedin-post-publish-1',
+    });
+    await page.getByRole('dialog', { name: 'Publicar en LinkedIn' })
+      .getByRole('button', { name: 'Publicar', exact: true }).click();
+
+    await expect(page.getByText(/no sabemos si se publicó\. Revisa tu perfil/)).toBeVisible();
+    await expect(page.locator('tbody').getByText('Publicando…', { exact: true })).toBeVisible();
+    await expect(page.locator('tbody').getByText('Publicado', { exact: true })).toHaveCount(0);
+  });
+
+  // Falla si, al volver a publicar un post que LinkedIn no confirmó, la pregunta no avisa que puede haber salido.
+  test('publishing again an unconfirmed post asks to check the profile first', {
+    tag: [...ADMIN_LINKEDIN_MODULE, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const warning = 'LinkedIn no contestó, así que no sabemos si se publicó. Revisa tu perfil antes de volver a intentarlo.';
+    await setupPageMock(page, { posts: [{ ...draftPost, status: 'failed', error_message: warning }] });
+    await gotoModule(page);
+
+    await chooseRowAction(page, {
+      kebab: 'linkedin-post-actions-1',
+      menu: 'linkedin-post-actions-modal',
+      action: 'linkedin-post-publish-1',
+    });
+
+    await expect(page.getByRole('dialog', { name: 'Publicar en LinkedIn' })).toContainText(`Último intento: ${warning}`);
   });
 });

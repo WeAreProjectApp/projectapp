@@ -188,5 +188,28 @@ describe('useLinkedInStore', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBe('ya publicado');
     });
+
+    // Falla si, sin respuesta del servidor, el aviso invita a repetir una publicación que puede haber salido.
+    it.each([
+      ['a network cut', new Error('network')],
+      ['a server killed halfway', { response: { status: 502, data: null } }],
+    ])('publishPost says that it may be published after %s', async (_, failure) => {
+      create_request.mockRejectedValue(failure);
+
+      const result = await store.publishPost(4);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('no sabemos si se publicó');
+    });
+
+    // Falla si una negativa del servidor, que sí se sabe, se cuenta como una publicación dudosa.
+    it('publishPost says that it was not published when the server refuses', async () => {
+      create_request.mockRejectedValue({ response: { status: 403, data: null } });
+
+      const result = await store.publishPost(4);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('No se publicó en LinkedIn. Intenta de nuevo.');
+    });
   });
 });

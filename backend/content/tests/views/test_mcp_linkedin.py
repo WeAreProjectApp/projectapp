@@ -134,6 +134,19 @@ class TestLinkedInMcpTools:
         assert 'boom' in post.error_message
 
     @patch(PUBLISH_SVC, return_value={
+        'success': False, 'post_id': '', 'unconfirmed': True, 'message': 'No sabemos si salió.',
+    })
+    def test_publish_without_an_answer_does_not_ask_for_a_retry(self, mock_pub, api_client, linkedin_connector):
+        """Fails if the assistant is told to publish again a post that may already be out."""
+        _, token = linkedin_connector
+        post = LinkedInPost.objects.create(commentary='Puede haber salido')
+        published = _call_confirmed(api_client, token, 'publish_post', {'post_id': post.id})
+        told = published.data['result']['content'][0]['text']
+        assert published.data['result']['isError'] is True
+        assert 'no lo reintentes' in told
+        assert 'corrige y reintenta' not in told
+
+    @patch(PUBLISH_SVC, return_value={
         'success': False, 'post_id': '', 'message': 'LinkedIn API error (500): boom',
     })
     def test_publish_failure_replay_keeps_failed_post_without_second_provider_call(
