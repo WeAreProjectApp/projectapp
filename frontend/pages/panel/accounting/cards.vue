@@ -441,7 +441,7 @@ const {
     deleteErrorTitle: 'No se pudo eliminar',
     deleteTitle: 'Eliminar registro de tarjeta',
     deleteMessage: (record) =>
-      `Esto eliminará el registro de "${record.card_name}" del ${record.snapshot_date} de forma permanente. Esta acción no se puede deshacer.`,
+      `Esto eliminará el registro de "${record.card_name}" del ${formatDate(record.snapshot_date)} de forma permanente. Esta acción no se puede deshacer.`,
   },
 });
 
