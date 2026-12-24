@@ -31,7 +31,8 @@ describe('greetingNotice', () => {
 
   // Falla si una propuesta sin sección de saludo rompe el guardado que acaba de salir bien.
   it('stays quiet without a greeting section', () => {
-    expect(greetingNotice({ client_name: 'Beto Ruiz', sections: [] })).toBeNull();
-    expect(greetingNotice({ client_name: 'Beto Ruiz' })).toBeNull();
+    const withoutGreeting = [{ client_name: 'Beto Ruiz', sections: [] }, { client_name: 'Beto Ruiz' }];
+
+    expect(withoutGreeting.map((proposal) => greetingNotice(proposal))).toEqual([null, null]);
   });
 });
