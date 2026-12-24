@@ -23,11 +23,10 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
 
-from content.api_errors import error_response
+from content.api_errors import ProposalActionError, error_response, error_response_from_exc
 from content.throttles import TrackingAnonThrottle
 
 from accounts.models import UserProfile
-from accounts.services.proposal_client_service import update_client_profile
 from content.services.diagnostic_pdf_service import DiagnosticPdfService
 from content.services.pdf_utils import safe_pdf_filename
 from content.models import (
@@ -53,6 +52,7 @@ from content.serializers.diagnostic import (
 )
 from content.services import diagnostic_service
 from content.services import diagnostic_analytics_service
+from content.services.diagnostic_sections import update_sections
 from content.views._email_attachment import (
     inline_pdf_response,
     render_markdown_pdf_response,
@@ -149,22 +149,10 @@ def update_diagnostic(request, diagnostic_id):
             code='validation_error',
             errors=serializer.errors,
         )
-    propagate = serializer.validated_data.get('propagate_client_updates', False)
-    serializer.save()
-    if propagate:
-        update_client_profile(
-            diagnostic.client,
-            name=diagnostic.client_name or None,
-            email=diagnostic.client_email or None,
-            phone=diagnostic.client_phone or None,
-            company=diagnostic.client_company or None,
-        )
-    diagnostic_service.log_change(
-        diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
-        description='Datos generales actualizados.',
-        actor_type=DiagnosticChangeLog.ActorType.SELLER,
-    )
+    try:
+        diagnostic_service.save_general_data(serializer, description='Datos generales actualizados.')
+    except ProposalActionError as exc:
+        return error_response_from_exc(exc)
     diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
     return Response(DiagnosticDetailSerializer(diagnostic).data)
 
@@ -246,7 +234,7 @@ def update_diagnostic_section(request, diagnostic_id, section_id):
 @permission_classes([IsAdminUser])
 @transaction.atomic
 def bulk_update_diagnostic_sections(request, diagnostic_id):
-    """Accept a list of ``{id, ...fields}`` entries and update in one call."""
+    """Accept a list of ``{id, ...fields}`` entries and save all of them, or none."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
     payload = request.data.get('sections') or []
     if not isinstance(payload, list):
@@ -254,39 +242,10 @@ def bulk_update_diagnostic_sections(request, diagnostic_id):
             'Las secciones deben ser una lista.',
             code='sections_must_be_list',
         )
-
-    validated = []
-    for entry in payload:
-        if not isinstance(entry, dict) or 'id' not in entry:
-            continue
-        section = DiagnosticSection.objects.filter(
-            pk=entry['id'], diagnostic_id=diagnostic.id,
-        ).first()
-        if section is None:
-            continue
-        serializer = DiagnosticSectionUpdateSerializer(
-            section, data=entry, partial=True,
-        )
-        if not serializer.is_valid():
-            return error_response(
-                'Datos inválidos.',
-                code='validation_error',
-                errors={'sections': {str(section.id): serializer.errors}},
-            )
-        validated.append(serializer)
-
-    updated_ids = []
-    for serializer in validated:
-        serializer.save()
-        updated_ids.append(serializer.instance.id)
-
-    if updated_ids:
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.SECTION_UPDATED,
-            description=f'{len(updated_ids)} secciones actualizadas en bloque.',
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
+    try:
+        update_sections(diagnostic, payload)
+    except ProposalActionError as exc:
+        return error_response_from_exc(exc)
 
     diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
     return Response(DiagnosticDetailSerializer(diagnostic).data)

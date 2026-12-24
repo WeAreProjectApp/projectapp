@@ -384,6 +384,14 @@ def _billing_code_taken(code, *, exclude_pk=None):
     return taken.exists()
 
 
+def _field_error(field, code, message):
+    """A refusal with its reason under the field, where every client form looks for it."""
+    return Response(
+        {'error': code, 'message': message, field: [message]},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 def _validated_billing_fields(request_data):
     """(nit, billing_code, error_response) for a create payload.
 
@@ -395,17 +403,10 @@ def _validated_billing_fields(request_data):
     if code:
         error = billing_code_error(code)
         if error:
-            return nit, code, Response(
-                {'error': 'invalid_billing_code', 'message': error},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return nit, code, _field_error('billing_code', 'invalid_billing_code', error)
         if _billing_code_taken(code):
-            return nit, code, Response(
-                {
-                    'error': 'billing_code_taken',
-                    'message': 'Ese código de facturación ya está en uso.',
-                },
-                status=status.HTTP_400_BAD_REQUEST,
+            return nit, code, _field_error(
+                'billing_code', 'billing_code_taken', 'Ese código de facturación ya está en uso.',
             )
     return nit, code, None
 
@@ -678,7 +679,8 @@ def create_proposal_client(request):
     Body: ``{name, email?, phone?, company?, nit?, cedula?, address?, billing_code?}``. ``email``
     is optional — when omitted, a placeholder is generated. The billing pair
     matches the edit form field for field, so a client can be filed complete in
-    one step instead of being created and immediately edited.
+    one step instead of being created and immediately edited. An email that
+    already has an account is refused, and says whose it is.
     """
     name = (request.data.get('name') or '').strip()
     email = (request.data.get('email') or '').strip()
@@ -703,11 +705,13 @@ def create_proposal_client(request):
         return error_response
 
     try:
-        profile = proposal_client_service.get_or_create_client_for_proposal(
+        profile = proposal_client_service.create_standalone_client(
             name=name, email=email, phone=phone, company=company,
             nit=nit, cedula=billing_data.get('cedula', ''),
             address=billing_data.get('address', ''), billing_code=billing_code,
         )
+    except proposal_client_service.ClientEmailTaken as exc:
+        return _field_error('email', 'client_email_taken', str(exc))
     except ValueError as exc:
         return Response(
             {'error': 'invalid_client_data', 'message': str(exc)},

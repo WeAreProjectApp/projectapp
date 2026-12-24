@@ -95,6 +95,7 @@ import BaseActionButton from '~/components/base/BaseActionButton.vue';
 import BaseExploratoryList from '~/components/base/BaseExploratoryList.vue';
 import BaseRowActionsModal from '~/components/base/BaseRowActionsModal.vue';
 import { usePagination } from '~/composables/usePagination';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { formatDate } from '~/utils/formatDate';
 
 const localePath = useLocalePath();
@@ -102,6 +103,7 @@ const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const portfolioStore = usePortfolioWorksStore();
+const notify = usePanelNotify();
 const works = computed(() => portfolioStore.works);
 const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal();
 const actionsRow = ref(null);
@@ -152,7 +154,10 @@ function handleDuplicate(work) {
     message: `¿Duplicar "${work.title_es}"?`,
     variant: 'info',
     confirmText: 'Duplicar',
-    onConfirm: () => portfolioStore.duplicateWork(work.id),
+    onConfirm: async () => {
+      const result = await portfolioStore.duplicateWork(work.id);
+      if (!result.success) notify.error('No se pudo duplicar el trabajo.');
+    },
   });
 }
 
@@ -162,7 +167,10 @@ function handleDelete(work) {
     message: `¿Eliminar "${work.title_es}"?`,
     variant: 'danger',
     confirmText: 'Eliminar',
-    onConfirm: () => portfolioStore.deleteWork(work.id),
+    onConfirm: async () => {
+      const result = await portfolioStore.deleteWork(work.id);
+      if (!result.success) notify.error('No se pudo eliminar el trabajo.');
+    },
   });
 }
 </script>

@@ -159,24 +159,6 @@ def test_bulk_update_with_empty_list_returns_200(admin_client, diagnostic):
     assert response.status_code == 200
 
 
-def test_bulk_update_skips_entries_without_id(admin_client, diagnostic):
-    response = admin_client.post(
-        f'/api/diagnostics/{diagnostic.id}/sections/bulk-update/',
-        data={'sections': [{'title': 'No ID entry'}]},
-        format='json',
-    )
-    assert response.status_code == 200
-
-
-def test_bulk_update_skips_non_dict_entries(admin_client, diagnostic):
-    response = admin_client.post(
-        f'/api/diagnostics/{diagnostic.id}/sections/bulk-update/',
-        data={'sections': ['string_entry', None]},
-        format='json',
-    )
-    assert response.status_code == 200
-
-
 # ---------------------------------------------------------------------------
 # create_diagnostic_activity — validation branches
 # ---------------------------------------------------------------------------

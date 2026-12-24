@@ -1,11 +1,11 @@
 {
   "accounting": {
     "sha256": "b93ab7a230cf29ed8cfe9df4751f00e64a3849dead75a4c8121e9cf9e5aed8bf",
-    "version": "3.3.0"
+    "version": "4.0.0"
   },
   "accounting-billing": {
     "sha256": "73c71dbc5647dabf9834e22d340867435341818d6581bee4c6c4d48faab42181",
-    "version": "4.1.0"
+    "version": "5.0.0"
   },
   "accounting-cards": {
     "sha256": "854bbbc6afd805bdd7d91e128877d5c6ca4e4515425f879056cd2874dafe634e",
@@ -33,15 +33,15 @@
   },
   "clients": {
     "sha256": "5b7a8bccfe1cb285d405536bfa5947a691fa7ec512d98ce040eb8957a31e5992",
-    "version": "2.0.0"
+    "version": "3.0.0"
   },
   "commercial": {
     "sha256": "5f92523446db5f0174b58c005b3f6ead21ac33af1b48eb1bef12e58aeccc0c31",
-    "version": "6.13.0"
+    "version": "7.0.0"
   },
   "communications": {
     "sha256": "b99b5c4041d56804c00bce3a649b9b4df087ce60a9fbd64fed91e98df4c2c7b7",
-    "version": "3.2.0"
+    "version": "4.0.0"
   },
   "content": {
     "sha256": "a7e34c0cd806d7aa777b444215c38187d6f69e52962bec3d3ac194a0b29ec41c",
@@ -53,7 +53,7 @@
   },
   "diagnostics": {
     "sha256": "bfb34531bfbe3ffdff0ce2b0ba580298b549d896643fd3db4a845b59fb898885",
-    "version": "2.1.1"
+    "version": "3.0.0"
   },
   "documents": {
     "sha256": "6559ccb3a2f9c97de75c200abd125b35bce2cd9ff473ffac8be7a85d6c1909bc",
@@ -65,7 +65,7 @@
   },
   "offerings": {
     "sha256": "a417036afafabe31bc1e57d53fdd6e7ec7e81c6c2886d9e94b062914b78bb65c",
-    "version": "2.1.1"
+    "version": "3.0.0"
   },
   "operations": {
     "sha256": "b2e4c8a6ad5a76b545ffb65bd66acd1abcaa902ad7c1360ee2883715ebb30c79",
@@ -89,7 +89,7 @@
   },
   "proposals": {
     "sha256": "5d1b713aabef85a95dce2a6c368ce02b3a1f4e0a4799872576ec97269eaacf79",
-    "version": "6.8.0"
+    "version": "7.0.0"
   },
   "tasks": {
     "sha256": "fed0f09607abc3c68adae1e6a9c3c963a57315a03e08a28941e0ef7e61419db1",

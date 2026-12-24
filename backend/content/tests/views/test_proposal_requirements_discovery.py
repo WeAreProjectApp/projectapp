@@ -325,7 +325,8 @@ def test_mcp_reviews_json_and_confirmed_section_delete(api_client, commercial_to
     payload = _json_payload(proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision=requirements['revision']))
     payload['proposal_id'] = proposal.pk
     payload['title'] = 'Nuevo alcance comercial'
-    updated = _call(api_client, token, 'update_proposal_from_json', payload)
+    pending = _call(api_client, token, 'update_proposal_from_json', payload)
+    updated = _call(api_client, token, 'confirm_action', {'confirmation_id': pending['confirmation_id']})['result']
     assert {item['document'] for item in updated['document_review']['changes']} >= {'commercial', 'requirements_discovery'}
 
     preview = _call(api_client, token, 'delete_proposal_section', {'section_id': commercial.pk})

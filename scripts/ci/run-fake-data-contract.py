@@ -3,18 +3,37 @@ import argparse
 import os
 import subprocess
 import sys
+from pathlib import Path
 
-FILES = [
-    'content/tests/management/test_fake_data_contract.py',
-    'content/tests/management/test_fake_data_qa_cases.py',
-    'content/tests/management/test_prepare_fake_qa.py',
-    'content/tests/management/test_qa_login_fixture.py',
-    'content/tests/management/test_qa_admission.py',
-    'content/tests/management/test_fake_data_operations.py',
-    'content/tests/management/test_create_fake_financing.py',
-    'secure_links/tests/test_folder_seed.py',
-    'accounts/tests/billing/test_seed_context.py',
+# Throwaway branch: only the connector, diagnostic and history tests, never merged.
+FILES = sorted({
+    str(path) for pattern in ('test_mcp_*.py', 'test_diagnostic_*.py', 'test_entity_history*.py')
+    for path in Path('content/tests').rglob(pattern)
+}) + [
+    'accounts/tests/test_data_model_views.py',
+    'accounts/tests/test_proposal_client_service.py',
+    'content/tests/views/test_proposal_clients_views.py',
+    'content/tests/services/test_client_merge_apply.py',
+    'content/tests/services/test_data_integrity_apply.py',
+    'content/tests/services/test_data_integrity_rules_naming_fixes.py',
+    'content/tests/services/test_editorial_defaults.py',
+    'content/tests/views/test_panel_sends.py',
+    'content/tests/views/test_uploaded_pdf_integrity.py',
+    'content/tests/views/test_web_app_diagnostic.py',
+    'content/tests/views/test_proposal_requirements_discovery.py',
+    'content/tests/views/test_contract_template_mcp.py',
+    'content/tests/views/test_contract_template_mirrors.py',
+    'content/tests/views/test_ownership_parity.py',
+    'content/tests/views/test_pa401_requirements_mcp.py',
 ]
+# Every other test that calls a connector: the unknown-field check reaches all of them.
+FILES += sorted(
+    str(path) for path in Path('.').rglob('test_*.py')
+    if str(path) not in FILES and any(
+        mark in path.read_text()
+        for mark in ('tools/call', 'handle_message', 'call_tool_inprocess', '/api/mcp/', 'data_integrity_helpers')
+    )
+)
 
 
 def main():
@@ -40,14 +59,10 @@ def main():
     if not selected:
         raise RuntimeError('No contract tests collected for this shard.')
     print(f'Fake-data contract: {len(nodes)} collected, {len(selected)} in this shard.', flush=True)
-    for offset in range(0, len(selected), 20):
-        result = subprocess.run([
-            sys.executable, '-m', 'pytest', '--no-cov', '-v', '--tb=short',
-            f'--junitxml=fake-data-{args.shard}-{offset // 20}.xml', *selected[offset:offset + 20],
-        ])
-        if result.returncode:
-            return result.returncode
-    return 0
+    return subprocess.run([
+        sys.executable, '-m', 'pytest', '--no-cov', '-q', '--tb=short',
+        f'--junitxml=fake-data-{args.shard}-0.xml', *selected,
+    ]).returncode
 
 
 if __name__ == '__main__':

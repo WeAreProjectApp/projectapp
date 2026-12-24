@@ -746,12 +746,10 @@ _ENTITY_FIELDS = {
             'benefit': {'type': 'string'},
             'valid_from': {'type': 'string', 'description': 'YYYY-MM-DD.'},
             'valid_to': {'type': 'string', 'description': 'YYYY-MM-DD.'},
-            'cycles_count': {'type': 'integer'},
             'payment_per_cycle': {'type': ['number', 'string']},
             'vat_rate': {'type': ['number', 'string', 'null']},
             'amount': {'type': ['number', 'string'], 'description': 'Pago por ciclo; alternativa a payment_per_cycle.'},
             'amount_mode': {'type': 'string', 'enum': ['before_vat', 'vat_included']},
-            'total_paid': {'type': ['number', 'string']},
             'is_active': {'type': 'boolean'},
             'notes': {'type': 'string'},
         },
@@ -890,6 +888,10 @@ _ENTITY_NOTES = {
         'ETag y reparto del Panel usa list_expected_incomes, get_expected_income, '
         'update_expected_income, create_expected_income o duplicate_expected_income.'
     ),
+    'hosting': (
+        'El número de ciclos y el total pagado salen de los ciclos registrados: '
+        'no se escriben en el hosting.'
+    ),
     'recurring': (
         'Son gastos periódicos y suscripciones que la empresa paga '
         '(salidas de dinero), no ingresos.'
@@ -906,10 +908,17 @@ def _list_schema(key):
             'date_from': {'type': 'string', 'description': 'YYYY-MM-DD.'},
             'date_to': {'type': 'string', 'description': 'YYYY-MM-DD.'},
         })
-    props.update({
-        'amount_min': {'type': ['number', 'string']},
-        'amount_max': {'type': ['number', 'string']},
-    })
+    for field, (start, end) in config.get('date_ranges', {}).items():
+        # A record with two dates: each filter says which one it looks at.
+        listed_by = config['date_field']
+        props['year']['description'] = f'Año de {listed_by}.'
+        for name, date_name in (('date_from', listed_by), ('date_to', listed_by), (start, field), (end, field)):
+            props[name] = {'type': 'string', 'description': f'YYYY-MM-DD, incluida. Filtra por {date_name}.'}
+    if config['amount_field']:
+        props.update({
+            'amount_min': {'type': ['number', 'string']},
+            'amount_max': {'type': ['number', 'string']},
+        })
     for field in config.get('choice_filters', ()):
         model_field = config['model']._meta.get_field(field)
         choices = [str(value) for value, _ in model_field.flatchoices if value != '']

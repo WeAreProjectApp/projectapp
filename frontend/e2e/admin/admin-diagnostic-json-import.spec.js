@@ -2,7 +2,8 @@
  * E2E tests for admin Web App Diagnostic — JSON tab (import branch).
  *
  * Covers: paste valid JSON → preview renders; click "Aplicar JSON" issues
- * PATCH /update/ + POST /sections/bulk-update/; invalid JSON blocks apply.
+ * PATCH /update/ + POST /sections/bulk-update/; invalid JSON, or the JSON of
+ * another diagnostic, blocks apply.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -36,6 +37,7 @@ function buildDiagnostic(overrides = {}) {
     last_viewed_at: null,
     sections: [
       { id: 501, section_type: 'purpose', title: 'Propósito', order: 1, is_enabled: true, visibility: 'both', content_json: {} },
+      { id: 502, section_type: 'scope', title: 'Alcance', order: 2, is_enabled: true, visibility: 'final', content_json: {} },
     ],
     attachments: [],
     public_url: '/diagnostic/diag-json-import-uuid',
@@ -85,7 +87,7 @@ test.describe('Admin Diagnostic — JSON tab (import)', () => {
     await textarea.fill(JSON.stringify(importPayload));
 
     await expect(page.getByText('Globex S.A.', { exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('2', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Secciones: 2$/)).toBeVisible();
     await expect(page.getByRole('button', { name: /Aplicar JSON/i })).toBeEnabled();
   });
 
@@ -107,6 +109,27 @@ test.describe('Admin Diagnostic — JSON tab (import)', () => {
     await textarea.fill('{ not valid json');
 
     await expect(page.getByText(/JSON inválido/)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('button', { name: /Aplicar JSON/i })).toHaveCount(0);
+  });
+
+  test('the JSON of another diagnostic names its sections and cannot be applied', {
+    tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'JSON' }).click();
+
+    const fromAnother = { ...importPayload, sections: importPayload.sections.map((s) => ({ ...s, id: s.id + 400 })) };
+    await page.getByPlaceholder(/Pega aquí el JSON completo/i).fill(JSON.stringify(fromAnother));
+
+    await expect(page.getByText('JSON inválido: estas secciones no son de este diagnóstico: Propósito (importado), Alcance. Usa como base el JSON de esta pestaña.')).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole('button', { name: /Aplicar JSON/i })).toHaveCount(0);
   });
 
@@ -163,6 +186,61 @@ test.describe('Admin Diagnostic — JSON tab (import)', () => {
     expect(Array.isArray(bulkBody?.sections)).toBe(true);
     expect(bulkBody.sections).toHaveLength(2);
     expect(bulkBody.sections[0]).toMatchObject({ id: 501, title: 'Propósito (importado)' });
+  });
+
+  test('a refused general field is named and the sections are not sent', {
+    tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    let sectionsSent = false;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        return {
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'Datos inválidos.', code: 'validation_error', currency: ['"EUR" is not a valid choice.'],
+          }),
+        };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/sections/bulk-update/`) sectionsSent = true;
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'JSON' }).click();
+
+    await page.getByPlaceholder(/Pega aquí el JSON completo/i).fill(JSON.stringify(importPayload));
+    await page.getByRole('button', { name: /Aplicar JSON/i }).click();
+
+    await expect(page.getByText('No se aplicó nada. currency: "EUR" is not a valid choice.')).toBeVisible({ timeout: 10000 });
+    expect(sectionsSent).toBe(false);
+  });
+
+  test('a cut while saving the general data does not say that nothing was applied', {
+    tag: [...ADMIN_DIAGNOSTIC_JSON_IMPORT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        return { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'JSON' }).click();
+
+    await page.getByPlaceholder(/Pega aquí el JSON completo/i).fill(JSON.stringify(importPayload));
+    await page.getByRole('button', { name: /Aplicar JSON/i }).click();
+
+    await expect(page.getByText('No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó.')).toBeVisible({ timeout: 10000 });
   });
 
   test('server error on bulk-update surfaces as inline error message', {
