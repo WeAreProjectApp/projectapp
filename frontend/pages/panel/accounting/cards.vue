@@ -451,7 +451,7 @@ const columns = [
     responsive: { primary: true, compact: 'keep', portrait: 'keep', landscape: 'keep' },
   },
   {
-    key: 'snapshot_date', label: 'Fecha', sortable: true,
+    key: 'snapshot_date', label: 'Fecha', format: 'date', sortable: true,
     responsive: { compact: 'group', portrait: 'group', landscape: 'keep' },
   },
   {

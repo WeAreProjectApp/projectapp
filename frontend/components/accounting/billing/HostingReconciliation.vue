@@ -5,7 +5,7 @@ import HostingDecisionSummary from './HostingDecisionSummary.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import { get_request, create_request } from '~/stores/services/request_http'
 import { INPUT_FIELD_BASE, INPUT_FIELD_SIZE } from '~/components/base/inputClasses'
-import { formatDateTime } from '~/utils/formatDate'
+import { formatDate, formatDateTime } from '~/utils/formatDate'
 const props = defineProps({ projectId: { type: [String, Number], required: true }, returnTo: { type: Object, default: null }, returnMissing: { type: Boolean, default: false } })
 const { t, locale } = useI18n()
 const selection = ref(null), applied = ref(false)
@@ -110,7 +110,7 @@ watch(() => props.projectId, load, { immediate: true })
         <label class="block text-sm">Grupo<select :value="evidence.group_id || ''" :class="fieldClass" @change="editGroup($event.target.value)"><option value="">Nuevo grupo</option><option v-for="group in overview.evidence_groups" :key="group.id" :value="group.id">#{{ group.id }} · {{ group.label }}</option></select></label>
         <label class="block text-sm">Nombre de la obligación<input v-model="evidence.label" required :class="fieldClass" /></label>
         <fieldset class="space-y-2"><legend class="text-sm">Pagos existentes de suscripción</legend><label v-for="payment in overview.subscription?.payments || []" :key="payment.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.payment_ids" type="checkbox" :value="payment.id" />#{{ payment.id }} · {{ payment.billing_period_start }} — {{ payment.billing_period_end }} · {{ payment.amount }} · {{ payment.status }}</label></fieldset>
-        <fieldset class="space-y-2"><legend class="text-sm">Ciclos contables pagados existentes</legend><label v-for="cycle in cycles" :key="cycle.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.cycle_ids" type="checkbox" :value="cycle.id" />#{{ cycle.id }} · origen #{{ cycle.hosting_record_id }} · {{ cycle.paid_at }} · {{ cycle.amount }}</label></fieldset>
+        <fieldset class="space-y-2"><legend class="text-sm">Ciclos contables pagados existentes</legend><label v-for="cycle in cycles" :key="cycle.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.cycle_ids" type="checkbox" :value="cycle.id" />#{{ cycle.id }} · origen #{{ cycle.hosting_record_id }} · {{ formatDate(cycle.paid_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ cycle.amount }}</label></fieldset>
         <fieldset class="space-y-2"><legend class="text-sm">Cuentas asociadas al hosting</legend><label v-for="account in inventory.hosting_accounts" :key="account.id" class="flex items-center gap-2 text-sm"><input v-model="evidence.document_ids" type="checkbox" :value="account.id" />#{{ account.id }} · {{ account.public_number }} · {{ account.total }} · {{ account.commercial_status }}</label></fieldset>
         <label class="block text-sm">Razón y evidencia de equivalencia<textarea v-model="evidence.reason" required :class="fieldClass" /></label>
         <BaseButton type="submit" :loading="saving" textPolicy="wrap">Previsualizar conciliación de evidencias</BaseButton>
