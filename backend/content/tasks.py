@@ -1783,6 +1783,13 @@ def cleanup_mcp_document_pdf_deliveries():
     return purge_expired_document_pdf_deliveries()
 
 
+@periodic_task(crontab(minute='*/5'))
+def cleanup_mcp_temporary_files():
+    from content.mcp.upload_tools import purge_expired_temporary_files
+
+    return purge_expired_temporary_files()
+
+
 @task()
 def execute_data_integrity_scan(scan_id):
     from content.services.data_integrity.observations import run_scan

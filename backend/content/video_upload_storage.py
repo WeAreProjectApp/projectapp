@@ -8,6 +8,10 @@ from django.utils.deconstruct import deconstructible
 
 DOCUMENT_PDF_DELIVERY_PREFIX = 'mcp-document-delivery/'
 DOCUMENT_PDF_DELIVERY_STORAGE = 'mcp_document_delivery'
+# Every new file is saved here, and purge_expired_temporary_files removes it when it expires.
+TEMPORARY_FILE_PREFIX = 'mcp-temporary/'
+# Files saved under this name before then are still read from where they are.
+EARLIER_FILE_PREFIX = 'mcp-uploads/'
 
 
 def document_pdf_accel_enabled():
@@ -37,7 +41,7 @@ class McpUploadStorage(Storage):
     def _storage(self, name):
         if name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX):
             return storages[DOCUMENT_PDF_DELIVERY_STORAGE]
-        return storages['private'] if name.startswith(('mcp-video-uploads/', 'mcp-document-uploads/')) else default_storage
+        return default_storage if name.startswith(EARLIER_FILE_PREFIX) else storages['private']
 
     def _open(self, name, mode='rb'):
         return self._storage(name).open(name, mode)
@@ -60,6 +64,6 @@ class McpUploadStorage(Storage):
     def url(self, name):
         if name.startswith(DOCUMENT_PDF_DELIVERY_PREFIX):
             raise ValueError('MCP document deliveries require signed access.')
-        if name.startswith(('mcp-video-uploads/', 'mcp-document-uploads/')):
-            raise ValueError('MCP videos require authenticated access.')
+        if not name.startswith(EARLIER_FILE_PREFIX):
+            raise ValueError('MCP files require authenticated access.')
         return default_storage.url(name)
