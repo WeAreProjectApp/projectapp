@@ -280,9 +280,12 @@ class TestProposalMcpSettings:
         )
 
         source = _call(api_client, proposals_token, 'get_proposal', {'proposal_id': proposal.pk})
-        result = _call(api_client, proposals_token, 'update_proposal_settings', {
+        pending = _call(api_client, proposals_token, 'update_proposal_settings', {
             'proposal_id': proposal.pk, 'if_match': _payload(source)['proposal_source_hash'],
             'hosting_percent': 70, 'investment_payment_percentages': [45.5],
+        })
+        result = _call(api_client, proposals_token, 'confirm_action', {
+            'confirmation_id': _payload(pending)['confirmation_id'],
         })
 
         section.refresh_from_db()
