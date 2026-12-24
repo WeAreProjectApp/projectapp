@@ -165,12 +165,16 @@ test.describe('Admin Clients Drag Reassign', () => {
   test('a moved proposal whose link names the previous client says so', {
     tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
-    await setupMock(page, { movedProposal: { slug: 'carlos-lopez', client_name: 'Ana Martínez' } });
+    // Its link was made with the name saved in the proposal, not with the one in the card.
+    await setupMock(page, {
+      carlosProposal: { client_name: 'Equipo de Carlos' },
+      movedProposal: { slug: 'equipo-de-carlos', client_name: 'Ana Martínez' },
+    });
     await gotoClientsAndExpandCarlos(page);
 
     await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
 
-    await expect(page.getByText('El enlace sigue a nombre de «Carlos López».')).toBeVisible();
+    await expect(page.getByText('El enlace sigue a nombre de «Equipo de Carlos».')).toBeVisible();
   });
 
   test('dropping a proposal on another client PATCHes client_id and notifies', {

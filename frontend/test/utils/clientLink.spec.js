@@ -14,7 +14,7 @@ describe('clientLinkNotice', () => {
     expect(clientLinkNotice({ slug, client_name: 'Beto Ruiz' }, previousName)).toEqual({
       title: `El enlace sigue a nombre de «${previousName}».`,
       detail: 'Alguien ya puede tenerlo, por eso no cambió solo. Si el nuevo cliente no debe ver ese nombre, '
-        + 'edítalo en «URL personalizada» y comparte el enlace nuevo: el anterior deja de abrir.',
+        + 'cámbialo en la «URL personalizada» de la propuesta o del diagnóstico y comparte el enlace nuevo: el anterior deja de abrir.',
     });
   });
 
