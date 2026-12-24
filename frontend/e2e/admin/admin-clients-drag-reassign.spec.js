@@ -86,8 +86,16 @@ const mockClientDetails = {
   },
 };
 
+// What the approval leaves in the row: its project, and a contract that keeps its signer.
+const approvedWithProject = {
+  status: 'accepted',
+  contract_signer_on_client_change: 'kept',
+  linked_project: { id: 9, name: 'Portal Alpha', client_profile_id: 101 },
+};
+
 function setupMock(page, {
   onProposalUpdate = null, onDiagnosticUpdate = null, movedProposal = {}, carlosProposal = {},
+  proposalRefusal = null,
 } = {}) {
   return mockApi(page, async ({ route, apiPath, method }) => {
     if (apiPath === 'auth/check/') return authCheck;
@@ -114,6 +122,9 @@ function setupMock(page, {
     if (proposalMatch && method === 'PATCH') {
       const body = JSON.parse(route.request().postData() || '{}');
       if (onProposalUpdate) onProposalUpdate(Number(proposalMatch[1]), body);
+      if (proposalRefusal) {
+        return { status: 409, contentType: 'application/json', body: JSON.stringify(proposalRefusal) };
+      }
       return {
         status: 200,
         contentType: 'application/json',
@@ -343,6 +354,58 @@ test.describe('Admin Clients Drag Reassign', () => {
       { id: 1, body: { client_id: 102 } },
       { id: 1, body: { client_id: 101 } },
     ]);
+  });
+
+  // Falla si una propuesta con proyecto vuelve a quedarse donde está sin que nadie diga por qué.
+  test('dragging a proposal that has a project says why it stays', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const updates = [];
+    await setupMock(page, {
+      onProposalUpdate: (id, body) => updates.push({ id, body }),
+      carlosProposal: approvedWithProject,
+    });
+    await gotoClientsAndExpandCarlos(page);
+
+    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No se puede mover la propuesta "Propuesta Alpha".' }))
+      .toContainText('El cliente pertenece al proyecto «Portal Alpha». Para cambiarlo, usa la acción Cambiar cliente desde Proyectos.');
+    await expect(page.getByRole('dialog').filter({ hasText: 'Propuesta Alpha' })).toHaveCount(0);
+    expect(updates).toEqual([]);
+  });
+
+  // Falla si «Mover» hace elegir un cliente para una propuesta que no se puede mover.
+  test('Mover on a proposal that has a project says why instead of asking for a client', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupMock(page, { carlosProposal: approvedWithProject });
+    await gotoClientsAndExpandCarlos(page);
+
+    await page.getByTestId('client-proposal-move-1').click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No se puede mover la propuesta "Propuesta Alpha".' }))
+      .toContainText('El cliente pertenece al proyecto «Portal Alpha».');
+    await expect(page.getByRole('dialog', { name: 'Mover propuesta', exact: true })).toHaveCount(0);
+  });
+
+  // Falla si el servidor explica por qué no movió la propuesta y la pantalla se lo calla.
+  test('a move that the server refuses shows its reason', {
+    tag: [...ADMIN_CLIENT_DRAG_REASSIGN, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setupMock(page, {
+      proposalRefusal: {
+        detail: 'La propuesta cambió. Conserva tus cambios y revisa la versión actual.', code: 'stale_source',
+      },
+    });
+    await gotoClientsAndExpandCarlos(page);
+
+    await dragRowTo(page, 'client-proposal-row-1', 'client-header-102');
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo mover la propuesta "Propuesta Alpha".' }))
+      .toContainText('La propuesta cambió. Conserva tus cambios y revisa la versión actual.');
+    await expect(page.getByTestId('client-proposal-row-1')).toBeVisible();
   });
 });
 

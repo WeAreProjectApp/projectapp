@@ -177,6 +177,58 @@ describe('panel/clients index page', () => {
     expect(title.classes()).toContain('[overflow-wrap:anywhere]');
   });
 
+  // Falla si se puede arrastrar una propuesta que el servidor no deja mover, o si el motivo es el del otro caso.
+  it.each([
+    [
+      'its project',
+      { id: 9, name: 'Portal Alpha', client_profile_id: 99 },
+      'El cliente pertenece al proyecto «Portal Alpha». Para cambiarlo, usa la acción Cambiar cliente desde Proyectos.',
+    ],
+    [
+      'a deleted project',
+      { id: null, name: 'Portal Alpha', retained: true, client_profile_id: 99 },
+      'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
+    ],
+  ])('stops the drag of a proposal tied to %s and says why', async (_owner, linkedProject, reason) => {
+    usePanelNotify().clearAll();
+    mockStore.clients = [LONG_CLIENT];
+    mockStore.fetchClient.mockResolvedValueOnce({
+      success: true,
+      data: {
+        proposals: [{
+          id: 301,
+          title: 'Propuesta Alpha',
+          status: 'accepted',
+          available_transitions: [],
+          total_investment: 5000000,
+          currency: 'COP',
+          view_count: 5,
+          linked_project: linkedProject,
+        }],
+        projects: [],
+        diagnostics: [],
+        hostings: [],
+        incomes: [],
+        documents: [],
+        documents_total: 0,
+      },
+    });
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.get('[data-testid="client-header-99"]').trigger('click');
+    await flushPromises();
+    const drag = Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), {
+      dataTransfer: { setData: () => {} },
+    });
+
+    wrapper.get('[data-testid="client-proposal-row-301"]').element.dispatchEvent(drag);
+
+    expect(drag.defaultPrevented).toBe(true);
+    expect(usePanelNotify().notifications.value).toEqual([
+      expect.objectContaining({ type: 'error', title: 'No se puede mover la propuesta "Propuesta Alpha".', detail: reason }),
+    ]);
+  });
+
   it('loads orphan clients when the Huérfanos status is selected', async () => {
     const wrapper = mountPage();
     await flushPromises();

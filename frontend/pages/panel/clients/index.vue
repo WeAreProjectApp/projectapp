@@ -1888,7 +1888,26 @@ const showTouchReassign = computed({
   },
 });
 
+/**
+ * A proposal that has a project belongs to the client of that project, and the
+ * server refuses any other. Said as soon as somebody tries to move it, before
+ * asking for the next client or about its contract.
+ *
+ * @returns {boolean} Whether the item stays where it is.
+ */
+function explainWhyItStays({ title, linked_project: project }) {
+  if (!project) return false;
+  notify.error({
+    title: `No se puede mover la propuesta "${title}".`,
+    detail: project.id
+      ? `El cliente pertenece al proyecto «${project.name}». Para cambiarlo, usa la acción Cambiar cliente desde Proyectos.`
+      : 'El cliente pertenece a los datos conservados del proyecto eliminado. Ábrela para reasignarla a un proyecto vigente del mismo cliente.',
+  });
+  return true;
+}
+
 function openTouchReassign(client, type, item) {
+  if (explainWhyItStays(item)) return;
   touchReassignItem.value = {
     type,
     id: item.id,
@@ -1910,6 +1929,10 @@ async function confirmTouchReassign(target) {
 }
 
 function onRowDragStart(event, client, type, item) {
+  if (explainWhyItStays(item)) {
+    event.preventDefault();
+    return;
+  }
   draggingItem.value = {
     type,
     id: item.id,
@@ -1988,7 +2011,10 @@ async function reassignItem(dragged, { targetClientId, targetName }) {
     ? await proposalStore.updateProposal(dragged.id, { client_id: targetClientId })
     : await diagnosticsStore.update(dragged.id, { client_id: targetClientId });
   if (!result.success) {
-    notify.error(`No se pudo mover ${dragged.type === 'proposal' ? 'la propuesta' : 'el diagnóstico'} "${dragged.title}".`);
+    notify.error({
+      title: `No se pudo mover ${dragged.type === 'proposal' ? 'la propuesta' : 'el diagnóstico'} "${dragged.title}".`,
+      detail: result.message,
+    });
     return;
   }
   await refreshAfterReassign(dragged.sourceClientId, targetClientId);
