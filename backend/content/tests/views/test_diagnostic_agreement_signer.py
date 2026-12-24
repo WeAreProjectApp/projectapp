@@ -72,6 +72,23 @@ def test_the_stored_agreement_is_drawn_again(
     assert agreement.file.read() == b"%PDF ['contract_city', 'contractor_nit']"
 
 
+def test_an_agreement_that_cannot_be_drawn_again_does_not_stay(
+    admin_client, ana_diagnostic, agreement, beto, monkeypatch, django_capture_on_commit_callbacks,
+):
+    """Fails if the file of the previous client can still be attached when the new one could not be drawn."""
+    monkeypatch.setattr(
+        'content.services.confidentiality_pdf_service.generate_confidentiality_pdf',
+        lambda _diagnostic, draft=False: None,
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        _hand_over(admin_client, ana_diagnostic, beto)
+
+    assert list(ana_diagnostic.attachments.all()) == []
+    assert not agreement.file.storage.exists(agreement.file.name)
+    assert ana_diagnostic.change_logs.filter(description__contains='no se pudo generar de nuevo').count() == 1
+
+
 @pytest.mark.parametrize('carried', ['by-number', 'by-name'])
 def test_an_agreement_that_was_sent_keeps_who_signs(admin_client, ana_diagnostic, agreement, beto, carried):
     """Fails if a change of client rewrites an agreement the previous one already received."""
