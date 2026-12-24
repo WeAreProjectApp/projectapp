@@ -532,14 +532,13 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts/:id`
-- **API:** `GET/PATCH /api/accounts/collection-accounts/:id/`, `POST .../issue/`, `.../mark-paid/`, `.../mark-cancelled/`, `GET .../pdf/`
-- **Description:** Single document view: status, amounts, line items; Download PDF; admin actions Issue / Mark paid / Cancel by status.
+- **API:** `GET/PATCH /api/accounts/collection-accounts/:id/`, `POST .../issue/`, `GET .../pdf/`
+- **Description:** Single document view: status, amounts, line items; Download PDF; admin action Issue while it is a draft. It is marked as paid or cancelled from the panel.
 - **Steps:**
   1. User opens detail from list or direct URL.
   2. Document loads → title, public number, status, totals, line items render.
   3. User clicks Download PDF → PDF downloaded (blob).
   4. **[Admin — draft]** User clicks Issue → status becomes issued.
-  5. **[Admin — issued]** User clicks Mark paid → status becomes paid.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
