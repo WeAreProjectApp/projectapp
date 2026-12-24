@@ -57,6 +57,47 @@ test.describe('Admin Diagnostic — Edit page', () => {
     });
   });
 
+  // Falla si, al guardar con otro cliente, la pantalla sigue mostrando un dato que no quedó guardado.
+  test('shows the contact data that were saved with another client', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const beto = {
+      id: 702, name: 'Beto Ruiz', email: 'beto@example.com',
+      phone: '', company: 'Ruiz SAS', is_email_placeholder: false,
+    };
+    const diagnostic = buildDiagnostic({
+      client: { ...beto, id: 701, name: 'AcmeCorp', email: 'acme@example.com' },
+      client_phone: '+57 300 000 0001',
+    });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) return json(diagnostic);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([beto]);
+      if (apiPath === `diagnostics/${DIAG_ID}/update/` && method === 'PATCH') {
+        // El servidor toma el teléfono repetido por el del cliente anterior y pone el de la ficha nueva.
+        return json({
+          ...diagnostic, client: beto, client_name: beto.name, client_email: beto.email, client_phone: '',
+          client_company: beto.company,
+        });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const phone = page.getByTestId('diagnostic-edit-client-phone');
+    await expect(phone).toHaveValue('+57 300 000 0001');
+    await page.getByTestId('diagnostic-edit-client-autocomplete').fill('beto');
+    await page.getByTestId('client-autocomplete-option-702').click();
+    await phone.fill('+57 300 000 0001');
+    await page.getByTestId('diagnostic-edit-submit').click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'Diagnóstico actualizado.' })).toBeVisible();
+    await expect(phone).toHaveValue('');
+    await expect(page.getByTestId('diagnostic-edit-client-name')).toHaveValue('Beto Ruiz');
+    await expect(page.getByTestId('diagnostic-edit-client-company')).toHaveValue('Ruiz SAS');
+  });
+
   test('edit page renders all navigation tabs', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin'],
   }, async ({ page }) => {

@@ -981,7 +981,12 @@ async function handleUpdate() {
     // syncFormGeneral no vuelve a correr acá (su watcher va por id), así que la
     // baseline se re-fija a mano. Sólo en éxito: un guardado fallido deja el
     // aviso puesto.
-    if (result?.success) commitBaseline();
+    if (result?.success) {
+      // Con otro cliente, el servidor completa los datos con los de su ficha:
+      // se muestra lo que quedó guardado, que puede no ser lo que se mandó.
+      if (payload.client_id) Object.assign(form, savedClientFields());
+      commitBaseline();
+    }
   } finally {
     isSavingGeneral.value = false;
   }
