@@ -28,7 +28,7 @@
       </p>
 
       <p class="text-text-subtle text-sm mb-10">
-        Escríbenos y en menos de 24 horas tendrás una nueva propuesta lista.
+        Escríbenos y te preparamos una nueva propuesta.
       </p>
 
       <div class="flex flex-col sm:flex-row gap-4 justify-center">
