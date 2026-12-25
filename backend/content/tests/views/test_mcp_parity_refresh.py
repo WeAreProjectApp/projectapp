@@ -312,6 +312,9 @@ def test_update_proposal_persists_current_commercial_metadata(api_client):
         'show_explainer_video': False,
         'sections': {'general': {'clientName': proposal.client_name}},
     })
+    response = call_tool(api_client, 'proposals', token, 'confirm_action', {
+        'confirmation_id': response.data['result']['structuredContent']['confirmation_id'],
+    })
 
     assert response.data['result']['isError'] is False
     proposal.refresh_from_db()

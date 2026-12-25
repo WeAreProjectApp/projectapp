@@ -179,6 +179,10 @@ el código nuevo; no se aplica desde un worktree.
 Las operaciones sensibles del conector Propuestas pasan por confirmación,
 incluidos envíos, borrados, cambios de estado con efectos y creación de enlaces
 que notifican por correo. Los clientes deben manejar `confirmation_required`.
+Editar un precio, la cuenta bancaria de un contrato o el correo con el que entra
+un cliente también la pide, con el antes y el después en `impact.changes`; las
+demás ediciones se aplican en 1 llamada. La lista de herramientas está en
+[la nota del 23 de diciembre](changelog/2026-12-23-assistant-confirms-sensitive-changes.md).
 
 ## Plantillas contractuales predeterminadas
 

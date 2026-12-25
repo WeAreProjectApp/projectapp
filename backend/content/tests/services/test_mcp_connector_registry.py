@@ -17,6 +17,7 @@ from content.mcp.platform_billing_tools import PLATFORM_BILLING_TOOLS
 from content.mcp.registry import normalize_tools, public_tool, with_sensitive_confirmation
 from content.mcp.module_catalog import INFRASTRUCTURE_TOOLS
 from content.mcp.schema_backlog import DEFERRED_SCHEMA_BACKLOG, GENERIC_ADAPTER_BACKLOG, UNDESCRIBED_ARGUMENT_BACKLOG
+from content.mcp.sensitive_changes import confirm_sensitive_changes
 
 
 AREAS = ('ledger', 'billing', 'cards')
@@ -41,6 +42,8 @@ def _accounting_contract(area):
     slug = f'accounting-{area}'
     area_tools = [tool for tool in ACCOUNTING_TOOLS if tool['area'] == area]
     domain = with_sensitive_confirmation([*area_tools, *PARITY_TOOLS[area], *EXTRA_TOOLS[area]])
+    for tool in domain:
+        confirm_sensitive_changes(tool)
     if area == 'ledger':
         for tool in domain:
             if tool['name'] in {'create_income', 'update_income'}:
