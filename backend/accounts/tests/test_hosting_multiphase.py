@@ -85,6 +85,17 @@ def _phase(project, total, order, start_date=None, activated_at=None):
     )
 
 
+def _phase_of_previous_client(project, total, order, start_date=None):
+    """A phase whose proposal stayed with whoever had the project before."""
+    from content.models import BusinessProposal
+
+    user = User.objects.create_user(username='previous@mp.com', email='previous@mp.com', password='clientpass1')
+    profile = UserProfile.objects.create(user=user, role=UserProfile.ROLE_CLIENT)
+    phase = _phase(project, total, order, start_date=start_date)
+    BusinessProposal.objects.filter(pk=phase.business_proposal_id).update(client=profile)
+    return phase
+
+
 # ===========================================================================
 # hosting_billing service
 # ===========================================================================
@@ -190,6 +201,20 @@ class TestMultiPhaseActivation:
         resp = api_client.post(self._url(project), {'plan': 'semiannual'}, **client_headers)
         assert resp.status_code == 400
 
+    def test_activation_charges_only_the_phases_its_client_sees(self, api_client, client_headers, project):
+        """Fails if the client pays for a proposal that stayed with the previous one."""
+        previous = _phase_of_previous_client(project, 12_000_000, order=1)
+        own = _phase(project, 6_000_000, order=2)
+
+        shown = api_client.get(f'/api/accounts/projects/{project.id}/phases/', **client_headers)
+        resp = api_client.post(self._url(project), {'plan': 'semiannual'}, **client_headers)
+
+        previous.refresh_from_db()
+        assert [phase['id'] for phase in shown.json()] == [own.pk]
+        assert resp.status_code == 201
+        assert Decimal(resp.json()['billing_amount']) == Decimal('960000')
+        assert previous.hosting_activated_at is None
+
 
 # ===========================================================================
 # Phase onboarding cron (_onboard_due_phases)
@@ -237,6 +262,20 @@ class TestPhaseOnboarding:
         assert count == 0
         phase.refresh_from_db()
         assert phase.hosting_activated_at is None
+
+    def test_skips_a_proposal_that_stayed_with_the_previous_client(self, project):
+        """Fails if the daily task bills the current client for someone else's proposal."""
+        phase = _phase_of_previous_client(project, 6_000_000, order=1, start_date=date(2026, 3, 1))
+        sub = self._active_subscription(project)
+
+        count = _onboard_due_phases()
+
+        phase.refresh_from_db()
+        sub.refresh_from_db()
+        assert count == 0
+        assert phase.hosting_activated_at is None
+        assert sub.billing_amount == Decimal('1920000')
+        assert not Payment.objects.filter(subscription=sub).exists()
 
     def test_skips_legacy_unclassified_project(self, project):
         """Ensure an unresolved legacy project is skipped by onboarding."""
