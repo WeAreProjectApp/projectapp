@@ -98,7 +98,7 @@ def test_confirmed_update_synchronizes_the_auditable_contract(
     token, _ = proposals_mcp
     before = read_template('combined')
     product = read_template('product')
-    old_term = 'garantía por un periodo de tres (3) años'
+    old_term = 'garantía por un periodo de un (1) año'
     new_term = 'garantía por un periodo de cuatro (4) años'
     candidate = before['markdown'].replace(old_term, new_term)
     preview = _content(rpc_call(api_client, token, 'update_proposal_contract_template', {

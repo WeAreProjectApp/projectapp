@@ -210,7 +210,7 @@ export default {
             },
             {
                 q: 'What about changes after launch?',
-                a: 'Every project includes a 90-day warranty for bugs and minor adjustments at no cost. For new features, we offer monthly maintenance plans so your app keeps growing.'
+                a: 'Every project includes a 1-year warranty: if an error shows up in what we delivered, we fix it at no cost. Minor adjustments are free for the first 60 days. For new features, we offer monthly maintenance plans so your app keeps growing.'
             },
             {
                 q: 'Do I need everything defined before contacting you?',
