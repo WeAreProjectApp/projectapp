@@ -163,7 +163,7 @@
       </div>
 
       <div v-if="visitedTabs.has('project-data')" v-show="activeTab === 'project-data'">
-        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :saving="proposalStore.isUpdating"
+        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :client-email-error="clientEmailError" :saving="proposalStore.isUpdating"
           @save-client="saveClientData" @client-selected="onClientSelected"
           @create-inline-client="onCreateInlineClient" @review="openApproval(proposal, false)" />
       </div>
@@ -961,6 +961,9 @@ async function confirmSendDiscountOffer() {
 const creatingNewClient = ref(false);
 // The picker was cleared: the proposal has a client, and nobody is picked now.
 const clientRemoved = computed(() => Boolean(proposal.value?.client?.id) && !form.client_id && !creatingNewClient.value);
+// Why the server refused the email. It lasts until the email or the client changes.
+const clientEmailError = ref('');
+watch([() => form.client_email, () => form.client_id], () => { clientEmailError.value = ''; });
 
 function onGeneralClientSelected(client) {
   if (proposal.value?.linked_project || proposalStore.isUpdating) return;
@@ -1275,7 +1278,7 @@ function sanitizeEmailMetadata(payload) {
 const CLIENT_FIELDS = ['client_id', 'client_name', 'client_email', 'client_phone', 'client_company'];
 const EMAIL_FIELDS = ['email_features', 'email_method_phases', 'email_signed_by', 'text_formats'];
 async function saveFormFields(fields, extra = {}) {
-  if (proposalStore.isUpdating) return false;
+  if (proposalStore.isUpdating) return { success: false };
   const submitted = JSON.parse(JSON.stringify(Object.fromEntries(fields.map(key => [key, form[key]]))));
   const payload = JSON.parse(JSON.stringify(submitted));
   if (fields === EMAIL_FIELDS) sanitizeEmailMetadata(payload);
@@ -1289,7 +1292,16 @@ async function saveFormFields(fields, extra = {}) {
   } else {
     notify.error({ title: 'No se pudieron guardar los cambios.', detail: result.message || 'Revisa los datos e intenta de nuevo.' });
   }
-  return result.success;
+  return result;
+}
+/** The contact fields say what the server kept. What was typed could be written in that client's record by the next save. */
+function showSavedClient() {
+  const savedClient = clientFormValues();
+  for (const field of CLIENT_FIELDS) {
+    form[field] = savedClient[field];
+    savedForm.value[field] = savedClient[field];
+  }
+  creatingNewClient.value = false;
 }
 function warnAboutGreeting(correctedName) {
   const notice = greetingNotice(proposal.value, correctedName);
@@ -1304,9 +1316,11 @@ async function saveClientData() {
   }
   const previousClientId = proposal.value.client?.id;
   const previousName = proposal.value.client_name;
-  const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
-  if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
-  if (success) warnAboutGreeting(proposal.value.client?.id === previousClientId ? previousName : undefined);
+  const { success, fieldErrors } = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
+  clientEmailError.value = fieldErrors?.client_email || '';
+  if (!success) return;
+  showSavedClient();
+  warnAboutGreeting(proposal.value.client?.id === previousClientId ? previousName : undefined);
 }
 async function saveEmailSettings() { await saveFormFields(EMAIL_FIELDS); }
 
@@ -1331,14 +1345,9 @@ async function handleUpdate() {
   if (result.success) {
     Object.keys(submitted).forEach(key => { savedForm.value[key] = submitted[key]; });
     if (selectedClient) {
-      const savedClient = clientFormValues();
       // Pending contact edits belong to the previous client.
-      for (const field of CLIENT_FIELDS) {
-        form[field] = savedClient[field];
-        savedForm.value[field] = savedClient[field];
-      }
+      showSavedClient();
       generalClientSelection.value = null;
-      creatingNewClient.value = false;
     }
     form.source_hash = result.data?.proposal_source_hash;
     savedForm.value.source_hash = form.source_hash;

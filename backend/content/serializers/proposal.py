@@ -685,10 +685,11 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         explicit_profile = client_inputs['client']
 
         # Caller explicitly asked to create a brand-new client from the inline
-        # fields (and did not pick an existing one). Resolve/create the profile
-        # and (re)assign it WITHOUT touching the previously linked client.
+        # fields (and did not pick an existing one). Create the profile and
+        # (re)assign it WITHOUT touching the previously linked client. An email
+        # that somebody else has is refused before anything is written.
         if client_inputs['create_new'] and explicit_profile is None:
-            new_profile = proposal_client_service.get_or_create_client_for_proposal(
+            new_profile = proposal_client_service.create_standalone_client(
                 name=client_inputs['name'],
                 email=client_inputs['email'],
                 phone=client_inputs['phone'],

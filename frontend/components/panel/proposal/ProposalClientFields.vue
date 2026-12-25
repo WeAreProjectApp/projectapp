@@ -52,8 +52,11 @@
             v-model="form.client_email"
             type="email"
             size="sm"
+            :error="Boolean(emailError)"
+            :aria-describedby="emailError ? 'edit-client-email-error' : undefined"
             data-testid="edit-client-email"
           />
+          <p v-if="emailError" id="edit-client-email-error" class="mt-1 text-xs text-danger-strong" data-testid="edit-client-email-error">{{ emailError }}</p>
         </div>
         <div>
           <label class="block text-xs font-medium text-text-muted mb-1">Teléfono / WhatsApp</label>
@@ -93,6 +96,8 @@ const props = defineProps({
   form: { type: Object, required: true },
   /** Nobody is picked: the picker must not show a name as if someone were. */
   clientRemoved: { type: Boolean, default: false },
+  /** Why the server did not save the client with this email. */
+  emailError: { type: String, default: '' },
 });
 const emit = defineEmits(['client-selected', 'create-inline-client']);
 const form = props.form;
