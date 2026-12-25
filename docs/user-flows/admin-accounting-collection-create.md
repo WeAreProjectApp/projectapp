@@ -28,6 +28,13 @@ su propia fila y las fechas se agrupan sin reservar una columna vacía.
 
 Hereda IVA del ingreso; si un ingreso sin pagos no tiene tasa registrada, propone 19%. Acepta total incluido o base y muestra base, IVA y total en previsualización, PDF y correo. Antes de pagos, confirmar actualiza ingreso y cuenta juntos; previsualizar no persiste cambios. Con pagos o deducciones conserva tasa y saldo; documentos emitidos se corrigen anulando y reemitiendo.
 
+## Cambiar de ingreso (2026-12-23)
+
+Al elegir otro ingreso en el mismo formulario, el valor pasa a ser siempre el
+del ingreso nuevo. El concepto y el período también cambian, salvo que se hayan
+escrito a mano. Un valor escrito antes de elegir el primer ingreso se conserva,
+excepto si ese ingreso ya tiene pagos: ahí vale su valor facturable.
+
 ## Cobro y liquidación (2026-10-06)
 
 Contratos existentes (2026-10-06): desde Cobro del proyecto se registra explícitamente un documento del proyecto o contrato de una propuesta vinculada y se selecciona sin duplicar el original. Un rechazo conserva el formulario; cambiar de proyecto descarta respuestas de la consulta anterior.
