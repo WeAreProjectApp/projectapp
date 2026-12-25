@@ -1,9 +1,11 @@
 /**
  * E2E tests for the accounting expenses and hostings subviews.
  *
- * FLOWS: admin-accounting-expenses-crud, admin-accounting-hostings
+ * FLOWS: admin-accounting-expenses-crud, admin-accounting-hostings,
+ *        admin-accounting-hosting-inline-edit
  * Covers: expense list + create + category badge; hosting list + meta
- *         stat cards + create + estado badge.
+ *         stat cards + create + estado badge; the payment per cycle of a new
+ *         monthly value, from the form and from the table.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -19,6 +21,7 @@ import {
   ADMIN_ACCOUNTING_EXPENSES_CRUD,
   ADMIN_ACCOUNTING_HOSTINGS,
   ADMIN_ACCOUNTING_HOSTING_CLIENT,
+  ADMIN_ACCOUNTING_HOSTING_INLINE_EDIT,
 } from '../helpers/flow-tags.js';
 
 test.setTimeout(60_000);
@@ -196,6 +199,15 @@ function buildHandler({
         status: 201,
         contentType: 'application/json',
         body: JSON.stringify({ ...HOSTING_ROWS[0], id: 99, ...body }),
+      };
+    }
+    if (/^accounting\/hostings\/\d+\/update\/$/.test(apiPath) && method === 'PATCH') {
+      const body = route.request().postDataJSON();
+      calls.push({ apiPath, method, body });
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...HOSTING_ROWS[0], ...body }),
       };
     }
     if (/^accounting\/hostings\/\d+\/delete\/$/.test(apiPath) && method === 'DELETE') {
@@ -516,6 +528,63 @@ test.describe('Admin Accounting Expenses & Hostings', () => {
     expect(calls[0].body.client).toBe(5);
     expect(calls[0].body.client_name).toBe('Katerin Ruiz - Senses Candles');
     expect(calls[0].body.payment_modality).toBe('nine_month');
+  });
+
+  // Bug caught: the new monthly value was saved with the payment per cycle of the old one.
+  test('a new monthly value shows the new payment per cycle before saving', {
+    tag: [...ADMIN_ACCOUNTING_HOSTINGS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the tab is a subnav entry; the edit starts at
+    // the row's kebab, which IS driven below)
+    const calls = [];
+    await mockApi(page, buildHandler({ calls }));
+    await page.goto('/panel/accounting/hostings', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('accounting-row-1')).toBeVisible({ timeout: 25_000 });
+    await chooseRowAction(page, {
+      kebab: 'hosting-actions-1',
+      menu: 'hosting-actions-modal',
+      action: 'hosting-edit-1',
+    });
+    await expect(page.getByRole('heading', { name: 'Editar Hosting' })).toBeVisible();
+
+    await page.getByTestId('hosting-form-monthly').fill('100000');
+
+    await expect(page.getByTestId('hosting-form-payment-notice'))
+      .toContainText('El pago pasa de $550.002 a $600.000.');
+    await expect(page.getByTestId('hosting-form-per-cycle')).toHaveValue('600.000');
+    await page.getByTestId('hosting-form-submit').click();
+
+    await expect(page.getByText('Hosting actualizado')).toBeVisible();
+    const update = calls.find((call) => call.method === 'PATCH');
+    expect(update.apiPath).toBe('accounting/hostings/1/update/');
+    expect(update.body).toMatchObject({ monthly_value: 100000, payment_per_cycle: '600000.00' });
+  });
+
+  // Bug caught: the table saved a new Valor/mes by itself, without its payment per cycle.
+  test('a Valor/mes typed in the table is reviewed with its new payment', {
+    tag: [...ADMIN_ACCOUNTING_HOSTING_INLINE_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the tab is a subnav entry; the edit starts at
+    // the Valor/mes cell, which IS driven below)
+    const calls = [];
+    await mockApi(page, buildHandler({ calls }));
+    await page.goto('/panel/accounting/hostings', { waitUntil: 'domcontentloaded' });
+    const row = page.getByTestId('accounting-row-1');
+    await expect(row).toBeVisible({ timeout: 25_000 });
+
+    await row.getByTestId('inline-cell-display').filter({ hasText: '$91.667 COP', visible: true }).click();
+    const editor = page.getByTestId('inline-cell-editor').getByRole('textbox');
+    await editor.fill('100000');
+    await editor.press('Enter');
+
+    await expect(page.getByTestId('hosting-form-monthly')).toHaveValue('100.000');
+    await expect(page.getByTestId('hosting-form-payment-notice'))
+      .toContainText('El pago pasa de $550.002 a $600.000.');
+    expect(calls).toHaveLength(0);
+    await page.getByTestId('hosting-form-submit').click();
+
+    await expect(page.getByText('Hosting actualizado')).toBeVisible();
+    expect(calls[0].body).toMatchObject({ monthly_value: 100000, payment_per_cycle: '600000.00' });
   });
 });
 

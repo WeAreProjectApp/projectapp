@@ -321,6 +321,168 @@ describe('HostingFormModal', () => {
     });
   });
 
+  describe('when the monthly value or the modality changes', () => {
+    const SAVED = {
+      ...LEGACY_RECORD, monthly_value: '50000.00', payment_per_cycle: '150000.00', vat_rate: '19.00',
+    };
+
+    async function edit(record = SAVED) {
+      const wrapper = mountModal({ record });
+      await flushPromises();
+      return wrapper;
+    }
+
+    const payment = (wrapper) => wrapper.get('[data-testid="hosting-form-per-cycle"]');
+    const notice = (wrapper) => wrapper.find('[data-testid="hosting-form-payment-notice"]');
+    const changeMonthly = (wrapper, value) => (
+      wrapper.get('[data-testid="hosting-form-monthly"]').setValue(value)
+    );
+
+    async function save(wrapper) {
+      await wrapper.get('form').trigger('submit');
+      return wrapper.emitted('submit')[0][0];
+    }
+
+    // Falla si el valor nuevo se guarda con el pago por ciclo del valor anterior.
+    it('shows and saves the payment of the new monthly value', async () => {
+      const wrapper = await edit();
+
+      await changeMonthly(wrapper, '60000');
+
+      expect(payment(wrapper).element.value).toBe('180000.00');
+      expect(notice(wrapper).text()).toBe(
+        'El pago pasa de $150.000 a $180.000. Si acordaste un descuento, corrígelo antes de guardar.',
+      );
+      const payload = await save(wrapper);
+      expect(payload).toMatchObject({ monthly_value: '60000', payment_per_cycle: '180000.00' });
+      expect(payload).not.toHaveProperty('amount');
+    });
+
+    // Falla si cambiar la modalidad conserva el pago de los meses anteriores.
+    it.each([
+      ['semiannual', '300000.00', 'a $300.000.'],
+      ['nine_month', '450000.00', 'a $450.000.'],
+    ])('shows and saves the payment of the %s modality', async (modality, total, told) => {
+      const wrapper = await edit();
+
+      wrapper.findComponent({ name: 'BaseSelect' }).vm.$emit('update:modelValue', modality);
+      await flushPromises();
+
+      expect(payment(wrapper).element.value).toBe(total);
+      expect(notice(wrapper).text()).toContain(told);
+      expect(await save(wrapper)).toMatchObject({ payment_modality: modality, payment_per_cycle: total });
+    });
+
+    // Falla si el formulario vuelve a escribir su cuenta sobre el pago que corrigió la persona.
+    it('saves the payment corrected by hand', async () => {
+      const wrapper = await edit();
+      await changeMonthly(wrapper, '60000');
+      await payment(wrapper).setValue('162000');
+
+      await changeMonthly(wrapper, '65000');
+
+      expect(payment(wrapper).element.value).toBe('162000.00');
+      expect(notice(wrapper).text()).toContain(
+        'El pago pasa de $150.000 a $162.000. Con el cambio serían $195.000.',
+      );
+      expect(await save(wrapper)).toMatchObject({
+        monthly_value: '65000', amount: '162000', amount_mode: 'vat_included',
+      });
+    });
+
+    // Falla si un pago ya escrito se reemplaza sin avisar, o si no se puede tomar el calculado.
+    it('keeps a payment typed before the change until the calculated one is chosen', async () => {
+      const wrapper = await edit();
+      await payment(wrapper).setValue('140000');
+      await changeMonthly(wrapper, '60000');
+      const kept = payment(wrapper).element.value;
+      const offered = notice(wrapper).text();
+
+      await wrapper.get('[data-testid="hosting-form-use-suggested-payment"]').trigger('click');
+
+      expect(kept).toBe('140000.00');
+      expect(offered).toContain('El pago pasa de $150.000 a $140.000. Con el cambio serían $180.000.');
+      expect(payment(wrapper).element.value).toBe('180000.00');
+      const payload = await save(wrapper);
+      expect(payload.payment_per_cycle).toBe('180000.00');
+      expect(payload).not.toHaveProperty('amount');
+    });
+
+    // Falla si guardar otro dato borra un descuento ya acordado.
+    it('leaves an agreed payment alone while the terms stay the same', async () => {
+      const wrapper = await edit({ ...SAVED, payment_per_cycle: '135000.00' });
+
+      await wrapper.get('[data-testid="hosting-form-benefit"]').setValue('Dominio incluido');
+
+      expect(notice(wrapper).exists()).toBe(false);
+      expect(await save(wrapper)).toMatchObject({
+        benefit: 'Dominio incluido', payment_per_cycle: '135000.00',
+      });
+    });
+
+    // Falla si volver al valor guardado deja en pantalla el pago calculado para el otro valor.
+    it('brings the agreed payment back with the saved terms', async () => {
+      const wrapper = await edit({ ...SAVED, payment_per_cycle: '135000.00' });
+      await changeMonthly(wrapper, '60000');
+
+      await changeMonthly(wrapper, '50000');
+
+      expect(payment(wrapper).element.value).toBe('135000.00');
+      expect(notice(wrapper).exists()).toBe(false);
+    });
+
+    // Falla si, mirando el valor antes de IVA, se guarda un total distinto del que está en pantalla.
+    it('saves the total on screen when the amount is shown before VAT', async () => {
+      const wrapper = await edit();
+      await wrapper.findAll('[role="tab"]').find((tab) => tab.text() === 'Antes de IVA').trigger('click');
+
+      await changeMonthly(wrapper, '60000');
+
+      expect(payment(wrapper).element.value).toBe('151260.50');
+      expect(wrapper.get('[data-testid="vat-total"]').text()).toBe('$180.000 COP');
+      expect(await save(wrapper)).toMatchObject({ vat_rate: '19.00', payment_per_cycle: '180000.00' });
+    });
+
+    // Falla si dejar el pago vacío vuelve a guardar el valor nuevo con el pago viejo.
+    it('saves the calculated payment when the field is left empty', async () => {
+      const wrapper = await edit();
+      await changeMonthly(wrapper, '60000');
+
+      await payment(wrapper).setValue('');
+
+      expect(notice(wrapper).text()).toContain(
+        'Si lo dejas vacío, el pago pasa de $150.000 a $180.000.',
+      );
+      expect((await save(wrapper)).payment_per_cycle).toBe('180000.00');
+    });
+
+    // Falla si un valor escrito en la tabla llega al formulario sin su pago por ciclo.
+    it('opens with the value typed in the table and its new payment', async () => {
+      const wrapper = mountModal({ open: false });
+
+      await wrapper.setProps({ open: true, record: SAVED, monthlyValue: 60000 });
+      await flushPromises();
+
+      expect(payment(wrapper).element.value).toBe('180000.00');
+      expect(notice(wrapper).text()).toContain('El pago pasa de $150.000 a $180.000.');
+      expect(await save(wrapper)).toMatchObject({ monthly_value: 60000, payment_per_cycle: '180000.00' });
+    });
+
+    // Falla si el pago escrito para un hosting aparece al abrir el siguiente.
+    it('starts clean with the next record', async () => {
+      const wrapper = await edit();
+      await payment(wrapper).setValue('140000');
+      await changeMonthly(wrapper, '60000');
+
+      await wrapper.setProps({ record: { ...SAVED, id: 2, payment_per_cycle: '135000.00' } });
+      await flushPromises();
+
+      expect(payment(wrapper).element.value).toBe('135000.00');
+      expect(notice(wrapper).exists()).toBe(false);
+      expect((await save(wrapper)).payment_per_cycle).toBe('135000.00');
+    });
+  });
+
   it('suggests the matching client when editing a legacy record', async () => {
     const wrapper = mountModal({ record: { ...LEGACY_RECORD } });
     await flushPromises();

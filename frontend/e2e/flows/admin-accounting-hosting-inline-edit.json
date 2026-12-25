@@ -6,6 +6,9 @@
     "admin"
   ],
   "priority": "P3",
-  "description": "Superuser edits hosting cells without opening the modal at /panel/accounting/hostings: double-click on cliente, dominio or valor/mes swaps the cell for an input (money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched. The estado column is an inline select that PATCHes is_active with snap-back and spinner.",
-  "expectedSpecs": 0
+  "description": "Superuser edits hosting cells without opening the modal at /panel/accounting/hostings: double-click on cliente, dominio or valor/mes swaps the cell for an input (money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched. A changed valor/mes is not PATCHed alone: the edit form opens with it and with the payment per cycle it leaves, which can be corrected before saving. The estado column is an inline select that PATCHes is_active with snap-back and spinner.",
+  "expectedSpecs": 1,
+  "outcomes": [
+    "success"
+  ]
 }
