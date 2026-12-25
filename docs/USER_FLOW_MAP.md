@@ -5797,7 +5797,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Steps:**
   1. Admin opens the Secciones tab — the completeness bar renders at the top and the 8 seeded section cards render (collapsed).
   2. Expands a section, edits its typed form (e.g., appends a finding in the Categorías section).
-  3. After 600 ms of inactivity the change PATCHes; saving indicator flips to "Guardado HH:MM".
+  3. After 600 ms of inactivity the change PATCHes; saving indicator flips to "Guardado HH:MM". What is typed while a save is on its way stays on screen and goes in the next one, and leaving the page sends what was still waiting.
   4. Completeness percentage and color band (≥80 emerald / ≥50 amber / otherwise red) update as enabled sections gain content.
   5. A `section_updated` entry appears in the Actividad timeline.
 - **Branches:**

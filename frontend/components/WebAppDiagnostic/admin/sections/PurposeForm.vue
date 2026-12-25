@@ -53,19 +53,15 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({ ...props.modelValue, severityLevels: [...(props.modelValue.severityLevels || [])] });
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.severityLevels = [...(next.severityLevels || [])];
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', { ...next, severityLevels: [...next.severityLevels] }), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  severityLevels: [...(value.severityLevels || [])],
+}));
 
 function addLevel() { form.severityLevels.push({ level: '', meaning: '' }); }
 function removeLevel(i) { form.severityLevels.splice(i, 1); }
