@@ -13,6 +13,7 @@ from functools import partial
 from unittest.mock import patch
 
 import pytest
+import requests
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 from rest_framework.test import APIClient
@@ -272,6 +273,22 @@ class TestPaymentCardPayView:
         assert resp.status_code == 200
         pending_payment.refresh_from_db()
         assert pending_payment.status == Payment.STATUS_FAILED
+
+    def test_without_an_acceptance_token_nothing_is_charged_and_the_client_knows(
+        self, api_client, client_headers, project, pending_payment,
+    ):
+        """Fails if a charge goes on, or its error stays hidden, while Wompi does not answer."""
+        with patch('accounts.services.wompi.tokenize_card', return_value={'id': 'tok_test', 'brand': 'VISA', 'last_four': '4242'}), \
+             patch('accounts.services.wompi.requests.get', side_effect=requests.ConnectionError('down')), \
+             patch('accounts.services.wompi.create_card_transaction') as charge:
+            url = f'/api/accounts/projects/{project.id}/payments/{pending_payment.id}/card-pay/'
+            resp = api_client.post(url, VALID_CARD_PAYLOAD, format='json', **client_headers)
+
+        pending_payment.refresh_from_db()
+        assert resp.status_code == 502
+        assert 'No se hizo ningún cobro' in resp.json()['detail']
+        assert pending_payment.status == Payment.STATUS_PENDING
+        charge.assert_not_called()
 
     def test_returns_502_when_tokenize_raises(
         self, api_client, client_headers, project, pending_payment,
