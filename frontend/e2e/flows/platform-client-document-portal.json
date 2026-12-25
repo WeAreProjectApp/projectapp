@@ -6,7 +6,7 @@
     "platform-client"
   ],
   "priority": "P1",
-  "description": "Client lands on /platform/documents after first login: main contract plus annexes render and each can be downloaded as PDF.",
+  "description": "Client lands on /platform/documents after first login: every document to sign plus the annexes render and each can be downloaded as PDF.",
   "expectedSpecs": 1,
   "outcomes": [
     "success",

@@ -6,7 +6,7 @@
     "platform-client"
   ],
   "priority": "P1",
-  "description": "Client accepts/signs the main document via click-to-accept (gated on a verified email); the signature is recorded and the team is notified.",
+  "description": "Client accepts/signs each document to sign via click-to-accept (gated on a verified email); the signature is recorded and the team is notified.",
   "expectedSpecs": 1,
   "outcomes": [
     "success",

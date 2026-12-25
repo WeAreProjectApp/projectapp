@@ -27,14 +27,15 @@ describe('usePlatformDocumentsStore', () => {
   })
 
   describe('getters', () => {
-    it('separates the signable document from annexes', () => {
+    it('lists every document to sign, signed already or not, apart from the annexes', () => {
+      // Bug caught: a client with a contract and an amendment sees only the first one.
       store.documents = [
-        { uuid: 'a', requires_signature: false },
-        { uuid: 'b', requires_signature: true },
-        { uuid: 'c', requires_signature: false },
+        { uuid: 'contract', requires_signature: true, signed: true },
+        { uuid: 'amendment', requires_signature: true, signed: false },
+        { uuid: 'annex', requires_signature: false },
       ]
-      expect(store.signableDocument.uuid).toBe('b')
-      expect(store.annexes.map((d) => d.uuid)).toEqual(['a', 'c'])
+      expect(store.signableDocuments.map((d) => d.uuid)).toEqual(['contract', 'amendment'])
+      expect(store.annexes.map((d) => d.uuid)).toEqual(['annex'])
     })
   })
 

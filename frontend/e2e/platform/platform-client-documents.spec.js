@@ -19,6 +19,7 @@ import { setPlatformAuth, mockPlatformClient } from '../helpers/platform-auth.js
 
 const MAIN_UUID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const ANNEX_UUID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const AMENDMENT_UUID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -42,10 +43,12 @@ const annexDoc = () => ({
  * @param {boolean} [opts.emailVerified] initial email-verified state from the documents payload
  * @param {boolean} [opts.mainSigned] whether the main document is already signed
  * @param {boolean} [opts.empty] return no documents (empty-state branch)
+ * @param {boolean} [opts.amendment] a second document to sign, unsigned, after the main one
  * @param {object}  [opts.confirm] override for the email-confirm response (e.g. { status: 400, detail })
  */
 function setupMocks(page, opts = {}) {
-  const { emailVerified = true, mainSigned = false, empty = false, confirm } = opts;
+  const { emailVerified = true, mainSigned = false, empty = false, amendment = false, confirm } = opts;
+  const amendmentDoc = (overrides = {}) => mainDoc({ uuid: AMENDMENT_UUID, title: 'Otrosí 1', ...overrides });
   return mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === 'accounts/me/' && method === 'GET') return json(mockPlatformClient);
     if (apiPath === 'accounts/notifications/unread-count/' && method === 'GET') return json({ unread_count: 0 });
@@ -53,7 +56,11 @@ function setupMocks(page, opts = {}) {
 
     if (apiPath === 'accounts/documents/' && method === 'GET') {
       return json({
-        documents: empty ? [] : [mainDoc({ signed: mainSigned, signed_at: mainSigned ? '2026-07-04T10:00:00Z' : null }), annexDoc()],
+        documents: empty ? [] : [
+          mainDoc({ signed: mainSigned, signed_at: mainSigned ? '2026-07-04T10:00:00Z' : null }),
+          ...(amendment ? [amendmentDoc()] : []),
+          annexDoc(),
+        ],
         email: mockPlatformClient.email,
         email_verified: emailVerified,
       });
@@ -70,6 +77,9 @@ function setupMocks(page, opts = {}) {
     }
     if (apiPath === `accounts/documents/${MAIN_UUID}/sign/` && method === 'POST') {
       return json(mainDoc({ signed: true, signed_at: '2026-07-04T10:00:00Z' }));
+    }
+    if (apiPath === `accounts/documents/${AMENDMENT_UUID}/sign/` && method === 'POST') {
+      return json(amendmentDoc({ signed: true, signed_at: '2026-07-05T10:00:00Z' }));
     }
     return null;
   });
@@ -202,6 +212,30 @@ test.describe('Platform Client Document Sign', () => {
 
     await expect(page.getByText(/Firmado el/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Aceptar y firmar' })).not.toBeVisible();
+  });
+
+  test('signs the second document when the first one is already signed', {
+    // Bug this catches: only the first document to sign is on the page, so the amendment can never be signed.
+    tag: [...PLATFORM_CLIENT_DOCUMENT_SIGN, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, { emailVerified: true, mainSigned: true, amendment: true });
+    await page.goto('/platform/documents', { waitUntil: 'domcontentloaded' });
+
+    const contract = page.getByRole('region', { name: 'Contrato de Servicios' });
+    const amendment = page.getByRole('region', { name: 'Otrosí 1' });
+    await expect(contract.getByText(/Firmado el/)).toBeVisible({ timeout: 30000 });
+    await expect(contract.getByRole('button', { name: 'Aceptar y firmar' })).toHaveCount(0);
+
+    await amendment.getByRole('button', { name: 'Aceptar y firmar' }).click();
+    await expect(page.getByText('Vas a aceptar y firmar Otrosí 1.')).toBeVisible();
+    await page.getByRole('checkbox').check();
+    await Promise.all([
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`documents/${AMENDMENT_UUID}/sign/`)),
+      page.getByRole('button', { name: 'Confirmar firma' }).click(),
+    ]);
+
+    await expect(amendment.getByText(/Firmado el/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aceptar y firmar' })).toHaveCount(0);
   });
 
   test('a failed sign shows the error inside the modal and keeps it open', {

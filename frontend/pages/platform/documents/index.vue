@@ -86,26 +86,28 @@
         <p class="mt-1 text-xs text-text-muted">Tu administrador publicará aquí tus documentos.</p>
       </div>
 
-      <!-- Main signable document -->
+      <!-- Every document to sign, each with its own button -->
       <section
-        v-if="store.signableDocument"
+        v-for="doc in store.signableDocuments"
+        :key="doc.uuid"
+        :aria-label="doc.title"
         class="mb-6 rounded-3xl border border-border-default bg-surface p-6"
         data-enter
       >
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <span class="text-xs font-semibold uppercase tracking-wider text-text-muted">Documento principal</span>
-            <h2 class="mt-1 text-lg font-semibold text-text-default">{{ store.signableDocument.title }}</h2>
-            <p v-if="store.signableDocument.signed" class="mt-1 flex items-center gap-1.5 text-sm text-text-brand">
+            <span v-if="store.signableDocuments.length === 1" class="text-xs font-semibold uppercase tracking-wider text-text-muted">Documento principal</span>
+            <h2 class="mt-1 text-lg font-semibold text-text-default">{{ doc.title }}</h2>
+            <p v-if="doc.signed" class="mt-1 flex items-center gap-1.5 text-sm text-text-brand">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
-              Firmado el {{ formatDate(store.signableDocument.signed_at) }}
+              Firmado el {{ formatDate(doc.signed_at) }}
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <BaseButton variant="secondary" size="md" @click="download(store.signableDocument)">
+            <BaseButton variant="secondary" size="md" @click="download(doc)">
               Descargar PDF
             </BaseButton>
-            <BaseButton variant="primary" size="md" v-if="!store.signableDocument.signed" :disabled="!store.emailVerified" :title="store.emailVerified ? '' : 'Valida tu correo primero'" @click="openSign">
+            <BaseButton variant="primary" size="md" v-if="!doc.signed" :disabled="!store.emailVerified" :title="store.emailVerified ? '' : 'Valida tu correo primero'" @click="openSign(doc)">
               Aceptar y firmar
             </BaseButton>
           </div>
@@ -139,7 +141,7 @@
       <div class="w-full max-w-md rounded-3xl border border-border-default bg-surface p-6 shadow-2xl">
         <h3 class="text-lg font-semibold text-text-default">Firmar documento</h3>
         <p class="mt-2 text-sm text-text-muted">
-          Vas a aceptar y firmar <span class="font-medium text-text-default">{{ store.signableDocument?.title }}</span>.
+          Vas a aceptar y firmar <span class="font-medium text-text-default">{{ signTarget?.title }}</span>.
           Esta acción queda registrada con tu nombre, fecha y hora.
         </p>
 
@@ -185,6 +187,7 @@ const codeSent = ref(false)
 const feedback = ref('')
 const feedbackOk = ref(false)
 const signModalOpen = ref(false)
+const signTarget = ref(null) // the document the modal is about
 const accepted = ref(false)
 
 await store.fetchDocuments()
@@ -215,7 +218,8 @@ async function confirmCode() {
   }
 }
 
-function openSign() {
+function openSign(doc) {
+  signTarget.value = doc
   accepted.value = false
   feedback.value = ''
   signModalOpen.value = true
@@ -223,9 +227,7 @@ function openSign() {
 
 async function confirmSign() {
   feedback.value = ''
-  const doc = store.signableDocument
-  if (!doc) return
-  const result = await store.signDocument(doc.uuid)
+  const result = await store.signDocument(signTarget.value.uuid)
   if (result.success) {
     signModalOpen.value = false
   } else {
