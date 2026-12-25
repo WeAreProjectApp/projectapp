@@ -199,7 +199,7 @@ async function warmupApiFixture({ apiPath, method, route, ...rest }) {
     return json({ project_id: 1, version: 0, permissions, effective_permissions: permissions,
       available_fields: permissions, source_token: 'warmup' });
   }
-  if (/^accounts\/projects\/1\/(?:phases|requirements|bug-reports|change-requests|collection-accounts|data-model-entities|deliverables)\/$/.test(apiPath) && method === 'GET') {
+  if (/^accounts\/projects\/1\/(?:phases|requirements|bug-reports|change-requests|data-model-entities|deliverables)\/$/.test(apiPath) && method === 'GET') {
     return json([]);
   }
   if (apiPath === 'accounts/projects/1/subscription/' && method === 'GET') {

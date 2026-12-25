@@ -3,13 +3,17 @@ import re
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.urls import URLResolver, get_resolver
 from rest_framework.test import APIClient
 
-from accounts.models import Project, ProjectContract, UserProfile
+from accounts.models import Project, UserProfile
+from accounts.tests.collection_account_helpers import draft_account
 from content.models import Document, DocumentType, ProjectRetentionContext
 from content.models.document_collection_account import DocumentCollectionAccount
 from content.models.document_item import DocumentItem
+from content.services.accounting_service import EntityType, bulk_assign_project
 from content.services.collection_account_service import mark_collection_account_paid
+from content.services.document_type_utils import get_collection_account_document_type
 
 User = get_user_model()
 
@@ -70,32 +74,57 @@ def project(client_user_obj):
     )
 
 
-def _create_payload(title='Test Invoice', client_user_id=None):
-    data = {
-        'title': title,
-        'payment_term_type': DocumentCollectionAccount.PaymentTermType.AGAINST_DELIVERY,
-        'city': 'Bogotá',
-    }
-    if client_user_id is not None:
-        data['client_user_id'] = client_user_id
-    return data
-
-
-def _replacement_item_payload():
-    return {
-        'items': [{
-            'description': 'Replacement line',
-            'quantity': '2',
-            'unit_price': '50.00',
-            'discount_amount': '0.00',
-            'tax_amount': '0.00',
-            'line_total': '100.00',
-        }],
-    }
+def _account_requests(patterns, prefix='/'):
+    """Every portal address about collection accounts, with the methods it takes."""
+    found = {}
+    for pattern in patterns:
+        address = f'{prefix}{pattern.pattern}'
+        if isinstance(pattern, URLResolver):
+            found.update(_account_requests(pattern.url_patterns, address))
+        elif address.startswith('/api/accounts/') and 'collection-accounts' in address:
+            found[address] = {
+                method.upper() for method in pattern.callback.cls.http_method_names
+            } - {'OPTIONS'}
+    return found
 
 
 # ---------------------------------------------------------------------------
-# collection_account_list_create_view — GET
+# What the portal accepts about collection accounts
+# ---------------------------------------------------------------------------
+
+class TestAcceptedRequests:
+    """The panel makes and edits the accounts: the portal takes no request for that."""
+
+    def test_the_portal_lists_reads_downloads_issues_and_associates(self):
+        """Fails if a request about collection accounts is added to the portal or lost from it."""
+        assert _account_requests(get_resolver().url_patterns) == {
+            BASE_URL: {'GET'},
+            f'{BASE_URL}<int:account_id>/': {'GET'},
+            f'{BASE_URL}<int:account_id>/pdf/': {'GET'},
+            f'{BASE_URL}<int:account_id>/issue/': {'POST'},
+            f'{BASE_URL}<int:account_id>/context/': {'GET', 'PATCH'},
+        }
+
+    def test_nobody_makes_or_edits_an_account_from_the_portal(
+        self, admin_client, admin_user, client_user_obj,
+    ):
+        """Fails if the portal makes or renames an account again, even for the team."""
+        account = draft_account(admin_user, client_user=client_user_obj)
+
+        made = admin_client.post(
+            BASE_URL, {'title': 'Portal title', 'client_user_id': client_user_obj.pk}, format='json',
+        )
+        edited = admin_client.patch(
+            f'{BASE_URL}{account.pk}/', {'title': 'Portal title'}, format='json',
+        )
+
+        assert made.status_code == 405
+        assert edited.status_code == 405
+        assert not Document.objects.filter(title='Portal title').exists()
+
+
+# ---------------------------------------------------------------------------
+# collection_account_list_view — GET
 # ---------------------------------------------------------------------------
 
 class TestListCollectionAccounts:
@@ -124,93 +153,31 @@ class TestListCollectionAccounts:
 
 
 # ---------------------------------------------------------------------------
-# collection_account_list_create_view — POST (create)
-# ---------------------------------------------------------------------------
-
-class TestCreateCollectionAccount:
-    def test_admin_creates_account_with_valid_payload(self, admin_client, client_user_obj):
-        response = admin_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-
-        assert response.status_code == 201
-        assert response.json()['title'] == 'Test Invoice'
-
-    def test_non_admin_cannot_create_returns_403(self, regular_client, client_user_obj):
-        response = regular_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-
-        assert response.status_code == 403
-
-    def test_invalid_payload_missing_client_user_returns_400(self, admin_client):
-        response = admin_client.post(
-            BASE_URL,
-            data={
-                'title': 'No Client',
-                'payment_term_type': DocumentCollectionAccount.PaymentTermType.AGAINST_DELIVERY,
-            },
-            format='json',
-        )
-
-        assert response.status_code == 400
-
-    def test_create_with_valid_project_id_uses_project_client(self, admin_client, project):
-        source = Document.objects.create(title='Contrato emitido', project=project, client_user=project.client)
-        contract = ProjectContract.objects.create(project=project, title='Contrato', key='api-create', document=source)
-        response = admin_client.post(
-            BASE_URL,
-            data={
-                'title': 'Project Invoice',
-                'payment_term_type': DocumentCollectionAccount.PaymentTermType.AGAINST_DELIVERY,
-                'project_id': project.id,
-                'billing_nature': 'contract',
-                'contract_id': contract.pk,
-            },
-            format='json',
-        )
-
-        assert response.status_code == 201
-
-        document = Document.objects.get(pk=response.json()['id'])
-        assert document.client_user_id == project.client_id
-        assert document.billing_context.contract_id == contract.pk
-
-    def test_create_with_invalid_project_id_returns_400(self, admin_client, client_user_obj):
-        response = admin_client.post(
-            BASE_URL,
-            data={
-                'title': 'Bad Project',
-                'payment_term_type': DocumentCollectionAccount.PaymentTermType.AGAINST_DELIVERY,
-                'project_id': 99999,
-            },
-            format='json',
-        )
-
-        assert response.status_code == 400
-
-
-# ---------------------------------------------------------------------------
-# collection_account_detail_view — GET / PATCH
+# collection_account_detail_view — GET
 # ---------------------------------------------------------------------------
 
 class TestRetrieveCollectionAccount:
-    def test_admin_retrieve_existing_account_returns_200(self, admin_client, client_user_obj):
-        create_resp = admin_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-        account_id = create_resp.json()['id']
+    def test_admin_retrieve_existing_account_returns_200(self, admin_client, admin_user, client_user_obj):
+        account_id = draft_account(admin_user, client_user=client_user_obj).pk
 
         response = admin_client.get(f'{BASE_URL}{account_id}/')
 
         assert response.status_code == 200
         assert response.json()['id'] == account_id
+
+    def test_a_project_account_names_the_project_client_and_its_contract(
+        self, admin_client, admin_user, project,
+    ):
+        """Fails if the account of a project shows another client or no contract."""
+        account = draft_account(admin_user, project=project)
+
+        response = admin_client.get(f'{BASE_URL}{account.pk}/')
+
+        assert response.status_code == 200
+        assert response.json()['client_user_id'] == project.client_id
+        assert response.json()['context']['contract'] == {
+            'id': project.delivery_contracts.get().pk, 'title': 'Billing contract',
+        }
 
     def test_retrieve_nonexistent_account_returns_404(self, admin_client):
         response = admin_client.get(f'{BASE_URL}999999/')
@@ -218,44 +185,15 @@ class TestRetrieveCollectionAccount:
         assert response.status_code == 404
 
 
-class TestUpdateCollectionAccount:
-    def test_admin_partial_update_title(self, admin_client, client_user_obj):
-        create_resp = admin_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-        account_id = create_resp.json()['id']
+# ---------------------------------------------------------------------------
+# collection_account_issue_view — accounts kept from a deleted project
+# ---------------------------------------------------------------------------
 
-        response = admin_client.patch(
-            f'{BASE_URL}{account_id}/',
-            data={'title': 'Updated Title'},
-            format='json',
-        )
-
-        assert response.status_code == 200
-        assert response.json()['title'] == 'Updated Title'
-
-    def test_non_admin_update_returns_403(self, admin_client, regular_client, client_user_obj):
-        create_resp = admin_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-        account_id = create_resp.json()['id']
-
-        response = regular_client.patch(
-            f'{BASE_URL}{account_id}/',
-            data={'title': 'Hacked Title'},
-            format='json',
-        )
-
-        assert response.status_code in (403, 404)
-
-    def test_retained_account_update_keeps_existing_document_items(
+class TestIssueRetainedAccount:
+    def test_retained_account_issue_keeps_the_draft_and_its_items(
         self, admin_client, admin_user, client_user_obj,
     ):
-        """Fails if a retained collection-account update replaces line items before its parent is rejected."""
+        """Fails if issuing a retained collection account changes it before it is rejected."""
         collection_type, _ = DocumentType.objects.get_or_create(
             code='collection_account',
             defaults={'name': 'Collection account'},
@@ -287,19 +225,15 @@ class TestUpdateCollectionAccount:
             retention_context=context,
         )
 
-        response = admin_client.patch(
-            f'{BASE_URL}{document.pk}/',
-            data=_replacement_item_payload(),
-            format='json',
-        )
+        response = admin_client.post(f'{BASE_URL}{document.pk}/issue/')
 
         assert response.status_code == 403
         original_item.refresh_from_db()
         assert original_item.description == 'Original retained line'
-        assert not DocumentItem.objects.filter(
-            document_id=document.pk,
-            description='Replacement line',
-        ).exists()
+        document.refresh_from_db()
+        assert document.title == 'Retained collection account'
+        assert document.commercial_status == Document.CommercialStatus.DRAFT
+        assert document.public_number == ''
 
 
 # ---------------------------------------------------------------------------
@@ -314,20 +248,13 @@ class TestIssueNumbering:
     up with two parallel numberings.
     """
 
-    def _issue(self, admin_client, client_user):
-        created = admin_client.post(
-            BASE_URL,
-            data=_create_payload(client_user_id=client_user.id),
-            format='json',
-        )
-        return admin_client.post(f'{BASE_URL}{created.json()["id"]}/issue/')
-
-    def test_issue_joins_the_client_own_series(self, admin_client, client_user_obj):
+    def test_issue_joins_the_client_own_series(self, admin_client, admin_user, client_user_obj):
         profile = client_user_obj.profile
         profile.company_name = 'Torrios'
         profile.save(update_fields=['company_name'])
+        account = draft_account(admin_user, client_user=client_user_obj)
 
-        response = self._issue(admin_client, client_user_obj)
+        response = admin_client.post(f'{BASE_URL}{account.pk}/issue/')
 
         assert response.status_code == 200, response.json()
         assert response.json()['public_number'] == 'PA-TORRIOS-001'
@@ -338,33 +265,21 @@ class TestIssueNumbering:
             email='ca2-bare@test.com',
             password='pass12345',
         )
+        # The panel only bills clients with a profile, so these rows are written
+        # here: only an older draft can belong to a client without one.
+        account = Document.objects.create(
+            title='Older draft',
+            client_user=bare,
+            document_type=get_collection_account_document_type(),
+            commercial_status=Document.CommercialStatus.DRAFT,
+        )
+        DocumentCollectionAccount.objects.create(document=account)
 
-        response = self._issue(admin_client, bare)
+        response = admin_client.post(f'{BASE_URL}{account.pk}/issue/')
 
         assert response.status_code == 200, response.json()
         number = response.json()['public_number']
         assert re.fullmatch(r'PA-\d{4}-\d{4}', number), number
-
-
-# ---------------------------------------------------------------------------
-# project_collection_account_list_view — GET
-# ---------------------------------------------------------------------------
-
-class TestProjectCollectionAccountList:
-    def test_admin_list_by_project_returns_200(self, admin_client, project):
-        response = admin_client.get(
-            f'/api/accounts/projects/{project.id}/collection-accounts/',
-        )
-
-        assert response.status_code == 200
-        assert isinstance(response.json(), list)
-
-    def test_nonexistent_project_returns_404(self, admin_client):
-        response = admin_client.get(
-            '/api/accounts/projects/999999/collection-accounts/',
-        )
-
-        assert response.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -382,33 +297,22 @@ class TestCollectionAccountAuditTrail:
             entity_type='collection_account', object_id=object_id,
         )
 
-    def test_a_draft_patch_that_moves_the_client_is_audited(
-        self, admin_client, client_user_obj, project,
+    def test_a_draft_that_moves_to_a_project_is_audited(
+        self, admin_user, client_user_obj, project,
     ):
-        created = admin_client.post(
-            BASE_URL, _create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-        account_id = created.json()['id']
+        """Fails if the draft moves with its income and the history does not say where."""
+        account = draft_account(admin_user, client_user=client_user_obj)
 
-        response = admin_client.patch(
-            f'{BASE_URL}{account_id}/',
-            {'project_id': project.id}, format='json',
-        )
+        bulk_assign_project(EntityType.INCOME, [account.income_record_id], project, admin_user)
 
-        assert response.status_code == 200, response.json()
-        row = self._audit_rows(account_id).get()
+        row = self._audit_rows(account.pk).get()
         change = next(c for c in row.changes if c['field'] == 'project')
         assert change['new'] == 'CA Test Project'
 
     def test_issue_and_paid_leave_their_status_rows(
         self, admin_client, admin_user, client_user_obj,
     ):
-        created = admin_client.post(
-            BASE_URL, _create_payload(client_user_id=client_user_obj.id),
-            format='json',
-        )
-        account_id = created.json()['id']
+        account_id = draft_account(admin_user, client_user=client_user_obj).pk
 
         issued = admin_client.post(f'{BASE_URL}{account_id}/issue/')
         assert issued.status_code == 200, issued.json()

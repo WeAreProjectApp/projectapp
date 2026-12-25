@@ -1,6 +1,6 @@
 """Panel (accounting) endpoints for collection accounts — superuser only.
 
-The platform (JWT) side has its own per-project views in
+The platform (JWT) side only reads and issues them, in
 accounts/collection_account_views.py; these serve the accounting
 "Cuentas de cobro" monitor, its create/preview modal, and the hosting
 "Enviar cuenta de cobro" action (session + CSRF).

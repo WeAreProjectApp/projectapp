@@ -32,7 +32,6 @@ const changeFixture = { id: 41, title: 'Agregar reporte de auditoría', status: 
 const notificationFixture = { id: 51, title: 'Entrega publicada', body: 'Manual de marca disponible.', is_read: false, created_at: '2026-08-22T00:00:00Z', route: '/platform/projects/1/deliverables' };
 const documentFixture = { id: 61, title: 'Contrato de implementación', status: 'pending_signature', signed: false, created_at: '2026-08-23T00:00:00Z', file_url: '/files/contract.pdf' };
 const deliverableFixture = { id: 71, title: 'Manual de marca', description: 'Guía para el equipo del cliente.', category: 'documents', file_name: 'manual-marca.pdf', file_size: 2048, current_version: 1, uploaded_by_name: 'ProjectApp', updated_at: '2026-08-24T00:00:00Z', created_at: '2026-08-24T00:00:00Z', versions: [] };
-const collectionFixture = { id: 81, title: 'Implementación responsive', public_number: 'CC-001', commercial_status: 'Emitida', status: 'issued', total: '1200000.00', issued_at: '2026-08-25T00:00:00Z' };
 const subscriptionFixture = { id: 91, plan: 'quarterly', plan_display: 'Trimestral', status: 'active', status_display: 'Activa', start_date: '2026-08-01', next_billing_date: '2026-11-01', billing_amount: '1200000.00', has_payment_source: false, payments: [] };
 
 function platformHandler(user = mockPlatformAdmin) {
@@ -56,7 +55,6 @@ function platformHandler(user = mockPlatformAdmin) {
     if (apiPath === 'accounts/projects/1/delivery/' && method === 'GET') return json(deliveryWorkspace);
     if (apiPath === 'accounts/projects/1/bug-reports/' && method === 'GET') return json([bugFixture]);
     if (apiPath === 'accounts/projects/1/change-requests/' && method === 'GET') return json([changeFixture]);
-    if (apiPath === 'accounts/projects/1/collection-accounts/' && method === 'GET') return json([collectionFixture]);
     if (apiPath === 'accounts/projects/1/data-model-entities/' && method === 'GET') return json([{ id: 1, name: 'Cliente', description: 'Entidad principal del portal.' }]);
     if (apiPath === 'accounts/projects/1/deliverables/' && method === 'GET') return json([deliverableFixture]);
     if (apiPath === 'accounts/projects/1/subscription/' && method === 'GET') return json(subscriptionFixture);

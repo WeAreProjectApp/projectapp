@@ -25,7 +25,6 @@ from content.models import (
 from content.services.collection_account_service import (
     CollectionAccountError,
     allocate_public_number,
-    assert_draft_for_mutation,
     collection_account_was_delivered,
     commercial_is_overdue,
     default_payment_methods_config,
@@ -734,46 +733,6 @@ def test_delete_frees_the_linked_income_to_be_billed_again(
     assert not income.collection_documents.exclude(
         commercial_status=Document.CommercialStatus.CANCELLED,
     ).exists()
-
-
-def test_assert_draft_for_mutation_raises_when_document_is_not_collection_account(project, client_user):
-    md = get_markdown_document_type()
-    doc = Document.objects.create(
-        title='X',
-        document_type=md,
-        commercial_status=Document.CommercialStatus.DRAFT,
-        project=project,
-        client_user=client_user,
-    )
-
-    with pytest.raises(CollectionAccountError, match='not a collection account') as exc_info:
-        assert_draft_for_mutation(doc)
-    assert isinstance(exc_info.value, CollectionAccountError)
-
-
-def test_assert_draft_for_mutation_raises_when_document_is_not_draft(project, client_user):
-    doc = _ca_document(
-        commercial_status=Document.CommercialStatus.ISSUED,
-        project=project,
-        client_user=client_user,
-    )
-    DocumentCollectionAccount.objects.create(document=doc)
-
-    with pytest.raises(CollectionAccountError, match='Only draft collection accounts') as exc_info:
-        assert_draft_for_mutation(doc)
-    assert isinstance(exc_info.value, CollectionAccountError)
-
-
-def test_assert_draft_for_mutation_succeeds_for_draft_collection_account(project, client_user):
-    doc = _ca_document(
-        commercial_status=Document.CommercialStatus.DRAFT,
-        project=project,
-        client_user=client_user,
-    )
-    DocumentCollectionAccount.objects.create(document=doc)
-
-    assert_draft_for_mutation(doc)
-    assert doc.commercial_status == Document.CommercialStatus.DRAFT
 
 
 def test_is_collection_account_returns_true_for_collection_document_type():
