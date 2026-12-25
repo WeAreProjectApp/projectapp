@@ -3353,6 +3353,7 @@ Two transitions that were previously bundled into other flows now have their own
   4. Navigation back to blog listing is available.
 - **Branches:**
   - [Branch A — Post not found] 404 page or error message displays.
+  - [Branch B — Post could not be loaded] The page says so and offers to try again. The post that was read before is never shown in its place, nor while the new one loads.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/blog/blog-detail.spec.js`
 

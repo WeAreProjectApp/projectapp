@@ -18,13 +18,13 @@
       </div>
     </div>
 
-    <!-- Loading -->
-    <div v-if="blogStore.isLoading" class="flex items-center justify-center py-32">
+    <!-- Loading: as tall as the screen, so what goes under the article does not show up first -->
+    <div v-if="!post && !loadError" class="min-h-screen flex items-start justify-center py-32">
       <div class="w-8 h-8 border-2 border-esmerald/30 border-t-esmerald rounded-full animate-spin" />
     </div>
 
     <!-- Not found -->
-    <div v-else-if="blogStore.error === 'not_found'" class="min-h-screen flex items-center justify-center px-6">
+    <div v-else-if="loadError === 'not_found'" class="min-h-screen flex items-center justify-center px-6">
       <div class="text-center">
         <h1 class="text-4xl font-light text-text-brand mb-4">
           {{ isEnglish ? 'Article not found' : 'Artículo no encontrado' }}
@@ -38,6 +38,22 @@
           </svg>
           {{ isEnglish ? 'Back to blog' : 'Volver al blog' }}
         </NuxtLink>
+      </div>
+    </div>
+
+    <!-- Could not be loaded -->
+    <div v-else-if="loadError" role="alert" class="min-h-screen flex items-center justify-center px-6">
+      <div class="text-center">
+        <h1 class="text-4xl font-light text-text-brand mb-4">
+          {{ isEnglish ? "We couldn't load this article." : 'No pudimos cargar este artículo.' }}
+        </h1>
+        <BaseButton
+          unstyled
+          class="inline-flex items-center gap-2 px-8 py-4 rounded-full transition-all hover:scale-105 bg-primary text-white"
+          @click="loadArticle"
+        >
+          {{ isEnglish ? 'Try again' : 'Reintentar' }}
+        </BaseButton>
       </div>
     </div>
 
@@ -257,7 +273,7 @@
 
 <script setup>
 import { resolveEditorialContent } from '~/utils/editorialMetadata';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeMount, onMounted, ref, watch } from 'vue';
 import ContactSection from '~/components/sections/ContactSection.vue';
 import FooterSection from '~/components/sections/FooterSection.vue';
 import BlogContentRenderer from '~/components/blog/BlogContentRenderer.vue';
@@ -295,27 +311,34 @@ const route = useRoute();
 const { locale } = useI18n();
 const localePath = useLocalePath();
 const blogStore = useBlogStore();
-const post = computed(() => blogStore.currentPost);
 const isEnglish = computed(() => locale.value.startsWith('en'));
 const blogLang = computed(() => isEnglish.value ? 'en' : 'es');
 
+// The article belongs to this page and not to the store, so the one that was
+// read before never takes the place of one that is loading or did not load.
+// With neither an article nor an error, it is loading.
+const post = ref(null);
+const loadError = ref(''); // 'not_found', or 'unknown' when it could not be loaded
+
 // Fetch the post during SSR/prerender so the generated HTML carries the full
 // article + metas (crawlers and link previews never run onMounted). On the
-// server, relative /api URLs have no origin, so we hit Django directly.
+// server, relative /api URLs have no origin, so we hit Django directly. The
+// browser has nothing to wait for here: Nuxt would leave the article that was
+// being read on screen until this one arrives, so loadArticle asks for it.
 const runtimeConfig = useRuntimeConfig();
 const { data: ssrPost, error: ssrError } = await useAsyncData(
   `blog-post-${route.params.slug}-${locale.value}`,
-  () => {
-    const base = import.meta.server ? runtimeConfig.apiInternalOrigin : '';
-    return $fetch(`${base}/api/blog/${route.params.slug}/?lang=${isEnglish.value ? 'en' : 'es'}`);
-  },
+  () => (import.meta.server
+    ? $fetch(`${runtimeConfig.apiInternalOrigin}/api/blog/${route.params.slug}/?lang=${isEnglish.value ? 'en' : 'es'}`)
+    : null),
 );
 
 if (ssrPost.value) {
-  blogStore.currentPost = ssrPost.value;
-  blogStore.error = null;
+  post.value = ssrPost.value;
 } else if (ssrError.value) {
-  blogStore.error = ssrError.value.statusCode === 404 ? 'not_found' : 'fetch_failed';
+  // Only "not found" is an answer: after any other failure of the server, the
+  // page is still loading, because the browser asks again.
+  if (ssrError.value.statusCode === 404) loadError.value = 'not_found';
   if (import.meta.server) {
     setResponseStatus(useRequestEvent(), ssrError.value.statusCode === 404 ? 404 : 500);
   }
@@ -388,11 +411,7 @@ useHead({
   ],
 });
 
-watch(post, (newPost) => {
-  if (newPost) {
-    useBlogPostJsonLd(newPost, locale.value);
-  }
-}, { immediate: true });
+useBlogPostJsonLd(post, locale);
 
 const CATEGORY_LABELS = {
   technology: { es: 'Tecnología', en: 'Technology' },
@@ -433,21 +452,43 @@ function runArticleAnimations() {
   });
 }
 
-onMounted(async () => {
-  // The post itself is hydrated from the SSR payload; only refetch if missing.
-  if (!post.value) {
-    await blogStore.fetchPost(route.params.slug, blogLang.value);
-  }
-  // A search can leave this article alone in the list, with none to offer next.
-  if (!blogStore.error && !blogStore.posts.some((item) => item.id !== post.value?.id)) {
-    blogStore.fetchPosts(blogLang.value);
-  }
-  runArticleAnimations();
+let latestRequest = 0;
+
+async function loadArticle() {
+  latestRequest += 1;
+  const request = latestRequest;
+  post.value = null;
+  loadError.value = '';
+  const result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+  // Another article was asked for while this one was on its way.
+  if (request !== latestRequest) return;
+  if (result.success) post.value = result.data;
+  else loadError.value = result.error;
+}
+
+onBeforeMount(() => {
+  // The page was opened from another one, or served without the article.
+  if (!post.value && !ssrError.value) loadArticle();
+});
+
+onMounted(() => {
+  // Not before: the first render has to match what the server left on screen.
+  if (ssrError.value) loadArticle();
+
+  // Runs for the article of the server and for the one that loads later.
+  watch(post, (article) => {
+    if (!article) return;
+    // A search can leave this article alone in the list, with none to offer next.
+    if (!blogStore.posts.some((item) => item.id !== article.id)) {
+      blogStore.fetchPosts(blogLang.value);
+    }
+    runArticleAnimations();
+  }, { immediate: true });
 });
 
 watch(() => route.params.slug, (newSlug) => {
   if (newSlug) {
-    blogStore.fetchPost(newSlug, blogLang.value);
+    loadArticle();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 });

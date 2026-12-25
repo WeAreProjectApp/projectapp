@@ -2,7 +2,8 @@
  * E2E tests for the blog post detail page.
  *
  * Covers: post render with JSON content, HTML fallback, category badge,
- * share button, sources section, 404 handling, back navigation, CTA.
+ * share button, sources section, 404 handling, a post that does not load,
+ * going from one post to another, back navigation, CTA.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -58,12 +59,15 @@ const mockPostHtml = {
 
 const mockPosts = [mockPostWithJson, mockPostHtml];
 
-function setupMock(page) {
+/** `beforePost` can hold a post back, or answer something else in its place. */
+function setupMock(page, beforePost = () => null) {
   return mockApi(page, async ({ route, apiPath }) => {
     if (apiPath.startsWith('blog/') && !apiPath.includes('admin')) {
       const slugMatch = apiPath.match(/^blog\/([^/?]+)\//);
       if (slugMatch) {
         const slug = slugMatch[1];
+        const instead = await beforePost(slug);
+        if (instead) return instead;
         const found = [mockPostWithJson, mockPostHtml].find(p => p.slug === slug);
         if (found) {
           return { status: 200, contentType: 'application/json', body: JSON.stringify(found) };
@@ -133,6 +137,57 @@ test.describe('Blog Post Detail', () => {
     await page.goto('/en-us/blog/nonexistent-post');
 
     await expect(page.getByText('Article not found')).toBeVisible({ timeout: 15000 });
+  });
+
+  test('an article that does not load says so, and opens on a second try', {
+    // Bug this catches: the article that was being read staying on screen, with
+    // its title, under the address of the one that did not load.
+    tag: ['@outcome:failure', ...BLOG_DETAIL, '@role:guest'],
+  }, async ({ page }) => {
+    let isDown = true;
+    await setupMock(page, (slug) => (isDown && slug === 'legacy-html-post'
+      ? { status: 500, contentType: 'application/json', body: '{}' }
+      : null));
+    await page.goto('/en-us/blog');
+    await page.getByRole('link', { name: 'AI Trends 2026', exact: true }).click();
+    await expect(page.getByText('Artificial intelligence is evolving rapidly.')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Legacy HTML Post', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText("We couldn't load this article.");
+    await expect(page.getByText('AI Trends 2026')).toHaveCount(0);
+    await expect(page).toHaveTitle('Blog — Project App.');
+
+    isDown = false;
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect(page.getByText('This is HTML content.')).toBeVisible();
+    await expect(page).toHaveTitle('Legacy HTML Post — Project App.');
+  });
+
+  test('the article that was being read leaves the screen while the next one loads', {
+    // Bug this catches: the previous article passing for the new one until it
+    // arrives, or the page saying that it failed when it is only on its way.
+    tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
+  }, async ({ page }) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await setupMock(page, async (slug) => {
+      if (slug === 'legacy-html-post') await held;
+      return null;
+    });
+    // quality: allow-deep-link (both articles are reached by clicking from the listing; navbar navigation is covered by the layout spec)
+    await page.goto('/en-us/blog');
+    await page.getByRole('link', { name: 'AI Trends 2026', exact: true }).click();
+    await expect(page.getByText('Artificial intelligence is evolving rapidly.')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Legacy HTML Post', exact: true }).click();
+    await expect(page).toHaveURL(/\/blog\/legacy-html-post/);
+    await expect(page.getByText('AI Trends 2026')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(page).toHaveTitle('Blog — Project App.');
+
+    release();
+    await expect(page.getByText('This is HTML content.')).toBeVisible();
+    await expect(page).toHaveTitle('Legacy HTML Post — Project App.');
   });
 
   test('back to blog link navigates to /blog', {
