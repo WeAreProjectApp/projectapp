@@ -616,9 +616,11 @@ describe('usePlatformApi interceptors', () => {
       expect(localStorage.getItem('platform_refresh_token')).toBe('new-ref')
     })
 
-    it('clears session and throws when refresh fails', async () => {
+    /** A 401 on the request, and then a refresh that fails with this response (none: the connection dropped). */
+    function requestWhoseRefreshFails(response) {
       jest.resetModules()
       localStorage.clear()
+      localStorage.setItem('platform_access_token', 'acc-tok')
       localStorage.setItem('platform_refresh_token', 'ref-tok')
 
       requestInterceptor = null
@@ -635,27 +637,37 @@ describe('usePlatformApi interceptors', () => {
         __esModule: true,
         default: {
           create: jest.fn(() => inst),
-          post: jest.fn().mockRejectedValue(Object.assign(new Error('refresh failed'), {
-            response: { status: 502, data: '<html><title>502 Bad Gateway</title></html>' },
-          })),
+          post: jest.fn().mockRejectedValue(Object.assign(new Error('refresh failed'), { response })),
         },
       }))
 
-      const mod3 = require('../../composables/usePlatformApi')
-      mod3.usePlatformApi()
+      require('../../composables/usePlatformApi').usePlatformApi()
 
-      const error3 = {
+      return responseErrorInterceptor({
         config: { url: 'some-url/', headers: {} },
         response: { status: 401 },
-      }
-
-      await expect(responseErrorInterceptor(error3)).rejects.toMatchObject({
-        message: 'refresh failed',
-        response: { status: 502, data: null },
       })
+    }
+
+    it('clears session and throws when the server refuses the refresh', async () => {
+      await expect(requestWhoseRefreshFails({ status: 401, data: { detail: 'Refresh token inválido o expirado.' } }))
+        .rejects.toMatchObject({ message: 'refresh failed', response: { status: 401 } })
 
       expect(localStorage.getItem('platform_access_token')).toBeNull()
       expect(localStorage.getItem('platform_refresh_token')).toBeNull()
+    })
+
+    it.each([
+      ['a server that is restarting', { status: 502, data: '<html><title>502 Bad Gateway</title></html>' }, { status: 502, data: null }],
+      ['a dropped connection', undefined, undefined],
+    ])('keeps the session when the refresh meets %s', async (_case, response, seen) => {
+      // Bug caught: one request during a deploy throws the client out of the portal.
+      const error = await requestWhoseRefreshFails(response).catch((reason) => reason)
+
+      expect(error.message).toBe('refresh failed')
+      expect(error.response).toEqual(seen)
+      expect(localStorage.getItem('platform_access_token')).toBe('acc-tok')
+      expect(localStorage.getItem('platform_refresh_token')).toBe('ref-tok')
     })
   })
 

@@ -274,6 +274,30 @@ test.describe('Platform Login', () => {
     await expect(page).toHaveURL(/\/platform\/dashboard/);
   });
 
+  test('a client keeps the session while the server does not answer, and goes on when it does', {
+    // Bug this catches: opening the portal during a deploy sends the client back to the login page.
+    tag: [...PLATFORM_LOGIN, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setPlatformAuth(page, { user: mockPlatformClient });
+    let answers = false;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (!answers) return { status: 502, contentType: 'text/html', body: '<html><title>502 Bad Gateway</title></html>' };
+      if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(mockPlatformClient);
+      if (apiPath === 'accounts/projects/' && method === 'GET') return meResponse([]);
+      return null;
+    });
+    await page.goto('/platform/documents', { waitUntil: 'domcontentloaded' });
+
+    const unavailable = page.getByTestId('platform-feature-unavailable');
+    await expect(unavailable).toBeVisible({ timeout: 30000 });
+    expect(await page.evaluate(() => localStorage.getItem('platform_access_token'))).not.toBeNull();
+
+    answers = true;
+    await unavailable.getByRole('link').click();
+    await expect(page.getByRole('heading', { name: 'Mis proyectos' })).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveURL(/\/platform\/projects/);
+  });
+
   test('shows deactivated account error message', {
     tag: ['@outcome:error', ...PLATFORM_LOGIN, '@role:guest'],
   }, async ({ page }) => {
