@@ -161,11 +161,17 @@ def refuse_env_files(source):
             raise QaError("El runtime QA necesita una copia sin archivos .env operativos.")
 
 
-def toolchain(node_arg, repo, deadline):
+def toolchain(node_arg, repo, deadline, *, frontend=True):
     if sys.version_info[:2] != (3, 12):
         raise QaError("Usa Python 3.12, como en el CI de ProjectApp.")
     if any(shutil.which(tool, path=os.defpath) is None for tool in DEV_TOOLS):
         raise QaError("Faltan herramientas locales de Git, tar o sockets en WSL.")
+    python = {
+        "python": sys.version.split()[0], "python_binary": str(Path(sys.executable).resolve()),
+        "architecture": os.uname().machine, "system": sys.platform, "sqlite": sqlite3.sqlite_version,
+    }
+    if not frontend:
+        return None, python
     selected = node_arg or shutil.which("node")
     if not selected:
         raise QaError("Indica el binario Node 22 con --node.")
@@ -177,23 +183,25 @@ def toolchain(node_arg, repo, deadline):
         raise QaError("El ensayo usa Node 22, como el CI de ProjectApp.")
     npm_version = command([npm, "--version"], cwd=repo, env=env, deadline=deadline, label="la versión de npm")
     return node, {
-        "node": node_version, "npm": npm_version, "python": sys.version.split()[0],
-        "python_binary": str(Path(sys.executable).resolve()), "node_binary": str(node),
-        "architecture": os.uname().machine, "system": sys.platform, "sqlite": sqlite3.sqlite_version,
+        **python, "node": node_version, "npm": npm_version, "node_binary": str(node),
     }
 
 
 def version_inputs(repo, sha, tools, deadline):
     if not SHA.fullmatch(sha) or git(repo, deadline, "rev-parse", sha + "^{commit}") != sha:
         raise QaError("La revisión debe ser un commit disponible y exacto.")
-    files = ["backend/requirements.txt", "frontend/package-lock.json", "contracts/platform-features.json"]
+    files = [
+        "backend/requirements.txt", "frontend/package-lock.json", "contracts/platform-features.json",
+        "backend/projectapp/settings_fake_data.py", "backend/content/management/commands/prepare_fake_qa.py",
+        "backend/content/fake_qa_profiles.py",
+    ]
     objects = {name: git(repo, deadline, "rev-parse", f"{sha}:{name}") for name in files}
     migrations = git(repo, deadline, "ls-tree", "-r", sha, "backend")
     paths = [line for line in migrations.splitlines() if "/migrations/" in line]
     if not paths:
         raise QaError("No se pudo acreditar el grafo de migraciones.")
     return {"sha": sha, "objects": objects, "migrations": digest_json(paths), "toolchain": tools,
-            "settings": SETTINGS, "excluded_python_packages": ["mysqlclient"], "schema_version": 2}
+            "settings": SETTINGS, "excluded_python_packages": ["mysqlclient"], "schema_version": 3}
 
 
 def new_data_root(data):
@@ -228,9 +236,10 @@ def inspect_sqlite(path, *, clean=False):
         if clean and any(database.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in ("auth_user", "django_session")):
             raise QaError("La plantilla SQLite contiene actores o sesiones.")
         migrations = database.execute("SELECT app, name FROM django_migrations ORDER BY app, name").fetchall()
+        objects = database.execute("SELECT type, name, sql FROM sqlite_schema ORDER BY type, name").fetchall()
     if not migrations:
         raise QaError("La plantilla SQLite no tiene migraciones acreditadas.")
-    return digest_json(migrations)
+    return digest_json({"migrations": migrations, "objects": objects})
 
 
 def restore_sqlite(template, destination):
@@ -257,7 +266,8 @@ def check_version(path, inputs, deadline):
     template, packages, python = path / "schema.sqlite3", path / "node-modules.tar", path / "python/bin/python"
     if manifest["inputs"] != inputs or digest_file(template) != manifest["sqlite_sha256"]:
         raise QaError("La versión preparada cambió de contrato o huella SQLite.")
-    if digest_file(packages) != manifest["node_modules_sha256"] or python_inventory(python, path, deadline) != manifest["python_inventory"]:
+    node_sha = digest_file(packages) if inputs["toolchain"].get("node") else None
+    if node_sha != manifest["node_modules_sha256"] or python_inventory(python, path, deadline) != manifest["python_inventory"]:
         raise QaError("La versión preparada cambió de dependencias.")
     if inspect_sqlite(template, clean=True) != manifest["schema"]:
         raise QaError("La versión preparada cambió de esquema.")
@@ -333,6 +343,11 @@ def prepare_backend(path, checkout, data, deadline, schema_source=None):
 
 
 def qualify_dependencies(path, checkout, data, node, deadline, *, archive, schema_source=None):
+    if node is None:
+        return {
+            **prepare_backend(path, checkout, data, deadline, schema_source),
+            "node_modules_sha256": None, "installed_node_lock_sha256": None,
+        }
     # SQLite migrations require the Python environment. Node installation and
     # any warm-cache archive use independent files in the same isolated checkout.
     with ThreadPoolExecutor(max_workers=2) as workers:
@@ -424,8 +439,9 @@ def qualified_cold_schema(versions, key, artifact, inputs, deadline):
     }
 
 
-def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout=None, from_cold_artifact=None):
-    node, tools = toolchain(node_arg, repo, deadline)
+def prepare_version(root, repo, sha, node_arg, deadline, *, reuse, cold_checkout=None,
+                    from_cold_artifact=None, frontend=True):
+    node, tools = toolchain(node_arg, repo, deadline, frontend=frontend)
     inputs = version_inputs(repo, sha, tools, deadline)
     key = digest_json(inputs)
     versions = root / "versions"
@@ -463,19 +479,24 @@ def prepare_copy(repo, attempt, packet, version, manifest, deadline):
     log = attempt / "prepare.log"
     if manifest.get("cold_checkout") is not None:
         if (Path(manifest["cold_checkout"]) != source or git(source, deadline, "rev-parse", "HEAD") != packet["sha"]
-                or digest_file(source / "frontend/node_modules/.package-lock.json") != manifest["installed_node_lock_sha256"]):
+                or (manifest["installed_node_lock_sha256"] is not None and
+                    digest_file(source / "frontend/node_modules/.package-lock.json") != manifest["installed_node_lock_sha256"])):
             raise QaError("El checkout frío o sus dependencias difieren de la copia del intento.")
         refuse_env_files(source)
     else:
         with timed_phase(attempt, "code_checkout"):
             git_checkout(repo, source, packet["sha"], deadline)
-        with timed_phase(attempt, "frontend_restore"):
-            command(["tar", "-xf", version / "node-modules.tar"], cwd=source / "frontend", env=minimal_env(),
-                    deadline=deadline, label="la restauración de dependencias Node", log=log)
+        if manifest["node_modules_sha256"] is not None:
+            with timed_phase(attempt, "frontend_restore"):
+                command(["tar", "-xf", version / "node-modules.tar"], cwd=source / "frontend", env=minimal_env(),
+                        deadline=deadline, label="la restauración de dependencias Node", log=log)
     with timed_phase(attempt, "sqlite_restore"):
         new_data_root(data)
         database = data / "db.sqlite3"
-        if restore_sqlite(version / "schema.sqlite3", database) != manifest["schema"]:
+        template = version / "schema.sqlite3"
+        if digest_file(template) != manifest["sqlite_sha256"]:
+            raise QaError("La plantilla SQLite perdió la huella de la versión.")
+        if restore_sqlite(template, database) != manifest["schema"] or digest_file(template) != manifest["sqlite_sha256"]:
             raise QaError("El esquema restaurado no coincide con la versión.")
     recipe = packet["recipe"]
     with timed_phase(attempt, "fixture_generation", log.name):
@@ -669,7 +690,13 @@ def release_services(attempt):
     runtime_file = attempt / "runtime.json"
     runtime = private_json(runtime_file) if runtime_file.exists() else {}
     finished, blocked = {}, []
-    for component, origin_key in (("nuxt", "origin"), ("django", "api_origin")):
+    if runtime.get("topology") == "hosting_https":
+        services = (("hosting", "origin"),)
+    elif runtime.get("topology") == "django":
+        services = ()
+    else:
+        services = (("nuxt", "origin"), ("django", "api_origin"))
+    for component, origin_key in services:
         record_file = attempt / (component + ".process.json")
         record = private_json(record_file) if record_file.exists() else None
         origin = urlsplit(runtime.get(origin_key, ""))
