@@ -175,6 +175,9 @@
       </div>
       </template>
 
+      <!-- Load failure: only when there is no list to keep on screen -->
+      <PlatformLoadError v-else-if="loadFailed && !bugStore.bugReports.length" message="No pudimos cargar los reportes de bugs." @retry="loadBugsAndDeliverables" />
+
       <!-- Empty -->
       <div v-else class="py-16 text-center" data-enter>
         <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-muted/50 dark:bg-white/5">
@@ -903,8 +906,11 @@ async function handleImportResponses() {
 }
 
 
+const loadFailed = ref(false)
+
 async function loadBugsAndDeliverables() {
-  await bugStore.fetchBugReports(projectId.value, null, false)
+  const result = await bugStore.fetchBugReports(projectId.value, null, false)
+  if (!result.stale) loadFailed.value = !result.success
 }
 
 async function loadProjectRequirements() {

@@ -234,6 +234,28 @@ test.describe('Platform Notifications — Client', () => {
     await expect(page.getByText('Requerimiento actualizado: Login')).toBeVisible();
   });
 
+  test('a list that does not load says so and loads on retry', {
+    // Bug this catches: the failed request reads as an empty list.
+    tag: ['@outcome:failure', ...PLATFORM_NOTIFICATIONS, '@role:platform-client'],
+  }, async ({ page }) => {
+    await setPlatformAuth(page, { user: mockPlatformClient });
+    await setupMocks(page, { user: mockPlatformClient });
+    let answers = false;
+    await page.route('**/api/accounts/notifications/', (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
+    await page.goto('/platform/notifications', { waitUntil: 'domcontentloaded' });
+
+    const alert = page.getByRole('alert').filter({ hasText: 'No pudimos cargar las notificaciones.' });
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('No tienes notificaciones.')).toHaveCount(0);
+
+    answers = true;
+    await alert.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('Requerimiento actualizado: Login')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
   test('package-request notification opens the exact package request', {
     tag: ['@outcome:success', ...PLATFORM_REQUIREMENT_PACKAGES_REQUEST, '@role:platform-client'],
   }, async ({ page }) => {

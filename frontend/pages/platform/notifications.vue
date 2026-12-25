@@ -39,6 +39,9 @@
       <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-esmerald dark:border-t-lemon" />
     </div>
 
+    <!-- Load failure: only when there is no list to keep on screen -->
+    <PlatformLoadError v-else-if="loadFailed && !notifStore.notifications.length" message="No pudimos cargar las notificaciones." @retry="loadNotifications" />
+
     <!-- Empty -->
     <div v-else-if="filteredNotifications.length === 0" class="py-16 text-center" data-enter>
       <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-muted/50 dark:bg-white/5">
@@ -142,6 +145,7 @@ const notifStore = usePlatformNotificationsStore()
 const activeFilter = ref('all')
 const pendingReadIds = reactive(new Set())
 const readError = ref('')
+const loadFailed = ref(false)
 
 const filterTabs = [
   { value: 'all', label: 'Todas' },
@@ -242,8 +246,13 @@ async function handleMarkAllRead() {
   await notifStore.markAllRead()
 }
 
+async function loadNotifications() {
+  const result = await notifStore.fetchNotifications()
+  loadFailed.value = !result.success
+}
+
 onMounted(async () => {
-  await notifStore.fetchNotifications()
+  await loadNotifications()
   notifStore.fetchUnreadCount()
 })
 </script>

@@ -632,13 +632,15 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/documents`
 - **API:** `GET /api/accounts/documents/`, `GET /api/accounts/documents/:uuid/pdf/`
-- **Description:** After first login the client lands here. The main contract (`requires_signature`) is shown first, followed by its annexes. Each document can be downloaded as a PDF. The page also surfaces the client's email-verification state to gate signing.
+- **Description:** After first login the client lands here. Every document to sign (`requires_signature`) is shown first, signed already or not, followed by the annexes. Each document can be downloaded as a PDF. The page also surfaces the client's email-verification state to gate signing.
 - **Steps:**
   1. Client logs in for the first time, sets password (onboarding), and is redirected to `/platform/documents`.
-  2. List loads from `GET /api/accounts/documents/` → main document card + annex rows render.
-  3. Client clicks Descargar PDF on the main document or an annex → PDF downloaded (blob).
+  2. List loads from `GET /api/accounts/documents/` → one card per document to sign + annex rows render.
+  3. Client clicks Descargar PDF on a document to sign or an annex → PDF downloaded (blob).
 - **Branches:**
   - [Branch A — Empty] No published documents → "Todavía no tienes documentos disponibles." empty state.
+  - [Branch B — List does not load] → "No pudimos cargar tus documentos." with Reintentar, and no empty state or email card.
+  - [Branch C — Download fails] → "No se pudo descargar el PDF. Intenta de nuevo." next to that document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-client-documents.spec.js`
 
@@ -667,10 +669,10 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/documents`
 - **API:** `POST /api/accounts/documents/:uuid/sign/`
-- **Description:** Client accepts/signs the main document via click-to-accept. The Aceptar y firmar button is disabled until the email is verified. A confirmation modal with an acceptance checkbox records the signature (name, timestamp, IP, user-agent) and notifies the team.
+- **Description:** Client accepts/signs each of their documents to sign via click-to-accept, from its own card. The Aceptar y firmar button is disabled until the email is verified. A confirmation modal with an acceptance checkbox records the signature (name, timestamp, IP, user-agent) and notifies the team.
 - **Steps:**
-  1. With a verified email, the client clicks Aceptar y firmar on the main document.
-  2. Confirmation modal opens; client ticks "He leído el documento y acepto sus términos." and clicks Confirmar firma.
+  1. With a verified email, the client clicks Aceptar y firmar on the card of the document.
+  2. Confirmation modal opens and names that document; client ticks "He leído el documento y acepto sus términos." and clicks Confirmar firma.
   3. `POST /api/accounts/documents/:uuid/sign/` records the signature; the card shows "Firmado el <fecha>".
 - **Branches:**
   - [Branch A — Email not verified] Button disabled; signing blocked (backend returns 403).

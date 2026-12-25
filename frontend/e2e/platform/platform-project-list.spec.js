@@ -188,6 +188,27 @@ test.describe('Platform Project List — Client', () => {
     await expect(page.getByRole('button', { name: /todos/i })).not.toBeVisible();
   });
 
+  test('a list that does not load says so and loads on retry', {
+    // Bug this catches: the failed request reads as an empty list.
+    tag: ['@outcome:failure', ...PLATFORM_PROJECT_LIST, '@role:platform-client'],
+  }, async ({ page }) => {
+    await setupProjectMocks(page, { user: mockPlatformClient });
+    let answers = false;
+    await page.route('**/api/accounts/projects/', (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
+    await page.goto('/platform/projects', { waitUntil: 'domcontentloaded' });
+
+    const alert = page.getByRole('alert').filter({ hasText: 'No pudimos cargar los proyectos.' });
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Todavía no tienes proyectos asignados.')).toHaveCount(0);
+
+    answers = true;
+    await alert.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('E-commerce Platform')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
   test('client sees empty state message when no projects assigned', {
     tag: ['@outcome:display', ...PLATFORM_PROJECT_LIST, '@role:platform-client'],
   }, async ({ page }) => {

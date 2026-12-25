@@ -32,6 +32,9 @@
         <div v-if="errorMessage" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
           {{ errorMessage }}
         </div>
+        <p v-else-if="resent" role="status" class="mt-6 text-sm text-text-brand">
+          Si tu correo está registrado, te enviamos otro código.
+        </p>
 
         <form class="mt-8 space-y-5" @submit.prevent="handleSubmit">
           <div>
@@ -86,6 +89,7 @@ const authStore = usePlatformAuthStore()
 const localePath = useLocalePath()
 const code = ref('')
 const localError = ref('')
+const resent = ref(false)
 
 onMounted(() => {
   if (!authStore.passwordReset.requestToken) {
@@ -114,7 +118,9 @@ async function handleSubmit() {
 async function handleResend() {
   if (!authStore.passwordReset.email) return
   localError.value = ''
-  await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  resent.value = false
+  const result = await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  resent.value = result.success
 }
 </script>
 
