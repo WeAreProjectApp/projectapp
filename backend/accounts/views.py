@@ -331,6 +331,7 @@ def password_reset_confirm_view(request):
         payload = confirm_password_reset(
             serializer.validated_data['reset_verified_token'],
             serializer.validated_data['new_password'],
+            request=request,
         )
     except PasswordResetError as exc:
         body = {'detail': exc.code, **exc.extra}
