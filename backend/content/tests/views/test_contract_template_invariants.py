@@ -21,7 +21,7 @@ def _confirm(api_client, token, confirmation_id):
 
 
 def _four_year_warranty(template):
-    old = 'garantía por un periodo de tres (3) años'
+    old = 'garantía por un periodo de un (1) año'
     new = 'garantía por un periodo de cuatro (4) años'
     markdown = template['markdown']
     assert markdown.count(old) == 1

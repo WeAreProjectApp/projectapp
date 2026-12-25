@@ -1,4 +1,4 @@
-"""The operator's approved first use: document 237 plus three-year terms."""
+"""The operator's approved first use: document 237, three-year confidentiality and a one-year warranty."""
 import hashlib
 import re
 
@@ -51,7 +51,8 @@ def approved_adjustments(texts, source_markdown):
     for key, value in [('combined', combined), ('product', product)]:
         start_warranty, end_warranty = heading_span(value, 'Parágrafo Sexto — Garantía y Soporte', clause='CLÁUSULA SEGUNDA — EJECUCIÓN DEL CONTRATO')
         block = value[start_warranty:end_warranty]
-        block = _replace_once(block, 'garantía por un periodo de un (1) año', 'garantía por un periodo de tres (3) años')
+        # One year, as in the proposal and on the site. A template that already says three goes back to one.
+        block = _replace_once(block, 'garantía por un periodo de tres (3) años', 'garantía por un periodo de un (1) año')
         value = value[:start_warranty] + block + value[end_warranty:]
         start_conf, end_conf = heading_span(value, 'CLÁUSULA DÉCIMA PRIMERA — CONFIDENCIALIDAD Y NO CIRCUNVENCIÓN')
         block = value[start_conf:end_conf].replace('dos (2) años', 'tres (3) años')

@@ -16,15 +16,30 @@ def adjusted_texts(source_237_markdown):
 
 
 @pytest.mark.parametrize('variant', ['combined', 'product'])
-def test_adjustment_preserves_the_warranty_conditions_with_a_three_year_term(adjusted_texts, variant):
+def test_adjustment_leaves_the_one_year_warranty_as_it_is(adjusted_texts, variant):
+    """Catches the adjustment promising a term that the proposal and the site do not."""
     original = getattr(ContractTemplate.get_default(), TEXT_FIELDS[variant])
     heading = 'Parágrafo Sexto — Garantía y Soporte'
     clause = 'CLÁUSULA SEGUNDA — EJECUCIÓN DEL CONTRATO'
     start, end = heading_span(original, heading, clause=clause)
-    expected = original[start:end].replace('garantía por un periodo de un (1) año', 'garantía por un periodo de tres (3) años')
+    expected = original[start:end]
     start, end = heading_span(adjusted_texts[variant], heading, clause=clause)
 
+    assert 'garantía por un periodo de un (1) año' in expected
     assert adjusted_texts[variant][start:end] == expected
+    # The other sentence that names the term, in the hosting conditions, has to agree with it.
+    assert 'periodo de garantía de un (1) año establecido en el PARÁGRAFO SEXTO' in adjusted_texts[variant]
+
+
+def test_adjustment_returns_a_three_year_warranty_to_one_year(adjusted_texts, source_237_markdown):
+    """Catches a template that was already moved to three years staying there."""
+    moved = {
+        key: text.replace('garantía por un periodo de un (1) año', 'garantía por un periodo de tres (3) años')
+        for key, text in adjusted_texts.items()
+    }
+    assert moved != adjusted_texts
+
+    assert approved_adjustments(moved, source_237_markdown) == adjusted_texts
 
 
 def test_adjustment_preserves_combined_service_duration(adjusted_texts):
