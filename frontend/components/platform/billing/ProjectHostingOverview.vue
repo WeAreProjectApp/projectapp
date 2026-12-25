@@ -1,10 +1,12 @@
 <script setup>
 import { watch } from 'vue'
 import { usePlatformBillingStore } from '~/stores/platform-billing'
+import { formatDate } from '~/utils/formatDate'
 const props = defineProps({ projectId: { type: [String, Number], required: true }, showPayments: { type: Boolean, default: true } })
 const store = usePlatformBillingStore()
 const localePath = useLocalePath()
 const { t, locale } = useI18n()
+const day = value => formatDate(value, { locale: locale.value.startsWith('en') ? 'en' : 'es' })
 const money = (value, currency) => new Intl.NumberFormat(locale.value, { style: 'currency', currency: currency || 'COP' }).format(Number(value))
 const accountsHref = () => localePath({ path: `/platform/projects/${props.projectId}/collection-accounts`, query: { nature: 'hosting' } })
 watch(() => props.projectId, id => store.fetchHosting(id), { immediate: true })
@@ -27,16 +29,16 @@ watch(() => props.projectId, id => store.fetchHosting(id), { immediate: true })
           <p class="text-sm">{{ t(`platformBilling.states.${store.hosting.subscription.status}`) }} · {{ t(`platformBilling.modalities.${store.hosting.subscription.plan}`) }} · {{ money(store.hosting.subscription.billing_amount) }}</p>
           <p v-if="!store.hosting.subscription.payments.length" class="text-sm text-text-muted">{{ t('platformBilling.noPayments') }}</p>
           <ul class="space-y-2">
-            <li v-for="payment in store.hosting.subscription.payments" :key="payment.id" class="flex flex-wrap justify-between gap-3 rounded-xl border border-border-default p-3 text-sm"><span>{{ payment.billing_period_start }} — {{ payment.billing_period_end }}<span class="block text-text-muted">{{ t('platformBilling.due') }}: {{ payment.due_date }}</span></span><span>{{ money(payment.amount) }} · {{ t(`platformBilling.states.${payment.status}`) }}</span></li>
+            <li v-for="payment in store.hosting.subscription.payments" :key="payment.id" class="flex flex-wrap justify-between gap-3 rounded-xl border border-border-default p-3 text-sm"><span>{{ day(payment.billing_period_start) }} — {{ day(payment.billing_period_end) }}<span class="block text-text-muted">{{ t('platformBilling.due') }}: {{ day(payment.due_date) }}</span></span><span>{{ money(payment.amount) }} · {{ t(`platformBilling.states.${payment.status}`) }}</span></li>
           </ul>
         </section>
         <section v-for="source in store.hosting.accounting_sources" :key="source.id" class="space-y-2 border-t border-border-default pt-3">
           <h3 class="font-medium">{{ source.domain_url || t('platformBilling.accountingOrigin') }} · #{{ source.id }}</h3>
           <p class="text-sm text-text-muted">{{ source.operational ? t('platformBilling.operationalOrigin') : source.associated ? t('platformBilling.historicalOrigin') : t('platformBilling.pendingAssociation') }}</p>
-          <p class="text-sm">{{ source.valid_from || '—' }} — {{ source.valid_to || '—' }} · {{ t(`platformBilling.modalities.${source.payment_modality}`) }} · {{ money(source.payment_per_cycle) }} · {{ t(`platformBilling.states.${source.is_active ? 'active' : 'inactive'}`) }}</p>
+          <p class="text-sm">{{ day(source.valid_from) }} — {{ day(source.valid_to) }} · {{ t(`platformBilling.modalities.${source.payment_modality}`) }} · {{ money(source.payment_per_cycle) }} · {{ t(`platformBilling.states.${source.is_active ? 'active' : 'inactive'}`) }}</p>
           <p v-if="!source.cycles.length" class="text-sm text-text-muted">{{ t('platformBilling.noCycles') }}</p>
           <ul class="space-y-1 text-sm">
-            <li v-for="cycle in source.cycles" :key="cycle.id" class="flex flex-wrap justify-between gap-2"><span>{{ cycle.period_from || cycle.paid_at }} — {{ cycle.period_to || '—' }} · #{{ cycle.id }}</span><span>{{ money(cycle.amount) }} · {{ t('platformBilling.states.paid') }}</span></li>
+            <li v-for="cycle in source.cycles" :key="cycle.id" class="flex flex-wrap justify-between gap-2"><span>{{ day(cycle.period_from || cycle.paid_at) }} — {{ day(cycle.period_to) }} · #{{ cycle.id }}</span><span>{{ money(cycle.amount) }} · {{ t('platformBilling.states.paid') }}</span></li>
           </ul>
         </section>
         <section v-if="store.hosting.evidence_groups.length" class="space-y-2 border-t border-border-default pt-3">
