@@ -452,7 +452,7 @@ import {
 import { optionalFilterIds } from '~/utils/accountingFilterQuery';
 import { useAccountingStore } from '~/stores/accounting';
 import { usePanelProjectsStore } from '~/stores/panel_projects';
-import { buildExportParams } from '~/utils/accountingExportParams';
+import { buildExportParams, RELATION_EXPORT_PARAMS } from '~/utils/accountingExportParams';
 import { describeAssignmentResult } from '~/utils/clientAssignment';
 import { describeProjectAssignmentResult } from '~/utils/projectAssignment';
 import { formatMoney } from '~/utils/formatMoney';
@@ -660,10 +660,8 @@ const filterFields = computed(() => [
 ]);
 
 // validTo range has no server-side equivalent (list filters valid_from)
-// No `projects` key: the project is a relation with no server-side choice
-// filter, so the Proyecto multi-select narrows the loaded rows client-side.
 const EXPORT_MAPPING = {
-  clients: 'client',
+  ...RELATION_EXPORT_PARAMS,
   valueMin: 'amount_min',
   valueMax: 'amount_max',
   modalities: 'payment_modality',
