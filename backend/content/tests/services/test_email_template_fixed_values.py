@@ -66,7 +66,7 @@ PROPOSAL_CONTEXT = {
 EXPIRY_EMAILS = ('proposal_reminder', 'proposal_urgency', 'proposal_urgency_no_discount')
 
 ADJUSTED_PROPOSAL = 'Revisamos tus cambios y te escribimos apenas tengamos la propuesta ajustada.'
-REPLY_TIME = 'Te respondemos lo antes posible en horario laboral.'
+REPLY_TIME = 'Tu proyecto es importante para nosotros: te respondemos lo más pronto posible.'
 PAYMENT_PLAN = 'Podemos revisar contigo un plan de pagos que se ajuste a tu flujo de caja.'
 SAME_TOTAL = 'La inversión total no cambia.'
 
@@ -79,7 +79,7 @@ FOLLOW_UPS = {
 
 TERM_OR_OFFER = re.compile(
     r'\d+\s*(?:h|horas?|d[ií]as?|semanas?|cuotas?|%)(?!\w)'
-    r'|próximas horas|en 5 min|40/30/30|cuotas|descuento|oferta|letra chica',
+    r'|próximas horas|horario laboral|en 5 min|40/30/30|cuotas|descuento|oferta|letra chica',
     re.IGNORECASE,
 )
 
@@ -245,6 +245,14 @@ def test_the_options_after_a_rejection_read_in_order(suffix):
 
     assert options == ['A', 'B', 'C']
     assert re.findall(r'\d+ (?:caminos|opciones)', words) == []
+
+
+def test_the_email_after_a_rejection_says_that_it_follows_up_on_the_budget():
+    """Fails if the header shows the client the name that the team gives to the email."""
+    words = words_of('proposal_reengagement', 'html', PROPOSAL_CONTEXT)
+
+    assert 'Seguimiento · Presupuesto' in words
+    assert 're-engagement' not in words.lower()
 
 
 @pytest.mark.parametrize('suffix', ['html', 'txt'])
