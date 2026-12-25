@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from accounts.models import UserProfile
 from accounts.services import proposal_client_service
-from content.models import McpConnector
+from content.models import BusinessProposal, McpConnector
 
 pytestmark = pytest.mark.django_db
 
@@ -19,8 +19,25 @@ def ana(db):
     )
 
 
+@pytest.fixture
+def carlas_proposal(db):
+    """A proposal that already has a client, and is about to be given a new one."""
+    carla = proposal_client_service.get_or_create_client_for_proposal(name='Carla Paz', email='carla@otra.co')
+    return BusinessProposal.objects.create(
+        title='Sitio nuevo', client=carla, client_name='Carla Paz', client_email='carla@otra.co',
+        total_investment=2000,
+    )
+
+
 def _create_from_panel(admin_client, **data):
     return admin_client.post('/api/proposals/client-profiles/create/', data, format='json')
+
+
+def _create_from_proposal(admin_client, proposal, **data):
+    """What the edit page of a proposal sends after picking «crear nuevo»."""
+    return admin_client.patch(f'/api/proposals/{proposal.pk}/update/', {
+        'client_id': None, 'create_new_client': True, 'propagate_client_updates': False, **data,
+    }, format='json')
 
 
 def _create_from_assistant(api_client, **arguments):
@@ -97,6 +114,59 @@ def test_a_taken_billing_code_is_said_under_its_field(admin_client, ana):
 
     assert response.status_code == 400
     assert response.data['billing_code'] == ['Ese código de facturación ya está en uso.']
+
+
+def test_a_proposal_is_not_handed_to_whoever_has_the_email_of_its_new_client(admin_client, ana, carlas_proposal):
+    """Fails if the proposal changes hands, or Ana is given the phone of Beto, and it is announced as saved."""
+    ana.phone = ''
+    ana.save(update_fields=['phone'])
+    before = (carlas_proposal.client_id, 'Carla Paz', 'carla@otra.co')
+
+    response = _create_from_proposal(
+        admin_client, carlas_proposal,
+        client_name='Beto Gil', client_email=EMAIL, client_phone='3009998877', client_company='Otra',
+    )
+
+    assert response.status_code == 400
+    assert response.data == {
+        'client_email': ['Ese correo ya es de «Ana Ruiz». Búscalo en la lista de clientes para usarlo.'],
+    }
+    carlas_proposal.refresh_from_db()
+    assert (carlas_proposal.client_id, carlas_proposal.client_name, carlas_proposal.client_email) == before
+    ana.refresh_from_db()
+    assert (ana.user.first_name, ana.phone, ana.company_name) == ('Ana', '', 'Acme')
+    assert not _was_created('Beto')
+
+
+def test_a_proposal_does_not_drop_the_email_of_a_team_account_in_silence(
+    admin_client, admin_user, carlas_proposal,
+):
+    """Fails if the proposal gets a client without the email that was typed, and nobody is told."""
+    response = _create_from_proposal(
+        admin_client, carlas_proposal, client_name='Beto Gil', client_email=admin_user.email,
+    )
+
+    assert response.status_code == 400
+    assert response.data == {
+        'client_email': ['Ese correo es de una cuenta del equipo. Escribe otro o deja el campo vacío.'],
+    }
+    assert not _was_created('Beto')
+
+
+def test_a_proposal_gets_its_new_client_when_the_email_is_free(admin_client, carlas_proposal):
+    """Fails if «crear nuevo» stops creating, or writes the new data on the client that the proposal had."""
+    carla = carlas_proposal.client
+
+    response = _create_from_proposal(
+        admin_client, carlas_proposal, client_name='Beto Gil', client_email='BETO@nueva.co', client_company='Otra',
+    )
+
+    assert response.status_code == 200
+    assert response.data['client_name'] == 'Beto Gil'
+    assert response.data['client_email'] == 'beto@nueva.co'
+    assert response.data['client']['id'] != carla.pk
+    carla.refresh_from_db()
+    assert (carla.user.get_full_name(), carla.user.email, carla.company_name) == ('Carla Paz', 'carla@otra.co', '')
 
 
 def test_the_assistant_points_to_the_client_that_has_the_email(api_client, ana):

@@ -154,6 +154,82 @@ test.describe('Admin Proposal Update Client', () => {
     await expect(email).toHaveValue('solo-esta-propuesta@example.com');
   });
 
+  // Falla si el correo de otro cliente se rechaza sin decir, junto al campo, de quién es; o si el aviso sigue ahí al corregirlo.
+  test('says under the email whose it is when a new client cannot have it', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const reason = 'Ese correo ya es de «Ana Ruiz». Búscalo en la lista de clientes para usarlo.';
+    const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    let sent = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(initialProposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        sent = route.request().postDataJSON();
+        return json({ client_email: [reason] }, 400);
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('Beto Gil');
+    await page.getByTestId('client-autocomplete-create-new').click();
+    await page.getByTestId('edit-client-email').fill('ana@example.com');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByTestId('edit-client-email-error')).toHaveText(reason);
+    expect(sent).toMatchObject({ client_id: null, client_name: 'Beto Gil', create_new_client: true });
+    await expect(page.getByTestId('edit-client-name')).toHaveValue('Beto Gil');
+
+    await page.getByTestId('edit-client-email').fill('beto@example.com');
+    await expect(page.getByTestId('edit-client-email-error')).toHaveCount(0);
+  });
+
+  // Falla si, después de guardar, los campos siguen diciendo lo escrito: el guardado siguiente lo pondría en la ficha de ese cliente.
+  test('shows the client that the server kept, and saves that one the next time', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const kept = {
+      id: 703, name: 'Beto Gil Ríos', email: 'beto@example.com', phone: '', company: 'Gil y Cía', is_email_placeholder: false,
+    };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    const saves = [];
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(initialProposal);
+      if (apiPath.startsWith('proposals/client-profiles/search/')) return json([]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saves.push(route.request().postDataJSON());
+        return json({
+          ...initialProposal, client_name: kept.name, client_email: kept.email, client_phone: kept.phone, client: kept,
+        });
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    await page.getByTestId('proposal-edit-client-autocomplete').fill('Beto');
+    await page.getByTestId('client-autocomplete-create-new').click();
+    await page.getByTestId('edit-client-email').fill('BETO@example.com');
+    await page.getByTestId('edit-client-phone').fill('+57 300 999 8877');
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+
+    await expect(page.getByTestId('edit-client-name')).toHaveValue('Beto Gil Ríos');
+    await expect(page.getByTestId('edit-client-email')).toHaveValue('beto@example.com');
+    await expect(page.getByTestId('edit-client-phone')).toHaveValue('');
+    await expect(page.getByTestId('edit-client-company')).toHaveValue('Gil y Cía');
+
+    await page.getByRole('button', { name: 'Guardar cliente' }).click();
+    await expect.poll(() => saves.length).toBe(2);
+    expect(saves[1]).toMatchObject({
+      client_id: 703, client_name: 'Beto Gil Ríos', client_email: 'beto@example.com', client_phone: '',
+      client_company: 'Gil y Cía', create_new_client: false,
+    });
+  });
+
   test('reassigns the proposal to a different client and syncs snapshot fields', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
