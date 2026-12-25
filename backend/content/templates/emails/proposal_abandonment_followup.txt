@@ -6,6 +6,7 @@
 
 {% editorial_plain_value cta_text|default:"Ver propuesta" "cta_text" %}: {{ proposal_url }}
 O escríbenos por WhatsApp: https://wa.me/573238122373
+Te respondemos lo antes posible en horario laboral.
 
 —
 {{ signature_name }}
