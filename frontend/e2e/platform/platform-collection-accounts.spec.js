@@ -148,6 +148,19 @@ test.describe('Platform billing centre', () => {
     await arrangePlatform(page);
     await enterAccountCentre(page);
     await expect(page.getByRole('link', { name: 'PA-AUR-001', exact: true })).toHaveCount(1);
+    await expect(page.getByText('Due date: Thu, Oct 15, 2026', { exact: true })).toHaveCount(1);
+  });
+
+  test('client reads the due dates in Spanish, written as in the rest of the portal', {
+    tag: ['@flow:platform-collection-accounts-list', '@outcome:display'],
+  }, async ({ page }) => {
+    // Catches the bug where the client reads the date as the database keeps it, 2026-10-15.
+    // quality: allow-deep-link (the localized platform shell is the authenticated entry; the visible link opens the list).
+    await arrangePlatform(page);
+    await page.goto('/es-co/platform/projects', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'Cuentas de cobro' }).click();
+    await expect(page.getByText('Vencimiento: Jue, 15 oct 2026', { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/2026-10-15/)).toHaveCount(0);
   });
 
   test('client filters its project contract amendment and opens the issued account detail', {
@@ -186,6 +199,8 @@ test.describe('Platform billing centre', () => {
     await enterAccountCentre(page);
     await page.getByRole('link', { name: 'PA-AUR-001', exact: true }).click();
     await expect(page.getByText('Documento emitido.', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('Thu, Oct 1, 2026', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('Thu, Oct 15, 2026', { exact: true })).toHaveCount(1);
   });
 
   test('client sees an empty pending-association filter without losing the list', {
@@ -333,7 +348,7 @@ test.describe('Platform billing centre', () => {
     await page.getByTestId('billing-hosting-list').getByRole('link', { name: project.name, exact: true }).click();
     await expect(page.getByTestId('project-hosting-context').getByText('One hosting per project, independent of its contracts.')).toHaveCount(1);
     await expect(page.getByTestId('project-hosting-context').getByText(/aurora\.test/)).toHaveCount(1);
-    await expect(page.getByTestId('project-hosting-context').getByText(/^2026-10-01 — 2027-04-01 · Semiannual/)).toHaveCount(1);
+    await expect(page.getByTestId('project-hosting-context').getByText(/^Thu, Oct 1, 2026 — Thu, Apr 1, 2027 · Semiannual/)).toHaveCount(1);
     await page.getByTestId('project-hosting-context').getByRole('link', { name: 'View hosting accounts' }).click();
     await expect(page.getByRole('link', { name: 'PA-AUR-H-002', exact: true })).toHaveCount(1);
   });
