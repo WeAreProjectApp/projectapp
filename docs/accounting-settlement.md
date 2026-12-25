@@ -45,6 +45,13 @@ retención ni un tratamiento del IVA como dinero faltante.
 - Correo por ingreso elegible, al destinatario de su cuenta emitida. Revisar y
   confirmar ocurre en el mismo modal. Sin cuenta puede liquidarse igual;
   el aviso interno de ingreso completo pendiente de facturar se conserva.
+- Una cuenta sigue emitida hasta que entra todo lo que cobra. La parte que se
+  traslada a otro esperado después de emitirla la sigue cobrando esa cuenta, aunque
+  vuelva a dividirse: el pago que la completa la marca pagada, se registre donde se
+  registre, y corregirlo o revertirlo la reabre. Marcarla a mano se niega mientras
+  falte esa parte, y ese saldo no pide otra cuenta. Una cuenta emitida después del
+  traslado cobra sólo lo que quedó en su ingreso. Las que ya figuraban pagadas antes
+  de esta regla no se corrigen.
 - Corrección y reversa integrales. Si un saldo reprogramado ya tiene pagos,
   deducciones o documentos vigentes, o cambian sus condiciones, se bloquean
   y se identifica el registro que impide continuar. Asignarle después un cliente o un

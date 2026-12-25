@@ -297,6 +297,30 @@ def test_pending_after_still_counts_an_earlier_follow_up(billed_income, superuse
     assert facts['pending_after'] == '300000.00'
 
 
+def test_paying_one_instalment_still_counts_the_other_one(billed_income, superuser):
+    """Two parts of one charge on different dates: paying the first is not being 'al día'."""
+    split, _ = settle(
+        billed_income, superuser,
+        total_amount=Decimal('500000.00'),
+        expected_incomes=[
+            {'concept': 'Portal Acme - Cuota 2', 'period_date': date(2026, 9, 1),
+             'amount': Decimal('250000.00')},
+            {'concept': 'Portal Acme - Cuota 3', 'period_date': date(2026, 10, 1),
+             'amount': Decimal('250000.00')},
+        ],
+    )
+    instalment = split['expected_incomes'][0]
+    issue_account(instalment)
+    result, data = settle(instalment, superuser, total_amount=Decimal('250000.00'))
+    instalment.refresh_from_db()
+    context = service.confirmation_context(instalment)
+
+    facts = service.settlement_values(instalment, result['liquid'], data, context)
+
+    assert facts['pending_after'] == '250000.00'
+    assert service.confirmation_contexts([instalment])[instalment.pk] == context
+
+
 def test_schedule_waits_for_the_commit(
     billed_income, superuser, mailoutbox, django_capture_on_commit_callbacks,
 ):

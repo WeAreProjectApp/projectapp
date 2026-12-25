@@ -95,6 +95,26 @@ def rescheduled_pending(income):
     return total
 
 
+def pending_elsewhere(income):
+    """What the client still owes on the other dates of the same charge.
+
+    A balance moved to its own date is one part of the charge it came from:
+    paying it does not leave the client "al día" while another part is due.
+    """
+    from content.services.accounting_settlement_service import (
+        moved_out_of,
+        open_balance,
+    )
+
+    first = income
+    for _, origin in moved_out_of(income):
+        first = origin
+    if first is income:
+        return rescheduled_pending(income)
+    whole = open_balance(first) + rescheduled_pending(first)
+    return max(whole - open_balance(income), Decimal('0'))
+
+
 def _recipient_problem(recipient):
     """Why this address cannot receive the confirmation, or ''."""
     from accounts.models import UserProfile
@@ -142,7 +162,7 @@ def confirmation_context(income, *, account=_CONTEXT_UNSET, pending=_CONTEXT_UNS
         context['blocked_reason'] = NO_CLIENT_REASON
         return context
     context['client_name'] = build_client_display_name(income.client)
-    context['rescheduled_pending'] = money_str(rescheduled_pending(income) if pending is _CONTEXT_UNSET else pending)
+    context['rescheduled_pending'] = money_str(pending_elsewhere(income) if pending is _CONTEXT_UNSET else pending)
     if account is _CONTEXT_UNSET:
         account = issued_collection_account(income)
     if account is None:
@@ -208,6 +228,10 @@ def confirmation_contexts(incomes):
                     owners.setdefault(pk, set()).add(root)
                     following.add(pk)
         frontier = following
+    totals.update({
+        row.pk: pending_elsewhere(row) for row in records
+        if row.client_id and row.source_ref.startswith('income:')
+    })
     return {row.pk: confirmation_context(row, account=accounts.get(row.pk), pending=totals[row.pk]) for row in records}
 
 

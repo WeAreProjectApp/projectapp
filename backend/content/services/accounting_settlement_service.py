@@ -34,6 +34,7 @@ from decimal import ROUND_DOWN, Decimal
 
 from django.db.models import Sum
 
+from accounts.services.billing_locks import SETTLEMENT_REF
 from content.models import (
     AccountingChangeLog,
     Document,
@@ -78,41 +79,156 @@ def _paid_total(income):
 def income_payment_status(income):
     """Derived collection state ('pending'/'partial'/'paid') for an expected income.
 
-    Single owner of the "is it fully paid" question outside serializers:
-    the settle→cuenta sync below and the panel mark-paid guard both use it.
+    Single owner of the "is it fully paid" question outside serializers. It
+    looks at this record alone, whose total shrinks when part of it is moved
+    to another date; what an account still has to collect is
+    ``account_pending``.
     """
     return payment_status_for(_paid_total(income), income.total_amount)
+
+
+def open_balance(income):
+    """What is still due on this record itself."""
+    return max(income.total_amount - _paid_total(income), Decimal('0'))
+
+
+def moved_out_of(income):
+    """(balance, income it was moved out of), from the nearest to the first."""
+    balance = income
+    while match := SETTLEMENT_REF.fullmatch(balance.source_ref):
+        origin = (
+            IncomeRecord.objects.select_related('client')
+            .filter(pk=match[1]).first()
+        )
+        if origin is None:
+            return
+        yield balance, origin
+        balance = origin
+
+
+def account_charges(document, income, follow_up):
+    """Whether an account of this income also charges a balance moved out of it.
+
+    It does when the balance left after the account existed; one issued later
+    was made for the amount that stayed. Correcting a settlement older than
+    the account writes its balance again, so there the amounts decide: the
+    account charges part of it only if it no longer fits in its income.
+    """
+    moved = follow_up.settlement or follow_up
+    if moved.created_at > document.created_at:
+        return True
+    return (
+        follow_up.created_at >= document.created_at
+        and document.total > income.total_amount
+    )
+
+
+def account_pending(document, income):
+    """What an account still has to collect, whatever date its balance was moved to."""
+    from content.services.income_payment_confirmation_service import (
+        rescheduled_pending,
+    )
+
+    follow_ups = IncomeRecord.objects.filter(
+        source_ref=f'income:{income.pk}:settlement',
+        kind=IncomeRecord.Kind.EXPECTED,
+    ).select_related('settlement')
+    return open_balance(income) + sum(
+        (open_balance(follow_up) + rescheduled_pending(follow_up)
+         for follow_up in follow_ups
+         if account_charges(document, income, follow_up)),
+        Decimal('0'),
+    )
+
+
+def _linked_accounts(income, status):
+    linked = income.collection_documents.filter(
+        document_type__code='collection_account',
+        project_id=income.project_id,
+        commercial_status=status,
+    )
+    if income.client_id:
+        linked = linked.filter(client_user_id=income.client.user_id)
+    return linked
+
+
+def _accounts_charging(income, status):
+    """(account, its income) of this income and of the ones it was moved out of.
+
+    What a deleted project left is read-only: the account of an origin kept
+    that way stays as it is, and never blocks a payment made here.
+    """
+    for document in _linked_accounts(income, status):
+        yield document, income
+    for _, origin in moved_out_of(income):
+        for document in _linked_accounts(origin, status).filter(
+            retention_context__isnull=True,
+        ):
+            yield document, origin
+
+
+def _reopen_collection_account(document, user):
+    from content.services.collection_account_service import (
+        _log_status_transition,
+        _status_snapshot,
+    )
+
+    old_values = _status_snapshot(document)
+    document.commercial_status = Document.CommercialStatus.ISSUED
+    document.updated_by = user
+    document.save(update_fields=['commercial_status', 'updated_by', 'updated_at'])
+    _log_status_transition(document, old_values, user)
 
 
 def _sync_linked_collection_accounts(income, user):
     """Reflect payment corrections in issued accounts inside the money write.
 
-    Completing marks an issued account paid; reversing or reducing the payment
-    reopens a paid account. Drafts and cancelled accounts retain their state.
+    An issued account becomes paid once nothing it charges is pending. The
+    payment that completes it may land on a balance moved to another date, so
+    the accounts of the incomes this one was moved out of are checked too.
+    Reversing or reducing the payment of an income reopens its paid account.
+    Drafts and cancelled accounts retain their state.
     """
-    paid = income_payment_status(income) == 'paid'
     from content.services.collection_account_service import (
         mark_collection_account_paid,
     )
 
-    linked = income.collection_documents.filter(
-        document_type__code='collection_account',
-        project_id=income.project_id,
-        commercial_status=(Document.CommercialStatus.ISSUED if paid
-                           else Document.CommercialStatus.PAID),
-    )
-    if income.client_id:
-        linked = linked.filter(client_user_id=income.client.user_id)
-    for document in linked:
-        if paid:
+    for document, billed in _accounts_charging(income, Document.CommercialStatus.ISSUED):
+        if not account_pending(document, billed):
             mark_collection_account_paid(document, acting_user=user)
-        else:
-            from content.services.collection_account_service import _log_status_transition, _status_snapshot
-            old_values = _status_snapshot(document)
-            document.commercial_status = Document.CommercialStatus.ISSUED
-            document.updated_by = user
-            document.save(update_fields=['commercial_status', 'updated_by', 'updated_at'])
-            _log_status_transition(document, old_values, user)
+    if open_balance(income):
+        for document in _linked_accounts(income, Document.CommercialStatus.PAID):
+            _reopen_collection_account(document, user)
+
+
+def collected_accounts(income_ids):
+    """Paid accounts of these incomes, or of where they came from, with nothing pending.
+
+    Read it before a correction and hand it to ``reopen_uncollected`` after.
+    """
+    return [
+        document.pk
+        for income in IncomeRecord.objects.select_related('client').filter(pk__in=income_ids)
+        for document, billed in _accounts_charging(income, Document.CommercialStatus.PAID)
+        if not account_pending(document, billed)
+    ]
+
+
+def reopen_uncollected(account_ids, user):
+    """Reopen the accounts a correction left with something to collect.
+
+    Only the ones that were complete before it: an account marked as paid
+    while part of it was pending on another date keeps the state its client
+    has already seen.
+    """
+    accounts = Document.objects.filter(
+        pk__in=account_ids,
+        commercial_status=Document.CommercialStatus.PAID,
+        income_record__isnull=False,
+    ).select_related('income_record')
+    for document in accounts:
+        if account_pending(document, document.income_record):
+            _reopen_collection_account(document, user)
 
 
 def _proportional_split(parent, amount):

@@ -1628,6 +1628,54 @@ test.describe('Admin Accounting Collections', () => {
     )).toBe(false);
   });
 
+  test('a cuenta with money moved to another date stays Emitida and says why', {
+    tag: [...ADMIN_ACCOUNTING_COLLECTIONS, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the tab is a subnav entry; the refusal under
+    // test starts at the row's Marcar pagada action, which IS clicked)
+    const handler = buildHandler({
+      calls: [],
+      // The linked income kept only what was received, so it reads as paid.
+      incomeDetail: {
+        ...ELIGIBLE_INCOME, payment_status: 'paid', pending_amount: '0.00',
+      },
+    });
+    await mockApi(page, async (ctx) => {
+      if (ctx.apiPath === 'accounting/collection-accounts/2/mark-paid/') {
+        return {
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            error: 'Una parte de esta cuenta se pasó a otra fecha y sigue pendiente. '
+              + 'Cuando liquides ese ingreso, la cuenta quedará pagada.',
+          }),
+        };
+      }
+      if (ctx.apiPath === 'accounting/collection-accounts/' && ctx.method === 'GET') {
+        const rows = makeRows();
+        rows[1].income_record_id = 8;
+        rows[1].income_kind = 'expected';
+        return {
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ results: rows, meta: META }),
+        };
+      }
+      return handler(ctx);
+    });
+    await gotoCollections(page);
+
+    await chooseCollectionAction(page, 2, 'mark-paid');
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText(
+      'Una parte de esta cuenta se pasó a otra fecha y sigue pendiente.',
+    )).toBeVisible();
+    await expect(
+      page.getByTestId('accounting-row-2').getByText('Emitida', { exact: true }),
+    ).toBeVisible();
+  });
+
   test('marking a client cuenta as paid confirms the payment to the client', {
     tag: [...ADMIN_ACCOUNTING_COLLECTION_CREATE, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
@@ -1689,6 +1737,9 @@ test.describe('Admin Accounting Collections', () => {
     await page.getByTestId('income-liquidate-confirm').click();
 
     await expect(page.getByText('Confirmación de pago enviada a ana@acme.co.')).toBeVisible();
+    await expect(page.getByText(
+      'La cuenta pasa a Pagada cuando entra todo, también lo que quedó para otra fecha.',
+    )).toBeVisible();
     expect(settled).toMatchObject({
       income_ids: [8],
       send_payment_confirmation: true,

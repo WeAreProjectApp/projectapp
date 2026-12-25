@@ -381,11 +381,11 @@ class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSer
             return False
         if payment_status_for(self._paid(obj), obj.total_amount) != 'paid':
             return False
+        from content.services.income_settlement_policy import billed_by_its_origin, issued_collection_account
         eligible = obj.__dict__.get('has_issued_collection_account')
         if eligible is None:
-            from content.services.income_settlement_policy import issued_collection_account
             eligible = issued_collection_account(obj) is not None
-        return not eligible
+        return not eligible and not billed_by_its_origin(obj)
 
 
 def validate_project_client_match(project, client):

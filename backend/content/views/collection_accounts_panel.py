@@ -444,16 +444,19 @@ def mark_collection_account_paid_view(request, doc_id):
     # Guard here, not in the service: the settle flow's sync hook calls the
     # service directly and must never trip over its own precondition.
     income = document.income_record
-    if (
-        income is not None
-        and income.kind == IncomeRecord.Kind.EXPECTED
-        and accounting_settlement_service.income_payment_status(income) != 'paid'
-    ):
-        return error_response(
-            'El ingreso vinculado aún tiene saldo pendiente. '
-            'Liquídalo para marcar la cuenta como pagada.',
-            status=409,
-        )
+    if income is not None and income.kind == IncomeRecord.Kind.EXPECTED:
+        if accounting_settlement_service.income_payment_status(income) != 'paid':
+            return error_response(
+                'El ingreso vinculado aún tiene saldo pendiente. '
+                'Liquídalo para marcar la cuenta como pagada.',
+                status=409,
+            )
+        if accounting_settlement_service.account_pending(document, income):
+            return error_response(
+                'Una parte de esta cuenta se pasó a otra fecha y sigue pendiente. '
+                'Cuando liquides ese ingreso, la cuenta quedará pagada.',
+                status=409,
+            )
     try:
         mark_collection_account_paid(document, acting_user=request.user)
     except CollectionAccountError as exc:

@@ -36,3 +36,17 @@ def issued_collection_account(income):
         .order_by('-created_at', '-pk')
         .first()
     )
+
+
+def billed_by_its_origin(income):
+    """Whether the account of the income this balance was moved out of charges it.
+
+    That account waits for this payment, so nobody has to issue another one.
+    """
+    from content.services.accounting_settlement_service import account_charges, moved_out_of
+
+    return any(
+        account_charges(account, origin, balance)
+        for balance, origin in moved_out_of(income)
+        if (account := issued_collection_account(origin)) is not None
+    )

@@ -705,6 +705,10 @@ def update_record(entity_type, instance, serializer, user, notify=True):
         previous_income_attribution = getattr(instance, 'income_attribution', None)
         old_client_id = getattr(instance, 'client_id', None)
         old_project_id = getattr(instance, 'project_id', None)
+        from content.services.accounting_settlement_service import collected_accounts, reopen_uncollected
+        collected = collected_accounts([
+            parent.pk for parent in (expected, previous_expected, *(row for row, _ in pocket_parents)) if parent
+        ])
         instance = serializer.save()
         _sync_pocket(
             entity_type, instance, user,
@@ -741,6 +745,7 @@ def update_record(entity_type, instance, serializer, user, notify=True):
                                   or instance.kind != IncomeRecord.Kind.LIQUID):
             from content.services.accounting_settlement_service import _sync_linked_collection_accounts
             _sync_linked_collection_accounts(previous_expected, user)
+        reopen_uncollected(collected, user)
     changes = compute_changes(
         entity_type, old_values, snapshot_values(instance, entity_type),
     )
@@ -1255,6 +1260,10 @@ def delete_record(entity_type, instance, user):
             linked_movement = PocketMovement.objects.select_for_update().get(pk=linked_movement.pk)
             if entity_type == EntityType.INCOME and linked_movement.is_shared:
                 raise ValueError('El reparto cambió. Elimina el movimiento para deshacer el abono completo.')
+        from content.services.accounting_settlement_service import (
+            _sync_linked_collection_accounts, collected_accounts, reopen_uncollected,
+        )
+        collected = collected_accounts(affected_ids)
         instance.delete()
         if linked_movement is not None:
             _log_pocket_removal(linked_movement, user)
@@ -1263,11 +1272,12 @@ def delete_record(entity_type, instance, user):
             log_entity_removal(linked_record_type, linked_record, user)
             linked_record.delete()
 
-        if locked:
-            from content.services.accounting_settlement_service import _sync_linked_collection_accounts
-            for income in locked.incomes.values():
-                if income.kind == IncomeRecord.Kind.EXPECTED:
-                    _sync_linked_collection_accounts(income, user)
+        # Only the incomes that lose a payment. Deleting a rescheduled balance
+        # collects nothing, so the account it was moved out of stays issued.
+        for income_id in affected_ids:
+            if locked.incomes[income_id].kind == IncomeRecord.Kind.EXPECTED:
+                _sync_linked_collection_accounts(locked.incomes[income_id], user)
+        reopen_uncollected(collected, user)
 
     change_log = log_accounting_change(
         entity_type=entity_type,

@@ -4,6 +4,7 @@ Discovery reads only identify rows to lock. Every relationship is checked again
 with a current locking read; callers must keep their writer transaction open.
 No locking query joins a nullable relation.
 """
+import re
 from dataclasses import dataclass
 
 from django.db.models import Q
@@ -11,6 +12,9 @@ from django.db.models import Q
 from accounts.models import Project
 from accounts.services.billing_access import BillingConflict
 from content.models import Document, ExpenseRecord, HostingRecord, IncomeRecord
+
+# The trace a settlement leaves on a balance it moved to another date.
+SETTLEMENT_REF = re.compile(r'income:(\d+):settlement')
 
 
 @dataclass
@@ -41,6 +45,19 @@ def _lock_current(model, discovered, fields, projects):
     return rows
 
 
+def _rescheduling_origins(income_ids):
+    """Incomes these balances were moved out of, however many times they moved."""
+    origins, level = set(), set(income_ids)
+    while level:
+        references = IncomeRecord.objects.filter(
+            pk__in=level, source_ref__startswith='income:',
+        ).values_list('source_ref', flat=True)
+        matches = (SETTLEMENT_REF.fullmatch(reference) for reference in references)
+        level = {int(match[1]) for match in matches if match} - origins
+        origins |= level
+    return set(IncomeRecord.objects.filter(pk__in=origins).values_list('pk', flat=True))
+
+
 def lock_billing_rows(*, document_ids=(), income_ids=(), hosting_ids=(),
                       project_ids=(), include_origin_documents=False,
                       include_income_children=False):
@@ -51,6 +68,8 @@ def lock_billing_rows(*, document_ids=(), income_ids=(), hosting_ids=(),
     if include_income_children:
         incomes.update(IncomeRecord.objects.filter(expected_income_id__in=incomes).values_list('pk', flat=True))
     if include_origin_documents and (incomes or hostings):
+        # The account of the income a balance was moved out of may charge it too.
+        incomes |= _rescheduling_origins(incomes)
         origin_docs = Document.objects.filter(Q(income_record_id__in=incomes) | Q(hosting_record_id__in=hostings))
         docs.update({row['id']: row for row in origin_docs.values('id', *doc_fields)})
         incomes.update(row['income_record_id'] for row in docs.values() if row['income_record_id'])
