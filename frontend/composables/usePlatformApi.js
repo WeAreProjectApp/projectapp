@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { dropErrorPage } from '~/stores/services/normalize_api_error'
+import { endsPlatformSession } from '~/utils/platformSession'
 
 export const PLATFORM_STORAGE_KEYS = {
   accessToken: 'platform_access_token',
@@ -203,8 +204,10 @@ function getPlatformApiInstance() {
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
           dropErrorPage(refreshError)
-          clearPlatformSession()
-          redirectToPlatformLogin()
+          if (endsPlatformSession(refreshError)) {
+            clearPlatformSession()
+            redirectToPlatformLogin()
+          }
           throw refreshError
         }
       },

@@ -96,7 +96,8 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
   mensaje y requieren una verificación nueva. El botón permanece bloqueado
   mientras falta token o hay un envío en curso.
 - **Failure:** script bloqueado, timeout o respuesta inválida de Google bloquean
-  el acceso con Reintentar. No hay fallback sin CAPTCHA.
+  el acceso con Reintentar. No hay fallback sin CAPTCHA. Con una sesión ya
+  abierta, un servidor que no responde no la cierra: sólo lo hace un 401 o un 403.
 - **Display:** el formulario conserva email y contraseña; el widget informa
   carga, necesidad de verificación, expiración o indisponibilidad.
 - **E2E:** `e2e/platform/platform-login.spec.js` conserva las regresiones de

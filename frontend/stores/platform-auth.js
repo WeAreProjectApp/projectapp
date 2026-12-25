@@ -6,6 +6,7 @@ import {
   usePlatformApi,
   writePlatformSession,
 } from '~/composables/usePlatformApi'
+import { endsPlatformSession } from '~/utils/platformSession'
 
 function initialState() {
   return {
@@ -421,7 +422,7 @@ export const usePlatformAuthStore = defineStore('platformAuth', {
 
     async fetchMe() {
       if (!this.accessToken) {
-        return { success: false, message: 'No hay sesión activa.' }
+        return { success: false, message: 'No hay sesión activa.', sessionEnded: true }
       }
 
       this.isLoading = true
@@ -441,8 +442,11 @@ export const usePlatformAuthStore = defineStore('platformAuth', {
       } catch (error) {
         const message = error.response?.data?.detail || 'No pudimos cargar tu perfil.'
         this.error = message
-        this.clearAuthenticatedSession()
-        return { success: false, message }
+        // Without an answer from the server the session goes on with the profile saved in the browser. When there is
+        // none, as in an impersonation that was never loaded, there is nothing to go on with.
+        const sessionEnded = endsPlatformSession(error) || !this.user
+        if (sessionEnded) this.clearAuthenticatedSession()
+        return { success: false, message, sessionEnded }
       /* c8 ignore next 3 */
       } finally {
         this.isLoading = false
