@@ -33,6 +33,9 @@
           {{ errorMessage }}
           <span v-if="attemptsLeft !== null"> Te quedan {{ attemptsLeft }} intentos.</span>
         </div>
+        <p v-else-if="resent" role="status" class="mt-6 text-sm text-text-brand">
+          Si tu correo está registrado, te enviamos otro código.
+        </p>
 
         <form class="mt-8 space-y-5" @submit.prevent="handleSubmit">
           <div>
@@ -88,6 +91,7 @@ const localePath = useLocalePath()
 const code = ref('')
 const localError = ref('')
 const attemptsLeft = ref(null)
+const resent = ref(false)
 
 onMounted(() => {
   if (!authStore.passwordReset.requestToken) {
@@ -115,7 +119,11 @@ async function handleSubmit() {
 
 async function handleResend() {
   if (!authStore.passwordReset.email) return
-  await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  localError.value = ''
+  attemptsLeft.value = null
+  resent.value = false
+  const result = await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  resent.value = result.success
 }
 </script>
 

@@ -14,6 +14,9 @@
       <p class="mt-4 text-sm text-text-muted">Cargando documentos...</p>
     </div>
 
+    <!-- Load failure: without the list, neither the empty state nor the email card is true -->
+    <PlatformLoadError v-else-if="loadFailed" message="No pudimos cargar tus documentos." @retry="load" />
+
     <template v-else>
       <!-- Email validation card -->
       <section
@@ -102,6 +105,7 @@
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
               Firmado el {{ formatDate(doc.signed_at) }}
             </p>
+            <p v-if="downloadFailed === doc.uuid" role="alert" class="mt-2 text-sm text-danger-strong">{{ DOWNLOAD_FAILED }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <BaseButton variant="secondary" size="md" @click="download(doc)">
@@ -123,7 +127,10 @@
             :key="doc.uuid"
             class="flex items-center justify-between rounded-2xl border border-border-default bg-surface px-4 py-3"
           >
-            <span class="text-sm font-medium text-text-default">{{ doc.title }}</span>
+            <div class="min-w-0">
+              <span class="text-sm font-medium text-text-default">{{ doc.title }}</span>
+              <p v-if="downloadFailed === doc.uuid" role="alert" class="mt-1 text-sm text-danger-strong">{{ DOWNLOAD_FAILED }}</p>
+            </div>
             <BaseButton variant="secondary" size="sm" @click="download(doc)">
               Descargar
             </BaseButton>
@@ -189,8 +196,17 @@ const feedbackOk = ref(false)
 const signModalOpen = ref(false)
 const signTarget = ref(null) // the document the modal is about
 const accepted = ref(false)
+const loadFailed = ref(false)
+const downloadFailed = ref('') // uuid of the document whose last download did not arrive
 
-await store.fetchDocuments()
+const DOWNLOAD_FAILED = 'No se pudo descargar el PDF. Intenta de nuevo.'
+
+async function load() {
+  const result = await store.fetchDocuments()
+  loadFailed.value = !result.success
+}
+
+await load()
 
 function formatDate(value) {
   return formatDateTime(value, { fallback: '' })
@@ -237,6 +253,8 @@ async function confirmSign() {
 }
 
 async function download(doc) {
-  await store.downloadPdf(doc.uuid, doc.title)
+  downloadFailed.value = ''
+  const result = await store.downloadPdf(doc.uuid, doc.title)
+  if (!result.success) downloadFailed.value = doc.uuid
 }
 </script>

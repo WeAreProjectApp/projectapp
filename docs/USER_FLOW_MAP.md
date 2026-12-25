@@ -643,6 +643,8 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   3. Client clicks Descargar PDF on a document to sign or an annex → PDF downloaded (blob).
 - **Branches:**
   - [Branch A — Empty] No published documents → "Todavía no tienes documentos disponibles." empty state.
+  - [Branch B — List does not load] → "No pudimos cargar tus documentos." with Reintentar, and no empty state or email card.
+  - [Branch C — Download fails] → "No se pudo descargar el PDF. Intenta de nuevo." next to that document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-client-documents.spec.js`
 
@@ -6438,7 +6440,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-appi-shared-quota-audio` | platform | P1 | display,success,error,failure | 1 |
 | `platform-bug-reports` | platform | P2 | success,error,failure,display | 1 |
 | `platform-change-requests` | platform | P2 | success,error,failure,display | 1 |
-| `platform-client-document-portal` | platform | P1 | success,display | 1 |
+| `platform-client-document-portal` | platform | P1 | success,display,failure | 1 |
 | `platform-client-document-sign` | platform | P1 | success,error | 1 |
 | `platform-client-email-validation` | platform | P1 | success,error | 1 |
 | `platform-collection-account-detail` | platform | P1 | display,success,error | 0 |
@@ -6478,7 +6480,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-project-detail` | platform | P2 | success,display,error | 1 |
 | `platform-project-hosting-context` | platform | P1 | display,success,error | — |
 | `platform-project-ideas` | platform | P1 | success,error,failure,display | — |
-| `platform-project-list` | platform | P2 | success,display | 1 |
+| `platform-project-list` | platform | P2 | success,display,failure | 1 |
 | `platform-proposal-auto-onboarding` | platform | P1 | — | 0 |
 | `platform-requirement-package-decision` | platform | P1 | display,success,error,failure | — |
 | `platform-requirement-packages-access` | platform | P1 | display,success,error,failure | — |

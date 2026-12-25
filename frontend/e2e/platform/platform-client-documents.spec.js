@@ -135,6 +135,49 @@ test.describe('Platform Client Document Portal', () => {
 
     await expect(page.getByText('Todavía no tienes documentos disponibles.')).toBeVisible({ timeout: 30000 });
   });
+
+  test('a list that does not load says so and loads on retry', {
+    // Bug this catches: the failed request reads as «you have no documents», and asks to validate an empty email.
+    tag: [...PLATFORM_CLIENT_DOCUMENT_PORTAL, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setupMocks(page, { emailVerified: true });
+    let answers = false;
+    await page.route('**/api/accounts/documents/', (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
+    await page.goto('/platform/projects', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: 'Documentos' }).click();
+
+    const alert = page.getByRole('alert').filter({ hasText: 'No pudimos cargar tus documentos.' });
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('Todavía no tienes documentos disponibles.')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Valida tu correo electrónico' })).toHaveCount(0);
+
+    answers = true;
+    await alert.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByRole('heading', { name: 'Contrato de Servicios' })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('a download that fails says so next to its document until the next one arrives', {
+    // Bug this catches: the PDF never arrives and nothing on the page tells the client.
+    tag: [...PLATFORM_CLIENT_DOCUMENT_PORTAL, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    await setupMocks(page, { emailVerified: true });
+    let answers = false;
+    await page.route(`**/api/accounts/documents/${MAIN_UUID}/pdf/`, (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 500, contentType: 'application/json', body: '{"detail":"Failed to generate PDF."}' })));
+    await page.goto('/platform/documents', { waitUntil: 'domcontentloaded' });
+
+    const contract = page.getByRole('region', { name: 'Contrato de Servicios' });
+    await contract.getByRole('button', { name: 'Descargar PDF' }).click({ timeout: 30000 });
+    await expect(contract.getByRole('alert')).toHaveText('No se pudo descargar el PDF. Intenta de nuevo.');
+
+    answers = true;
+    await contract.getByRole('button', { name: 'Descargar PDF' }).click();
+    await expect(contract.getByRole('alert')).toHaveCount(0);
+  });
 });
 
 test.describe('Platform Client Email Validation', () => {

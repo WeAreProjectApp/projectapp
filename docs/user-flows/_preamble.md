@@ -641,6 +641,8 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   3. Client clicks Descargar PDF on a document to sign or an annex → PDF downloaded (blob).
 - **Branches:**
   - [Branch A — Empty] No published documents → "Todavía no tienes documentos disponibles." empty state.
+  - [Branch B — List does not load] → "No pudimos cargar tus documentos." with Reintentar, and no empty state or email card.
+  - [Branch C — Download fails] → "No se pudo descargar el PDF. Intenta de nuevo." next to that document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-client-documents.spec.js`
 

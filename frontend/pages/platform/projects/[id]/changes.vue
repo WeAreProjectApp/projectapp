@@ -172,6 +172,9 @@
       </div>
       </template>
 
+      <!-- Load failure: only when there is no list to keep on screen -->
+      <PlatformLoadError v-else-if="loadFailed && !crStore.changeRequests.length" message="No pudimos cargar las solicitudes de cambio." @retry="loadChangeRequests" />
+
       <!-- Empty state -->
       <div v-else class="py-16 text-center" data-enter>
         <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-muted/50 dark:bg-white/5">
@@ -868,8 +871,11 @@ async function handleDelete() {
 }
 
 
+const loadFailed = ref(false)
+
 async function loadChangeRequests() {
-  await crStore.fetchChangeRequests(projectId.value, null, false)
+  const result = await crStore.fetchChangeRequests(projectId.value, null, false)
+  if (!result.stale) loadFailed.value = !result.success
 }
 
 async function loadProjectRequirements() {
