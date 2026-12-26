@@ -6177,7 +6177,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-client-delete-orphan` | admin | P2 | display,success | 1 |
 | `admin-client-delete-protected` | admin | P2 | error | 1 |
 | `admin-client-document-signed-notification` | admin | P2 | — | 0 |
-| `admin-client-drag-reassign` | admin | P2 | success,failure | 1 |
+| `admin-client-drag-reassign` | admin | P2 | success,error,failure | 1 |
 | `admin-client-edit` | admin | P2 | display,success,error | 1 |
 | `admin-client-email-copy-history` | admin | P2 | display | 1 |
 | `admin-client-email-copy-settings` | admin | P1 | display,success,error,failure | 7 |
@@ -6344,7 +6344,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-analytics` | admin | P2 | display | 1 |
 | `admin-proposal-approval` | admin | P1 | success,error,failure,display | — |
 | `admin-proposal-attach-from-documents` | admin | P1 | success | 1 |
-| `admin-proposal-batch-actions` | admin | P2 | success,display | 1 |
+| `admin-proposal-batch-actions` | admin | P2 | success,error,display | 1 |
 | `admin-proposal-change-history` | admin | P1 | display,success,failure | — |
 | `admin-proposal-client-autocomplete` | admin | P1 | display | 1 |
 | `admin-proposal-client-no-email` | admin | P2 | success | 1 |
