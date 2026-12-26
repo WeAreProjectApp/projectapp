@@ -159,6 +159,16 @@ class TestReminderDelivery:
         assert EmailLog.objects.get().status == 'sent'
         assert len(mailoutbox) == 1
 
+    def test_a_reminder_without_an_answer_keeps_its_turn(self, proposal, mailoutbox):
+        # Bug caught: only the answer was lost, the next try does not wait, and the client gets the reminder twice.
+        with patch(SMTP, side_effect=TimeoutError('no answer')):
+            ProposalEmailService.send_reminder(proposal)
+
+        sent_again = ProposalEmailService.send_reminder(BusinessProposal.objects.get(pk=proposal.pk))
+
+        assert sent_again is False
+        assert mailoutbox == []
+
 
 # ===========================================================================
 # _build_platform_context — deliverable present

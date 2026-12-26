@@ -9,6 +9,7 @@ from django.utils import timezone
 from accounts.models import UserProfile
 from content.services.after_email import after_email
 from content.services.client_email_inventory import CLIENT_EMAIL_CHANNELS
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import (
     DeliveryClassification,
     EmailDeliveryGateway,
@@ -288,21 +289,35 @@ class ProposalEmailService:
         Check if enough time has passed since the last automated email.
         If cooldown has passed, update last_automated_email_at and return True.
         Otherwise return False (email should be skipped).
+
+        The date of the row decides, in the same update that moves it: of two
+        emails at the same time, the second one finds the date of the first.
         """
         from datetime import timedelta
+
+        from content.models import BusinessProposal
+
         now = timezone.now()
-        if (
-            proposal.last_automated_email_at
-            and (now - proposal.last_automated_email_at) < timedelta(hours=cooldown_hours)
-        ):
-            logger.info(
-                'Skipping automated email for %s: cooldown active (last sent %s)',
-                proposal.uuid, proposal.last_automated_email_at,
-            )
+        taken = BusinessProposal.objects.filter(pk=proposal.pk).exclude(
+            last_automated_email_at__gt=now - timedelta(hours=cooldown_hours),
+        ).update(last_automated_email_at=now)
+        if not taken:
+            logger.info('Skipping automated email for %s: cooldown active', proposal.uuid)
             return False
         proposal.last_automated_email_at = now
-        proposal.save(update_fields=['last_automated_email_at'])
         return True
+
+    @classmethod
+    def _release_cooldown(cls, proposal, previous_email_at):
+        """
+        Undo ``_check_cooldown`` when the mail server answers that it did not
+        take the email, so the next try does not have to wait.
+
+        Only for that answer: without one the email may have left, and trying
+        again would send it twice.
+        """
+        proposal.last_automated_email_at = previous_email_at
+        proposal.save(update_fields=['last_automated_email_at'])
 
     @classmethod
     def _resolve_content(cls, template_key, context):
@@ -717,6 +732,7 @@ class ProposalEmailService:
             logger.info('Skipping proposal_reminder: template disabled')
             return False
 
+        previous_email_at = proposal.last_automated_email_at
         if not cls._check_cooldown(proposal):
             return False
 
@@ -736,7 +752,7 @@ class ProposalEmailService:
 
         # Bound before the try: the failure path logs from the except,
         # and a render error must not turn into a NameError there.
-        html_content = text_content = ''
+        subject = html_content = text_content = ''
         try:
             html_content = render_to_string(
                 'emails/proposal_reminder.html', context
@@ -757,12 +773,16 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(
+            if not EmailDeliveryGateway.send(
                 email, template_key='proposal_reminder',
-            )
+            ):
+                cls._release_cooldown(proposal, previous_email_at)
+                raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
 
-            proposal.reminder_sent_at = timezone.now()
-            proposal.save(update_fields=['reminder_sent_at'])
+            # The client has it: a date that is not saved must not ask for another send.
+            with after_email(f'reminder date of proposal {proposal.pk}'), transaction.atomic():
+                proposal.reminder_sent_at = timezone.now()
+                proposal.save(update_fields=['reminder_sent_at'])
 
             cls._log_email(
                 'proposal_reminder', proposal.client_email,
@@ -778,7 +798,7 @@ class ProposalEmailService:
         except Exception as exc:
             cls._log_email(
                 'proposal_reminder', proposal.client_email,
-                subject='', proposal=proposal, status='failed',
+                subject=subject, proposal=proposal, status='failed',
                 error_message=str(exc)[:1000],
                 html_body=html_content, text_body=text_content,
             )
@@ -824,6 +844,7 @@ class ProposalEmailService:
             logger.info('Skipping %s: template disabled', template_key)
             return False
 
+        previous_email_at = proposal.last_automated_email_at
         if not force and not cls._check_cooldown(proposal):
             return False
 
@@ -870,7 +891,10 @@ class ProposalEmailService:
                 to=[proposal.client_email],
             )
             email.attach_alternative(html_content, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                if not force:
+                    cls._release_cooldown(proposal, previous_email_at)
+                raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
 
             try:
                 # The client has it: a date that is not saved must not ask for another send.
