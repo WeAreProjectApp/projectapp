@@ -84,6 +84,20 @@ describe('ProposalClosing', () => {
     expect(wrapper.findAll('button').map(button => button.text())).not.toContain('No es el momento');
   });
 
+  // Falla si el panel de una propuesta aceptada vuelve a prometer en cuánto tiempo será la llamada de inicio.
+  test.each([
+    ['es', 'Tu Project Manager te contactará para coordinar el inicio.'],
+    ['en', 'Your Project Manager will contact you to schedule the start.'],
+  ])('announces the kickoff call in %s without a deadline', (language, kickoffText) => {
+    const wrapper = mountProposalClosing({
+      language,
+      proposal: { ...sentProposal, status: 'accepted' },
+    });
+
+    expect(wrapper.findAll('p').map(paragraph => paragraph.text())).toContain(kickoffText);
+    expect(wrapper.text()).not.toMatch(/\d+\s*(?:h|horas?|hours?|d[ií]as?|days?)\b/i);
+  });
+
   it('renders the ready message in the final panel', () => {
     const wrapper = mountProposalClosing({ ctaMessage: 'Podemos activar el kickoff.' });
 

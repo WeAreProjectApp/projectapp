@@ -464,7 +464,7 @@ const i18nStrings = {
     commentSent: 'Mensaje enviado. Te contactaremos pronto.',
     rejectBtn: 'No es el momento',
     confirmTitle: '¡Perfecto{clientName}!',
-    confirmText: 'Te escribiremos en menos de 2 horas. Mientras, puedes descargar un resumen de lo acordado.',
+    confirmText: 'Tu proyecto es importante para nosotros: te escribimos lo más pronto posible. Mientras, puedes descargar un resumen de lo acordado.',
     confirmYes: '¡Confirmar!',
     cancel: 'Cancelar',
     sending: 'Enviando...',
@@ -545,7 +545,7 @@ const i18nStrings = {
     commentSent: 'Message sent. We will be in touch soon.',
     rejectBtn: 'Not the right time',
     confirmTitle: 'Awesome{clientName}!',
-    confirmText: 'We\'ll reach out within 2 hours. Meanwhile, you can download a summary of what was agreed.',
+    confirmText: 'Your project matters to us: we\'ll write to you as soon as possible. Meanwhile, you can download a summary of what was agreed.',
     confirmYes: 'Confirm!',
     cancel: 'Cancel',
     sending: 'Sending...',
@@ -779,13 +779,13 @@ const onboardingSteps = computed(() => {
   if (lang === 'en') {
     return [
       { title: 'Confirmation email', desc: 'You will receive an email with the summary and next steps.' },
-      { title: 'Kickoff call', desc: 'Within 48h, your Project Manager will contact you.' },
+      { title: 'Kickoff call', desc: 'Your Project Manager will contact you to schedule the start.' },
       { title: 'Project setup', desc: 'We set up the environment and start the first sprint.' },
     ];
   }
   return [
     { title: 'Email de confirmación', desc: 'Recibirás un email con el resumen y próximos pasos.' },
-    { title: 'Llamada de kickoff', desc: 'En menos de 48h, tu Project Manager te contactará.' },
+    { title: 'Llamada de kickoff', desc: 'Tu Project Manager te contactará para coordinar el inicio.' },
     { title: 'Setup del proyecto', desc: 'Configuramos el entorno e iniciamos el primer sprint.' },
   ];
 });
