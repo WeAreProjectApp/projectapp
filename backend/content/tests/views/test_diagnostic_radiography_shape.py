@@ -33,7 +33,9 @@ def test_payment_terms_without_the_percentages_are_refused(admin_client, diagnos
     assert diagnostic.payment_terms == stored
 
 
-@pytest.mark.parametrize('terms', [{}, {'initial_pct': 55}, {'initial_pct': None, 'final_pct': None}])
+@pytest.mark.parametrize('terms', [
+    {}, {'initial_pct': None, 'final_pct': None}, {'initial_pct': 55, 'final_pct': 45},
+], ids=['nothing', 'to-be-decided', 'both'])
 def test_payment_terms_the_panel_writes_are_accepted(admin_client, diagnostic, terms):
     # Bug caught: a diagnostic with a percentage still to be decided can no longer be saved.
     response = admin_client.patch(
@@ -43,6 +45,59 @@ def test_payment_terms_the_panel_writes_are_accepted(admin_client, diagnostic, t
     diagnostic.refresh_from_db()
     assert response.status_code == 200
     assert diagnostic.payment_terms == terms
+
+
+@pytest.mark.parametrize(('terms', 'whole'), [
+    ({'initial_pct': 55}, {'initial_pct': 55, 'final_pct': 45}),
+    ({'initial_pct': None, 'final_pct': 30}, {'initial_pct': 70, 'final_pct': 30}),
+    ({'initial_pct': 33.3}, {'initial_pct': 33.3, 'final_pct': 66.7}),
+], ids=['initial', 'final', 'decimals'])
+def test_one_percentage_alone_leaves_the_rest_to_the_other(admin_client, diagnostic, default_split, terms, whole):
+    # Bug caught: the missing one comes from the default split, and the client reads 55 % and 40 %.
+    response = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/', data={'payment_terms': terms}, format='json',
+    )
+
+    diagnostic.refresh_from_db()
+    shown = diagnostic_service.build_render_context(diagnostic)
+    assert response.status_code == 200
+    assert (shown['payment_initial_pct'], shown['payment_final_pct']) == (whole['initial_pct'], whole['final_pct'])
+    assert diagnostic.payment_terms == whole
+
+
+@pytest.mark.parametrize('terms', [
+    {'initial_pct': 60, 'final_pct': 60}, {'initial_pct': 50, 'final_pct': 40},
+], ids=['more', 'less'])
+def test_payment_terms_that_are_not_the_whole_price_are_refused(admin_client, diagnostic, terms):
+    # Bug caught: the client reads two payments that together are more, or less, than the price.
+    stored = diagnostic.payment_terms
+
+    response = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/', data={'payment_terms': terms}, format='json',
+    )
+
+    diagnostic.refresh_from_db()
+    assert response.status_code == 400
+    assert response.json()['payment_terms'] == ['El pago inicial y el pago final deben sumar 100.']
+    assert diagnostic.payment_terms == stored
+
+
+def test_terms_stored_before_stay_as_they_are_until_somebody_saves_them(admin_client, diagnostic):
+    # Bug caught: a diagnostic from before cannot be opened or renamed, or its percentages change on their own.
+    before = {'initial_pct': 60, 'final_pct': 60}
+    WebAppDiagnostic.objects.filter(pk=diagnostic.pk).update(payment_terms=before)
+
+    opened = admin_client.get(f'/api/diagnostics/{diagnostic.id}/detail/')
+    renamed = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/', data={'title': 'Otro título'}, format='json',
+    )
+
+    diagnostic.refresh_from_db()
+    shown = opened.json()['render_context']
+    assert (shown['payment_initial_pct'], shown['payment_final_pct']) == (60, 60)
+    assert renamed.status_code == 200
+    assert diagnostic.title == 'Otro título'
+    assert diagnostic.payment_terms == before
 
 
 @pytest.mark.parametrize('terms', UNREADABLE_TERMS, ids=['list', 'other-key', 'text'])
