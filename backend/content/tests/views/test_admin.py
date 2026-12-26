@@ -1,14 +1,14 @@
 """Tests for Django admin configuration.
 
 Covers: ProjectAppAdminSite.get_app_list() custom grouping,
-model registrations, CompanySettings contractor identity rule.
+model registrations, public links, CompanySettings contractor identity rule.
 """
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 
 from content.admin import CompanySettingsForm, admin_site
-from content.models import CompanySettings, Document, DocumentFolder
+from content.models import BusinessProposal, CompanySettings, Document, DocumentFolder
 
 User = get_user_model()
 
@@ -34,6 +34,22 @@ class TestArchiveFieldsSealedInAdmin:
         admin_instance = admin_site._registry[DocumentFolder]
         for field in self.ARCHIVE_FIELDS:
             assert field in admin_instance.readonly_fields
+
+
+class TestPublicLinkSealedInAdmin:
+    """The link is written in the panel: emptied in the admin, it would be drawn again."""
+
+    def test_saving_a_proposal_keeps_the_link_of_its_client(self, db):
+        """Fails if a save in the Django admin can empty the link, and the one the client has stops opening."""
+        proposal = BusinessProposal.objects.create(title='Tienda', client_name='Ana Vega', slug='ana-vega')
+        form_class = admin_site._registry[BusinessProposal].get_form(
+            RequestFactory().get('/admin/'), proposal, fields=('title', 'slug'),
+        )
+
+        form_class({'title': 'Tienda nueva', 'slug': ''}, instance=proposal).save()
+
+        proposal.refresh_from_db()
+        assert (proposal.title, proposal.slug) == ('Tienda nueva', 'ana-vega')
 
 
 class TestProjectAppAdminSiteGetAppList:

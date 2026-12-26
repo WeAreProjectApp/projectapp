@@ -1,5 +1,15 @@
 <template>
   <div>
+  <ConfirmModal
+    v-model="confirmState.open"
+    :title="confirmState.title"
+    :message="confirmState.message"
+    :confirm-text="confirmState.confirmText"
+    :cancel-text="confirmState.cancelText"
+    :variant="confirmState.variant"
+    @confirm="handleConfirmed"
+    @cancel="handleCancelled"
+  />
   <div v-if="proposal.module_interests_updated_at" class="mb-6 rounded-xl border border-border-default bg-surface p-5" data-testid="proposal-module-interests">
     <h2 class="text-base font-semibold text-text-brand">Módulos de interés</h2>
     <p class="mt-1 text-sm text-text-muted">El cliente quiere conversar sobre estos módulos. Actualiza el alcance y la inversión manualmente después de acordarlos.</p>
@@ -578,8 +588,10 @@ import TabSplitLayout from '~/components/panel/TabSplitLayout.vue';
 import { PROPOSAL_STATUS } from '~/stores/proposals_constants';
 import { useProposalStore } from '~/stores/proposals';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
+import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useTooltipTexts } from '~/composables/useTooltipTexts';
+import { isLinkShared } from '~/utils/clientLink';
 import { contractSignerNotice } from '~/utils/contractSigner';
 import { randomLinkLetters, toLinkWithLetters } from '~/utils/slugify';
 import { getExpiryDays, expiryFromDays } from '~/utils/proposalExpiry';
@@ -679,6 +691,7 @@ const emit = defineEmits([
 const proposalStore = useProposalStore();
 const notify = usePanelNotify();
 const clipboardFeedback = useClipboardFeedback();
+const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal();
 const { proposalEdit: tt } = useTooltipTexts();
 
 // The shared form keeps unsaved commercial edits in sync with the page.
@@ -718,9 +731,8 @@ const proposalModeLinks = computed(() => {
 // The slug of a proposal that never reached a client only opens for the team, so
 // its shareable link carries the UUID. Same rule as `public_url` in the backend.
 const publicIdentifier = computed(() => {
-  const { status, sent_at: sentAt, view_count: viewCount, slug, uuid } = proposal.value || {};
-  const neverSent = ['draft', 'expired'].includes(status) && !sentAt && !viewCount;
-  return (neverSent ? uuid : slug || uuid) || '';
+  const { slug, uuid } = proposal.value || {};
+  return (isLinkShared(proposal.value) ? slug || uuid : uuid) || '';
 });
 
 async function copyUrl() {
@@ -771,7 +783,17 @@ watch(
 );
 
 // The same shape the server gives a new link: the name and its own random letters.
-function regenerateSlugFromName() {
+async function regenerateSlugFromName() {
+  if (isLinkShared(proposal.value)) {
+    const confirmed = await requestConfirm({
+      title: 'Regenerar URL personalizada',
+      message: 'Esta propuesta ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.',
+      variant: 'warning',
+      confirmText: 'Regenerar',
+      cancelText: 'Cancelar',
+    });
+    if (!confirmed) return;
+  }
   slugDraft.value = toLinkWithLetters(
     proposal.value?.client_name, randomLinkLetters(), { fallback: 'propuesta' },
   );

@@ -4009,12 +4009,12 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
   7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
-  8. [Branch] Admin clicks "Regenerar" to propose a slug from the client name and eight new random letters via `toLinkWithLetters(clientName, randomLinkLetters())`.
+  8. [Branch] Admin clicks "Regenerar" to propose a slug from the client name and eight new random letters via `toLinkWithLetters(clientName, randomLinkLetters())`. When the proposal was already sent or opened, it first warns that the link the client has stops opening.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.
   - [Branch B — Invalid format] Red error message blocks save.
   - [Branch C — Duplicate slug] Server 400 → "Esa URL ya está en uso" message.
-  - [Branch D — Regenerate] Slug input pre-filled with the client name and new random letters; admin can still modify before saving.
+  - [Branch D — Regenerate] Slug input pre-filled with the client name and new random letters; admin can still modify before saving. After the warning, "Cancelar" leaves the slug as it was.
   - [Branch E — Empty field] Saving it empty writes no slug: the proposal keeps the one it has.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-slug-edit.spec.js`

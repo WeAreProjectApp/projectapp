@@ -27,9 +27,10 @@ def beto(make_client_profile):
 
 
 def _proposal(client, **values):
-    return BusinessProposal.objects.create(
-        title='Tienda', client=client, client_name='Ana Vega', client_email='ana@example.com', **values,
-    )
+    return BusinessProposal.objects.create(**{
+        'title': 'Tienda', 'client': client,
+        'client_name': client.user.get_full_name(), 'client_email': client.user.email, **values,
+    })
 
 
 def _diagnostic(client, **values):
@@ -111,6 +112,67 @@ def test_the_json_of_another_client_changes_the_link(admin_client, ana, beto):
     assert response.status_code == 200
     proposal.refresh_from_db()
     assert (proposal.client_id, name_in_link(proposal.slug)) == (beto.pk, 'beto-gil')
+
+
+def _renamed_in_the_proposal(admin_client, ana):
+    proposal = _proposal(ana)
+    admin_client.patch(
+        reverse('update-proposal', args=[proposal.pk]), {'client_name': 'Ana María Vega'}, format='json',
+    )
+    return proposal
+
+
+def _renamed_in_clients(admin_client, ana):
+    proposal = _proposal(ana)
+    admin_client.patch(
+        reverse('update-proposal-client', args=[ana.pk]), {'name': 'Ana María Vega'}, format='json',
+    )
+    return proposal
+
+
+def _imported_under_another_name(admin_client, _ana):
+    created = admin_client.post(reverse('create-proposal-from-json'), {
+        'title': 'Tienda', 'client_name': 'Tienda Central', 'client_email': 'ana@example.com',
+        'sections': {'general': {'clientName': 'Tienda Central'}},
+    }, format='json')
+    return BusinessProposal.objects.get(pk=created.data['id'])
+
+
+def _regenerated_from_a_name_with_dots(_admin_client, ana):
+    return _proposal(ana, client_name='Ana Vega S.A.S.', slug='ana-vega-s-a-s-kdtrmwbz')
+
+
+def _made_without_a_name(_admin_client, _ana):
+    return BusinessProposal.objects.create(title='Tienda')
+
+
+@pytest.mark.parametrize(('make', 'link', 'name'), [
+    (_renamed_in_the_proposal, 'ana-vega', 'Ana María Vega'),
+    (_renamed_in_clients, 'ana-vega', 'Ana María Vega'),
+    (_imported_under_another_name, 'tienda-central', 'Ana Vega'),
+    (_regenerated_from_a_name_with_dots, 'ana-vega-s-a-s', 'Ana Vega S.A.S.'),
+    (_made_without_a_name, 'propuesta', ''),
+], ids=['renamed-in-the-proposal', 'renamed-in-clients', 'imported', 'name-with-dots', 'without-a-name'])
+def test_a_link_with_letters_does_not_need_the_saved_name(admin_client, ana, beto, make, link, name):
+    """Fails if the next client opens a link with another name, because the saved one no longer matches it."""
+    proposal = make(admin_client, ana)
+    proposal.refresh_from_db()
+    assert (name_in_link(proposal.slug), proposal.client_name) == (link, name)
+
+    assert name_in_link(_hand_over(admin_client, proposal, beto)) == 'beto-gil'
+
+
+def test_a_last_word_of_eight_letters_is_not_taken_for_random_ones(admin_client, ana, beto):
+    """Fails if a link the team wrote is lost because its last word is as long as the letters of a new one."""
+    assert _hand_over(admin_client, _proposal(ana, slug='tienda-juguetes'), beto) == 'tienda-juguetes'
+
+
+@pytest.mark.parametrize('link', ['ana-vega', 'ana-vega-kdtrmwbz'], ids=['written-by-the-team', 'with-letters'])
+def test_a_client_with_the_same_name_keeps_the_link(admin_client, ana, make_client_profile, link):
+    """Fails if a link that already names the next client gives way to another one."""
+    namesake = make_client_profile(company='', first_name='Ana', last_name='Vega', email='ana.vega@example.com')
+
+    assert _hand_over(admin_client, _proposal(ana, slug=link), namesake) == link
 
 
 @pytest.mark.parametrize(('state', 'link'), [

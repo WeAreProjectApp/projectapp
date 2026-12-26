@@ -412,6 +412,12 @@ def _random_slug_letters():
     return ''.join(secrets.choice(SLUG_LETTERS) for _ in range(SLUG_LETTERS_LENGTH))
 
 
+def ends_in_slug_letters(slug):
+    """Whether a slug ends in a hyphen and random letters: nobody writes one like that by hand."""
+    name, _, letters = slug.rpartition('-')
+    return bool(name) and len(letters) == SLUG_LETTERS_LENGTH and set(letters) <= set(SLUG_LETTERS)
+
+
 def resolve_slug_with_letters(base, model, slug_field='slug'):
     """Return a unique slug made of *base*, a hyphen and random letters: ``ana-vega-kdtrmwbz``.
 
