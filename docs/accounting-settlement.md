@@ -54,6 +54,12 @@ retención ni un tratamiento del IVA como dinero faltante.
   falte esa parte, y ese saldo no pide otra cuenta. Una cuenta emitida después del
   traslado cobra sólo lo que quedó en su ingreso. Las que ya figuraban pagadas antes
   de esta regla no se corrigen.
+- Qué parte cobra cada cuenta lo decide el total que tenía su ingreso al emitirla,
+  que queda en los metadatos del documento (`income_total_at_issue`): cobra lo que
+  salió de ese total desde entonces, empezando por lo último. Corregir un pago
+  anterior, o borrarlo y volver a cargarlo, no le agrega un saldo que no cobra ni le
+  quita uno que sí. Las cuentas emitidas antes de guardar ese dato lo deciden por la
+  fecha del traslado y por el valor de la cuenta.
 - Una cuenta no está vencida mientras lo único que le falte tenga una fecha acordada
   que no llegó. Entre varias fechas manda la más próxima, y un mes acordado sin día
   dura hasta que termina. Lo que sigue pendiente en su propio ingreso conserva la

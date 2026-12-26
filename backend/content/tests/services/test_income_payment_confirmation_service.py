@@ -6,6 +6,8 @@ from unittest.mock import patch
 import pytest
 from accounts.models import Project, UserProfile
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from content.models import (
     Document,
@@ -321,16 +323,30 @@ def test_paying_one_instalment_still_counts_the_other_one(billed_income, superus
     assert service.confirmation_contexts([instalment])[instalment.pk] == context
 
 
-def moved_rest(income, user):
+def moved_rest(income, user, received='600000.00'):
     """The 400.000 of a charge left on another date, without an account of its own."""
     split, _ = settle(
-        income, user, total_amount=Decimal('600000.00'),
+        income, user, total_amount=Decimal(received),
         expected_incomes=[{
             'concept': 'Portal Acme - Saldo', 'period_date': date(2026, 9, 1),
             'amount': Decimal('400000.00'),
         }],
     )
     return split['expected_incomes'][0]
+
+
+def rests_of_other_clients(user, count):
+    """The moved rest of each client, charged by the account that client already holds."""
+    incomes = [make_income(client=make_client(f'cliente{number}@acme.co')) for number in range(count)]
+    for income in incomes:
+        issue_account(income)
+    return [moved_rest(income, user) for income in incomes]
+
+
+def queries_to_confirm(incomes):
+    with CaptureQueriesContext(connection) as captured:
+        service.confirmation_contexts(incomes)
+    return len(captured)
 
 
 @pytest.mark.parametrize(('received', 'closing'), [
@@ -362,6 +378,25 @@ def test_a_grouped_payment_names_the_same_account_for_the_rest(billed_income, su
 
     assert contexts[rest.pk]['collection_account_number'] == 'PA-ACME-001'
     assert contexts[rest.pk] == service.confirmation_context(rest)
+
+
+def test_more_rests_in_one_payment_do_not_add_queries(superuser):
+    """Fails if reviewing a payment of several moved balances looks up the account of each one apart."""
+    rests = rests_of_other_clients(superuser, 3)
+
+    assert queries_to_confirm(rests) == queries_to_confirm(rests[:1])
+
+
+def test_a_rest_handed_to_another_client_says_nothing_of_the_first_one(billed_income, superuser):
+    """Fails if a client is confirmed at the address, or told the balance, of the one who owed it before."""
+    rest = moved_rest(billed_income, superuser, received='500000.00')
+    IncomeRecord.objects.filter(pk=rest.pk).update(client=make_client('otra@acme.co'), project=None)
+    rest.refresh_from_db()
+
+    context = service.confirmation_context(rest)
+
+    assert (context['recipient'], context['rescheduled_pending']) == ('', '0.00')
+    assert context['blocked_reason'] == MISSING_ACCOUNT_REASON
 
 
 def test_a_rest_with_its_own_account_is_confirmed_with_it(billed_income, superuser):

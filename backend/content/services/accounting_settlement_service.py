@@ -56,6 +56,9 @@ EntityType = AccountingChangeLog.EntityType
 
 TWO_PLACES = Decimal('0.01')
 
+# Key of ``Document.metadata``: what the income of an account was for at its issue.
+INCOME_TOTAL_AT_ISSUE = 'income_total_at_issue'
+
 
 def _paid_total(income):
     """Liquid children plus linked deductions fulfilling this expected record.
@@ -93,72 +96,118 @@ def open_balance(income):
     return max(income.total_amount - _paid_total(income), Decimal('0'))
 
 
-def moved_out_of(income):
-    """(balance, income it was moved out of), from the nearest to the first."""
-    balance = income
-    while match := SETTLEMENT_REF.fullmatch(balance.source_ref):
-        origin = (
+# ── Balances moved to another date ──
+#
+# A balance keeps the trace of the one income it was moved out of. These read
+# the trace up and down for a whole list, with one query per level of splits
+# however long the list is, and never follow a trace twice.
+
+def origins_of(incomes):
+    """{income id: [(balance, income it was moved out of), ...]}, the nearest first."""
+    origin_of, level = {}, {income.pk: income for income in incomes}
+    while level:
+        traces = {pk: SETTLEMENT_REF.fullmatch(row.source_ref) for pk, row in level.items()}
+        links = {pk: int(trace[1]) for pk, trace in traces.items() if trace}
+        found = (
             IncomeRecord.objects.select_related('client')
-            .filter(pk=match[1]).first()
+            .annotate(paid_amount=accounting_service.paid_amount_subquery())
+            .in_bulk(set(links.values()))
         )
-        if origin is None:
-            return
-        yield balance, origin
-        balance = origin
+        origin_of.update({pk: found[origin] for pk, origin in links.items() if origin in found})
+        level = {pk: row for pk, row in found.items() if pk not in origin_of}
+
+    def steps(income):
+        path, seen, balance = [], {income.pk}, income
+        while (origin := origin_of.get(balance.pk)) and origin.pk not in seen:
+            seen.add(origin.pk)
+            path.append((balance, origin))
+            balance = origin
+        return path
+
+    return {income.pk: steps(income) for income in incomes}
 
 
-def account_charges(document, income, follow_up):
-    """Whether an account of this income also charges a balance moved out of it.
+def balances_moved_out_of(income_ids):
+    """{income id: balances moved out of it}, down to the last split."""
+    moved, seen, level = {}, set(), set(income_ids)
+    while level:
+        balances = (
+            IncomeRecord.objects
+            .filter(source_ref__in=[f'income:{pk}:settlement' for pk in level])
+            .select_related('settlement')
+            .annotate(paid_amount=accounting_service.paid_amount_subquery())
+        )
+        level = set()
+        for balance in balances:
+            if balance.pk not in seen:
+                seen.add(balance.pk)
+                level.add(balance.pk)
+                origin_id = int(SETTLEMENT_REF.fullmatch(balance.source_ref)[1])
+                moved.setdefault(origin_id, []).append(balance)
+    return moved
 
-    It does when the balance left after the account existed; one issued later
-    was made for the amount that stayed. Correcting a settlement older than
-    the account writes its balance again, so there the amounts decide: the
-    account charges part of it only if it no longer fits in its income.
+
+def with_its_splits(balance, moved):
+    """This balance and everything moved out of it since, each one once."""
+    pending, seen = [balance], set()
+    while pending:
+        current = pending.pop()
+        if current.pk not in seen:
+            seen.add(current.pk)
+            pending.extend(moved.get(current.pk, ()))
+            yield current
+
+
+def still_due(balance):
+    """What is still to come of a row read with its ``paid_amount``. A lost one owes nothing."""
+    if balance.kind != IncomeRecord.Kind.EXPECTED:
+        return Decimal('0')
+    return max(balance.total_amount - balance.paid_amount, Decimal('0'))
+
+
+def charged_balances(document, income, moved):
+    """Balances moved out of this income that its account charges.
+
+    An account charges what its income was for when it was issued. Whatever
+    left the income since then is still in the account, beginning with the
+    last to leave. A balance recorded again by correcting an older payment is
+    newer than the account too, but the income does not get smaller for it.
     """
-    moved = follow_up.settlement or follow_up
-    if moved.created_at > document.created_at:
-        return True
-    return (
-        follow_up.created_at >= document.created_at
-        and document.total > income.total_amount
-    )
+    later = [
+        balance for balance in moved.get(income.pk, ())
+        if balance.created_at >= document.created_at
+    ]
+    total_at_issue = (document.metadata or {}).get(INCOME_TOTAL_AT_ISSUE)
+    if total_at_issue is None:
+        return [balance for balance in later if _charged_by_date(document, income, balance)]
+    left, charged = Decimal(total_at_issue) - income.total_amount, []
+    for balance in sorted(later, key=lambda row: row.pk, reverse=True):
+        if left <= 0:
+            break
+        charged.append(balance)
+        left -= sum(row.total_amount for row in with_its_splits(balance, moved))
+    return charged
+
+
+def _charged_by_date(document, income, balance):
+    """The rule for the accounts issued before their income's total was kept.
+
+    They charge what moved after them. Correcting an older settlement writes
+    its balance again, so there the account charges it only if it no longer
+    fits in its income.
+    """
+    moved = balance.settlement or balance
+    return moved.created_at > document.created_at or document.total > income.total_amount
 
 
 def account_pending(document, income):
     """What an account still has to collect, whatever date its balance was moved to."""
-    from content.services.income_payment_confirmation_service import (
-        rescheduled_pending,
-    )
-
-    follow_ups = IncomeRecord.objects.filter(
-        source_ref=f'income:{income.pk}:settlement',
-        kind=IncomeRecord.Kind.EXPECTED,
-    ).select_related('settlement')
-    return open_balance(income) + sum(
-        (open_balance(follow_up) + rescheduled_pending(follow_up)
-         for follow_up in follow_ups
-         if account_charges(document, income, follow_up)),
-        Decimal('0'),
-    )
-
-
-def _balances_moved_out_of(income_ids):
-    """{income id: balances moved out of it}, with one query per level of splits."""
-    moved, level = {}, set(income_ids)
-    while level:
-        balances = list(
-            IncomeRecord.objects.filter(
-                source_ref__in=[f'income:{pk}:settlement' for pk in level],
-                kind=IncomeRecord.Kind.EXPECTED,
-            )
-            .select_related('settlement')
-            .annotate(paid_amount=accounting_service.paid_amount_subquery())
-        )
-        for balance in balances:
-            origin_id = int(SETTLEMENT_REF.fullmatch(balance.source_ref)[1])
-            moved.setdefault(origin_id, []).append(balance)
-        level = {balance.pk for balance in balances}
-    return moved
+    moved = balances_moved_out_of([income.pk])
+    return open_balance(income) + sum((
+        still_due(row)
+        for balance in charged_balances(document, income, moved)
+        for row in with_its_splits(balance, moved)
+    ), Decimal('0'))
 
 
 def _last_agreed_day(balance):
@@ -177,26 +226,20 @@ def waiting_for_a_later_date(documents, today):
     takes the queries of a single account.
     """
     documents = [document for document in documents if document.income_record_id]
-    moved = _balances_moved_out_of({document.income_record_id for document in documents})
+    moved = balances_moved_out_of({document.income_record_id for document in documents})
     documents = [document for document in documents if document.income_record_id in moved]
     incomes = IncomeRecord.objects.filter(
         pk__in={document.income_record_id for document in documents},
     ).annotate(paid_amount=accounting_service.paid_amount_subquery()).in_bulk()
-
-    def missing_days(balances):
-        for balance in balances:
-            if balance.total_amount > balance.paid_amount:
-                yield _last_agreed_day(balance)
-            yield from missing_days(moved.get(balance.pk, ()))
-
     waiting = set()
     for document in documents:
         income = incomes[document.income_record_id]
         if income.total_amount > income.paid_amount:
             continue
-        nearest = min(missing_days(
-            balance for balance in moved[income.pk]
-            if account_charges(document, income, balance)
+        nearest = min((
+            _last_agreed_day(row)
+            for balance in charged_balances(document, income, moved)
+            for row in with_its_splits(balance, moved) if still_due(row)
         ), default=None)
         if nearest is not None and nearest >= today:
             waiting.add(document.pk)
@@ -222,7 +265,7 @@ def _accounts_charging(income, status):
     """
     for document in _linked_accounts(income, status):
         yield document, income
-    for _, origin in moved_out_of(income):
+    for _, origin in origins_of([income])[income.pk]:
         for document in _linked_accounts(origin, status).filter(
             retention_context__isnull=True,
         ):

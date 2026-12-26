@@ -1633,6 +1633,8 @@ test.describe('Admin Accounting Collections', () => {
   }, async ({ page }) => {
     // quality: allow-deep-link (the tab is a subnav entry; the refusal under
     // test starts at the row's Marcar pagada action, which IS clicked)
+    // Guard: the API is mocked, so this checks that its refusal reaches the
+    // operator. The rule itself is tested in test_account_until_collected.py.
     const handler = buildHandler({
       calls: [],
       // The linked income kept only what was received, so it reads as paid.

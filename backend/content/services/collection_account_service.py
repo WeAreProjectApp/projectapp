@@ -135,7 +135,7 @@ def overdue_accounts(today):
     )
     waiting = waiting_for_a_later_date(
         past_due.filter(income_record__isnull=False)
-        .only('income_record_id', 'created_at', 'total'),
+        .only('income_record_id', 'created_at', 'total', 'metadata'),
         today,
     )
     return past_due.exclude(pk__in=waiting)
@@ -340,13 +340,15 @@ def issue_collection_account(
 
     recalculate_document_totals(document)
     if document.income_record_id:
-        from content.services.accounting_settlement_service import income_payment_status
+        from content.services.accounting_settlement_service import INCOME_TOTAL_AT_ISSUE, income_payment_status
         income = document.income_record
         if (income.kind == 'expected' and income_payment_status(income) == 'paid'
                 and (document.total != income.total_amount or ext.vat_rate != income.vat_rate)):
             raise CollectionAccountError(
                 'El ingreso ya está pagado. Ajusta el borrador para conservar el valor completo y el IVA del ingreso.',
             )
+        # What leaves this income from now on is still charged by this account.
+        document.metadata = {**(document.metadata or {}), INCOME_TOTAL_AT_ISSUE: str(income.total_amount)}
     old_values = _status_snapshot(document)
     document.commercial_status = Document.CommercialStatus.ISSUED
     document.updated_by = acting_user

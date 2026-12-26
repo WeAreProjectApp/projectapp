@@ -7,7 +7,7 @@ partner amount is supplied on create, and accept month periods as
 import re
 from decimal import Decimal, ROUND_DOWN
 
-from django.db.models import Max, Sum
+from django.db.models import Manager, Max, Sum
 from rest_framework import serializers
 
 from accounts.models import Project, UserProfile
@@ -205,6 +205,16 @@ def payment_status_for(paid, total):
     return 'pending' if paid <= 0 else 'partial'
 
 
+class IncomeRecordListSerializer(serializers.ListSerializer):
+    """Learn once for the whole list which balances the account of another income charges."""
+
+    def to_representation(self, data):
+        from content.services.income_settlement_policy import attach_origin_accounts
+
+        rows = data.all() if isinstance(data, Manager) else data
+        return super().to_representation(attach_origin_accounts(rows))
+
+
 class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSerializer):
     settlement = serializers.UUIDField(source='settlement_id', read_only=True, allow_null=True)
     kind_label = serializers.CharField(source='get_kind_display', read_only=True)
@@ -251,6 +261,7 @@ class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSer
 
     class Meta:
         model = IncomeRecord
+        list_serializer_class = IncomeRecordListSerializer
         fields = (
             'vat_rate', 'base_amount', 'vat_amount',
             'id', 'concept', 'kind', 'kind_label',
