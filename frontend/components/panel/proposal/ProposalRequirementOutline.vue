@@ -98,6 +98,7 @@ import { create_request, get_request } from '~/stores/services/request_http';
 const REASONS = {
   no_document: 'Carga primero el levantamiento.',
   no_project: 'Podrás mostrarlo cuando la propuesta tenga un proyecto.',
+  other_client: 'Esta propuesta es de otro cliente: el del proyecto no la ve.',
 };
 
 const props = defineProps({

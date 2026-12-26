@@ -95,8 +95,9 @@ def _visibility_impact(arguments):
     if arguments['shared'] is not True:
         return {'summary': 'El cliente deja de ver este levantamiento en Plataforma.', 'current': state}
     if not state['can_share']:
-        raise ToolError('Primero carga el levantamiento y vincula la propuesta a un proyecto.', code='CONFLICT',
-                        details={'client_visibility': state})
+        message = ('La propuesta es de otro cliente: el del proyecto no la ve.' if state['reason'] == 'other_client'
+                   else 'Primero carga el levantamiento y vincula la propuesta a un proyecto.')
+        raise ToolError(message, code='CONFLICT', details={'client_visibility': state})
     reading = _reading(proposal)
     data = len(list(outline.every_entry(reading)))
     return {
