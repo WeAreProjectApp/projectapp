@@ -146,6 +146,28 @@ el equipo sigue validando que esa fuente define realmente el perfil y sus
 permisos. Las guías manuales v1 conservan compatibilidad y lo aprobado no se
 reescribe. La generación ya no propone «Cliente» como rol por defecto.
 
+## Levantamiento para el cliente
+
+En **Proyectos → Levantamiento**, el cliente lee lo que se acordó construir y los
+datos para probarlo. La ruta es `/platform/projects/<id>/requirements`. El menú
+sólo aparece si el equipo decidió mostrarle alguna fase.
+
+- **Nada se muestra solo.** El equipo lo enciende propuesta por propuesta, en su
+  pestaña del panel o con `set_requirement_discovery_visibility`. Si el proyecto
+  cambia de cliente, o la propuesta de proyecto, se apaga y hay que decidirlo otra vez.
+- **Qué recibe:** código, título, descripción, roles, flujo, resultado esperado,
+  fase y datos de prueba. No recibe prioridad, alcance, verificación, avisos,
+  categorías internas ni lo escrito fuera de los casos.
+- **Es en vivo.** Mientras está encendido, cada cambio se ve en cuanto se guarda.
+- **Todos leen lo mismo aquí,** también el equipo. Lo privado se mira en el panel,
+  cuya «Vista del cliente» usa la misma función y sirve antes de encender.
+- **Un caso y un dato salen una vez.** El caso va entero en su primera
+  sub-categoría y como referencia en las demás. Los datos de arriba se heredan.
+- **La contraseña no viaja con la página.** Se pide al verla o copiarla, con la
+  cuenta propia de la persona, y vuelve a taparse a los 30 segundos.
+
+«Sin mostrar», «sin levantamiento» y «no es tuyo» responden igual: no existe.
+
 ## Firmas y conformidades anteriores
 
 **Firma en Platform.** El cliente propietario puede leer y aceptar el documento
@@ -421,6 +443,8 @@ serializers estrictos; los permisos se comprueban también en esos servicios.
 | `contracts/<id>/signature-external/`, `amendments/<id>/signature-external/` | Constatar una firma externa. |
 | `documents/`, `documents/<id>/pdf/`, `messages/` | Asociaciones, descargas autenticadas y respuestas. |
 | `reviews/<id>/evidence/`, `reviews/<id>/evidence/<evidence_id>/pdf/` | Consultar y descargar el respaldo privado de una revisión autorizada. |
+| `GET discovery/` | Leer el levantamiento que el equipo muestra al cliente. |
+| `POST discovery/password/` | Pedir una contraseña de prueba por el `id` de su dato, con sesión propia. |
 
 La herramienta MCP `download_delivery_document_pdf` descarga el mismo PDF:
 recibe `link_id` para un documento asociado, o el par `review_id` y `evidence_id`
