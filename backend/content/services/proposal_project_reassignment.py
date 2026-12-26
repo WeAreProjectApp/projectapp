@@ -164,7 +164,7 @@ def _release_retained(context, target, impact, proposal, *, hosting_start_date, 
     released = []
     phases = list(ProjectPhase.objects.filter(pk__in=impact['phase_ids'], retention_context=context).order_by('order', 'pk'))
     for offset, phase in enumerate(phases):
-        updates = {'project_id': target.pk, 'order': next_order + offset, 'retention_context_id': None}
+        updates = {'project_id': target.pk, 'order': next_order + offset, 'retention_context_id': None, 'discovery_share': None}
         if hosting_start_date:
             updates['hosting_start_date'] = hosting_start_date
         released.append((phase, ownership(phase), updates))
@@ -240,7 +240,8 @@ def reassign_proposal(proposal_id, payload, *, actor):
         for offset, phase in enumerate(ProjectPhase.objects.filter(pk__in=impact['phase_ids']).order_by('order', 'pk')):
             phase.project = target
             phase.order = next_order + offset
-            fields = ['project', 'order']
+            phase.discovery_share = None
+            fields = ['project', 'order', 'discovery_share']
             if options['hosting_start_date']:
                 phase.hosting_start_date = options['hosting_start_date']
                 fields.append('hosting_start_date')

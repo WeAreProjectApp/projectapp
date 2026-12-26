@@ -78,7 +78,9 @@ def validate_markdown(markdown, proposal=None):
 
 
 def validate_block(value):
-    if not isinstance(value, dict) or value.keys() - {'schema_version', 'markdown', 'revision', 'categories_etag'}:
+    if not isinstance(value, dict) or value.keys() - {
+        'schema_version', 'markdown', 'revision', 'categories_etag', 'test_data_etag',
+    }:
         raise ValidationError('Usa un objeto con schema_version, markdown y una revision opcional.')
     if type(value.get('schema_version')) is not int or value['schema_version'] not in (1, 2):
         raise ValidationError({'schema_version': 'Usa la versión 1 o 2.'})
@@ -140,6 +142,9 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
     obsolete = removed.intersection(cat.tags(cat.axes(catalog), proposal=proposal))
     if assignments or obsolete:
         cat.check(catalog, value.get('categories_etag'))
+    if removed:
+        from accounts.services.requirement_test_data import forget_requirements
+        forget_requirements(proposal, removed, value.get('test_data_etag'))
     counts = {}
     if obsolete:
         counts = cat.change_tags(catalog, actor, [

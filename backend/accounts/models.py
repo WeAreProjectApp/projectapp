@@ -616,6 +616,12 @@ class ProjectPhase(RetainedProjectModel, models.Model):
                   'subscription billing. Null = not yet billed (the billing '
                   'cron will onboard it once hosting_start_date arrives).',
     )
+    discovery_share = models.CharField(
+        max_length=64, null=True, blank=True,
+        help_text='Project and client allowed to read the requirements discovery of '
+                  'this phase in Platform. Null = private. It is cleared when '
+                  'either of them changes.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -1936,5 +1942,5 @@ from accounts.models_feature_flags import ClientPlatformFeatureSettings, Platfor
 
 from accounts.models_requirement_categories import (  # noqa: E402,F401
     DiscoveryReference, RequirementAssignment, RequirementCatalog, RequirementCategory,
-    RequirementCategoryEvent, RequirementCategoryRequest, RequirementSubcategory,
+    RequirementCategoryEvent, RequirementCategoryRequest, RequirementSubcategory, RequirementTestData,
 )
