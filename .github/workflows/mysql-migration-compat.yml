@@ -10,6 +10,10 @@ on:
       - 'backend/secure_links/migrations/**'
       - 'scripts/ci/mysql-delivery-migration-check.py'
       - 'scripts/ci/mysql-project-retention-check.py'
+      - 'scripts/ci/mysql-requirement-cases-check.py'
+      - 'backend/accounts/models_requirement_cases.py'
+      - 'backend/accounts/services/requirement_cases.py'
+      - 'backend/accounts/services/requirement_conversion.py'
       - '.github/workflows/mysql-migration-compat.yml'
   push:
     branches: [main, master]
@@ -20,6 +24,10 @@ on:
       - 'backend/secure_links/migrations/**'
       - 'scripts/ci/mysql-delivery-migration-check.py'
       - 'scripts/ci/mysql-project-retention-check.py'
+      - 'scripts/ci/mysql-requirement-cases-check.py'
+      - 'backend/accounts/models_requirement_cases.py'
+      - 'backend/accounts/services/requirement_cases.py'
+      - 'backend/accounts/services/requirement_conversion.py'
       - '.github/workflows/mysql-migration-compat.yml'
 
 permissions:
@@ -97,3 +105,36 @@ jobs:
         env:
           MYSQL_FIXTURE_PASSWORD: isolated-ci-fixture
         run: python scripts/ci/mysql-project-retention-check.py
+
+  mysql-requirement-cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.4
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: 'yes'
+          MYSQL_DATABASE: test_projectapp_requirement_cases
+          MYSQL_USER: cases_fixture
+          MYSQL_PASSWORD: isolated-ci-fixture
+        ports:
+          - 33306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install application and MySQL dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pkg-config default-libmysqlclient-dev libssl-dev
+          python -m pip install -r backend/requirements.txt
+      - name: Convert discoveries, go back, delete and write at once
+        env:
+          MYSQL_FIXTURE_PASSWORD: isolated-ci-fixture
+        run: python scripts/ci/mysql-requirement-cases-check.py
