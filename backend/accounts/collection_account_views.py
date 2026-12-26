@@ -20,6 +20,7 @@ from accounts.serializers_collection_accounts import (
 from content.models import Document, IssuerProfile
 from content.services.collection_account_service import (
     CollectionAccountError,
+    attach_later_dates,
     issue_collection_account,
 )
 from content.services.collection_account_numbering import client_number_allocator
@@ -47,7 +48,7 @@ def collection_account_list_view(request):
     if _is_platform_admin(request) and request.query_params.get('client_user_id'):
         qs = qs.filter(client_user_id=request.query_params['client_user_id'])
     serializer = CollectionAccountListSerializer if _is_platform_admin(request) else BillingAccountListSerializer
-    return Response(serializer(qs, many=True).data)
+    return Response(serializer(attach_later_dates(qs), many=True).data)
 
 
 def _detail_queryset_for_request(request):

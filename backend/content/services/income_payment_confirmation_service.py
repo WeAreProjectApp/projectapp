@@ -30,6 +30,8 @@ from content.services.email_markdown import markdown_to_email_html
 from content.services.income_settlement_policy import (
     MISSING_ACCOUNT_REASON,
     issued_collection_account,
+    issued_collection_accounts,
+    origin_collection_accounts,
 )
 from content.utils import SPANISH_MONTHS, format_bogota_date
 from django.conf import settings
@@ -41,10 +43,6 @@ from django.template.loader import render_to_string
 logger = logging.getLogger(__name__)
 
 TEMPLATE_KEY = 'income_payment_received_client'
-
-# A follow-up can itself be settled short and rescheduled again. The chain is
-# walked to this depth, far beyond anything the book has produced.
-MAX_FOLLOW_UP_DEPTH = 10
 
 NO_CLIENT_REASON = (
     'Este ingreso no tiene cliente: no hay a quién enviar la confirmación.'
@@ -59,40 +57,37 @@ UNEXPECTED_REASON = (
 )
 
 
-def rescheduled_pending(income):
-    """What the client still owes on follow-ups rescheduled from this income.
+def pending_elsewhere(incomes):
+    """{income id: what its client still owes on the other dates of the same charge}.
 
     A short settlement can move part of the balance into its own expected
-    income, which shrinks this one. Leaving them out, the confirmation of a
-    later payment would announce "al día" while a rescheduled installment is
-    still due. Each level's pending already excludes its own follow-ups, so
-    summing every descendant counts each rescheduled amount once.
+    income, which shrinks this one, and that one can be split again. Leaving
+    the other parts out, the confirmation of one payment would announce "al
+    día" while another is still due. Each part counts once, unless it was
+    handed to another client. A whole list takes one query per level of splits.
     """
-    from content.services.accounting_service import paid_amount_subquery
+    from content.services.accounting_settlement_service import (
+        balances_moved_out_of,
+        of_another_client,
+        origins_of,
+        still_due,
+        with_its_splits,
+    )
 
-    total = Decimal('0')
-    frontier = [income.pk]
-    seen = {income.pk}
-    for _ in range(MAX_FOLLOW_UP_DEPTH):
-        rows = (
-            IncomeRecord.objects
-            .filter(
-                source_ref__in=[f'income:{pk}:settlement' for pk in frontier],
-                kind=IncomeRecord.Kind.EXPECTED,
-            )
-            .annotate(paid_amount=paid_amount_subquery())
-            .values_list('pk', 'total_amount', 'paid_amount')
-        )
-        frontier = []
-        for pk, total_amount, paid_amount in rows:
-            if pk in seen:
-                continue
-            seen.add(pk)
-            frontier.append(pk)
-            total += max(total_amount - paid_amount, Decimal('0'))
-        if not frontier:
-            break
-    return total
+    steps = origins_of(incomes)
+    firsts = {
+        income.pk: steps[income.pk][-1][1] if steps[income.pk] else income
+        for income in incomes
+    }
+    moved = balances_moved_out_of({first.pk for first in firsts.values()})
+    return {
+        income.pk: sum((
+            still_due(part)
+            for part in with_its_splits(firsts[income.pk], moved)
+            if part.pk != income.pk and not of_another_client(part, income)
+        ), Decimal('0'))
+        for income in incomes
+    }
 
 
 def _recipient_problem(recipient):
@@ -121,7 +116,8 @@ def confirmation_context(income, *, account=_CONTEXT_UNSET, pending=_CONTEXT_UNS
 
     The single source for the panel's checkbox and last notice, the send
     itself and the MCP preview, so the three always name the same address:
-    the one the issued cuenta de cobro went to.
+    the one the issued cuenta de cobro went to. A balance moved to another
+    date without an account of its own answers with the one that charges it.
     """
     from accounts.services.proposal_client_service import (
         build_client_display_name,
@@ -142,9 +138,12 @@ def confirmation_context(income, *, account=_CONTEXT_UNSET, pending=_CONTEXT_UNS
         context['blocked_reason'] = NO_CLIENT_REASON
         return context
     context['client_name'] = build_client_display_name(income.client)
-    context['rescheduled_pending'] = money_str(rescheduled_pending(income) if pending is _CONTEXT_UNSET else pending)
+    if pending is _CONTEXT_UNSET:
+        pending = pending_elsewhere([income])[income.pk]
+    context['rescheduled_pending'] = money_str(pending)
     if account is _CONTEXT_UNSET:
-        account = issued_collection_account(income)
+        account = (issued_collection_account(income)
+                   or origin_collection_accounts([income]).get(income.pk))
     if account is None:
         context['blocked_reason'] = MISSING_ACCOUNT_REASON
         return context
@@ -172,43 +171,16 @@ def confirmation_contexts(incomes):
     """Resolve related rows once per group, keeping the individual resolver.
 
     A grouped preview must not issue one account/profile query per income.
-    Follow-up ancestry is traversed by depth, rather than by selected root.
     """
-    from content.models import Document
-    from content.services.accounting_service import paid_amount_subquery
-
     records = list(IncomeRecord.objects.filter(pk__in=[row.pk for row in incomes])
                    .select_related('client__user', 'project'))
-    by_id = {row.pk: row for row in records}
-    accounts = {}
-    documents = (Document.objects.filter(income_record_id__in=by_id,
-                 document_type__code='collection_account', commercial_status__in=('issued', 'paid'))
-                 .select_related('collection_account').order_by('-created_at', '-pk'))
-    for document in documents:
-        income = by_id[document.income_record_id]
-        if income.client_id and document.project_id == income.project_id and document.client_user_id == income.client.user_id:
-            accounts.setdefault(income.pk, document)
-    totals = {row.pk: Decimal('0') for row in records}
-    owners = {row.pk: {row.pk} for row in records if row.client_id}
-    seen = {(pk, pk) for pk in owners}
-    frontier = set(owners)
-    for _ in range(MAX_FOLLOW_UP_DEPTH):
-        if not frontier:
-            break
-        references = {f'income:{pk}:settlement': pk for pk in frontier}
-        descendants = (IncomeRecord.objects.filter(source_ref__in=references, kind='expected')
-                       .annotate(paid_amount=paid_amount_subquery())
-                       .values_list('pk', 'source_ref', 'total_amount', 'paid_amount'))
-        following = set()
-        for pk, reference, total, paid in descendants:
-            for root in tuple(owners[references[reference]]):
-                if (root, pk) not in seen:
-                    seen.add((root, pk))
-                    totals[root] += max(total - paid, Decimal('0'))
-                    owners.setdefault(pk, set()).add(root)
-                    following.add(pk)
-        frontier = following
-    return {row.pk: confirmation_context(row, account=accounts.get(row.pk), pending=totals[row.pk]) for row in records}
+    billed = [row for row in records if row.client_id]
+    accounts = issued_collection_accounts(billed)
+    accounts |= origin_collection_accounts([row for row in billed if row.pk not in accounts])
+    pending = pending_elsewhere(billed)
+    return {row.pk: confirmation_context(
+        row, account=accounts.get(row.pk), pending=pending.get(row.pk, Decimal('0')),
+    ) for row in records}
 
 
 # Every fact the email states; the log's metadata stores exactly these, next

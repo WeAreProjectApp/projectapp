@@ -7,7 +7,7 @@ partner amount is supplied on create, and accept month periods as
 import re
 from decimal import Decimal, ROUND_DOWN
 
-from django.db.models import Max, Sum
+from django.db.models import Manager, Max, Sum
 from rest_framework import serializers
 
 from accounts.models import Project, UserProfile
@@ -205,6 +205,16 @@ def payment_status_for(paid, total):
     return 'pending' if paid <= 0 else 'partial'
 
 
+class IncomeRecordListSerializer(serializers.ListSerializer):
+    """Learn once for the whole list which balances the account of another income charges."""
+
+    def to_representation(self, data):
+        from content.services.income_settlement_policy import attach_origin_accounts
+
+        rows = data.all() if isinstance(data, Manager) else data
+        return super().to_representation(attach_origin_accounts(rows))
+
+
 class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSerializer):
     settlement = serializers.UUIDField(source='settlement_id', read_only=True, allow_null=True)
     kind_label = serializers.CharField(source='get_kind_display', read_only=True)
@@ -251,6 +261,7 @@ class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSer
 
     class Meta:
         model = IncomeRecord
+        list_serializer_class = IncomeRecordListSerializer
         fields = (
             'vat_rate', 'base_amount', 'vat_amount',
             'id', 'concept', 'kind', 'kind_label',
@@ -381,11 +392,11 @@ class IncomeRecordSerializer(VatReadMixin, PeriodReadMixin, serializers.ModelSer
             return False
         if payment_status_for(self._paid(obj), obj.total_amount) != 'paid':
             return False
+        from content.services.income_settlement_policy import billed_by_its_origin, issued_collection_account
         eligible = obj.__dict__.get('has_issued_collection_account')
         if eligible is None:
-            from content.services.income_settlement_policy import issued_collection_account
             eligible = issued_collection_account(obj) is not None
-        return not eligible
+        return not eligible and not billed_by_its_origin(obj)
 
 
 def validate_project_client_match(project, client):

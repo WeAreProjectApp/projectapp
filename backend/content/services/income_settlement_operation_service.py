@@ -478,8 +478,11 @@ def _undo_effects(operation, user, keep_movement=False):
 @historical_write
 @transaction.atomic
 def update_settlement(settlement_id, data, user, revision=None):
+    from content.services.accounting_settlement_service import collected_accounts, reopen_uncollected
+
     operation = _lock_operation(settlement_id, selected_ids(data))
     _assert_reversible(operation, revision)
+    collected = collected_accounts(operation.effects['parent_ids'])
     movement = operation.pocket_movement
     keep_movement = movement is not None and data.get('destination', 'pocket') == 'pocket' and money(data['total_amount']) > 0
     old_values = accounting_service.snapshot_values(movement, EntityType.POCKET) if keep_movement else None
@@ -515,18 +518,23 @@ def update_settlement(settlement_id, data, user, revision=None):
     if receipt:
         hosting_receipts.attach_effects(receipt, entries, result, {k: v for k, v in data.items() if k != 'request_id'}, user)
     _finish(list(IncomeRecord.objects.filter(pk__in=set(old_parent_ids) - set(selected_ids(data)))), user)
+    reopen_uncollected(collected, user)
     return result
 
 
 @historical_write
 @transaction.atomic
 def reverse_settlement(settlement_id, user, revision=None):
+    from content.services.accounting_settlement_service import collected_accounts, reopen_uncollected
+
     operation = _lock_operation(settlement_id)
     _assert_reversible(operation, revision)
+    collected = collected_accounts(operation.effects['parent_ids'])
     operation.revisions.append({'revision': operation.revision, 'input': operation.input_snapshot, 'effects': operation.effects, 'action': 'reversed'})
     parents = _undo_effects(operation, user)
     operation.status = 'reversed'
     operation.revision += 1
     operation.save()
     _finish(parents, user)
+    reopen_uncollected(collected, user)
     return operation
