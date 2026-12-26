@@ -144,7 +144,9 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
       Object.assign(state.proposal, {
         status: 'accepted', project_review_required: false, linked_project: state.project,
         client: { ...state.draftClient }, client_name: state.draftClient.name,
-        client_email: state.draftClient.email, client_phone: state.draftClient.phone,
+        // The server leaves the address of the proposal when the client has none.
+        client_email: state.draftClient.is_email_placeholder ? state.proposal.client_email : state.draftClient.email,
+        client_phone: state.draftClient.phone,
         platform_onboarding_status: 'completed', available_transitions: ['finished'],
       });
       return json({
@@ -548,6 +550,29 @@ for (const kind of ['existing', 'new']) {
     await expectCanonicalProjectData(page, scenario.client, scenario.project);
   });
 }
+
+test('editor keeps in sight the address of a proposal whose approved client has no email', {
+  tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],
+}, async ({ page }) => {
+  // Catches the approval hiding until reload where the mail of the proposal goes, or a linked project showing the made-up address.
+  const state = buildFixture();
+  Object.assign(state.client, { email: 'cliente_101@temp.example.com', is_email_placeholder: true });
+  const shown = { ...state.client, email: 'atlas@example.test' };
+  await mockApproval(page, state);
+  const modal = await openEditorApproval(page);
+  await modal.getByRole('radio', { name: 'Seleccionar proyecto existente', exact: true }).check();
+  await modal.getByTestId('approval-project').selectOption('41');
+  await page.getByTestId('approval-confirm').click();
+  await expect(modal).toHaveCount(0);
+
+  const notice = page.getByText('los correos de esta propuesta van a atlas@example.test.');
+  await expectCanonicalProjectData(page, shown, state.project);
+  await expect(notice).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expectCanonicalProjectData(page, shown, state.project);
+  await expect(notice).toBeVisible();
+});
 
 test('retrying a confirmed closure keeps an unsaved client phone edit (PA-244)', {
   tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],

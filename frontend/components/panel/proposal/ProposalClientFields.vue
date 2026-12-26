@@ -24,11 +24,11 @@
 
       <!-- Placeholder warning badge -->
       <div
-        v-if="proposal?.client?.is_email_placeholder"
+        v-if="emailNotice"
         class="flex items-start gap-2 px-3 py-2 rounded-lg bg-warning-soft border border-warning-strong/30"
       >
         <span class="text-warning-strong text-xs font-medium">
-          📧 Email pendiente — las automatizaciones de correo están pausadas para este cliente.
+          📧 {{ emailNotice }}
         </span>
       </div>
 
@@ -89,6 +89,7 @@
 <script setup>
 import { computed } from 'vue';
 import BaseAlert from '~/components/base/BaseAlert.vue';
+import { sendableEmail } from '~/utils/clientContact';
 import { contractSignerNotice } from '~/utils/contractSigner';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 const props = defineProps({
@@ -108,4 +109,14 @@ const signerNotice = computed(() => (
     ? ''
     : contractSignerNotice(props.proposal.contract_signer_on_client_change)
 ));
+
+// Mail goes to the address saved in the proposal, whether or not the client's record has one.
+// It is named because the field below can already say something else.
+const emailNotice = computed(() => {
+  const { client, client_email: address } = props.proposal;
+  if (!client?.is_email_placeholder || form.client_id !== client.id) return '';
+  return sendableEmail(address)
+    ? `La ficha del cliente no tiene correo — los correos de esta propuesta van a ${address}.`
+    : 'Email pendiente — las automatizaciones de correo están pausadas para este cliente.';
+});
 </script>

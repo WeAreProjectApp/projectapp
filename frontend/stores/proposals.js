@@ -658,7 +658,8 @@ export const useProposalStore = defineStore('proposals', {
               is_email_placeholder: client.is_email_placeholder ?? false,
             },
             client_name: client.name ?? '',
-            client_email: client.email ?? '',
+            // A client without email leaves the proposal with the address it had, as in the server.
+            ...(client.is_email_placeholder ? {} : { client_email: client.email ?? '' }),
             client_phone: client.phone ?? '',
           });
         }

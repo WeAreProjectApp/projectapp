@@ -1638,6 +1638,35 @@ class TestProposalUpdatePropagatesClientChanges:
         assert proposal.client_phone == '+57 311 0000'
         assert proposal.client_email == 'activa@gmail.com'
 
+    @pytest.mark.parametrize(
+        ('email', 'phone'), [('nueva@gmail.com', '+57 320 555 0000'), ('', '')], ids=['with-contact', 'without-contact'],
+    )
+    def test_the_next_client_takes_nothing_written_for_the_previous_one(
+        self, admin_client, real_client_with_proposal, email, phone,
+    ):
+        """Fails if a proposal that changes hands keeps greeting, calling or writing to its previous client."""
+        proposal = real_client_with_proposal.proposals.get()
+        proposal.client_name = 'Compras de ActivaCo'
+        proposal.client_email = 'compras@gmail.com'
+        proposal.client_phone = '+57 311 0000'
+        proposal.save(update_fields=['client_name', 'client_email', 'client_phone'])
+        replacement = proposal_client_service.get_or_create_client_for_proposal(
+            name='Nueva Cuenta', email=email, phone=phone,
+        )
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_id': replacement.pk, 'create_new_client': False, 'propagate_client_updates': True},
+            format='json',
+        )
+
+        assert response.status_code == 200
+        proposal.refresh_from_db()
+        assert proposal.client_id == replacement.pk
+        assert proposal.client_name == 'Nueva Cuenta'
+        assert proposal.client_email == email
+        assert proposal.client_phone == phone
+
 
 class TestOrphanFlagTransitionsAfterProposalDelete:
     def test_client_becomes_orphan_after_last_proposal_is_deleted(

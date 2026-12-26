@@ -469,7 +469,7 @@
 </template>
 
 <script setup>
-import { clientContactFields } from '~/utils/clientContact';
+import { clientContactFields, sendableEmail } from '~/utils/clientContact';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 import DashboardRadarDestination from '~/components/panel/dashboard/DashboardRadarDestination.vue';
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
@@ -1071,7 +1071,8 @@ function clientFormValues() {
     source_hash: proposal.value.proposal_source_hash,
     client_id: client?.id ?? null,
     client_name: linked ? client.name ?? '' : proposal.value.client_name,
-    client_email: client?.is_email_placeholder ? '' : linked ? client.email ?? '' : proposal.value.client_email || '',
+    // A client left without email does not clear the one of its proposals, and mail keeps going there.
+    client_email: linked && !client.is_email_placeholder ? client.email ?? '' : sendableEmail(proposal.value.client_email),
     client_phone: linked ? client.phone ?? '' : proposal.value.client_phone || '',
     client_company: client?.company ?? '',
   };

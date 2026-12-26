@@ -1556,6 +1556,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch B — Client cleared without selection] Autocomplete input left empty → proposal save fails validation (client is required for existing proposals).
   - [Branch C — "Crear nuevo" with an email that already has an owner] API returns 400 under `client_email` → the reason shows under the email field; the proposal and that client stay as they were.
   - [Branch D — Only some contact data is corrected] The save sends just what was changed → the client's record takes the correction; what was written only for this proposal stays on it.
+  - [Branch E — The client's record has no email but the proposal does] The email field shows the address where this proposal's mail goes, and a notice names it, also right after an approval; saving other data does not send it to the record.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-update-client.spec.js`
 
