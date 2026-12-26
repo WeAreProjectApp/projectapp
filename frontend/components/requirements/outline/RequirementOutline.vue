@@ -182,10 +182,14 @@ defineExpose({ goTo })
             <RequirementCase v-for="row in node.requirements" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
               :phase="phaseLabel(row.proposal_id)" :link="linkOf ? linkOf(row.key) : ''" :report="reportFor(row)" :help="help"
               :open="Boolean(openCases[caseId(node, row)])" @toggle="openCases[caseId(node, row)] = !openCases[caseId(node, row)]" @leave="emit('leave', row.key)">
+              <template #tools><slot name="case-tools" :requirement="row" :siblings="node.requirements" /></template>
               <template #data-actions><slot name="case-actions" :requirement="row" /></template>
               <template #empty-data><slot name="empty-case" :requirement="row" /></template>
-              <template #data-note><slot name="case-note" :requirement="row" /></template>
+              <template #used-actions><slot name="used-actions" :requirement="row" /></template>
+              <template #empty-used><slot name="empty-used" :requirement="row" /></template>
+              <template #team><slot name="case-team" :requirement="row" /></template>
             </RequirementCase>
+            <slot name="node-end" :category="axis" :node="node" />
             <template v-if="node.references.length">
               <div class="flex items-center gap-1 pt-2">
                 <p class="text-sm font-medium text-text-muted">{{ t('requirementOutline.alsoHere') }}</p>

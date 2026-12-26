@@ -24,7 +24,12 @@ export const datum = (id, label, value, extra = {}) => ({ id, group: 1, label, v
 export const requirement = (id, title, extra = {}) => ({
   key: `12-${id}`, id, proposal_id: 12, title, description: `Descripción de ${title}.`, expected_result: 'Queda listo.',
   roles: [{ name: 'Lector', actions: '- Buscar\n- Filtrar', visibility: 'Los libros' }], workflows: [], categories: [],
-  test_data: [], overridden: [], test_data_source: null, ...extra,
+  test_data: [], overridden: [], uses: [], etag: `e-${id}`, internal_notes: '', module: '', priority: '', scope: '', verification: '', ...extra,
+})
+
+/** A datum of an upper level that a requirement points to, as the server sends it inside the requirement. */
+export const used = (entry, category = null, subcategory = null, name = '') => ({
+  ...entry, from: { category, subcategory, ...(name ? { name, name_es: '', name_en: '' } : {}) },
 })
 
 const names = (key, name, nameEn = '') => ({ key, name, name_es: '', name_en: nameEn })
@@ -33,7 +38,7 @@ const librarian = { category: 'roles', subcategory: 'bibliotecario' }
 
 export function library(extra = {}) {
   const requirements = [
-    requirement('REQ-001', 'Buscar un libro', { categories: [reader], test_data: [datum('d1', 'Cuenta', 'Ana Ruiz · `ana@example.test`')], test_data_source: 'saved' }),
+    requirement('REQ-001', 'Buscar un libro', { categories: [reader], test_data: [datum('d1', 'Cuenta', 'Ana Ruiz · `ana@example.test`')] }),
     requirement('REQ-002', 'Reservar un libro', {
       categories: [reader, librarian], overridden: ['g1'],
       workflows: [{ trigger: 'El lector pulsa «Reservar».', note: '', steps: ['Se comprueba el **préstamo**.', 'Se guarda su lugar.'] }],
@@ -54,7 +59,7 @@ export function library(extra = {}) {
         { ...names('catalogo', 'Catálogo'), count: 3, test_data: [], requirements: ['12-REQ-001', '12-REQ-002', '13-REQ-003'], references: [] },
       ] },
     ],
-    test_data_etag: 'v1', notices: [], shared_catalog: false,
+    test_data_etag: 'v1', notices: [], shared_catalog: false, text_locked: false,
     client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Gil' },
     ...extra,
   }

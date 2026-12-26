@@ -8,8 +8,11 @@ const librarian = { category: 'roles', subcategory: 'bibliotecario' };
 const key = (req) => `${LIBRARY_PROPOSAL}-${req}`;
 const requirement = (id, title, extra) => ({
   key: key(id), id, proposal_id: LIBRARY_PROPOSAL, title, description: 'La persona busca un libro por su título.',
-  roles: [], workflows: [], expected_result: 'Aparece el libro **con su estante**.', categories: [], test_data: [], overridden: [], ...extra,
+  roles: [], workflows: [], expected_result: 'Aparece el libro **con su estante**.', categories: [], test_data: [], overridden: [], uses: [], ...extra,
 });
+/** The account of the readers, seen from a requirement that points to it. */
+const readerAccount = { ...datum('reader01', 'Cuenta', 'Ana Ruiz · `ana.ruiz@example.test`', { has_password: true }),
+  from: { ...reader, name: 'Lector', name_es: '', name_en: 'Reader' } };
 
 /** What the client reads. The team gets the same, with the fields that let it edit. */
 export function clientLibrary() {
@@ -27,7 +30,7 @@ export function clientLibrary() {
     requirements: [
       requirement('REQ-001', 'Buscar un libro', { categories: [reader], test_data: [datum('t1', 'Libro', '`LIB-0101`')],
         roles: [{ name: 'Lector', actions: '- Buscar por título\n- Filtrar por sala', visibility: 'Los libros disponibles' }] }),
-      requirement('REQ-002', 'Reservar un libro prestado', { categories: [reader, librarian],
+      requirement('REQ-002', 'Reservar un libro prestado', { categories: [reader, librarian], uses: [readerAccount],
         workflows: [{ trigger: 'El lector pulsa «Reservar».', note: '', steps: ['Se comprueba el **préstamo**.', 'Se guarda su lugar.'] }] }),
       requirement('REQ-003', 'Prestar un ejemplar', { categories: [librarian], test_data: [
         datum('loan01', 'Prestar a', 'Juan Sebastián Mora · `juan.sebastian.mora@lectores.example.test`'),
@@ -47,9 +50,9 @@ export function teamLibrary() {
   const library = clientLibrary();
   return {
     ...library,
-    requirements: library.requirements.map((row) => ({ ...row, test_data_source: row.test_data.length ? 'text' : null })),
+    requirements: library.requirements.map((row) => ({ ...row, etag: `e-${row.id}`, internal_notes: '', module: '', priority: '', scope: '', verification: '' })),
     dimensions: library.dimensions.map((axis) => ({ ...axis, client_visible: true })),
-    categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false,
+    categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false, text_locked: false,
     notices: [{ rule: 'test_data_repeated', message: '«ana.ruiz@example.test» está en 2 casos. Escríbelo una sola vez en Roles › Lector.', requirement_ids: ['REQ-001', 'REQ-002'] }],
     client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Díaz' },
   };

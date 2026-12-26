@@ -32,9 +32,26 @@ export function dataGroups(entries) {
   return groups
 }
 
-/** The levels above a requirement that have data, from the closest one to the general one. */
+/** The upper data that a requirement points to, together when they come from the same level. */
+export function usedGroups(requirement, dimensions) {
+  const groups = []
+  for (const entry of requirement.uses || []) {
+    const { category, subcategory } = entry.from
+    const id = [category, subcategory].filter(Boolean).join('/') || 'general'
+    if (groups.at(-1)?.id !== id) {
+      const axis = dimensions.find(node => node.key === category)
+      const sub = subcategory && axis?.subcategories.find(node => node.key === subcategory)
+      groups.push({ id, node: category ? entry.from : null, whole: Boolean(category && !subcategory), count: sub?.count || 0, entries: [] })
+    }
+    groups.at(-1).entries.push(entry)
+  }
+  return groups
+}
+
+/** The levels above a requirement that have more data, from the closest one to the general one. */
 export function inheritedLevels(requirement, dimensions, general) {
   const axes = new Map(dimensions.map(axis => [axis.key, axis]))
+  const shown = new Set((requirement.uses || []).map(entry => entry.id))
   const levels = []
   for (const tag of requirement.categories) {
     const sub = axes.get(tag.category)?.subcategories.find(node => node.key === tag.subcategory)
@@ -45,7 +62,9 @@ export function inheritedLevels(requirement, dimensions, general) {
     if (axis?.test_data.length) levels.push({ id: key, node: axis, entries: axis.test_data })
   }
   if (general.length) levels.push({ id: 'general', node: null, entries: general })
-  return levels
+  // What the requirement already shows whole is not offered again.
+  return levels.map(level => ({ ...level, entries: level.entries.filter(entry => !shown.has(entry.id)) }))
+    .filter(level => level.entries.length)
 }
 
 const dataText = entries => entries.map(entry => `${entry.label} ${entry.value}`).join('\n')
@@ -55,7 +74,7 @@ function requirementText(row) {
     row.id, row.title, row.description, row.expected_result,
     ...row.roles.flatMap(role => [role.name, role.actions, role.visibility]),
     ...row.workflows.flatMap(flow => [flow.trigger, flow.note, ...flow.steps]),
-    dataText(row.test_data),
+    dataText([...row.test_data, ...(row.uses || [])]),
   ].join('\n')
 }
 

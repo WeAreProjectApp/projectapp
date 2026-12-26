@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import RequirementOutline from '~/components/requirements/outline/RequirementOutline.vue'
-import { library, outlineI18n } from '../../helpers/requirementOutline'
+import { datum, library, outlineI18n, used } from '../../helpers/requirementOutline'
 
 let wrapper
 async function render(props = {}, options = {}) {
@@ -47,6 +47,41 @@ it('shows the parts of a requirement in reading order', async () => {
   expect(body.findAll('ol > li').map(step => step.text())).toEqual(['Se comprueba el préstamo.', 'Se guarda su lugar.'])
   expect(body.text()).toContain('El lector pulsa «Reservar».')
   expect(body.get('[data-testid="requirement-expected"]').element.tagName).toBe('BLOCKQUOTE')
+})
+
+// Un nivel sin datos no se nombra: el caso enseña los suyos, los que señala, los dos o ninguno.
+it.each([
+  ['only its own', { test_data: [datum('d9', 'Libro', 'LIB-0101')] }, ['Datos de prueba de este caso · 1', 'También sirven']],
+  ['only what it uses', { uses: [used(datum('r1', 'Cuenta', '`leo@example.test`'), 'roles', 'lector', 'Lector')] }, ['Datos de prueba de Lector · 1', 'También sirven']],
+  ['both', { test_data: [datum('d9', 'Libro', 'LIB-0101')], uses: [used(datum('g1', 'Dirección', 'https://biblioteca.example.test'))] },
+    ['Datos de prueba de este caso · 1', 'Datos de prueba generales · 1', 'También sirven']],
+])('shows %s of the data of a requirement', async (_name, extra, titles) => {
+  const outline = library()
+  outline.requirements[1] = { ...outline.requirements[1], ...extra }
+  await render({ outline, help: true })
+  await toggleOf(caseIn('roles/lector', '12-REQ-002')).trigger('click')
+  expect(bodies()[0].findAll('h6').map(title => title.text()).slice(4)).toEqual(titles)
+})
+
+it('names no data where there are none', async () => {
+  const outline = library({ general: [] })
+  outline.dimensions[0].subcategories[0].test_data = []
+  await render({ outline, help: true })
+  await toggleOf(caseIn('roles/lector', '12-REQ-002')).trigger('click')
+  expect(bodies()[0].findAll('h6').map(title => title.text())).toEqual(['Descripción', 'Roles', 'Flujo', 'Resultado esperado'])
+  expect(wrapper.find('[data-testid="requirement-test-data"]').exists()).toBe(false)
+  expect(wrapper.text()).not.toMatch(/datos? de prueba|sin datos/i)
+})
+
+// Lo que el caso ya enseña no se ofrece otra vez abajo, y dice a cuántos casos les sirve.
+it('says where a used datum comes from', async () => {
+  const outline = library()
+  outline.requirements[1].uses = [used(datum('r1', 'Cuenta', '`leo@example.test`', { has_password: true }), 'roles', 'lector', 'Lector')]
+  await render({ outline })
+  const article = caseIn('roles/lector', '12-REQ-002')
+  await toggleOf(article).trigger('click')
+  expect(article.get('[data-testid="requirement-used-data"]').text()).toContain('Sirve para sus 2 casos.')
+  expect(article.get('[data-testid="requirement-inherited"]').findAll('button').map(line => line.text())).toEqual(['1 dato general'])
 })
 
 // Lo heredado se resume en una línea por nivel y se despliega ahí mismo.

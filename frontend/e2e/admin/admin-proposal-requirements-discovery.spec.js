@@ -1,5 +1,5 @@
 /**
- * The team reads the discovery by category, edits its test data and decides who reads it.
+ * The team writes the discovery case by case, edits its test data and decides who reads it.
  *
  * @flow:admin-proposal-requirements-discovery
  */
@@ -13,6 +13,7 @@ import { selectProposalDestination } from '../helpers/proposal-navigation.js';
 import { clientLibrary, LIBRARY_PROPOSAL, teamLibrary } from '../helpers/requirement-outline.js';
 
 const BASE = `proposals/${LIBRARY_PROPOSAL}/requirements-discovery/`;
+const STALE_CASE = { detail: 'Otra persona cambió REQ-002. Revisa cómo quedó antes de guardar.', code: 'stale_case', case: 'REQ-002' };
 const STALE = { detail: 'Los datos de prueba cambiaron. Consúltalos de nuevo antes de guardar.', code: 'stale_test_data' };
 
 /** Serve one proposal. `write` answers each attempt to save and may change the library. */
@@ -37,6 +38,10 @@ async function openDiscovery(page, { library = teamLibrary(), write } = {}) {
   await expect(page.getByTestId('requirement-outline')).toBeVisible();
   return state;
 }
+
+/** The place that shows a requirement whole. */
+const caseAt = (page, code) => page.locator(`[data-requirement="${LIBRARY_PROPOSAL}-${code}"]`).first();
+const openCase = (page, code) => caseAt(page, code).getByTestId('requirement-toggle').click();
 
 function withReaderData(entries, etag) {
   const library = teamLibrary();
@@ -76,6 +81,92 @@ test.describe('Proposal requirements discovery', () => {
     await expect(editor).toHaveCount(0);
     await expect(page.locator('[data-node="roles/lector"]').getByTestId('requirement-test-data')).toContainText('Catálogo › Buscar');
     expect(state.sent[0].body).toMatchObject({ if_match: 'd1', changes: [{ category: 'roles', subcategory: 'lector', mode: 'replace' }] });
+  });
+
+  test('a new requirement is born inside its group and opens', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: (current) => {
+      const { title, categories, expected_result: expected } = current.sent.at(-1).body.changes[0];
+      const library = teamLibrary();
+      library.requirements.push({ ...library.requirements[0], id: 'REQ-004', key: `${LIBRARY_PROPOSAL}-REQ-004`, title, categories, expected_result: expected, test_data: [] });
+      library.dimensions[0].subcategories[0].requirements.push(`${LIBRARY_PROPOSAL}-REQ-004`);
+      current.library = { ...library, count: 4 };
+      return json(200, { added: ['REQ-004'], changed: [], moved: [], withdrawn: [] });
+    } });
+    await page.getByRole('button', { name: 'Nuevo caso en Lector' }).click();
+    const editor = page.getByTestId('requirement-case-editor');
+    await editor.getByLabel('Título').fill('Renovar un préstamo');
+    await editor.getByRole('textbox', { name: 'Paso 1', exact: true }).fill('El lector pulsa «Renovar».');
+    await editor.getByLabel('Resultado esperado').fill('Aparece la nueva fecha.');
+    await editor.getByTestId('requirement-case-save').click();
+    await expect(editor).toHaveCount(0);
+    const born = page.locator(`[data-node="roles/lector"] [data-requirement="${LIBRARY_PROPOSAL}-REQ-004"]`);
+    await expect(born.getByTestId('requirement-expected')).toContainText('Aparece la nueva fecha.');
+    expect(state.sent[0]).toMatchObject({ path: 'cases/', body: { changes: [{
+      mode: 'add', after: 'REQ-002', categories: [{ category: 'roles', subcategory: 'lector' }], title: 'Renovar un préstamo',
+      workflows: [{ steps: ['El lector pulsa «Renovar».'] }],
+    }] } });
+  });
+
+  test('another person changing the same requirement does not lose the draft', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: (current) => {
+      if (current.sent.length > 1) return json(200, { added: [], changed: ['REQ-002'], moved: [], withdrawn: [] });
+      current.library = teamLibrary();
+      Object.assign(current.library.requirements[1], { etag: 'e2', description: 'Otra persona escribió esto.' });
+      return json(409, STALE_CASE);
+    } });
+    await openCase(page, 'REQ-002');
+    await page.getByRole('button', { name: 'Editar REQ-002', exact: true }).click();
+    const editor = page.getByTestId('requirement-case-editor');
+    await editor.getByRole('button', { name: 'Subir el paso 2' }).click();
+    await editor.getByTestId('requirement-case-save').click();
+    await expect(editor.getByTestId('requirement-case-conflict')).toContainText('Cambió la descripción.');
+    await expect(editor.getByRole('textbox', { name: 'Paso 1', exact: true })).toHaveValue('Se guarda su lugar.');
+    await editor.getByTestId('requirement-case-overwrite').click();
+    await expect(editor).toHaveCount(0);
+    expect(state.sent.map(({ body }) => body.changes[0].if_match)).toEqual(['e-REQ-002', 'e2']);
+    expect(Object.keys(state.sent[1].body.changes[0]).sort()).toEqual(['code', 'if_match', 'mode', 'workflows']);
+  });
+
+  test('withdrawing a requirement says what leaves with it', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: (current) => {
+      if (!current.sent.at(-1).body.confirm) {
+        return json(409, { code: 'cases_confirmation_required', preview_hash: 'h1', preview: { withdrawn: [{ req_id: 'REQ-003', title: 'Prestar un ejemplar', test_data: 2 }] } });
+      }
+      const library = teamLibrary();
+      library.requirements.pop();
+      library.dimensions[0].subcategories[1].requirements = [];
+      current.library = { ...library, count: 2 };
+      return json(200, { added: [], changed: [], moved: [], withdrawn: ['REQ-003'] });
+    } });
+    await openCase(page, 'REQ-003');
+    await page.getByRole('button', { name: 'Retirar REQ-003' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('«Prestar un ejemplar» sale del levantamiento, con sus 2 datos de prueba.');
+    await dialog.getByRole('button', { name: 'Retirar', exact: true }).click();
+    await expect(page.locator(`[data-requirement="${LIBRARY_PROPOSAL}-REQ-003"]`)).toHaveCount(0);
+    expect(state.sent[1].body).toMatchObject({ confirm: true, preview_hash: 'h1' });
+  });
+
+  test('a requirement points to the account it is tested with', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: () => json(200, {}) });
+    await openCase(page, 'REQ-002');
+    await expect(caseAt(page, 'REQ-002').getByTestId('requirement-used-data')).toContainText('ana.ruiz@example.test');
+    await openCase(page, 'REQ-003');
+    await page.getByRole('button', { name: 'Elegir los datos que usa REQ-003' }).click();
+    const editor = page.getByTestId('requirement-used-editor');
+    await editor.getByRole('checkbox', { name: /Ana Ruiz/ }).check();
+    await editor.getByTestId('requirement-used-save').click();
+    await expect(editor).toHaveCount(0);
+    expect(state.sent[0]).toMatchObject({ path: 'test-data/', body: { if_match: 'd1', changes: [{ req_id: 'REQ-003', mode: 'point', ids: ['reader01'] }] } });
+  });
+
+  test('a signed discovery keeps its text closed and its data open', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
+    // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
+    await openDiscovery(page, { library: { ...teamLibrary(), text_locked: true } });
+    await expect(page.getByTestId('requirement-signed')).toContainText('firmado o anexo a un contrato');
+    await openCase(page, 'REQ-002');
+    await expect(page.getByRole('button', { name: /^(Nuevo caso|Editar REQ-|Retirar)/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Elegir los datos que usa REQ-002' })).toBeVisible();
   });
 
   test('the client reads it only after a reviewed confirmation', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {

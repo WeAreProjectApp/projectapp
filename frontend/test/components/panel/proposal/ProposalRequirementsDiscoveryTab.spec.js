@@ -3,19 +3,21 @@ import PromptSubTabsPanel from '~/components/panel/PromptSubTabsPanel.vue';
 import ProposalRequirementsDiscoveryTab from '~/components/panel/proposal/ProposalRequirementsDiscoveryTab.vue';
 
 const mockFetch = jest.fn();
+const mockSigned = jest.fn();
+const mockNotify = { success: jest.fn(), error: jest.fn() };
 const mockDownload = jest.fn();
 const mockCopy = jest.fn();
 const mockRoute = { query: {} };
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute }));
 jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn() }));
 jest.mock('~/stores/proposals', () => ({
-  useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch }),
+  useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch, fetchSignedDiscovery: mockSigned }),
 }));
 jest.mock('~/utils/downloadFile', () => ({
   downloadBlob: (...args) => mockDownload(...args),
 }));
 jest.mock('~/composables/usePanelNotify', () => ({
-  usePanelNotify: () => ({ success: jest.fn(), error: jest.fn() }),
+  usePanelNotify: () => mockNotify,
 }));
 
 const MARKDOWN = '\r\n### REQ-001 — Consultar\r\nUn resultado **visible**.  \r\n<script>no-renderizar</script>\r\n';
@@ -97,6 +99,34 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     wrapper.unmount();
   });
 
+  // Lo firmado se baja byte por byte, y sólo se nombra si hay algo firmado.
+  it('downloads the exact text that was signed', async () => {
+    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN }, signed_copies: [{ id: 7, signed_at: '2026-03-02T15:00:00Z', revision: 'a' }] });
+    mockSigned.mockResolvedValue({ markdown: 'Texto  \r\nfirmado' });
+    const wrapper = render();
+    await openDocument(wrapper);
+    const signed = wrapper.get('[data-testid="proposal-discovery-signed"]');
+    expect(signed.text()).toContain('Firmado o anexo el 2 de marzo de 2026');
+    await signed.get('button').trigger('click');
+    await flushPromises();
+    const [file, filename] = mockDownload.mock.calls.at(-1);
+    expect(mockSigned).toHaveBeenCalledWith(241, 7);
+    expect(filename).toBe('levantamiento-firmado-241-2026-03-02.md');
+    expect(await blobContent(file)).toBe('Texto  \r\nfirmado');
+    wrapper.unmount();
+  });
+
+  it('says that a signed copy could not be read', async () => {
+    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN }, signed_copies: [{ id: 7, signed_at: '2026-03-02T15:00:00Z', revision: 'a' }] });
+    mockSigned.mockRejectedValue(new Error('sin red'));
+    const wrapper = render();
+    await openDocument(wrapper);
+    await wrapper.get('[data-testid="proposal-discovery-signed"] button').trigger('click');
+    await flushPromises();
+    expect(mockNotify.error).toHaveBeenCalledWith({ title: 'No se pudo descargar la copia firmada.' });
+    wrapper.unmount();
+  });
+
   it('recovers an unavailable request and shows a historical proposal without a document', async () => {
     mockFetch.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ document: null });
     const wrapper = render();
@@ -143,7 +173,7 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     await wrapper.get('[data-testid="proposal-discovery-classify"]').trigger('click');
     await openDocument(wrapper);
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).toContain('Los datos de prueba guardados aparte');
+    expect(wrapper.text()).toContain('Se arma con los casos, siempre con lo último.');
     wrapper.unmount();
   });
 });

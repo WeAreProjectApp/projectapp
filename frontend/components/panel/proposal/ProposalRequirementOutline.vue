@@ -6,8 +6,11 @@
       <BaseButton variant="secondary" size="sm" @click="load()">Reintentar</BaseButton>
     </div>
     <BaseEmptyState v-else-if="!outline.count" title="Esta propuesta aún no tiene casos en su levantamiento."
-      description="Mientras tanto puedes preparar sus categorías.">
-      <template #actions><BaseButton size="sm" data-testid="requirement-prepare" @click="emit('classify')">Preparar las categorías</BaseButton></template>
+      description="Escribe el primero aquí, o carga el documento completo. También puedes preparar antes sus categorías.">
+      <template #actions>
+        <BaseButton size="sm" data-testid="requirement-new-case" @click="writeCase()">Escribir el primer caso</BaseButton>
+        <BaseButton size="sm" variant="secondary" data-testid="requirement-prepare" @click="emit('classify')">Preparar las categorías</BaseButton>
+      </template>
     </BaseEmptyState>
     <template v-else>
       <section class="grid min-w-0 gap-4 rounded-xl border border-border-default bg-surface p-4 text-sm text-text-default lg:grid-cols-2" aria-label="Quién ve el levantamiento">
@@ -38,7 +41,12 @@
         </ul>
       </details>
 
-      <RequirementOutline :key="asClient ? 'client' : 'team'" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient">
+      <p v-if="!asClient && outline.text_locked" class="rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" data-testid="requirement-signed">
+        <strong>Este levantamiento está firmado o anexo a un contrato.</strong> El texto de sus casos no se cambia. Los datos de prueba y las categorías sí.
+      </p>
+      <div v-else-if="!asClient"><BaseButton size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
+
+      <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient">
         <template v-if="!asClient" #level-actions="{ target, entries, label }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
@@ -46,6 +54,16 @@
           <div><BaseButton size="sm" variant="ghost" :aria-label="'Agregar datos de prueba a ' + label" data-testid="requirement-add-level" @click="edit(target, label, [])">
             <BaseActionIcon action="create" />Datos de prueba de {{ label }}
           </BaseButton></div>
+        </template>
+        <template v-if="editable" #case-tools="{ requirement, siblings }">
+          <div class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
+            <BaseButton size="sm" variant="secondary" :aria-label="'Editar ' + requirement.id" data-testid="requirement-edit-text" @click="writeCase(requirement)">Editar</BaseButton>
+            <BaseActionButton action="move-up" :label="'Subir ' + requirement.id" :disabled="!neighbour(siblings, requirement, -1) || moving" disabled-reason="Ya es el primero de su grupo."
+              @click="move(requirement, { before: neighbour(siblings, requirement, -1) })" />
+            <BaseActionButton action="move-down" :label="'Bajar ' + requirement.id" :disabled="!neighbour(siblings, requirement, 1) || moving" disabled-reason="Ya es el último de su grupo."
+              @click="move(requirement, { after: neighbour(siblings, requirement, 1) })" />
+            <BaseActionButton action="remove" :label="'Retirar ' + requirement.id" data-testid="requirement-withdraw" @click="withdraw(requirement)" />
+          </div>
         </template>
         <template v-if="!asClient" #case-actions="{ requirement }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + requirement.id" data-testid="requirement-edit-case" @click="editCase(requirement)" />
@@ -55,31 +73,45 @@
             <BaseActionIcon action="create" />Datos de prueba de este caso
           </BaseButton></div>
         </template>
-        <template v-if="!asClient" #case-note="{ requirement }">
-          <p v-if="requirement.test_data_source === 'text'" class="text-text-muted">Estos datos vienen del texto del levantamiento.</p>
-          <div v-else-if="requirement.test_data_in_text" class="space-y-3 rounded-xl border border-dashed border-border-default p-3" data-testid="requirement-two-sources">
-            <p>Este caso tiene datos en el texto y guardados aparte. <strong>Mandan los guardados.</strong></p>
-            <div class="flex flex-wrap gap-2">
-              <BaseButton size="sm" variant="secondary" :aria-expanded="Boolean(inText[requirement.key])" @click="inText[requirement.key] = !inText[requirement.key]">
-                {{ inText[requirement.key] ? 'Ocultar los del texto' : 'Ver los del texto' }}
-              </BaseButton>
-              <BaseButton size="sm" variant="ghost" :loading="resetting === requirement.key" data-testid="requirement-reset" @click="reset(requirement)">Volver a los del texto</BaseButton>
-            </div>
-            <RequirementTestData v-if="inText[requirement.key]" title="Datos escritos en el texto del caso" :entries="requirement.test_data_in_text" :level="6" force-open />
-          </div>
+        <template v-if="!asClient" #used-actions="{ requirement }">
+          <BaseActionButton action="edit" :label="'Elegir los datos que usa ' + requirement.id" data-testid="requirement-edit-used" @click="choosing = requirement" />
+        </template>
+        <template v-if="!asClient" #empty-used="{ requirement }">
+          <div><BaseButton size="sm" variant="ghost" :aria-label="'Elegir los datos que usa ' + requirement.id" data-testid="requirement-add-used" @click="choosing = requirement">
+            <BaseActionIcon action="create" />Datos de otro nivel que usa este caso
+          </BaseButton></div>
+        </template>
+        <template v-if="!asClient" #case-team="{ requirement }">
+          <section v-if="internal(requirement).length" class="space-y-3 rounded-xl border border-dashed border-border-default p-3" data-testid="requirement-internal">
+            <h6 class="font-semibold">Sólo para el equipo</h6>
+            <dl class="space-y-3">
+              <div v-for="[name, value] in internal(requirement)" :key="name">
+                <dt class="text-text-muted">{{ name }}</dt>
+                <dd><RequirementText :source="value" /></dd>
+              </div>
+            </dl>
+          </section>
+        </template>
+        <template v-if="editable" #node-end="{ category, node }">
+          <div v-if="node.key"><BaseButton size="sm" variant="ghost" :aria-label="'Nuevo caso en ' + node.name" data-testid="requirement-new-in-node" @click="writeCase(null, category, node)">
+            <BaseActionIcon action="create" />Nuevo caso en {{ node.name }}
+          </BaseButton></div>
         </template>
       </RequirementOutline>
     </template>
 
     <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag" :live="access.shared"
       :shared-catalog="outline.shared_catalog" :save="save" :reload="currentLevel" @close="editing = null" @saved="editing = null" />
+    <RequirementCaseEditor v-if="writing" :key="writing.key" :requirement="writing.requirement" :place="writing.place" :place-name="writing.placeName"
+      :live="access.shared" :save="saveCases" :reload="currentCase" @close="writing = null" @saved="afterWriting" />
+    <RequirementUsedDataEditor v-if="choosing" :key="choosing.key" :requirement="choosing" :outline="outline" :save="save" @close="choosing = null" @saved="choosing = null" />
     <ConfirmModal v-model="confirmState.open" :title="confirmState.title" :message="confirmState.message" :confirm-text="confirmState.confirmText"
       :cancel-text="confirmState.cancelText" :variant="confirmState.variant" @confirm="handleConfirmed" @cancel="handleCancelled" />
   </div>
 </template>
 
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import BaseActionButton from '~/components/base/BaseActionButton.vue';
 import BaseActionIcon from '~/components/base/BaseActionIcon.vue';
@@ -87,8 +119,10 @@ import BaseButton from '~/components/base/BaseButton.vue';
 import BaseEmptyState from '~/components/base/BaseEmptyState.vue';
 import BaseToggle from '~/components/base/BaseToggle.vue';
 import RequirementOutline from '~/components/requirements/outline/RequirementOutline.vue';
-import RequirementTestData from '~/components/requirements/outline/RequirementTestData.vue';
+import RequirementText from '~/components/requirements/outline/RequirementText.vue';
+import RequirementCaseEditor from '~/components/panel/proposal/RequirementCaseEditor.vue';
 import RequirementTestDataEditor from '~/components/panel/proposal/RequirementTestDataEditor.vue';
+import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUsedDataEditor.vue';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
@@ -114,12 +148,15 @@ const asClient = ref(false);
 const loading = ref(true);
 const failed = ref(false);
 const sharing = ref(false);
-const resetting = ref('');
 const editing = ref(null);
-const inText = reactive({});
+const writing = ref(null);
+const choosing = ref(null);
+const moving = ref(false);
+const reading = ref(null);
 let request = 0;
 
 const access = computed(() => outline.value.client_visibility);
+const editable = computed(() => !asClient.value && !outline.value.text_locked);
 const reason = computed(() => REASONS[access.value.reason] || '');
 const accessText = computed(() => {
   if (access.value.shared) return `${access.value.client} lo ve en «${access.value.project.name}», con cada cambio en cuanto se guarda.`;
@@ -142,7 +179,7 @@ async function load() {
 
 watch(() => props.proposalId, () => {
   asClient.value = false;
-  editing.value = null;
+  editing.value = writing.value = choosing.value = null;
   outline.value = null;
   load();
 }, { immediate: true });
@@ -186,10 +223,10 @@ async function changeVisibility(shared) {
   }
 }
 
-function edit(target, name, entries, fromText = false) {
-  editing.value = { key: JSON.stringify(target), target, name, entries, fromText };
+function edit(target, name, entries) {
+  editing.value = { key: JSON.stringify(target), target, name, entries };
 }
-const editCase = (row) => edit({ req_id: row.id }, row.id, row.test_data, row.test_data_source === 'text');
+const editCase = (row) => edit({ req_id: row.id }, row.id, row.test_data);
 
 async function save(payload) {
   await api.value.write(payload);
@@ -206,19 +243,68 @@ async function currentLevel() {
   return { entries: (target.general ? result.general : level?.test_data) || [], etag: result.test_data_etag };
 }
 
-async function reset(row) {
-  resetting.value = row.key;
+const LABELS = { internal_notes: 'Notas internas', module: 'Módulo', priority: 'Prioridad', scope: 'Alcance', verification: 'Verificación' };
+const internal = (row) => Object.entries(LABELS).filter(([name]) => row[name]).map(([name, label]) => [label, row[name]]);
+
+/** A new case is born where it was asked for: already classified and below the others of its group. */
+function writeCase(row = null, category = null, node = null) {
+  const last = node && outline.value.requirements.find((item) => item.key === node.requirements.at(-1)?.key);
+  writing.value = {
+    key: row?.key || `new-${node?.key || ''}`, requirement: row, placeName: node ? node.name : '',
+    place: node ? { categories: [{ category: category.key, subcategory: node.key }], ...(last ? { after: last.id } : {}) } : {},
+  };
+}
+
+async function saveCases(payload) {
+  const result = await api.value.writeCases(payload);
+  await load();
+  return result;
+}
+
+async function afterWriting(result) {
+  writing.value = null;
+  const code = result?.added?.[0];
+  if (!code) return;
+  await nextTick();
+  reading.value?.goTo(outline.value.requirements.find((row) => row.id === code)?.key);
+}
+
+/** The case being edited, as the server has it now. */
+async function currentCase() {
+  const result = await api.value.read();
+  return result.requirements.find((row) => row.id === writing.value.requirement.id);
+}
+
+const neighbour = (siblings, row, by) => siblings[siblings.findIndex((item) => item.key === row.key) + by]?.id;
+
+async function move(row, place) {
+  moving.value = true;
   try {
-    await save({
-      if_match: outline.value.test_data_etag, request_id: globalThis.crypto.randomUUID(),
-      changes: [{ req_id: row.id, mode: 'reset' }],
-    });
-    inText[row.key] = false;
+    await saveCases({ request_id: globalThis.crypto.randomUUID(), changes: [{ mode: 'move', code: row.id, ...place }] });
   } catch (error) {
-    failure(error, 'No se pudieron recuperar los datos del texto.');
-    await load();
+    failure(error, 'No se pudo mover el caso.');
   } finally {
-    resetting.value = '';
+    moving.value = false;
+  }
+}
+
+/** The server says what goes with the case before anything is deleted. */
+async function withdraw(row) {
+  const changes = [{ mode: 'withdraw', code: row.id, if_match: row.etag }];
+  const send = (extra = {}) => saveCases({ request_id: globalThis.crypto.randomUUID(), changes, ...extra });
+  try {
+    await send();
+  } catch (error) {
+    const answer = error.response?.data;
+    if (answer?.code !== 'cases_confirmation_required') return failure(error, 'No se pudo retirar el caso.');
+    const data = answer.preview.withdrawn[0].test_data;
+    const accepted = await requestConfirm({
+      title: `Retirar ${row.id}`, variant: 'danger', confirmText: 'Retirar',
+      message: `«${row.title}» sale del levantamiento${data ? `, con ${data === 1 ? 'su dato' : `sus ${data} datos`} de prueba` : ''}. No se puede deshacer.`,
+    });
+    if (!accepted) return;
+    try { await send({ confirm: true, preview_hash: answer.preview_hash }); }
+    catch (second) { failure(second, 'No se pudo retirar el caso.'); await load(); }
   }
 }
 </script>

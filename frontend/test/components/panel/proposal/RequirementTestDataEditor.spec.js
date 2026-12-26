@@ -191,10 +191,19 @@ it('explains the reach of the change', () => {
   expect(wrapper.text()).toContain('Este nivel lo comparten todas las fases del proyecto.')
 })
 
-it('explains data that come from the text', () => {
-  render({ target: { req_id: 'REQ-001' }, fromText: true, sharedCatalog: true })
-  expect(wrapper.text()).toContain('el texto no cambia')
-  expect(wrapper.text()).not.toContain('todas las fases')
+// Quitar un dato que otros casos usan se pregunta con sus códigos, y se confirma justo eso.
+it('asks before removing a datum that is in use', async () => {
+  const save = jest.fn().mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', preview_hash: 'h1',
+    preview: { removed: [{ id: 'r1', label: 'Cuenta', used_by: ['REQ-002', 'REQ-005'] }] } } } }).mockResolvedValue({})
+  render({ save })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="requirement-data-in-use"]').text()).toContain('Cuenta · REQ-002, REQ-005')
+  await wrapper.get('[data-testid="requirement-data-remove-used"]').trigger('click')
+  await flushPromises()
+  expect(save.mock.calls[1][0]).toMatchObject({ confirm: true, preview_hash: 'h1' })
+  expect(save.mock.calls[1][0].request_id).not.toBe(save.mock.calls[0][0].request_id)
+  expect(wrapper.emitted('saved')).toHaveLength(1)
 })
 
 it('stops at the limit of a level', () => {

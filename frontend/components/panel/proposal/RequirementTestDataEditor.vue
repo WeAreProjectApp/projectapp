@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-data-editor-title" @update:model-value="close">
-    <form class="flex max-h-[90dvh] min-h-0 flex-col" data-testid="requirement-data-editor" @submit.prevent="submit(base)">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-data-editor" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-data-editor-title" class="text-lg font-semibold text-text-default">Datos de prueba de {{ name }}</h2>
         <p class="text-sm text-text-muted">{{ hint }}</p>
@@ -9,18 +9,23 @@
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm text-text-default panel-portrait:px-6">
         <BaseAlert v-if="live" variant="warning">El cliente ya ve este levantamiento. Verá estos cambios en cuanto los guardes.</BaseAlert>
         <BaseAlert v-if="conflict" variant="warning" title="Alguien cambió los datos de prueba mientras editabas" data-testid="requirement-data-conflict">
-          <p>Tu borrador sigue aquí. Este nivel está así ahora:</p>
-          <ul class="my-2 list-disc space-y-1 pl-5">
+          <p>Tu borrador sigue aquí. {{ conflict.entries.length ? 'Este nivel está así ahora:' : 'Quitó todos los de este nivel.' }}</p>
+          <ul v-if="conflict.entries.length" class="my-2 list-disc space-y-1 pl-5">
             <li v-for="entry in conflict.entries" :key="entry.id" class="[overflow-wrap:anywhere]">
               <strong v-if="entry.label">{{ entry.label }}</strong> <span v-if="entry.has_password">· con contraseña</span>
               <RequirementText v-if="entry.value" :source="entry.value" />
             </li>
-            <li v-if="!conflict.entries.length">Sin datos.</li>
           </ul>
-          <div class="flex flex-wrap gap-2">
+          <div class="mt-2 flex flex-wrap gap-2">
             <BaseButton size="sm" :loading="saving" data-testid="requirement-data-overwrite" @click="submit(conflict.etag)">Guardar mi borrador</BaseButton>
             <BaseButton size="sm" variant="secondary" data-testid="requirement-data-take-current" @click="takeCurrent">Usar lo que hay ahora</BaseButton>
           </div>
+        </BaseAlert>
+        <BaseAlert v-if="inUse" variant="warning" title="Hay casos que usan un dato que vas a quitar" data-testid="requirement-data-in-use">
+          <ul class="my-2 list-disc space-y-1 pl-5">
+            <li v-for="entry in inUse.preview.removed" :key="entry.id" class="[overflow-wrap:anywhere]"><strong>{{ entry.label || 'Sin nombre' }}</strong> · {{ entry.used_by.join(', ') }}</li>
+          </ul>
+          <BaseButton size="sm" variant="danger" :loading="saving" data-testid="requirement-data-remove-used" @click="submit(base, { confirm: true, preview_hash: inUse.preview_hash })">Quitar de todas formas</BaseButton>
         </BaseAlert>
         <BaseAlert v-if="leaving" variant="warning" title="Tienes cambios sin guardar">
           <div class="mt-2 flex flex-wrap gap-2">
@@ -29,7 +34,7 @@
           </div>
         </BaseAlert>
         <p v-if="error" role="alert" class="text-danger-strong">{{ error }}</p>
-        <p v-if="!draft.length" class="text-text-muted">Este nivel queda sin datos de prueba.</p>
+        <p v-if="!draft.length && entries.length" class="text-text-muted">Este nivel queda sin datos de prueba.</p>
 
         <fieldset v-for="(entry, index) in draft" :key="entry.key" class="min-w-0 space-y-3 rounded-xl border border-border-default p-3 sm:p-4"
           :class="{ 'mt-10': index && entry.apart }" data-testid="requirement-data-row">
@@ -102,7 +107,6 @@ const props = defineProps({
   live: Boolean,
   /** The level belongs to every phase of the project. */
   sharedCatalog: Boolean,
-  fromText: Boolean,
   save: { type: Function, required: true },
   /** Brings the current state of this level after somebody else changed it. */
   reload: { type: Function, required: true },
@@ -124,6 +128,8 @@ const error = ref('');
 /** Fingerprint of the state that the draft started from. */
 const base = ref(props.etag);
 const conflict = ref(null);
+/** Data that other cases use and this draft removes. The server asks before letting them go. */
+const inUse = ref(null);
 let attempt = { body: '', id: '' };
 
 const payload = computed(() => {
@@ -140,7 +146,6 @@ let original = JSON.stringify(payload.value);
 const hint = computed(() => [
   props.target.req_id ? 'Sólo los usa este caso.' : 'Escríbelos una sola vez: los casos de este nivel los heredan.',
   props.sharedCatalog && !props.target.req_id ? 'Este nivel lo comparten todas las fases del proyecto.' : '',
-  props.fromText ? 'Vienen del texto. Al guardarlos aparte mandan éstos, y el texto no cambia.' : '',
 ].filter(Boolean).join(' '));
 
 function move(index, step) {
@@ -167,7 +172,7 @@ async function showCurrent() {
   } catch { /* The message of the conflict stays, and the draft too. */ }
 }
 
-async function submit(etag) {
+async function submit(etag, confirmation = {}) {
   if (saving.value) return;
   saving.value = true;
   error.value = '';
@@ -175,7 +180,8 @@ async function submit(etag) {
   // A datum that somebody else removed comes back as a new one.
   const known = conflict.value && new Set(conflict.value.entries.map((entry) => entry.id));
   const entries = payload.value.map(({ id, ...rest }) => (id && (!known || known.has(id)) ? { id, ...rest } : rest));
-  const change = { if_match: etag, changes: [{ ...props.target, mode: 'replace', entries }] };
+  const change = { if_match: etag, changes: [{ ...props.target, mode: 'replace', entries }], ...confirmation };
+  inUse.value = null;
   // Retrying the same write after a lost answer must not count as another one.
   const body = JSON.stringify(change);
   if (attempt.body !== body) attempt = { body, id: globalThis.crypto.randomUUID() };
@@ -183,6 +189,10 @@ async function submit(etag) {
     await props.save({ ...change, request_id: attempt.id });
     emit('saved');
   } catch (failure) {
+    if (failure.response?.data?.code === 'cases_confirmation_required') {
+      inUse.value = failure.response.data;
+      return;
+    }
     error.value = normalizeApiError(failure, 'No se pudieron guardar los datos. Vuelve a intentarlo.').message;
     if (failure.response?.data?.code === 'stale_test_data') await showCurrent();
   } finally {
