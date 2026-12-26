@@ -137,6 +137,20 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByText('New bug report', { exact: true })).toBeVisible();
   });
 
+  // En un celular, lo que está elegido se lee entero.
+  test('the chosen environment can be read whole on a phone', {
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bug list of the project is the entry; the form opens with its button)
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupMocks(page, { user: mockPlatformClient });
+    await page.goto('/es-co/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Reportar bug', exact: true }).click();
+    const environment = page.getByRole('combobox', { name: 'Entorno' }).getByText('Producción', { exact: true });
+    await expect(environment).toBeVisible();
+    expect(await environment.evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true);
+  });
+
   // Un enlace sirve para un solo reporte: el siguiente empieza vacío y recargar no abre nada.
   for (const { ending, button } of [
     { ending: 'sending', button: 'Reportar bug' },

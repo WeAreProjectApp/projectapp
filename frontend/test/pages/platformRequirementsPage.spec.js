@@ -6,9 +6,11 @@ const RequirementsPage = require('~/pages/platform/projects/[id]/requirements.vu
 
 const mockAuth = { isAuthenticated: true, accessToken: '', isClient: true }
 const mockFeatures = { routeAllowed: jest.fn() }
+const mockProjects = { currentProject: null }
 const history = { replace: jest.fn() }
 jest.mock('~/stores/platform-auth', () => ({ usePlatformAuthStore: () => mockAuth }))
 jest.mock('~/stores/platform-features', () => ({ usePlatformFeaturesStore: () => mockFeatures }))
+jest.mock('~/stores/platform-projects', () => ({ usePlatformProjectsStore: () => mockProjects }))
 jest.mock('~/composables/usePlatformApi', () => ({ usePlatformApi: () => ({}) }))
 
 const token = claims => `x.${btoa(JSON.stringify(claims))}.x`
@@ -25,7 +27,11 @@ function render(claims, query = {}) {
   } } })
   return wrapper.getComponent({ name: 'ProjectRequirements' }).props()
 }
-beforeEach(() => { mockAuth.isClient = true; mockFeatures.routeAllowed.mockReturnValue(true) })
+beforeEach(() => {
+  mockAuth.isClient = true
+  mockFeatures.routeAllowed.mockReturnValue(true)
+  mockProjects.currentProject = { id: 5, status: 'development' }
+})
 afterEach(() => wrapper.unmount())
 
 it('opens the requirement of a shared link', () => {
@@ -50,9 +56,13 @@ it('leaves the requirement in its address', () => {
   expect(history.replace).toHaveBeenCalledWith('/es-co/platform/projects/5/requirements?caso=12-REQ-002')
 })
 
-// El reporte llega a «Bugs» con el caso y el entorno de pruebas ya puestos.
-it('names the requirement in its report', () => {
-  expect(render({ user_id: 1 }).reportOf('REQ-002 · Reservar')).toBe('/es-co/platform/projects/5/bugs?title=REQ-002+%C2%B7+Reservar&environment=staging')
+// El reporte llega a «Bugs» con el caso puesto. El entorno de pruebas, sólo mientras el proyecto no se ha entregado.
+it.each([
+  ['development', '&environment=staging'], ['evolving', '&environment=staging'], ['suspended', '&environment=staging'],
+  ['active', ''], ['completed', ''],
+])('names the requirement in the report of a project in %s', (status, environment) => {
+  mockProjects.currentProject.status = status
+  expect(render({ user_id: 1 }).reportOf('REQ-002 · Reservar')).toBe(`/es-co/platform/projects/5/bugs?title=REQ-002+%C2%B7+Reservar${environment}`)
 })
 
 it.each([['the team', false, true], ['a client without that section', true, false]])('offers no report to %s', (_who, isClient, allowed) => {
