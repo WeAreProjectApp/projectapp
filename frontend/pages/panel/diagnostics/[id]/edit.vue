@@ -699,6 +699,7 @@ const id = computed(() => Number(route.params.id));
 const loaded = ref(false);
 const loadError = ref('');
 const isOpen = computed(() => loaded.value && store.current?.id === id.value);
+let pageLeft = false;
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -767,7 +768,10 @@ const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 watch(
   () => store.current?.slug,
-  (value) => { slugDraft.value = value || ''; },
+  (value, previous) => {
+    // Saving another client can make the link again: an address typed and not saved yet stays.
+    if (slugDraft.value === (previous || '')) slugDraft.value = value || '';
+  },
   { immediate: true },
 );
 
@@ -1117,7 +1121,9 @@ async function loadDiagnostic() {
   loadError.value = '';
   const result = await store.fetchDetail(id.value);
   if (!result.success) {
-    loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    if (!isOpen.value) loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    // The notices belong to the whole panel: after leaving, this one would speak over the next page.
+    else if (!pageLeft) notify.error({ title: 'No se pudo volver a leer el diagnóstico', detail: 'La pantalla no cambió.' });
     return;
   }
   loaded.value = true;
@@ -1392,6 +1398,21 @@ async function handleApplyImportJson() {
   }
 }
 
+/**
+ * Fill General with what is stored now. What was typed there stays, still as not saved; the
+ * contact data, only with the client they were typed for.
+ */
+function refillGeneral() {
+  const before = { ...form };
+  const typed = Object.keys(before).filter((key) => isFieldDirty(key));
+  const ofClient = ['propagate_client_updates', ...Object.keys(savedClientFields())];
+  syncFormGeneral();
+  let kept = typed;
+  if (typed.includes('client_id')) kept = [...typed, ...ofClient];
+  else if (form.client_id !== before.client_id) kept = typed.filter((key) => !ofClient.includes(key));
+  kept.forEach((key) => { form[key] = before[key]; });
+}
+
 async function _applyImportJson() {
   const { metadata = {}, sections = [] } = jsonImportParsed.value;
 
@@ -1417,6 +1438,8 @@ async function _applyImportJson() {
       return;
     }
     metaApplied = true;
+    // They are stored whatever happens to the sections: General saves all its fields, and must not send the previous ones.
+    refillGeneral();
   }
 
   const sectionsPayload = sections.map((s) => ({
@@ -1442,7 +1465,6 @@ async function _applyImportJson() {
   jsonImportRaw.value = '';
   jsonImportParsed.value = null;
   jsonImportFileName.value = '';
-  syncFormGeneral();
 }
 
 // ── Activity ──────────────────────────────────────────────────────────
@@ -1574,6 +1596,7 @@ onMounted(loadDiagnostic);
 // sin guardar, se pregunta antes de recargar.
 usePanelRefresh(guardedReload);
 onUnmounted(() => {
+  pageLeft = true;
   if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer);
 });
 </script>
