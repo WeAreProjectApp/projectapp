@@ -87,6 +87,9 @@ const BILLING_FIELDS = ['client_name', 'client_email', 'client_contact_name', 'c
  */
 let clientBilling = {}
 
+/** The record as the form opened with it, to tell what changes here. */
+let opened = {}
+
 /** The payment per cycle on screen was written by hand: a new monthly value never replaces it. */
 const paymentTyped = ref(false)
 
@@ -117,6 +120,7 @@ watch(
         is_active: props.record.is_active ?? true,
         notes: props.record.notes ?? '',
       }
+      opened = { ...form.value }
     } else {
       form.value = defaultForm()
       if (props.initialContext) {
@@ -314,7 +318,18 @@ function onSubmit() {
   payload.vat_rate = form.value.vat_rate
   if (form.value.vat_capture) Object.assign(payload, form.value.vat_capture)
   else addIfFilled(payload, 'payment_per_cycle', form.value.payment_per_cycle || suggestedPayment.value)
-  emit('submit', payload)
+  emit('submit', props.monthlyValue === null ? payload : withoutStaleFields(payload))
+}
+
+/**
+ * The row of the table may be out of date. Opened from there, the form saves
+ * the terms it showed and whatever was edited in it, never the rest of that row.
+ */
+function withoutStaleFields(payload) {
+  const terms = ['monthly_value', 'payment_modality', 'payment_per_cycle']
+  return Object.fromEntries(Object.entries(payload).filter(([field]) => (
+    terms.includes(field) || !(field in opened) || form.value[field] !== opened[field]
+  )))
 }
 
 const modalFormId = useId();

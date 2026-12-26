@@ -584,7 +584,10 @@ test.describe('Admin Accounting Expenses & Hostings', () => {
     await page.getByTestId('hosting-form-submit').click();
 
     await expect(page.getByText('Hosting actualizado')).toBeVisible();
-    expect(calls[0].body).toMatchObject({ monthly_value: 100000, payment_per_cycle: '600000.00' });
+    // Only the terms travel: the rest of the row may be older than the server's.
+    expect(calls[0].body).toEqual({
+      monthly_value: 100000, payment_modality: 'semiannual', payment_per_cycle: '600000.00',
+    });
   });
 });
 

@@ -456,16 +456,36 @@ describe('HostingFormModal', () => {
       expect((await save(wrapper)).payment_per_cycle).toBe('180000.00');
     });
 
-    // Falla si un valor escrito en la tabla llega al formulario sin su pago por ciclo.
-    it('opens with the value typed in the table and its new payment', async () => {
+    async function editFromTheTable(monthlyValue) {
       const wrapper = mountModal({ open: false });
-
-      await wrapper.setProps({ open: true, record: SAVED, monthlyValue: 60000 });
+      await wrapper.setProps({ open: true, record: SAVED, monthlyValue });
       await flushPromises();
+      return wrapper;
+    }
+
+    // Falla si un valor escrito en la tabla llega sin su pago, o guarda también la vigencia de esa fila,
+    // que pudo quedar vieja mientras la lista estaba abierta.
+    it('opens with the value typed in the table and saves only its terms', async () => {
+      const wrapper = await editFromTheTable(60000);
 
       expect(payment(wrapper).element.value).toBe('180000.00');
       expect(notice(wrapper).text()).toContain('El pago pasa de $150.000 a $180.000.');
-      expect(await save(wrapper)).toMatchObject({ monthly_value: 60000, payment_per_cycle: '180000.00' });
+      expect(await save(wrapper)).toEqual({
+        monthly_value: 60000, payment_modality: 'quarterly', payment_per_cycle: '180000.00',
+      });
+    });
+
+    // Falla si lo que se edita en ese mismo formulario se pierde al guardar.
+    it('also saves what is edited after opening from the table', async () => {
+      const wrapper = await editFromTheTable(60000);
+      await wrapper.get('[data-testid="hosting-form-benefit"]').setValue('Dominio incluido');
+
+      await payment(wrapper).setValue('162000');
+
+      expect(await save(wrapper)).toEqual({
+        monthly_value: 60000, payment_modality: 'quarterly',
+        amount: '162000', amount_mode: 'vat_included', benefit: 'Dominio incluido',
+      });
     });
 
     // Falla si el pago escrito para un hosting aparece al abrir el siguiente.
