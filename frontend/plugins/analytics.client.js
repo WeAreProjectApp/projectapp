@@ -9,11 +9,15 @@
  * The tags previously lived in nuxt.config.ts `head`, which loaded them on
  * every route. They were moved here so the route can gate them.
  *
+ * A document belongs to one area, public or private. Going to the other one
+ * opens a new document, and only a public document loads the tags.
+ *
  * Note: Cal.com (the booking widget) is NOT analytics and stays global in
  * nuxt.config.ts. The Google Ads conversion helpers in useGtagConversions.js
  * keep working because `window.gtag` is defined here before any conversion can
  * fire (conversions only happen on public pages).
  */
+import { openDocument } from '~/utils/openDocument'
 
 // Same private-route set used by app.vue (showNavbar/showWhatsApp). `includes`
 // is robust to optional locale prefixes (e.g. /en-us/... never matches these).
@@ -24,6 +28,7 @@ const PRIVATE_SEGMENTS = [
   '/diagnostic',
   '/additional-modules/share',
   '/secure-link',
+  '/auth/',
 ]
 
 const isPublicRoute = (path) =>
@@ -174,10 +179,16 @@ export default defineNuxtPlugin(() => {
   // Initial route: set the shield state and load tags if public...
   applyRoute(router.currentRoute.value.path)
 
-  // ...and keep both in sync on every navigation. Tags load the first time a
-  // public route is seen (guarded against duplicates); the shield blocks
-  // analytics egress whenever the current route is private.
-  router.afterEach((to) => {
-    applyRoute(to.path)
+  // ...open the other area in a document of its own...
+  router.beforeEach((to) => {
+    const sameArea = isPublicRoute(to.path) === !onPrivate
+    if (!sameArea) openDocument(to.fullPath)
+    return sameArea
+  })
+
+  // ...and keep both in sync on every navigation that ends. Tags load once per
+  // document; the shield blocks analytics egress whenever the route is private.
+  router.afterEach((to, from, failure) => {
+    if (!failure) applyRoute(to.path)
   })
 })
