@@ -6,6 +6,8 @@ from accounts.tests.requirement_category_helpers import classify, labels
 from accounts.tests.requirement_test_data_helpers import (
     LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
 )
+from content.models import BusinessProposal
+from content.services.proposal_requirements_discovery import save
 
 pytestmark = pytest.mark.django_db
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
@@ -74,14 +76,12 @@ def test_links_are_compared_as_written(admin_user, proposal):
 
 
 def field_names(markdown):
-    proposal = library()
-    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown}
-    proposal.save(update_fields=['requirements_discovery'])
-    return [(notice['requirement_ids'], notice['message']) for notice in reading(proposal)['notices']
-            if notice['rule'] == 'test_data_field_name']
+    proposal = BusinessProposal.objects.create(title='Biblioteca del Río', client_name='Biblioteca ficticia')
+    result = save(proposal, {'schema_version': 1, 'markdown': markdown}, creating_proposal=True)
+    return [(notice['requirement_ids'], notice['message']) for notice in result['notices']]
 
 
-# Una viñeta del primer nivel con nombre de campo termina la lista sin error: se dice cuál y en qué caso.
+# Al llegar un documento, una viñeta del primer nivel con nombre de campo termina la lista sin error: se dice cuál y en qué caso.
 @pytest.mark.parametrize('name', [
     'Descripción', 'Resultado esperado', 'Módulo', 'Alcance', 'Prioridad', 'Verificación', 'Evento desencadenante',
 ])
@@ -105,14 +105,6 @@ def test_field_name_out_of_the_list_is_silent(markdown):
 # Un dato en un solo caso no se avisa.
 def test_unique_datum_is_silent(proposal):
     assert reading(proposal)['notices'] == []
-
-
-# Los dos sitios de un caso se señalan sin mostrar sus datos.
-def test_case_with_two_sources_is_noticed(admin_user, proposal):
-    write(admin_user, proposal, add({'req_id': 'REQ-001'}, {'label': 'Sala'}))
-
-    assert [(n['rule'], n['requirement_ids']) for n in reading(proposal)['notices']] == [
-        ('test_data_saved_prevails', ['REQ-001'])]
 
 
 # Una contraseña a la vista se avisa, se guarda igual y no se repite.

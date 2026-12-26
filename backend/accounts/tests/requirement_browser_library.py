@@ -1,6 +1,6 @@
 """The invented library in two phases, for the browser: enough of it to see order, groups and repetition."""
 from accounts.services import requirement_visibility as sharing
-from accounts.tests.requirement_category_helpers import classify, labels, send
+from accounts.tests.requirement_category_helpers import classify, labels, send, with_discovery
 from accounts.tests.requirement_test_data_helpers import add, phase, write
 from content.models import BusinessProposal
 
@@ -97,10 +97,8 @@ READER, LIBRARIAN = ('roles', 'lector'), ('roles', 'bibliotecario')
 
 
 def _proposal(title, markdown):
-    return BusinessProposal.objects.create(
-        title=title, client_name='Biblioteca ficticia', status='accepted',
-        requirements_discovery={'schema_version': 1, 'markdown': markdown},
-    )
+    return with_discovery(BusinessProposal.objects.create(
+        title=title, client_name='Biblioteca ficticia', status='accepted'), markdown)
 
 
 def browser_library(admin, project, *, shared):

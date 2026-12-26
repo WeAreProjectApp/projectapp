@@ -16,7 +16,8 @@ accounts.requirementcategory|Categorías de requerimientos|Requirement categorie
 accounts.requirementsubcategory|Subcategorías de requerimientos|Requirement subcategories
 accounts.requirementassignment|Etiquetas de requerimientos|Requirement labels
 accounts.requirementcategoryevent|Historial de clasificación|Classification history
-accounts.requirementtestdata|Datos de prueba del levantamiento|Discovery test data
+accounts.requirementtestdata|Datos de prueba del levantamiento, como se guardaban antes|Discovery test data, as they were kept before
+accounts.requirementdatum|Datos de prueba del levantamiento|Discovery test data
 accounts.discoveryreference|Referencias al levantamiento|Discovery references
 accounts.projectcontract|Contratos del proyecto|Project contracts
 accounts.contractamendment|Otrosíes de contratos|Contract amendments
@@ -173,7 +174,7 @@ CATEGORIES['accounts.billingcontextevent'].update(
 # Keep the catalog graph together. Individual requirements can still be removed
 # with their own assignment and source rows through an explicit selection.
 for _key in ('requirementcatalog', 'requirementcategory', 'requirementsubcategory', 'requirementcategoryevent',
-             'requirementtestdata'):
+             'requirementtestdata', 'requirementdatum'):
     CATEGORIES[f'accounts.{_key}'].update(
         selectable=False,
         description='Se conserva con el historial de clasificación del proyecto.',

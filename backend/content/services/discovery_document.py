@@ -19,6 +19,7 @@ PARTS = {
     'title': 'el título', 'description': 'la descripción', 'roles': 'quién lo hace',
     'workflows': 'los pasos', 'expected_result': 'el resultado esperado',
 }
+TEAM_PARTS = {'module': 'el módulo', 'priority': 'la prioridad', 'scope': 'el alcance', 'verification': 'la verificación'}
 _OPENS_BLOCK = re.compile(r'\s*(?:[-+*]\s|\d+[.)]\s|[|>#]|`{3}|~{3})')
 _HEADING = re.compile(r'^ {0,3}(#{1,6})[ \t]', re.MULTILINE)
 _BREAK = re.compile(r'<br\s*/?>', re.IGNORECASE)
@@ -180,17 +181,17 @@ def _culprit(case, read):
     for name in (*CONTENT, *TEAM):
         if read.get(name) == case[name]:
             continue
-        kept = Counter(row.strip() for row in _rows(read.get(name, '')))
-        for row in _rows(case[name]):
+        kept = Counter(row.strip() for row in rows_of(read.get(name, '')))
+        for row in rows_of(case[name]):
             if row.strip() and not kept[row.strip()]:
                 return row.strip()[:200]
     return case['title'][:200]
 
 
-def _rows(value):
+def rows_of(value):
     if isinstance(value, str):
         return value.split('\n')
-    return [row for part in (value.values() if isinstance(value, dict) else value) for row in _rows(part)]
+    return [row for part in (value.values() if isinstance(value, dict) else value) for row in rows_of(part)]
 
 
 def words(text):
@@ -201,7 +202,7 @@ def unplaced(markdown, parts):
     """Words of a document without a home in its parts, apart from its labels and its step numbers."""
     kept = Counter()
     for case in parts['cases']:
-        kept += words('\n'.join(_rows([case[name] for name in ('code', *CONTENT, *TEAM, 'internal_notes')])))
+        kept += words('\n'.join(rows_of([case[name] for name in ('code', *CONTENT, *TEAM, 'internal_notes')])))
         kept += words('\n'.join(f"{entry['label']} {entry['value']}" for entry in case['test_data']))
     for section in parts['sections']:
         kept += words(f"{section['title']}\n{section['body']}")

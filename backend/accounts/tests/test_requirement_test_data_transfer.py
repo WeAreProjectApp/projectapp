@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from accounts.models import Project, ProjectPhase, RequirementTestData
+from accounts.models import Project, ProjectPhase, RequirementDatum
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict
@@ -13,6 +13,8 @@ from accounts.tests.requirement_category_helpers import send
 from accounts.tests.requirement_test_data_helpers import (
     SECRET, add, case, classified, library, node, phase, reading, roles, share, write,
 )
+
+from content.services.proposal_requirements_discovery import document
 
 pytestmark = pytest.mark.django_db
 GENERAL, ROLES = {'general': True}, {'category': 'roles'}
@@ -189,7 +191,7 @@ def test_reassignment_copies_what_the_proposal_uses(c, proposal):
     assert (values(result['general']), values(node(result, 'roles')['test_data'])) == ([ADDRESS['value']], ['Catálogo'])
     assert values(node(result, 'roles', 'lector')['test_data']) == [ACCOUNT['value']]
     assert [sub['key'] for sub in node(result, 'roles')['subcategories']] == ['lector', 'bibliotecario']
-    assert RequirementTestData.objects.filter(catalog__project=c.project).exists()
+    assert RequirementDatum.objects.filter(catalog__project=c.project).exists()
     assert not sharing.is_readable(other)
 
 
@@ -206,7 +208,7 @@ def test_returning_to_a_project_stays_private(c, proposal):
     assert values(reading(proposal)['general']) == [ADDRESS['value']]
 
 
-# Tras eliminar el proyecto los datos se conservan sin mostrarse, y vuelven al reasignar.
+# Tras eliminar el proyecto los datos que compartía se conservan sin mostrarse, y vuelven al reasignar. Los de cada caso siguen con él.
 def test_retained_project_returns_its_data(c, proposal):
     from content.services.project_force_deletion import force_delete_project, forced_deletion_preview
     from content.services.project_retention_service import retained_record_payload
@@ -216,12 +218,13 @@ def test_retained_project_returns_its_data(c, proposal):
     impact = forced_deletion_preview(source, actor=c.admin)
 
     force_delete_project(source.pk, actor=c.admin, confirmation='DELETE', impact_token=impact['impact_token'], delete_keys=[])
-    kept = [str(retained_record_payload(row)) for row in RequirementTestData.objects.all()]
+    kept = [str(retained_record_payload(row)) for row in RequirementDatum.objects.filter(case_version=None)]
     reassign(c, proposal, c.project)
 
-    assert len(kept) == 4
+    assert len(kept) == 3
     assert 'example.test' not in ''.join(kept)
     assert values(node(reading(proposal), 'roles', 'lector')['test_data']) == [ACCOUNT['value']]
+    assert values(case(reading(proposal), 'REQ-003')['test_data']) == ['Catálogo']
     assert ProjectPhase.objects.get(business_proposal=proposal).discovery_share is None
 
 
@@ -237,7 +240,7 @@ def test_subcategory_merge_moves_its_data(c, proposal):
     moved = report['preview']['test_data']
     assert (moved['moved'], moved['repeated'], moved['only_password_differs']) == (1, 1, [])
     assert values(node(reading(proposal), 'roles', 'lector')['test_data']) == [ACCOUNT['value'], 'Catálogo']
-    assert not RequirementTestData.objects.filter(subcategory__key='bibliotecario').exists()
+    assert not RequirementDatum.objects.filter(subcategory__key='bibliotecario').exists()
 
 
 def test_subcategory_merge_rejects_changed_data(c, proposal):
@@ -266,14 +269,13 @@ def test_renamed_level_keeps_its_data(c, proposal):
 # Reclasificar un caso no mueve ni copia ningún dato.
 def test_reclassified_requirement_changes_only_what_it_inherits(c, proposal):
     from accounts.tests.requirement_category_helpers import classify, labels
-    stored = list(RequirementTestData.objects.order_by('pk').values())
-    text = proposal.requirements_discovery
+    stored = list(RequirementDatum.objects.order_by('pk').values())
+    text = document(proposal)
 
     classify(c.admin, {'proposal': proposal}, 'REQ-003', labels(('roles', 'lector')))
 
-    proposal.refresh_from_db()
-    assert list(RequirementTestData.objects.order_by('pk').values()) == stored
-    assert proposal.requirements_discovery == text
+    assert list(RequirementDatum.objects.order_by('pk').values()) == stored
+    assert document(proposal) == text
 
 
 # Una copia de la propuesta nace sin levantamiento y sin datos.
@@ -281,8 +283,8 @@ def test_duplicate_starts_empty(c, proposal):
     from content.services.proposal_service import duplicate_proposal
     copy = duplicate_proposal(proposal)
 
-    assert not copy.requirements_discovery
-    assert not RequirementTestData.objects.filter(proposal=copy).exists()
+    assert document(copy) is None
+    assert not copy.requirement_sections.exists()
 
 
 # Al fusionar dos clientes los datos siguen a su proyecto y hay que volver a mostrarlo.

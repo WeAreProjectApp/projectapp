@@ -285,16 +285,14 @@ class TestProposalProjectReassignment:
 
 @pytest.fixture
 def catalog_move(db):
-    from accounts.tests.requirement_category_helpers import classify, discovery, labels, markdown, send, setup
+    from accounts.tests.requirement_category_helpers import classify, discovery, labels, markdown, send, setup, with_discovery
     ctx = _context()
     actor = ctx['actor']
     for scope, name in [('source', 'Actores'), ('target', 'Perfiles')]:
         project = {'project': ctx[scope]}
         setup(actor, project)
         send(actor, project, 'upsert', entries=[{'key': 'roles', 'name': name}])
-    proposal = ctx['proposal']
-    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown(10)}
-    proposal.save(update_fields=['requirements_discovery'])
+    proposal = with_discovery(ctx['proposal'], markdown(10))
     other = discovery()
     ProjectPhase.objects.create(project=ctx['source'], business_proposal=other, order=2)
     for linked in (proposal, other):
@@ -329,8 +327,8 @@ def test_catalog_transfer_preserves_neighbor(catalog_move):
     ]
     payload = {**_payload(impact), 'category_merge': confirmation}
     reassign_proposal(ctx['proposal'].pk, payload, actor=ctx['actor'])
-    assert Assignment.objects.get(proposal=ctx['proposal']).subcategory.category.name == 'Perfiles'
-    assert Assignment.objects.get(proposal=other).subcategory.category.name == 'Actores'
+    assert Assignment.objects.get(case__proposal=ctx['proposal']).subcategory.category.name == 'Perfiles'
+    assert Assignment.objects.get(case__proposal=other).subcategory.category.name == 'Actores'
 
 
 # Una modificación posterior de las etiquetas invalida el impacto aceptado.

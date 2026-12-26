@@ -2,29 +2,29 @@
 from collections import Counter, defaultdict
 
 from accounts.models import ProjectPhase, Requirement
+from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
 from accounts.services.delivery_access import fail, is_admin
 from content.services import proposal_requirements_grammar as grammar
-from content.services.proposal_requirements_guide import current_grammar
 
 
-def _discovery_rows(proposal, phase, config, tags, levels, *, across_phases=False):
-    rows = grammar.interpreted(proposal.requirements_discovery.get('markdown', ''), config)
-    for row in rows:
-        row.pop('annotations')
-        in_text = row.pop('test_data', [])
-        # Data saved for a requirement prevail over the block of its text.
-        if data := levels.cases.get((proposal.pk, row['id']), in_text):
+def _discovery_rows(proposal, phase, discovery, tags, levels, *, across_phases=False):
+    rows = []
+    for case in discovery['cases']:
+        code = case['code']
+        row = grammar.summary(case)
+        if data := levels.cases.get((proposal.pk, code)):
             row['test_data'] = test_data.public(data)
         row.update(
-            key=row['id'], proposal_id=proposal.pk, categories=tags[row['id']],
+            id=code, key=code, proposal_id=proposal.pk, categories=tags[code],
             phase_id=phase.pk if phase else None, phase=proposal.title if phase else None,
             stage_id=None, stage='Levantamiento', review_status='pending',
             scope_items=row.get('scope_refs', []),
         )
         if across_phases:
-            row['row_key'] = f"{proposal.pk}:{row['id']}"
+            row['row_key'] = f'{proposal.pk}:{code}'
+        rows.append(row)
     return rows
 
 
@@ -38,15 +38,15 @@ def rows_for(catalog, actor, *, proposal=None, project=None, client_preview=Fals
     if proposal:
         phase = proposal.project_phases.filter(project__isnull=False).first()
         levels = test_data.load(catalog, [proposal])
-        return items, _discovery_rows(proposal, phase, current_grammar(), cat.tags(items, proposal=proposal), levels)
+        return items, _discovery_rows(proposal, phase, cases.of(proposal), cat.tags(items, case__proposal=proposal), levels)
     if discovery:
         phases = list(ProjectPhase.objects.filter(project=project).select_related('business_proposal'))
-        assigned = cat.tags(items, group_by_proposal=True,
-                            proposal_id__in=[phase.business_proposal_id for phase in phases])
-        config, levels = current_grammar(), test_data.load(catalog, [phase.business_proposal for phase in phases])
+        proposals = [phase.business_proposal for phase in phases]
+        assigned = cat.tags(items, group_by_proposal=True, case__proposal__in=proposals)
+        discoveries, levels = cases.load(proposals), test_data.load(catalog, proposals)
         rows = [
             row for phase in phases
-            for row in _discovery_rows(phase.business_proposal, phase, config,
+            for row in _discovery_rows(phase.business_proposal, phase, discoveries[phase.business_proposal_id],
                                        assigned[phase.business_proposal_id], levels, across_phases=True)
         ]
         return items, rows

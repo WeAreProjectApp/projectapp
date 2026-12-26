@@ -1,17 +1,18 @@
-"""Private, versioned functional requirements for a business proposal."""
+"""The functional requirements of a proposal as one document: written from its cases and read into them."""
 
 import re
-from hashlib import sha256
 
 from django.db import transaction
 from django.db.models import Q
 
+from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
+from accounts.services import requirement_test_data as data
 from content.services import discovery_categories as overlay
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from content.models import BusinessProposal
-from content.services.proposal_audit import log_proposal_change
+from content.services import discovery_document as parts
 from content.services import proposal_requirements_grammar as grammar
 from content.services import proposal_requirements_guide as guide
 
@@ -42,11 +43,9 @@ def available(proposal):
     return panel_availability(proposal)[0]
 
 
-def requirement_revisions(markdown):
-    return {
-        key: sha256('\n'.join(lines).encode()).hexdigest()
-        for key, lines in grammar.requirement_blocks(markdown)
-    }
+def requirement_revisions(proposal):
+    """Fingerprint of each case, to tell which ones a document changed."""
+    return {case['code']: parts.case_revision(case) for case in cases.of(proposal)['cases']}
 
 
 class RequirementsMarkupError(ValidationError):
@@ -61,7 +60,7 @@ class RequirementsMarkupError(ValidationError):
         super().__init__({'markdown': messages})
 
 
-def validate_markdown(markdown, proposal=None):
+def _check_text(markdown):
     if not isinstance(markdown, str) or not markdown.strip():
         raise ValidationError({'markdown': 'Ingresa el Markdown del levantamiento.'})
     if '\x00' in markdown:
@@ -70,21 +69,36 @@ def validate_markdown(markdown, proposal=None):
         markdown.encode('utf-8')
     except UnicodeEncodeError as exc:
         raise ValidationError({'markdown': 'El Markdown debe poder guardarse en UTF-8.'}) from exc
+
+
+def validate_markdown(markdown, proposal=None):
+    _check_text(markdown)
     config = guide.current_grammar()
-    report = grammar.diagnose(markdown, grammar.category_grammar(config))
+    report = _diagnosed(markdown, config, proposal)
     if proposal is not None:
         overlay.extract(markdown, config, cat.catalog_for(cat.owner(proposal)), report, proposal)
     return report
 
 
-def validate_block(value):
+def _diagnosed(markdown, config, proposal):
+    """Check the rules of the guide. A case that is still unfinished and comes back as it was is not an error of the document."""
+    report = grammar.diagnose(markdown, grammar.category_grammar(config))
+    if proposal is not None and not report['valid']:
+        saved = requirement_revisions(proposal)
+        received = grammar.parts(markdown, config)['cases']
+        grammar.allow_unfinished(report, {case['code'] for case in received if parts.case_revision(case) == saved.get(case['code'])})
+    return report
+
+
+def validate_block(value, proposal=None):
     if not isinstance(value, dict) or value.keys() - {
-        'schema_version', 'markdown', 'revision', 'categories_etag', 'test_data_etag',
+        'schema_version', 'markdown', 'revision', 'categories_etag', 'confirm', 'preview_hash',
     }:
         raise ValidationError('Usa un objeto con schema_version, markdown y una revision opcional.')
     if type(value.get('schema_version')) is not int or value['schema_version'] not in (1, 2):
         raise ValidationError({'schema_version': 'Usa la versión 1 o 2.'})
-    report = validate_markdown(value.get('markdown'))
+    _check_text(value.get('markdown'))
+    report = _diagnosed(value['markdown'], guide.current_grammar(), proposal)
     if not report['valid']:
         raise RequirementsMarkupError(report)
     revision = value.get('revision')
@@ -93,29 +107,34 @@ def validate_block(value):
     return dict(value)
 
 
+def _document(proposal, discovery, tags=None):
+    return {
+        'schema_version': SCHEMA_VERSION, 'markdown': cases.write_document(proposal, discovery, tags=tags),
+        'revision': parts.revision(discovery),
+    }
+
+
 def document(proposal):
-    content = proposal.requirements_discovery
-    if not content:
-        return None
-    source = f"{content['schema_version']}\0{content['markdown']}".encode()
-    return {**content, 'revision': sha256(source).hexdigest()}
+    """Write the discovery as one document. It is never stored, so it always says what the cases say."""
+    discovery = cases.of(proposal)
+    return _document(proposal, discovery) if discovery['cases'] else None
 
 
 def payload(proposal, *, include_categories=True):
     from accounts.services.requirement_query import rows_for, tree
     catalog = cat.catalog_for(cat.owner(proposal))
     items, rows = rows_for(catalog, None, proposal=proposal)
-    current = document(proposal)
-    if current and include_categories:
-        current['markdown'] = overlay.project_text(current['markdown'], rows, items)
+    discovery = cases.of(proposal)
+    tags = overlay.names(proposal, items) if include_categories else None
     panel_enabled, reason = panel_availability(proposal)
     return {
         'proposal_id': proposal.pk,
         'available_in_panel': panel_enabled,
         'panel_availability_reason': reason,
-        'document': current, 'requirements': rows,
+        'document': _document(proposal, discovery, tags) if discovery['cases'] else None, 'requirements': rows,
         'categories_etag': cat.etag(catalog), 'category_tree': tree(items, rows),
         'text_locked': overlay.locked(proposal),
+        'signed_copies': signed_copies(proposal),
         'related_documents': {
             'commercial': {'proposal_id': proposal.pk, 'source': 'sections'},
             'technical': {'proposal_id': proposal.pk, 'source': 'sections.technicalDocument'},
@@ -123,46 +142,72 @@ def payload(proposal, *, include_categories=True):
     }
 
 
+def signed_copies(proposal):
+    """What was signed, without its text. Only the team reads it: the original may carry anything."""
+    return list(proposal.requirement_signed_copies.values('id', 'signed_at', 'revision'))
+
+
+def signed_copy(proposal, pk):
+    """The exact document that was in force when something was signed, byte by byte."""
+    copy = proposal.requirement_signed_copies.filter(pk=pk).first()
+    if copy is None:
+        raise NotFound('No hay una copia firmada con ese identificador.')
+    return {'id': copy.pk, 'signed_at': copy.signed_at, 'revision': copy.revision,
+            'schema_version': copy.schema_version, 'markdown': copy.markdown}
+
+
 @transaction.atomic
 def save(proposal, value, *, creating_proposal=False, actor=None):
-    """Persist a validated block while the proposal is locked or being created."""
-    previous = document(proposal)
-    expected = None if creating_proposal else value.get('revision')
-    if expected != (previous['revision'] if previous else None):
-        raise RequirementsDiscoveryConflict()
+    """Turn a validated document into cases, while the proposal is locked or being created.
+
+    The document is read once and is not kept. A case is recognized by its code, so whatever the document
+    does not mention, such as its internal notes or its test data, stays as it was.
+    """
     catalog = cat.catalog_for(cat.owner(proposal, lock=True), lock=True)
-    report = validate_markdown(value['markdown'])
-    text, assignments = overlay.extract(value['markdown'], guide.current_grammar(), catalog, report, proposal)
+    current = cases.of(proposal)
+    expected = None if creating_proposal else value.get('revision')
+    if expected != (parts.revision(current) if current['cases'] else None):
+        raise RequirementsDiscoveryConflict()
+    config = guide.current_grammar()
+    _check_text(value['markdown'])
+    report = _diagnosed(value['markdown'], config, None if creating_proposal else proposal)
+    text, assignments = overlay.extract(value['markdown'], config, catalog, report, proposal)
     if not report['valid']:
         raise RequirementsMarkupError(report)
-    changed = previous is None or text != previous['markdown']
-    if (changed or assignments) and overlay.locked(proposal):
-        raise ValidationError({'markdown': 'Documento firmado o anexo. Usa la asignación independiente.'})
-    removed = set(requirement_revisions(previous['markdown'])) - set(requirement_revisions(text)) if previous else set()
-    obsolete = removed.intersection(cat.tags(cat.axes(catalog), proposal=proposal))
-    if assignments or obsolete:
+    incoming = _incoming(current, grammar.parts(text, config))
+    cases.check_limits(incoming)
+    difference = cases.compare(current, incoming)
+    if cases.changes_anything(difference) or assignments:
+        overlay.refuse_if_signed(proposal)
+    if assignments or (difference['withdrawn'] and cat.tags(cat.axes(catalog), case__proposal=proposal, case__code__in=difference['withdrawn'])):
         cat.check(catalog, value.get('categories_etag'))
-    if removed:
-        from accounts.services.requirement_test_data import forget_requirements
-        forget_requirements(proposal, removed, value.get('test_data_etag'))
-    counts = {}
-    if obsolete:
-        counts = cat.change_tags(catalog, actor, [
-            {'req_id': key, 'mode': 'replace', 'categories': []} for key in sorted(obsolete)
-        ], proposal=proposal, source='markdown')
-    if changed:
-        proposal.requirements_discovery = {'schema_version': value['schema_version'], 'markdown': text}
-        proposal.save(update_fields=['requirements_discovery'])
-        log_proposal_change(
-            proposal, 'updated', actor_type='seller', field_name='requirements_discovery',
-            old_value=previous['revision'] if previous else '', new_value=document(proposal)['revision'],
-            description='Se guardó el levantamiento de requerimientos.',
-        )
+    leaving = data.missing_from(proposal, incoming['test_data'])
+    if difference['withdrawn'] or leaving:
+        preview = {**cases.removal_preview(proposal, current, difference), 'test_data_removed': leaving}
+        cases.confirm(value, preview, 'El documento retira casos o datos de prueba. Revísalos y confirma.')
+    counts = cases.apply(proposal, current, incoming, difference, actor, catalog)
+    data.replace_from_document(proposal, incoming['test_data'], actor)
     if assignments:
         edits = cat.change_tags(catalog, actor, assignments, proposal=proposal, source='markdown')
-        # The removed REQs and those still in the document are disjoint.
+        # The cases that left and those still in the document are disjoint.
         counts = {key: counts.get(key, 0) + value for key, value in edits.items()}
-    return {'category_changes': counts, 'aliases': report['aliases']}
+    return {'category_changes': counts, 'aliases': report['aliases'], 'notes_added': incoming['notes_added'],
+            'notices': data.cut_lists(text, config)}
+
+
+def _incoming(current, received):
+    """Complete what a document says with what it never carries, and set apart what nobody recognizes."""
+    known = {case['code']: case for case in current['cases']}
+    blocks, noted = {}, []
+    for case in received['cases']:
+        saved = known.get(case['code'], {}).get('internal_notes', '')
+        extra = case['internal_notes']
+        case['internal_notes'] = saved if not extra or extra in saved else '\n\n'.join(filter(None, (saved, extra)))
+        if case['internal_notes'] != saved:
+            noted.append(case['code'])
+        if block := case['test_data']:
+            blocks[case['code']] = block
+    return {'cases': received['cases'], 'sections': received['sections'], 'test_data': blocks, 'notes_added': noted}
 
 
 def template_metadata():

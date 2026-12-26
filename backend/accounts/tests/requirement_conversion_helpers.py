@@ -1,0 +1,46 @@
+"""The invented library the way it was kept before its discovery became data."""
+from hashlib import sha256
+from uuid import uuid4
+
+from accounts.models import RequirementAssignment, RequirementTestData
+from accounts.tests.requirement_test_data_helpers import LIBRARY
+from content.models import BusinessProposal, ProposalChangeLog
+from content.services import proposal_requirements_grammar as grammar
+from content.services.proposal_requirements_guide import current_grammar
+
+
+def revision(text):
+    """The fingerprint that the history kept of a text."""
+    return sha256(f'1\0{text}'.encode()).hexdigest()
+
+
+def old_library(text=LIBRARY, **extra):
+    """A proposal whose discovery is one text, with the note that its last change left in the history."""
+    proposal = BusinessProposal.objects.create(
+        title='Biblioteca del Parque', client_name='Biblioteca ficticia', status='negotiating',
+        requirements_discovery={'schema_version': 1, 'markdown': text}, **extra)
+    ProposalChangeLog.objects.create(proposal=proposal, change_type='updated', actor_type='seller',
+                                     field_name='requirements_discovery', new_value=revision(text))
+    return proposal
+
+
+def entry(label, value='', group=1, password=''):
+    return {'id': uuid4().hex, 'group': group, 'label': label, 'value': value,
+            **({'password_encrypted': password} if password else {})}
+
+
+def keep(*entries, **owner):
+    """Data saved apart from the text, at one level or for one requirement."""
+    return RequirementTestData.objects.create(entries=list(entries), **owner)
+
+
+def label(proposal, req_id, subcategory):
+    return RequirementAssignment.objects.create(proposal=proposal, req_id=req_id, subcategory=subcategory, source='manual')
+
+
+def seen_before(proposal):
+    """What the previous version reads: each requirement of the text, with the data that count for it."""
+    proposal.refresh_from_db()
+    kept = dict(RequirementTestData.objects.filter(proposal=proposal).values_list('req_id', 'entries'))
+    text = (proposal.requirements_discovery or {}).get('markdown', '')
+    return {row['id']: {**row, 'test_data': kept.get(row['id'], row['test_data'])} for row in grammar.cases(text, current_grammar())}

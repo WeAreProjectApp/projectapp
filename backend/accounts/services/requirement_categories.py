@@ -34,20 +34,38 @@ def digest(data):
     return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def _projects_of(proposal_id):
+    return set(ProjectPhase.objects.filter(
+        business_proposal=proposal_id, project__isnull=False,
+    ).values_list('project_id', flat=True))
+
+
+def take_turn(proposal_id):
+    """Lock the project of a proposal and then the proposal, or return None when it does not exist.
+
+    Linking, approving and reassigning a proposal also take the project first. Two writers that took
+    them in different orders would wait for each other.
+    """
+    projects = _projects_of(proposal_id)
+    list(Project.objects.select_for_update().filter(pk__in=projects).order_by('pk'))
+    proposal = BusinessProposal.objects.select_for_update().filter(pk=proposal_id).first()
+    if _projects_of(proposal_id) != projects:
+        raise DeliveryConflict('La propuesta acaba de cambiar de proyecto. Vuelve a intentarlo.')
+    return proposal
+
+
 def owner(proposal=None, project=None, *, lock=False):
     if proposal:
         if lock:
-            BusinessProposal.objects.select_for_update().get(pk=proposal.pk)
-        projects = set(ProjectPhase.objects.filter(
-            business_proposal=proposal, project__isnull=False,
-        ).values_list('project_id', flat=True))
+            take_turn(proposal.pk)
+        projects = _projects_of(proposal.pk)
         if len(projects) > 1:
             fail('La propuesta pertenece a varios proyectos. Revisa la vinculación.', 'ambiguous_project')
         if not projects:
             # An archived commercial phase retains its project catalog. A
             # proposal must not create a second catalog on top of its tags.
             retained = Assignment.objects.filter(
-                proposal=proposal, subcategory__category__catalog__retention_context__isnull=False,
+                case__proposal=proposal, subcategory__category__catalog__retention_context__isnull=False,
             ).values_list('subcategory__category__catalog_id', flat=True).first()
             if retained:
                 if lock:
@@ -57,7 +75,7 @@ def owner(proposal=None, project=None, *, lock=False):
         project_id = projects.pop()
     else:
         project_id = project.pk
-    if lock:
+    if lock and not proposal:
         Project.objects.select_for_update().get(pk=project_id)
     return {'project_id': project_id}
 
@@ -103,10 +121,10 @@ def brief(catalog):
     items = axes(catalog)
     counts = defaultdict(set)
     if catalog.pk:
-        for sid, pid, rid, did in Assignment.objects.filter(subcategory__category__catalog=catalog).values_list(
-            'subcategory_id', 'proposal_id', 'req_id', 'delivery_requirement_id',
+        for sid, case_id, did in Assignment.objects.filter(subcategory__category__catalog=catalog).values_list(
+            'subcategory_id', 'case_id', 'delivery_requirement_id',
         ):
-            counts[sid].add((pid, rid, did))
+            counts[sid].add((case_id, did))
     for axis in items:
         unique = set()
         for sub in axis['subcategories']:
@@ -152,19 +170,19 @@ def tags(items, *, group_by_proposal=False, **filters):
     result = defaultdict(lambda: defaultdict(list)) if group_by_proposal else defaultdict(list)
     visible = {s['id']: (a, b) for (a, b), s in option_map(items).items()}
     if visible:
-        for proposal_id, did, rid, sid in Assignment.objects.filter(
+        for proposal_id, did, code, sid in Assignment.objects.filter(
             subcategory_id__in=visible, **filters,
         ).order_by('subcategory__category__order', 'subcategory__order', 'subcategory_id').values_list(
-            'proposal_id', 'delivery_requirement_id', 'req_id', 'subcategory_id',
+            'case__proposal_id', 'delivery_requirement_id', 'case__code', 'subcategory_id',
         ):
             a, b = visible[sid]
             target = result[proposal_id] if group_by_proposal else result
-            target[did or rid].append({'category': a, 'subcategory': b})
+            target[did or code].append({'category': a, 'subcategory': b})
     return result
 
 
 def change_tags(catalog, actor, assignments, *, proposal=None, source='manual', complete=False):
-    from content.services.proposal_requirements_grammar import requirement_blocks
+    from accounts.services.requirement_cases import codes
     if not isinstance(assignments, list) or not assignments:
         fail('Envía asignaciones por requerimiento.')
     discovery = proposal is not None
@@ -173,8 +191,8 @@ def change_tags(catalog, actor, assignments, *, proposal=None, source='manual', 
     if any(type(pk) is not (str if discovery else int) for pk in ids) or len(set(ids)) != len(ids):
         fail('Revisa los identificadores de los requerimientos.')
     if discovery:
-        allowed = dict(requirement_blocks(proposal.requirements_discovery.get('markdown', '')))
-        scope = {'proposal_id': proposal.pk}
+        allowed = codes(proposal)
+        scope = {'case__proposal': proposal}
     else:
         allowed = set(Requirement.objects.filter(
             pk__in=ids, stage__phase__scope__contract__project_id=catalog.project_id,
@@ -196,7 +214,8 @@ def change_tags(catalog, actor, assignments, *, proposal=None, source='manual', 
             fail('Subcategoría desconocida.', 'unknown_category')
         new = {'add': old | supplied, 'remove': old - supplied, 'replace': supplied}[mode]
         validate_keys(items, new, previous=old, complete=complete)
-        target = {'proposal_id': proposal.pk, 'req_id': pk} if discovery else {field: pk}
+        target = {'case_id': allowed[pk]} if discovery else {field: pk}
+        named = {'proposal_id': proposal.pk, 'req_id': pk} if discovery else target
         counts['changed'] += int(old != new)
         for key in sorted(old ^ new):
             sid = options[key]['id']
@@ -206,7 +225,7 @@ def change_tags(catalog, actor, assignments, *, proposal=None, source='manual', 
             else:
                 Assignment.objects.filter(**target, subcategory_id=sid).delete()
                 counts['removed'] += 1
-            event(catalog, actor, 'add' if key in new else 'remove', **target,
+            event(catalog, actor, 'add' if key in new else 'remove', **named,
                   subcategory_id=sid, category=key[0], subcategory=key[1], source=source)
     if counts['changed']:
         bump(catalog)
@@ -244,7 +263,7 @@ def _entry(catalog, data):
     if not is_sub and item.pk and item.selection == 'single':
         from django.db.models import Count
         if Assignment.objects.filter(subcategory__category=item).values(
-            'proposal_id', 'req_id', 'delivery_requirement_id',
+            'case_id', 'delivery_requirement_id',
         ).annotate(n=Count('pk')).filter(n__gt=1).exists():
             fail('Reasigna primero los requerimientos con varias opciones.')
     try:
@@ -300,13 +319,14 @@ def merge_options(catalog, actor, data):
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):
         raise DeliveryConflict()
-    for item in src.assignments.all():
-        target = {'proposal_id': item.proposal_id, 'req_id': item.req_id,
-                  'delivery_requirement_id': item.delivery_requirement_id}
+    for item in src.assignments.select_related('case'):
+        target = {'case_id': item.case_id, 'delivery_requirement_id': item.delivery_requirement_id}
+        named = {'proposal_id': item.case.proposal_id if item.case else None, 'req_id': item.case.code if item.case else '',
+                 'delivery_requirement_id': item.delivery_requirement_id}
         if not dst.assignments.filter(**target).exists():
             dst.assignments.create(**target, source='manual', author=actor)
-            event(catalog, actor, 'add', subcategory_id=dst.pk, **target)
-        event(catalog, actor, 'remove', subcategory_id=src.pk, **target)
+            event(catalog, actor, 'add', subcategory_id=dst.pk, **named)
+        event(catalog, actor, 'remove', subcategory_id=src.pk, **named)
         item.delete()
     test_data.merge_subcategory(src, dst)
     src.archived = True
@@ -357,8 +377,6 @@ def suggestions(items, rows, discovery=True):
 def write(actor, data, *, proposal=None, project=None, require_workspace_version=True):
     """REST and MCP resolve permissions before entering this transaction."""
     scope = owner(proposal, project, lock=True)
-    if proposal:
-        proposal.refresh_from_db(fields=['requirements_discovery'])
     catalog = catalog_for(scope, lock=True)
     request_id = data.get('request_id')
     if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 100:
