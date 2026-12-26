@@ -531,6 +531,7 @@ import ProposalStatusSelect from '~/components/panel/proposal/ProposalStatusSele
 import { useProposalNavigation } from '~/composables/useProposalNavigation';
 import BaseResponsiveTabs from '~/components/base/BaseResponsiveTabs.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { useClientLinkNotice } from '~/composables/useClientLinkNotice';
 import { useProposalStatusChange } from '~/composables/useProposalStatusChange';
 
 const localePath = useLocalePath();
@@ -785,6 +786,7 @@ async function handleApplyTechnicalJson() {
 
 const isRefreshing = ref(false);
 const notify = usePanelNotify();
+useClientLinkNotice(proposal);
 
 // Notify a failed proposal action using the store's normalized error fields.
 function notifyProposalFailure(result, fallbackTitle) {

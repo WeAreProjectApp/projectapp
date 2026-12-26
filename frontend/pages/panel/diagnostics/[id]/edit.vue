@@ -653,6 +653,7 @@ import { useConfirmModal } from '~/composables/useConfirmModal';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { useClientLinkNotice } from '~/composables/useClientLinkNotice';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { clientContactFields } from '~/utils/clientContact';
@@ -671,6 +672,7 @@ const {
   confirmState, requestConfirm, handleConfirmed, handleSecondaryAction, handleCancelled,
 } = useConfirmModal();
 const notify = usePanelNotify();
+useClientLinkNotice(() => store.current);
 const clipboardFeedback = useClipboardFeedback();
 const publicUrlFeedback = computed(() => clipboardFeedback.feedbackFor('public-url'));
 
