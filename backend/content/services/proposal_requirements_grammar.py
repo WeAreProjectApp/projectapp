@@ -2,7 +2,7 @@
 
 import re
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field as attribute
 from itertools import zip_longest
 from textwrap import dedent
 
@@ -33,6 +33,7 @@ _FENCE = re.compile(r'^ {0,3}(\x60{3,}|~{3,})')
 _STEP = re.compile(r'^\s*\d+[.)]\s+\S')
 _LIST_MARKER = re.compile(r'^[-+*]\s+')
 _SECTION_MARKER = re.compile(r'^ {0,3}(#{1,6})[ \t]+')
+_CLOSING_HASHES = re.compile(r'(?:^|[ \t]+)#+[ \t]*$')
 _COMPOUND_SEPARATOR = re.compile(r'[ \t]+·[ \t]+')
 _EXTRA_LABELS = {
     'module': ['Módulo', 'Module', 'Modulo'],
@@ -41,6 +42,8 @@ _EXTRA_LABELS = {
     'verification': ['Verificación', 'Verification'],
     'test_data': ['Datos de prueba', 'Test data'],
 }
+# Fields of a single row: whatever hangs from them is not part of their value.
+_ONE_LINE = ('module', 'priority')
 # A sentence can begin with these words: they are a label only once something closes them.
 _CLOSED_FIELDS = frozenset({'test_data'})
 # A requirement can carry these without an error, so nobody would notice that one was meant as a datum.
@@ -172,19 +175,27 @@ class Requirement:
     level: int = 0
     separator: str = ''
     module: str = ''
+    fenced: list = attribute(default_factory=list)
+
+
+def _fence_after(line, fence):
+    """Return the code fence that stays open after a row."""
+    if not (marker := _FENCE.match(line)):
+        return fence
+    if fence is None:
+        return marker[1]
+    closes = marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not line[marker.end():].strip()
+    return None if closes else fence
 
 
 def _scan(markdown):
     requirements, current, fence, module = [], None, None, ''
     for number, line in enumerate(markdown.splitlines(), 1):
-        if marker := _FENCE.match(line):
-            delim = marker[1]
-            if fence is None:
-                fence = delim
-            elif delim[0] == fence[0] and len(delim) >= len(fence) and not line[marker.end():].strip():
-                fence = None
-            continue
-        if fence is not None:
+        opened, fence = fence, _fence_after(line, fence)
+        if opened is not None or fence is not None:
+            # Nobody reads what a code block says, but it still belongs to its requirement.
+            if current is not None:
+                current.fenced.append((number, line))
             continue
         if group := re.match(r'^#{1,6}\s+m[oó]dul(?:o|e)\s+\d+\s*[·:—–-]\s*(.+)', line, re.I):
             module = group[1].strip()
@@ -270,10 +281,11 @@ def _indent(row):
     return len(row) - len(row.lstrip())
 
 
-def _fields(rows, grammar, marker, aliases, *, exact=False):
+def _fields(rows, grammar, marker, aliases, *, exact=False, scaffolding=None):
     """Split the rows by label. Exact values keep the marks that belong to the text.
 
     Whatever hangs from the test data stays in them: a form can have a field called «Description».
+    ``scaffolding`` collects the labels that were found, as they were written.
     """
     fields, body, margin, listed = [], None, None, False
     for number, row in rows:
@@ -290,6 +302,8 @@ def _fields(rows, grammar, marker, aliases, *, exact=False):
             label = field.strip().lstrip('*_') if exact else field.lstrip('*_')
             match = marker.match(label)
             name = aliases[match[1].casefold()]
+            if scaffolding is not None:
+                scaffolding.append(match[1])
             value = _written(field, marker) if exact else label[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
             body = _BREAK.split(value)
             fields.append((name, number, row, body))
@@ -326,20 +340,24 @@ def _diagnostic(item, rule, message, example, *, location=None):
     }
 
 
+def names(grammar, lang='es'):
+    """The label that each field is written with in one language."""
+    known = {**LABELS, 'categories': CATEGORY_LABELS, **_EXTRA_LABELS}
+    return {
+        field: next((label for label in (known[field][1 if lang == 'en' else 0], *labels) if label in labels), '')
+        for field, labels in _interpretation_grammar(grammar)['labels'].items()
+    }
+
+
 def _examples(grammar, lang):
-    labels = grammar['labels']
+    labels = names(grammar, lang)
     translated = lang == 'en'
     separator = grammar['title_separators'][0]
     level = 3 if 3 in grammar['heading_levels'] else grammar['heading_levels'][0]
     style = grammar['field_formats'][0]
 
-    def label(key):
-        choices = labels[key]
-        preferred = LABELS[key][-1] if translated else LABELS[key][0]
-        return preferred if preferred in choices else choices[0]
-
     def field(key, value):
-        token = label(key)
+        token = labels[key]
         if style == 'table':
             return f'| {token} | {value} |'
         if style == 'list':
@@ -637,10 +655,10 @@ def interpreted(markdown, grammar):
     return result
 
 
-def _block(rows):
+def block(rows, *, rule=True):
     """Join the rows of a field, without blank edges or the rule that closes a section."""
     rows = [row.rstrip() for row in rows]
-    while rows and (not rows[-1] or _THEMATIC_BREAK.match(rows[-1])):
+    while rows and (not rows[-1] or rule and _THEMATIC_BREAK.match(rows[-1])):
         rows.pop()
     while rows and not rows[0]:
         rows.pop(0)
@@ -678,7 +696,7 @@ def entries(rows):
             label, value = _named(text)
             result.append({'group': group, 'label': label, 'rows': [value]})
         gap = False
-    return [{'id': f't{number}', 'group': entry['group'], 'label': entry['label'], 'value': _block(entry['rows'])}
+    return [{'id': f't{number}', 'group': entry['group'], 'label': entry['label'], 'value': block(entry['rows'])}
             for number, entry in enumerate(result, 1)]
 
 
@@ -686,7 +704,7 @@ def _case_data(fields):
     return entries([row for name, _, _, body in fields if name == 'test_data' for row in ('', *body)])
 
 
-def _steps(body):
+def _steps(body, scaffolding=None):
     """Separate the numbered steps of a workflow from the text around them."""
     note, steps, margin = [], [], None
     for row in body:
@@ -694,9 +712,11 @@ def _steps(body):
         if _STEP.match(row) and (margin is None or indent <= margin):
             margin = indent
             steps.append([_STEP_NUMBER.sub('', row)])
+            if scaffolding is not None:
+                scaffolding.append(row[:len(row) - len(steps[-1][0])])
         else:
             (steps[-1] if steps else note).append(row)
-    return _block(note), [_block([first, *dedent('\n'.join(rest)).split('\n')]) for first, *rest in steps]
+    return block(note), [block([first, *dedent('\n'.join(rest)).split('\n')]) for first, *rest in steps]
 
 
 def cases(markdown, grammar):
@@ -716,7 +736,7 @@ def cases(markdown, grammar):
         fields = _fields(item.rows, grammar, marker, aliases, exact=True)
         triggers, flows = [], []
         for field, _, _, body in fields:
-            text = _block(body)
+            text = block(body)
             if field in ('description', 'expected_result'):
                 case[field] = '\n\n'.join(part for part in (case[field], text) if part)
             elif field == 'role':
@@ -735,3 +755,93 @@ def cases(markdown, grammar):
         case['test_data'], case['cut_by'] = _case_data(fields), _cut_by(fields, marker)
         result.append(case)
     return result
+
+
+def _texts_around(markdown, taken):
+    """Return what surrounds the requirements, each text with the heading that opens it."""
+    found, current, fence = [], None, None
+    for number, line in enumerate(markdown.splitlines(), 1):
+        opened, fence = fence, _fence_after(line, fence)
+        if number in taken:
+            current = None
+            continue
+        heading = _SECTION_MARKER.match(line) if opened is None and fence is None else None
+        if heading:
+            title = _CLOSING_HASHES.sub('', line[heading.end():]).strip()
+            current = {'level': len(heading[1]), 'title': title, 'rows': []}
+            found.append((number, current))
+        elif current is not None:
+            current['rows'].append(line)
+        elif line.strip():
+            current = {'level': 0, 'title': '', 'rows': [line]}
+            found.append((number, current))
+    return [(number, {'level': text['level'], 'title': text['title'], 'body': block(text['rows'], rule=False)})
+            for number, text in found]
+
+
+def _set_apart(item, fields, scaffolding):
+    """Read what only the team sees of a requirement, and collect whatever no field keeps."""
+    first = min((number for _, number, _, _ in fields), default=float('inf'))
+    apart = [(number, row) for number, row in item.rows if number < first] + item.fenced
+    kept, roles = {}, []
+    for name, number, row, body in fields:
+        rows, text = [(number + offset, line) for offset, line in enumerate(body) if line.strip()], block(body)
+        if name in _ONE_LINE and not _SECTION_MARKER.match(row):
+            if name in kept:
+                apart.append((number, f'{_EXTRA_LABELS[name][0]}: {kept[name]}'))
+            kept[name] = _LIST_MARKER.sub('', rows[0][1].strip()) if rows else ''
+            apart += rows[1:]
+        elif name in ('scope_refs', 'verification'):
+            kept[name] = '\n'.join(filter(None, (kept.get(name), text)))
+        elif name == 'workflow':
+            _steps(body, scaffolding)
+        elif name == 'role':
+            roles.append({})
+            apart += rows[1:]
+        elif name in ('actions', 'visibility') and roles:
+            if name in roles[-1]:
+                apart.append((number, roles[-1][name]))
+            roles[-1][name] = text
+        elif name in ('categories', 'actions', 'visibility', *_ONE_LINE):
+            apart += [(number, row), *rows[1:]]
+    return kept, _gather(apart)
+
+
+def _gather(rows):
+    """Join the rows that were together and separate the ones that were not."""
+    chunks, last = [], None
+    for number, row in sorted(((number, row) for number, row in rows if row.strip()), key=lambda pair: pair[0]):
+        if last is not None and number <= last + 1:
+            chunks[-1].append(row)
+        else:
+            chunks.append([row])
+        last = number
+    return '\n\n'.join(filter(None, (block(chunk) for chunk in chunks)))
+
+
+def parts(markdown, grammar):
+    """Return the whole document: each requirement, the texts around them and what no field keeps.
+
+    ``cases`` decides what people read. Here nothing is dropped: what it skips goes to the internal
+    notes of its requirement. Texts and requirements share one numbering, which is their order.
+    ``scaffolding`` has the labels and the step numbers, which are the only words without a home.
+    """
+    syntax = _interpretation_grammar(grammar)
+    marker, aliases = _marker_for(syntax)
+    items, scaffolding, taken, found = [item for item in _scan(markdown) if item.level], [], set(), []
+    for item, case in zip(items, cases(markdown, grammar)):
+        taken.update([item.line, *(number for number, _ in [*item.rows, *item.fenced])])
+        fields = _fields(item.rows, syntax, marker, aliases, exact=True, scaffolding=scaffolding)
+        kept, notes = _set_apart(item, fields, scaffolding)
+        found.append((item.line, {
+            'code': case['id'], **{name: case[name] for name in ('title', 'description', 'roles', 'workflows', 'expected_result')},
+            'module': kept.get('module') or item.module, 'priority': kept.get('priority', ''),
+            'scope': kept.get('scope_refs', ''), 'verification': kept.get('verification', ''), 'internal_notes': notes,
+            'test_data': [{name: entry[name] for name in ('group', 'label', 'value')} for entry in case['test_data']],
+        }))
+    found = sorted([*found, *_texts_around(markdown, taken)], key=lambda pair: pair[0])
+    numbered = [{'position': position, **row} for position, (_, row) in enumerate(found, 1)]
+    return {
+        'cases': [row for row in numbered if 'code' in row], 'sections': [row for row in numbered if 'code' not in row],
+        'scaffolding': scaffolding,
+    }
