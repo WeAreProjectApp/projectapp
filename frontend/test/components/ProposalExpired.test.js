@@ -41,6 +41,15 @@ describe('ProposalExpired', () => {
     expect(wrapper.text()).toContain('John Doe');
   });
 
+  // Falla si la página de una propuesta vencida vuelve a prometer en cuánto tiempo estará lista la nueva.
+  it('offers a new proposal without a deadline', () => {
+    const wrapper = mountProposalExpired();
+
+    expect(wrapper.findAll('p').map(paragraph => paragraph.text()))
+      .toContain('Escríbenos y te preparamos una nueva propuesta.');
+    expect(wrapper.text()).not.toMatch(/\d+\s*(?:h|horas?|d[ií]as?)\b/i);
+  });
+
   it('renders the magic link email form', () => {
     const wrapper = mountProposalExpired();
 
