@@ -224,14 +224,14 @@ def test_internal_password_is_not_found(c):
     pk = node(reading(c.proposal), 'equipo', 'soporte')['test_data'][0]['id']
 
     with pytest.raises(NotFound):
-        outline.reveal({'id': pk}, project=c.project)
-    assert outline.reveal({'id': pk}, proposal=c.proposal) == {'password': SECRET}
+        outline.reveal({'id': pk}, c.client, project=c.project)
+    assert outline.reveal({'id': pk}, c.admin, proposal=c.proposal) == {'password': SECRET}
 
 
 @pytest.mark.parametrize('data', [{}, {'id': 5}, {'id': 'x', 'extra': 1}, []], ids=str)
 def test_reveal_requires_one_identifier(c, data):
     with pytest.raises(ValidationError):
-        outline.reveal(data, proposal=c.proposal)
+        outline.reveal(data, c.admin, proposal=c.proposal)
 
 
 # Mostrar y ocultar deja escrito quién lo hizo, y repetirlo no añade ruido.

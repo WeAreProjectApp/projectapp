@@ -75,7 +75,7 @@ def test_linking_keeps_every_level(c, proposal, new_project):
     assert (report['test_data']['moved'], report['test_data']['repeated']) == (3, 0)
     assert (values(result['general']), values(node(result, 'roles')['test_data'])) == ([ADDRESS['value']], ['Catálogo'])
     assert values(case(result, 'REQ-003')['test_data']) == ['Catálogo']
-    assert outline.reveal({'id': account['id']}, proposal=proposal) == {'password': SECRET}
+    assert outline.reveal({'id': account['id']}, c.admin, proposal=proposal) == {'password': SECRET}
 
 
 # Lo igual queda una vez, y la previa avisa de lo que sólo cambia en la contraseña.

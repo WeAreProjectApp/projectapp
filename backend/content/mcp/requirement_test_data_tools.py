@@ -16,6 +16,8 @@ from content.mcp.requirement_category_schemas import flag, many, number, obj, st
 from content.models import BusinessProposal
 
 LIVE = 'Mientras esté visible, el cliente ve en Plataforma cada cambio en cuanto se guarda.'
+PROJECT_LIVE = ('El cliente ya ve otra fase de este proyecto: puede leer en Plataforma lo general y lo de cada categoría '
+                'en cuanto se guarda.')
 PROPOSAL = number('Id positivo de la propuesta que tiene el levantamiento.')
 ENTRY = obj({
     'id': string('Identificador que devuelve la consulta. Omítelo en un dato nuevo.'),
@@ -81,7 +83,12 @@ def _write(arguments):
     proposal = _proposal(arguments)
     values.pop('proposal_id')
     result = test_data.write(actor, values, proposal)
-    return {**result, 'live_notice': LIVE} if result['client_visibility']['shared'] else result
+    if result['client_visibility']['shared']:
+        return {**result, 'live_notice': LIVE}
+    phase = sharing.phase_of(proposal)
+    if any('req_id' not in change for change in values['changes']) and phase and sharing.is_readable(phase.project):
+        return {**result, 'live_notice': PROJECT_LIVE}
+    return result
 
 
 def _reading(proposal):

@@ -7,7 +7,7 @@
       </header>
 
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm text-text-default panel-portrait:px-6">
-        <BaseAlert v-if="live" variant="warning">El cliente ya ve este levantamiento. Verá estos cambios en cuanto los guardes.</BaseAlert>
+        <BaseAlert v-if="live" variant="warning">El cliente ya puede ver estos datos en Plataforma. Verá estos cambios en cuanto los guardes.</BaseAlert>
         <BaseAlert v-if="conflict" variant="warning" title="Alguien cambió los datos de prueba mientras editabas" data-testid="requirement-data-conflict">
           <p>Tu borrador sigue aquí. Este nivel está así ahora:</p>
           <ul class="my-2 list-disc space-y-1 pl-5">
@@ -98,7 +98,7 @@ const props = defineProps({
   name: { type: String, required: true },
   entries: { type: Array, required: true },
   etag: { type: String, required: true },
-  /** The client already reads this discovery. */
+  /** The client can already read this level. */
   live: Boolean,
   /** The level belongs to every phase of the project. */
   sharedCatalog: Boolean,

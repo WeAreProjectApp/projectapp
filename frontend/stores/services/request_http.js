@@ -1,6 +1,8 @@
 import axios from "axios";
 import { dropErrorPage } from "./normalize_api_error";
 
+const CARRIES_SECRETS = /^(secure-links|platform\/ai|auth)\/|\/requirements-discovery\/test-data\//;
+
 export function getCookie(name) {
   /* c8 ignore next */
   if (typeof document === 'undefined') return null;
@@ -68,8 +70,8 @@ async function makeRequest(method, url, params = {}, config = {}) {
   } catch (error) {
     dropErrorPage(error);
     // Axios errors contain request bodies (secrets and reveal tokens). The
-    // secure-links caller renders a safe message; never log its raw error.
-    if (!url.startsWith('secure-links/') && !url.startsWith('platform/ai/') && !url.startsWith('auth/')) console.error(error);
+    // caller of these routes renders a safe message; never log its raw error.
+    if (!CARRIES_SECRETS.test(url)) console.error(error);
     throw error;
   }
 }

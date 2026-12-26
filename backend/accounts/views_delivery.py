@@ -252,7 +252,8 @@ def delivery_discovery_password(request, project_id):
     from accounts.services import requirement_outline
     from accounts.services.delivery_access import project_for_actor
     require_personal_session(request)
-    response = Response(requirement_outline.reveal(request.data, project=project_for_actor(project_id, request.user)))
+    project = project_for_actor(project_id, request.user)
+    response = Response(requirement_outline.reveal(request.data, request.user, project=project))
     response['Cache-Control'] = 'private, no-store'
     return response
 

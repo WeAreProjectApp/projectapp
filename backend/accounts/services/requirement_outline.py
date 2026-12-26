@@ -7,13 +7,16 @@ travels once: the rest of the reading are keys.
 """
 from collections import defaultdict
 
+from django.db import transaction
 from rest_framework.exceptions import NotFound
 
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
 from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import fail
+from content.models import BusinessProposal
 from content.services import proposal_requirements_grammar as grammar
+from content.services.proposal_audit import log_proposal_change
 from content.services.proposal_requirements_guide import current_grammar
 
 BODY = ('description', 'roles', 'workflows', 'expected_result')
@@ -118,6 +121,8 @@ def for_proposal(proposal, *, client_preview=False, render=test_data.public):
         **result, 'categories_etag': cat.etag(catalog), 'test_data_etag': test_data.etag(proposal, levels, in_text),
         'notices': test_data.notices(proposal, cat.axes(catalog), levels, in_text),
         'client_visibility': sharing.visibility(proposal),
+        # General data and the ones of a category belong to the project: any phase that is shown opens them.
+        'client_reads_project': bool(phase) and sharing.is_readable(phase.project),
         'shared_catalog': bool(phase) and len(sharing.phases_of(phase.project)) > 1,
     }
 
@@ -143,19 +148,37 @@ def for_client(project, *, render=test_data.public):
                     [(phase.business_proposal, phase.order) for phase in phases], client=True, render=render)
 
 
-def every_entry(result):
-    yield from result['general']
+def _levels(result):
+    """Every level of a reading with its data."""
+    yield {'general': True}, result['general']
     for axis in result['dimensions']:
-        yield from axis['test_data']
+        yield {'category': axis['key']}, axis['test_data']
         for sub in axis['subcategories']:
-            yield from sub['test_data']
+            yield {'category': axis['key'], 'subcategory': sub['key']}, sub['test_data']
     for row in result['requirements']:
-        yield from row['test_data']
+        yield {'proposal_id': row['proposal_id'], 'req_id': row['id']}, row['test_data']
 
 
-def reveal(data, *, proposal=None, project=None):
-    """Return one password, only if the same person can see its datum in the reading."""
+def every_entry(result):
+    for _, entries in _levels(result):
+        yield from entries
+
+
+@transaction.atomic
+def reveal(data, actor, *, proposal=None, project=None):
+    """Return one password, only if the same person can see its datum in the reading, and record who saw it."""
     if not isinstance(data, dict) or set(data) != {'id'} or not isinstance(data['id'], str):
         fail('Indica el dato con su id.', 'test_data_format')
     result = for_proposal(proposal, render=list) if proposal else for_client(project, render=list)
-    return {'password': test_data.password(every_entry(result), data['id'])}
+    password = test_data.password(every_entry(result), data['id'])
+    level = next(level for level, entries in _levels(result) if any(entry['id'] == data['id'] for entry in entries))
+    if 'req_id' in level:
+        log_proposal_change(
+            proposal or BusinessProposal.objects.get(pk=level['proposal_id']), 'updated', field_name='requirement_test_data',
+            actor_type='client' if project and project.client_id == actor.pk else 'seller',
+            description=f'{actor.get_username()} vio la contraseña de un dato de prueba de {level["req_id"]}.',
+        )
+    else:
+        scope = cat.owner(proposal) if proposal else {'project_id': project.pk}
+        cat.event(cat.catalog_for(scope), actor, 'password', person=actor.get_username(), **level)
+    return {'password': password}
