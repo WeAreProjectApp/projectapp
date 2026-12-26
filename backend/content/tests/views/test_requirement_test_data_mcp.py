@@ -9,7 +9,7 @@ from accounts.services import requirement_outline as outline
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, library, node, phase, places_with, share
 from content.mcp.connectors import TOOLS_BY_SLUG
-from content.models import McpActionIntent, McpCredential
+from content.models import BusinessProposal, McpActionIntent, McpCredential
 from content.services import proposal_requirements_discovery as service
 from content.tests.views.test_pa401_requirements_mcp import Connector
 from content.views.mcp_blog import McpEndpointThrottle
@@ -101,6 +101,17 @@ def test_proposal_without_project_cannot_be_shared(c):
     rejected = c.commercial.call(SHOW, **c.target, shared=True, rejected=True)
 
     assert rejected['error']['details']['client_visibility']['reason'] == 'no_project'
+
+
+# Si la propuesta es de otro cliente, el asistente lo dice en vez de pedir un proyecto que ya tiene.
+def test_proposal_of_another_client_cannot_be_shared(c, make_client_profile):
+    phase(c.project, c.proposal, c.admin)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=make_client_profile())
+
+    rejected = c.commercial.call(SHOW, **c.target, shared=True, rejected=True)
+
+    assert rejected['error']['message'] == 'La propuesta es de otro cliente: el del proyecto no la ve.'
+    assert rejected['error']['details']['client_visibility']['reason'] == 'other_client'
 
 
 # Con el levantamiento a la vista, la respuesta recuerda que el cambio ya lo ve el cliente.
