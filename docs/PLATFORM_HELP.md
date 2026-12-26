@@ -102,6 +102,7 @@ piezas que no tapan la pantalla:
   Levantamiento, donde lee lo mismo que el cliente.
 - **Lo que dicen tiene que ser cierto allí.** La guía de Levantamiento sólo nombra las
   categorías y los datos que ese proyecto tiene, y el reporte si la persona puede hacerlo.
+  Dice que allí no se marca nada y que los resultados se registran en Entregas.
 - **Con mesura.** Va donde alguien se puede perder, no en cada campo. Los textos están en
   `locales/`, en los dos idiomas, y no en los recorridos que administra el Panel.
 - **Sin ratón.** El icono se abre con el dedo o el teclado y se cierra con Escape. Un

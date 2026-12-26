@@ -17,6 +17,7 @@ const props = defineProps({
   /** Gives the address of a report that already names the requirement. Only for who can file it. */
   reportOf: { type: Function, default: null },
 })
+const emit = defineEmits(['leave'])
 const { t, locale } = useI18n()
 const outline = ref(null)
 const state = ref('loading')
@@ -32,6 +33,7 @@ const guide = computed(() => {
   return [
     names.length > 1 && say('choose', { names: new Intl.ListFormat(locale.value, { type: 'disjunction' }).format(names) }),
     say(hasData(outline.value) ? 'openWithData' : 'open'), say('follow'), say('compare'),
+    say('matches', { deliveries: t('platformDelivery.navigation') }),
     props.reportOf && say('report', { action: t('requirementOutline.report.action') }),
   ].filter(Boolean).map(text => ({ text }))
 })
@@ -68,7 +70,7 @@ watch(() => props.api, load, { immediate: true })
     </div>
     <template v-else>
       <PlatformGuide v-if="outline.count" name="requirements" :title="t('requirementOutline.guide.title')" :lines="guide" numbered />
-      <RequirementOutline :outline="outline" :reveal="reveal" :focus="focus" :link-of="linkOf" :report-of="reportOf" help />
+      <RequirementOutline :outline="outline" :reveal="reveal" :focus="focus" :link-of="linkOf" :report-of="reportOf" help @leave="emit('leave', $event)" />
     </template>
   </section>
 </template>

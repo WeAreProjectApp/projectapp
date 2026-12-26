@@ -243,7 +243,7 @@
                   </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70" for="bug-severity">Severidad</label>
                     <BaseChoiceSelect id="bug-severity" v-model="createForm.severity" :options="severityOptions" aria-label="Severidad" />
@@ -578,6 +578,7 @@ definePageMeta({ layout: 'platform', middleware: ['platform-auth'] })
 usePageEntrance('#platform-bugs')
 
 const route = useRoute()
+const router = useRouter()
 const localePath = useLocalePath()
 const { t } = useI18n()
 const authStore = usePlatformAuthStore()
@@ -637,6 +638,9 @@ const importError = ref('')
 const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
+// What a link brings is for one report. A delivery sends ?from_req=X&title=Y;
+// a case of the discovery, ?title=Y&environment=Z.
+let asked = route.query
 const createForm = reactive({
   title: '', description: '', severity: 'medium', environment: 'production',
   device_browser: '', is_recurring: false, steps_to_reproduce: [''],
@@ -703,17 +707,27 @@ function openCreateModal() {
   createForm.is_recurring = false; createForm.steps_to_reproduce = ['']
   createForm.expected_behavior = ''; createForm.actual_behavior = ''
   screenshotFile.value = null; screenshotPreview.value = null
-  // Honor ?from_req=X&title=Y from delivery.vue deep-link
-  const fromReq = Number(route.query.from_req)
+  const fromReq = Number(asked.from_req)
   const req = projectRequirements.value.find((r) => r.id === fromReq)
   if (req) {
     createForm.source_requirement_id = req.id
   }
-  if (typeof route.query.title === 'string') {
-    createForm.title = route.query.title
+  if (typeof asked.title === 'string') {
+    createForm.title = asked.title
+  }
+  if (environmentOptions.some(({ value }) => value === asked.environment)) {
+    createForm.environment = asked.environment
   }
   isCreateOpen.value = true
 }
+
+// Sent or closed, the next report starts empty and a reload opens nothing. Only the
+// address changes: a navigation would ask the server again what this client can see.
+watch(isCreateOpen, (open) => {
+  if (open) return
+  asked = {}
+  router.options.history.replace(route.path)
+})
 
 function handleScreenshotSelect(event) {
   const file = event.target.files?.[0]
@@ -920,8 +934,7 @@ onMounted(async () => {
     loadProjectRequirements(),
     projectsStore.currentProject?.id !== Number(projectId.value) ? projectsStore.fetchProject(projectId.value) : Promise.resolve(),
   ])
-  // A delivery sends its requirement. A case of the discovery sends only its name.
-  if (!authStore.isAdmin && (route.query.from_req ? projectRequirements.value.length : route.query.title)) {
+  if (!authStore.isAdmin && (asked.from_req ? projectRequirements.value.length : asked.title)) {
     openCreateModal()
   }
 })

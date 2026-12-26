@@ -6,6 +6,7 @@ import { library, outlineI18n } from '../../helpers/requirementOutline'
 jest.mock('~/stores/platform-auth', () => ({ usePlatformAuthStore: () => ({ user: { user_id: 7 } }) }))
 
 const api = { read: jest.fn(), reveal: jest.fn() }
+const MATCHES = 'Si todo coincide, aquí no tienes que marcar nada. Tus resultados se registran en «Entregas», cuando el equipo publique una entrega para probar.'
 const guide = () => wrapper.get('[data-testid="platform-guide-requirements"]').findAll('li').map(line => line.text())
 let wrapper
 async function render(props = {}) {
@@ -52,7 +53,7 @@ it('explains how to check a requirement', async () => {
   await render({ reportOf: title => `/bugs?title=${title}` })
   expect(guide()).toEqual([
     'Elige por dónde mirar: Roles o Módulos.', 'Abre un caso y usa sus datos de prueba, como la cuenta para entrar.',
-    'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.',
+    'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.', MATCHES,
     'Si algo no coincide, pulsa «Reportar un problema» al final del caso.',
   ])
 })
@@ -65,8 +66,14 @@ it('promises nothing that is not there', async () => {
   }))
   await render()
   expect(guide()).toEqual([
-    'Abre un caso y lee qué debe hacer.', 'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.',
+    'Abre un caso y lee qué debe hacer.', 'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.', MATCHES,
   ])
+})
+
+it('tells its page which requirement is left', async () => {
+  await render()
+  wrapper.getComponent(RequirementOutline).vm.$emit('leave', '12-REQ-001')
+  expect(wrapper.emitted('leave')).toEqual([['12-REQ-001']])
 })
 
 it('recovers from a failed request', async () => {

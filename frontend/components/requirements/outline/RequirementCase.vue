@@ -24,7 +24,7 @@ const props = defineProps({
   /** Explain the parts where somebody can get lost. */
   help: Boolean,
 })
-const emit = defineEmits(['toggle'])
+const emit = defineEmits(['toggle', 'leave'])
 const { t, locale } = useI18n()
 const id = useId()
 const shown = reactive({})
@@ -122,7 +122,7 @@ const titleOf = level => (level.node
 
         <div v-if="report" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border-default pt-4">
           <p class="text-text-muted">{{ t('requirementOutline.report.question') }}</p>
-          <BaseButton as="NuxtLink" :to="report" variant="secondary" size="sm" data-testid="requirement-report">{{ t('requirementOutline.report.action') }}</BaseButton>
+          <BaseButton as="NuxtLink" :to="report" variant="secondary" size="sm" data-testid="requirement-report" @click="emit('leave')">{{ t('requirementOutline.report.action') }}</BaseButton>
         </div>
       </div>
     </BaseCollapse>

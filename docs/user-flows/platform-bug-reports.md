@@ -19,7 +19,8 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 | display | Leer la guía «Cómo reportar un problema» y plegarla. | Tres líneas: qué contar, qué adjuntar y qué pasa después. Queda plegada para quien la cerró. |
 | display | Elegir una entrega y cerrar el selector, incluso entre opciones de la misma etapa. | Nombre completo del requerimiento visible debajo del selector, seguido del contrato y la etapa. Cambiar o limpiar la selección actualiza el resumen. |
 | success | Reportar con título, sin guía seleccionada. | Bug general reportado; no se exige contrato ni etapa. |
-| success | Llegar desde «Reportar un problema», en un caso del levantamiento. | El formulario se abre con el código y el título del caso; el reporte es general, sin entrega. |
+| success | Llegar desde «Reportar un problema», en un caso del levantamiento. | El formulario se abre con el código y el título del caso; el reporte es general, sin entrega. El entorno es «Staging», o «Producción» si el proyecto está Activo o Completado. |
+| success | Enviar o cerrar un reporte que venía de un enlace y abrir otro. | El segundo empieza vacío, con «Producción» como entorno. La dirección queda limpia: recargar no abre el formulario. |
 | success | Reportar desde una entrega publicada. | La guía autocompleta los datos vacíos; queda congelada la publicación seleccionada. |
 | success | El equipo responde y marca «Resuelto por equipo». | Respuesta y documentos opcionales quedan en la historia; no cambia ninguna aprobación. |
 | success | Seleccionar fuentes, preparar y verificar borrador, revisar texto final y guardar. | Citas verificadas por el motor compartido; conclusión de alcance pública y procedencia privada conservada. |
