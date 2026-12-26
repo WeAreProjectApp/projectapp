@@ -4,6 +4,7 @@ import RequirementExplorer from '~/components/requirements/RequirementExplorer.v
 import RequirementCatalog from '~/components/requirements/RequirementCatalog.vue'
 import RequirementPicker from '~/components/requirements/RequirementPicker.vue'
 import { highlighted, readRequirementFilters, requirementUrl } from '~/utils/requirementFilters'
+import { datum, outlineI18n } from '../helpers/requirementOutline'
 
 const mockReplace = jest.fn()
 const mockRoute = { query: {} }
@@ -95,6 +96,31 @@ it('assigns categories independently of the discovery text', async () => {
   expect(request).toHaveBeenCalledWith('assign', expect.objectContaining({
     if_match: 'v1', assignments: [{ req_id: 9, mode: 'add', categories: [teacher] }],
   }))
+})
+
+// Al clasificar un levantamiento se ven también los datos de prueba del caso.
+it('shows the test data of a discovery requirement', async () => {
+  global.useI18n = () => outlineI18n()
+  const withData = { ...result, requirements: [{ ...row, test_data: [datum('d1', 'Cuenta', '`ana@example.test`')] }] }
+  await render({ admin: true, discovery: true }, async op => ({ query: withData, catalog, suggest: { assignments: [] } })[op])
+  expect(wrapper.get('[data-testid="requirement-test-data"]').text()).toContain('ana@example.test')
+  delete global.useI18n
+})
+
+// El historial dice qué cambió en los datos, sin valores.
+it('explains a change of test data in the history', () => {
+  const history = [{ id: 1, created_at: '2026-12-25', action: 'test_data', detail: { category: 'roles', subcategory: 'docente', added: 2, updated: 1, removed: 0 } }]
+  wrapper = mount(RequirementCatalog, { props: { catalog: { ...catalog, history } }, global: { stubs } })
+  expect(wrapper.text()).toContain('Datos de prueba de roles › docente: 2 agregados, 1 cambiados, 0 quitados')
+})
+
+// Antes de fusionar se dice cuántos datos se mueven y cuáles quedarán dos veces.
+it('explains what a merge does with test data', () => {
+  const preview = { from: option, into: { name: 'Estudiante' }, assignments: 1, test_data: { moved: 3, repeated: 1, only_password_differs: ['Cuenta'] } }
+  wrapper = mount(RequirementCatalog, { props: { catalog, preview }, global: { stubs } })
+  const text = wrapper.get('[data-testid="requirement-data-move"]').text()
+  expect(text).toContain('se agregan al destino: 3.')
+  expect(text).toContain('con distinta contraseña: Cuenta')
 })
 
 // El botón accesible identifica la etiqueta y sólo retira esa asignación.

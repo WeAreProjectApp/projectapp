@@ -1,4 +1,5 @@
 <script setup>
+import RequirementDataMove from './RequirementDataMove.vue'
 defineProps({
   preview: { type: Object, required: true }, modelValue: Boolean, disabled: Boolean,
 })
@@ -16,6 +17,7 @@ const emit = defineEmits(['update:modelValue'])
       </li>
     </ul>
     <p v-if="!preview.collisions.length">Se agregarán las categorías sin coincidencias.</p>
+    <RequirementDataMove v-if="preview.test_data" :move="preview.test_data" :live="preview.client_reads_target" />
     <label class="flex items-start gap-2">
       <input type="checkbox" :checked="modelValue" :disabled="disabled" @change="emit('update:modelValue', $event.target.checked)">
       Confirmo la fusión del catálogo ({{ preview.incoming.length }} categorías)
