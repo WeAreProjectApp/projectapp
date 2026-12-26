@@ -1,7 +1,7 @@
 import axios from "axios";
 import { dropErrorPage } from "./normalize_api_error";
 
-const CARRIES_SECRETS = /^(secure-links|platform\/ai|auth)\/|\/requirements-discovery\/test-data\//;
+const CARRIES_SECRETS = /^(secure-links|platform\/ai|auth)\/|^projects\/\d+\/access\/|\/requirements-discovery\/test-data\//;
 
 export function getCookie(name) {
   /* c8 ignore next */

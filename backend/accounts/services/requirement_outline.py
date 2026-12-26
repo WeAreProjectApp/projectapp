@@ -121,8 +121,6 @@ def for_proposal(proposal, *, client_preview=False, render=test_data.public):
         **result, 'categories_etag': cat.etag(catalog), 'test_data_etag': test_data.etag(proposal, levels, in_text),
         'notices': test_data.notices(proposal, cat.axes(catalog), levels, in_text),
         'client_visibility': sharing.visibility(proposal),
-        # General data and the ones of a category belong to the project: any phase that is shown opens them.
-        'client_reads_project': bool(phase) and sharing.is_readable(phase.project),
         'shared_catalog': bool(phase) and len(sharing.phases_of(phase.project)) > 1,
     }
 

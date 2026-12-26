@@ -162,6 +162,8 @@ sólo aparece si el equipo decidió mostrarle alguna fase.
 - **Es en vivo.** Mientras está encendido, cada cambio se ve en cuanto se guarda.
   Los datos generales y los de una categoría son del proyecto: basta una fase
   encendida para que el cliente pueda leerlos, y el panel lo avisa en las demás.
+  Clasificar un caso que ya se muestra, o hacer visible una categoría interna,
+  también abre los datos que tenga: míralos antes.
 - **Todos leen lo mismo aquí,** también el equipo. Lo privado se mira en el panel,
   cuya «Vista del cliente» usa la misma función y sirve antes de encender.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera

@@ -296,7 +296,8 @@ def merge_options(catalog, actor, data):
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
                'assignments': src.assignments.count(), 'categories_etag': etag(catalog)}
     if moving := test_data.merge_summary(src, dst):
-        preview.update(test_data=moving, client_reads_target=bool(catalog.project_id) and is_readable(catalog.project))
+        open_to_client = axis.client_visible and catalog.project_id is not None
+        preview.update(test_data=moving, client_reads_target=open_to_client and is_readable(catalog.project))
     if data.get('confirm') is not True:
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):
