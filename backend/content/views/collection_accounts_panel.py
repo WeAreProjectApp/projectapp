@@ -54,6 +54,7 @@ from content.services.collection_account_preview_pdf import (
 )
 from content.services.collection_account_service import (
     CollectionAccountError,
+    attach_later_dates,
     delete_collection_account,
     get_default_issuer,
     mark_collection_account_cancelled,
@@ -75,6 +76,7 @@ def _base_qs():
         .select_related(
             'billing_context__contract', 'billing_context__amendment', 'billing_context__hosting',
             'collection_account', 'hosting_record', 'project', 'income_record', 'client_user__profile',
+            'document_type',
         )
         .prefetch_related('items', 'payment_methods')
     )
@@ -379,7 +381,7 @@ def list_collection_accounts(request):
     # ask about status, and dragging an Exists subquery through the aggregate
     # buys nothing.
     serializer = CollectionAccountPanelListSerializer(
-        _with_delivery_flag(qs), many=True,
+        attach_later_dates(_with_delivery_flag(qs)), many=True,
     )
     return Response({'results': serializer.data, 'meta': meta})
 
@@ -444,16 +446,19 @@ def mark_collection_account_paid_view(request, doc_id):
     # Guard here, not in the service: the settle flow's sync hook calls the
     # service directly and must never trip over its own precondition.
     income = document.income_record
-    if (
-        income is not None
-        and income.kind == IncomeRecord.Kind.EXPECTED
-        and accounting_settlement_service.income_payment_status(income) != 'paid'
-    ):
-        return error_response(
-            'El ingreso vinculado aún tiene saldo pendiente. '
-            'Liquídalo para marcar la cuenta como pagada.',
-            status=409,
-        )
+    if income is not None and income.kind == IncomeRecord.Kind.EXPECTED:
+        if accounting_settlement_service.income_payment_status(income) != 'paid':
+            return error_response(
+                'El ingreso vinculado aún tiene saldo pendiente. '
+                'Liquídalo para marcar la cuenta como pagada.',
+                status=409,
+            )
+        if accounting_settlement_service.account_pending(document, income):
+            return error_response(
+                'Una parte de esta cuenta se pasó a otra fecha y sigue pendiente. '
+                'Cuando liquides ese ingreso, la cuenta quedará pagada.',
+                status=409,
+            )
     try:
         mark_collection_account_paid(document, acting_user=request.user)
     except CollectionAccountError as exc:

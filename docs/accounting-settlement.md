@@ -45,6 +45,34 @@ retención ni un tratamiento del IVA como dinero faltante.
 - Correo por ingreso elegible, al destinatario de su cuenta emitida. Revisar y
   confirmar ocurre en el mismo modal. Sin cuenta puede liquidarse igual;
   el aviso interno de ingreso completo pendiente de facturar se conserva.
+  El pago de un saldo trasladado que no tiene cuenta propia se confirma con la
+  cuenta que lo cobra: su número, su destinatario y lo que falta de todo el cobro.
+- Una cuenta sigue emitida hasta que entra todo lo que cobra. La parte que se
+  traslada a otro esperado después de emitirla la sigue cobrando esa cuenta, aunque
+  vuelva a dividirse: el pago que la completa la marca pagada, se registre donde se
+  registre, y corregirlo o revertirlo la reabre. Marcarla a mano se niega mientras
+  falte esa parte, y ese saldo no pide otra cuenta. Una cuenta emitida después del
+  traslado cobra sólo lo que quedó en su ingreso. Las que ya figuraban pagadas antes
+  de esta regla no se corrigen.
+- Cada peso que falta lo espera una sola cuenta emitida. Si un saldo trasladado tiene
+  una propia, emitida o pagada, lo cobra ésa, con lo que salga de él desde entonces.
+  Se lo lleva al emitirse, y la de origen se cierra si ya no le falta nada; lo
+  devuelve al anularse o eliminarse, y la de origen se reabre si le vuelve a faltar
+  algo (salvo las emitidas antes de esta regla). Lo cubre hasta el total que tenía al
+  emitirse: si vuelve a valer más, porque se deshizo un traslado anterior a ella, la
+  de origen espera la diferencia.
+- Qué parte cobra cada cuenta lo decide el total que tenía su ingreso al emitirla,
+  que queda en los metadatos del documento (`income_total_at_issue`): cobra lo que
+  salió de ese total desde entonces, empezando por lo último. Corregir un pago
+  anterior, o borrarlo y volver a cargarlo, no le agrega un saldo que no cobra ni le
+  quita uno que sí. Una cuenta emitida antes de guardar ese dato cobra lo que se
+  trasladó después de emitirla sólo mientras valga más que su ingreso; si no, sigue
+  como estaba.
+- Una cuenta no está vencida si ya no le falta nada, ni mientras lo único que le falte
+  tenga una fecha acordada que no llegó. Entre varias fechas manda la más próxima, y
+  un mes acordado sin día dura hasta que termina. Lo que sigue pendiente en su propio
+  ingreso conserva la fecha de la cuenta, y una cuenta sin fecha límite nunca vence.
+  Lo contesta `commercial_is_overdue`, y `overdue_accounts` para los tableros.
 - Corrección y reversa integrales. Si un saldo reprogramado ya tiene pagos,
   deducciones o documentos vigentes, o cambian sus condiciones, se bloquean
   y se identifica el registro que impide continuar. Asignarle después un cliente o un
