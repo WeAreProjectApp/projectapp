@@ -16,6 +16,7 @@ from rest_framework.exceptions import APIException, ErrorDetail, ValidationError
 from content.mcp.errors import normalize_error
 from content.mcp.registry import public_tool, visible_tools
 from content.services.diagnostic_privacy import safe_mcp_error_code
+from content.services.entity_history import undo_operation
 
 logger = logging.getLogger(__name__)
 TRACE_FRAMES = 12
@@ -269,6 +270,8 @@ def handle_message(message, tools, server_name=None, context=None, *, connector=
                 },
             )
         except Exception as exc:
+            # The answer hides the crash from the transaction, so undo here what the tool had saved.
+            undo_operation()
             logger.error(
                 '[MCP] tool %s crashed code=INTERNAL_ERROR requestId=%s trace=%s',
                 name, context.request_id if context else '', _safe_trace(exc),
