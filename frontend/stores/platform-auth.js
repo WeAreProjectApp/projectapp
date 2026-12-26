@@ -223,7 +223,6 @@ export const usePlatformAuthStore = defineStore('platformAuth', {
           success: false,
           message,
           code: data.detail,
-          attemptsLeft: data.attempts_left,
         }
       /* c8 ignore next 3 */
       } finally {

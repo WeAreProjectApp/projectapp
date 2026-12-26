@@ -1,4 +1,4 @@
-"""Workers receive challenge IDs only; the OTP exists only during SMTP delivery."""
+"""Workers receive challenge or account IDs only; a login code exists only during SMTP delivery."""
 import logging
 import secrets
 
@@ -54,6 +54,15 @@ def enqueue_login_code(challenge_id):
     except Exception:
         LoginChallenge.objects.filter(pk=challenge_id).update(closed=True, code_digest='')
         logger.warning('Login code queue unavailable challenge=%s code=ACCESS_QUEUE_UNAVAILABLE', challenge_id)
+
+
+@task(retries=0)
+def deliver_password_reset_code(user_id):
+    """Every request queues one of these; without an account there is nothing to send."""
+    if user_id is None:
+        return
+    from accounts.services.password_reset import send_reset_code
+    send_reset_code(user_id)
 
 
 @periodic_task(crontab(hour='4', minute='15'))

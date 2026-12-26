@@ -1,7 +1,7 @@
 import json
 from datetime import timedelta
 
-from django.utils.crypto import salted_hmac
+from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
@@ -61,12 +61,35 @@ REQUEST_TOKEN_LIFETIME = timedelta(minutes=10)
 VERIFIED_TOKEN_LIFETIME = timedelta(minutes=5)
 
 
-def get_password_reset_request_token(user) -> str:
-    token = AccessToken.for_user(user)
+def get_password_reset_request_token(email: str, user) -> str:
+    """Token of step 1: the address as it was typed and a seal of its account.
+
+    Every address gets the same claims; ``user`` is None when there is no
+    account. The seal is different in each token and only means something to
+    ``password_reset_request_matches``.
+    """
+    token = AccessToken()
     token.set_exp(lifetime=REQUEST_TOKEN_LIFETIME)
     token['purpose'] = PASSWORD_RESET_REQUEST_PURPOSE
-    token['access_version'] = _get_access_version(user)
+    token['email'] = email
+    token['seal'] = _password_reset_seal(token['jti'], user)
     return str(token)
+
+
+def password_reset_request_matches(payload: dict, user) -> bool:
+    """Whether the request was made for this account and the access it still has."""
+    return user is not None and constant_time_compare(
+        payload.get('seal', ''), _password_reset_seal(payload.get('jti'), user),
+    )
+
+
+def _password_reset_seal(token_id: str, user) -> str:
+    account = [user.pk, user.profile.access_version] if user else []
+    return salted_hmac(
+        'accounts.password-reset-request-v1',
+        json.dumps([token_id, *account]),
+        algorithm='sha256',
+    ).hexdigest()
 
 
 def get_password_reset_verified_token(user) -> str:
@@ -84,16 +107,6 @@ def get_password_reset_password_version(user) -> str:
         json.dumps([user.pk, user.password, _get_access_version(user)]),
         algorithm='sha256',
     ).hexdigest()
-
-
-def get_decoy_password_reset_request_token() -> str:
-    """Returned when the requested email does not match a registered user.
-    Same shape and lifetime as the real token but without a ``user_id`` claim,
-    so any follow-up step fails with the generic invalid_code response."""
-    token = AccessToken()
-    token.set_exp(lifetime=REQUEST_TOKEN_LIFETIME)
-    token['purpose'] = PASSWORD_RESET_REQUEST_PURPOSE
-    return str(token)
 
 
 def decode_password_reset_token(token_str: str, expected_purpose: str) -> dict:
