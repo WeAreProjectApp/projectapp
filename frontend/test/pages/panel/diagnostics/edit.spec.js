@@ -232,6 +232,26 @@ describe('diagnostic edit page', () => {
     wrapper.unmount();
   });
 
+  // Fails if the client picked by hand gets data of the one that a JSON brings.
+  it('keeps whole the client picked by hand when a JSON brings another', async () => {
+    const handed = {
+      ...DRAFT, client: BRISA, client_name: BRISA.name, client_email: BRISA.email, client_company: 'Brisa SAS',
+    };
+    patch_request.mockResolvedValueOnce({ data: handed });
+    create_request.mockResolvedValueOnce({ data: handed });
+    const wrapper = await openDiagnostic();
+    const picked = { ...AURORA, id: 703, name: 'Café Cumbre', email: 'cumbre@example.com' };
+    wrapper.getComponent(ClientAutocomplete).vm.$emit('select', picked);
+
+    await applyJson(wrapper, { metadata: { client: { id: BRISA.id } }, sections: DRAFT.sections });
+    await press(wrapper, '[role="tab"]', 'General');
+
+    expect(wrapper.getComponent(ClientAutocomplete).props('modelValue')).toBe(703);
+    expect(wrapper.get('[data-testid="diagnostic-edit-client-name"]').element.value).toBe('Café Cumbre');
+    expect(wrapper.get('[data-testid="diagnostic-edit-client-company"]').element.value).toBe('');
+    wrapper.unmount();
+  });
+
   // Fails if a refresh that could not read anything passes for a good one.
   it('keeps what it had, and says so, when a refresh fails', async () => {
     const wrapper = await openDiagnostic();
