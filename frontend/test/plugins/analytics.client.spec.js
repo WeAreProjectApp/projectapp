@@ -6,12 +6,13 @@ let router
 let guards
 let hooks
 
-/** Open the site on a page, like a new tab does. */
-function start(path) {
+/** Open the site on a page, like a new tab does. The router stays on "/" when that page fails to load. */
+function start(path, routerPath = path) {
+  window.history.replaceState(null, '', path)
   guards = []
   hooks = []
   router = {
-    currentRoute: { value: { path } },
+    currentRoute: { value: { path: routerPath } },
     beforeEach: (guard) => { guards.push(guard) },
     afterEach: (hook) => { hooks.push(hook) },
   }
@@ -41,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   document.head.innerHTML = ''
+  delete document.referrer
   for (const name of ['defineNuxtPlugin', 'useRouter', 'dataLayer', 'gtag', 'clarity', 'fbq', '_fbq']) delete window[name]
 })
 
@@ -62,6 +64,7 @@ it.each([
   ['/es-co', '/es-co/about-us'],
   ['/es-co/platform/login', '/es-co/platform/projects'],
   ['/es-co/panel', '/es-co/proposal/4b1f'],
+  ['/es-co/blog', '/es-co/blog/panel-de-control'],
 ])('goes from %s to %s without reloading', (from, to) => {
   start(from)
   visit(to)
@@ -78,9 +81,27 @@ it('stays in the public area when the private page opens elsewhere', () => {
   expect(router.currentRoute.value.path).toBe('/es-co/about-us')
 })
 
-it.each(['/es-co/platform/login', '/es-co/proposal/4b1f', '/auth/linkedin/callback'])('loads no tag on %s', (path) => {
+// Si la página no llegó a cargar, el router se queda en "/": la zona sale de la dirección.
+it('keeps a private page private when it fails to load', () => {
+  start('/es-co/platform/login', '/')
+  visit('/es-co/platform/login')
+  expect(openDocument).not.toHaveBeenCalled()
+  expect(tags()).toBe(0)
+})
+
+it.each(['/es-co/platform/login', '/es-co/Proposal/4b1f', '/auth/linkedin/callback'])('loads no tag on %s', (path) => {
   start(path)
   expect(tags()).toBe(0)
+})
+
+// Las etiquetas no se enteran de qué página de este sitio viene la persona. De afuera, sí.
+it.each([
+  ['http://localhost/es-co/proposal/4b1f', ''],
+  ['https://www.google.com/', 'https://www.google.com/'],
+])('tells the tags that a visit from %s comes from "%s"', (referrer, told) => {
+  Object.defineProperty(document, 'referrer', { value: referrer, configurable: true })
+  start('/es-co')
+  expect(document.referrer).toBe(told)
 })
 
 it('loads each tag once in a public document', () => {
