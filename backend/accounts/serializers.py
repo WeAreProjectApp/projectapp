@@ -161,11 +161,31 @@ class CreateAdminSerializer(serializers.Serializer):
 
 
 class CreateClientSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    first_name = serializers.CharField(max_length=150)
-    last_name = serializers.CharField(max_length=150)
-    company_name = serializers.CharField(max_length=200, required=False, default='')
-    phone = serializers.CharField(max_length=30, required=False, default='')
+    # The invite window shows these reasons as they come: in Spanish, naming the field.
+    email = serializers.EmailField(error_messages={
+        'invalid': 'Ingresa un email válido.',
+        'blank': 'Ingresa un email válido.',
+        'required': 'Ingresa un email válido.',
+    })
+    first_name = serializers.CharField(max_length=150, error_messages={
+        'blank': 'Completa el nombre del cliente.',
+        'required': 'Completa el nombre del cliente.',
+        'max_length': 'El nombre no puede tener más de 150 caracteres.',
+    })
+    last_name = serializers.CharField(max_length=150, error_messages={
+        'blank': 'Completa el apellido del cliente.',
+        'required': 'Completa el apellido del cliente.',
+        'max_length': 'El apellido no puede tener más de 150 caracteres.',
+    })
+    # The window sends both even when they are left empty.
+    company_name = serializers.CharField(
+        max_length=200, required=False, allow_blank=True, default='',
+        error_messages={'max_length': 'El nombre de la empresa no puede tener más de 200 caracteres.'},
+    )
+    phone = serializers.CharField(
+        max_length=30, required=False, allow_blank=True, default='',
+        error_messages={'max_length': 'El teléfono no puede tener más de 30 caracteres.'},
+    )
 
     def validate_email(self, value):
         value = value.lower().strip()

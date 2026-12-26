@@ -291,7 +291,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   3. Status filter tabs render: Todos, Onboarded, Pendientes, Inactivos.
   4. Search input filters clients by name, email, or company.
 - **Branches:**
-  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates an enabled client + sends invitation email → success message, and the client joins the list as "Pendiente".
+  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates an enabled client + sends invitation email → success message, and the client joins the list as "Pendiente". If the server rejects it (an email that already has an account), the modal stays open and shows the reason the server gives.
   - [Branch B — Resend invite] Admin clicks "Reenviar" on a client row → `POST .../resend-invite/` → success/error message.
   - [Branch C — Deactivate] Admin clicks "Desactivar" → confirm modal → `DELETE /api/accounts/clients/:id/` → client deactivated.
   - [Branch D — Detail link] Admin clicks "Detalle" → navigates to `/platform/clients/:id`.
