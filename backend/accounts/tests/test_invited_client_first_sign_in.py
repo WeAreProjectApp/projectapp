@@ -186,6 +186,16 @@ def test_recovery_does_not_give_back_an_access_that_the_team_removed(
     assert client.check_password(emailed_password) is True
 
 
+def test_disabled_client_is_not_emailed_a_recovery_code(api_client, disabled_client, mailoutbox):
+    """Fails if an account that the team turned off is sent the code that lets it back in."""
+    response = api_client.post(
+        '/api/accounts/password-reset/request/', {'email': disabled_client.email}, format='json',
+    )
+
+    assert response.status_code == 200
+    assert mailoutbox == []
+
+
 def test_invited_client_is_listed_as_pending(api_client, admin_headers, emailed_password):
     """Fails if the team cannot find the client that it has just invited."""
     response = api_client.get('/api/accounts/clients/?filter=pending', **admin_headers)
