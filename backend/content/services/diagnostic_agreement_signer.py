@@ -41,13 +41,27 @@ def _signed_or_sent(diagnostic):
 
 
 def _redraw(diagnostic):
-    """The stored file is the one that gets attached, so it says what the data says."""
+    """The stored file is the one that gets attached, so it says what the data says, or it is not there."""
     from content.views.diagnostic import _generate_and_save_confidentiality_pdf
 
-    if diagnostic.attachments.filter(
+    stored = diagnostic.attachments.filter(
         document_type=DiagnosticAttachment.DOC_TYPE_CONFIDENTIALITY, is_generated=True,
-    ).exists():
-        _generate_and_save_confidentiality_pdf(diagnostic)
+    )
+    if not stored.exists() or _generate_and_save_confidentiality_pdf(diagnostic):
+        return
+    # Without a new one, the file of the previous client would stay in its place.
+    # The row goes first: a file that could not be deleted is then out of reach.
+    for agreement in stored:
+        agreement.delete()
+        agreement.file.delete(save=False)
+    diagnostic_service.log_change(
+        diagnostic,
+        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
+        field_name='confidentiality_agreement',
+        description='Acuerdo de confidencialidad: no se pudo generar de nuevo y se quitó el del cliente anterior. '
+                    'Genéralo desde Documentos.',
+        actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+    )
 
 
 def release_agreement_signer(diagnostic):
