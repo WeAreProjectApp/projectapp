@@ -547,7 +547,8 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         - ``propagate_client_updates``: write-only boolean. When ``true``
           AND a client is being updated inline, the service propagates the
           new values to the ``UserProfile`` (cascading to all linked
-          proposals). Default ``false``.
+          proposals). Send only the fields that changed: the ones left out
+          keep what is written on this proposal. Default ``false``.
     """
 
     client_id = serializers.PrimaryKeyRelatedField(
@@ -716,9 +717,12 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         # Optional propagation: when the admin opted in via the checkbox,
         # push the inline edits up to the canonical UserProfile so all other
         # proposals stay in sync.
+        own_copy = {}
         if client_inputs['propagate']:
             target = explicit_profile or instance.client
             if target is not None:
+                if target.pk == instance.client_id:
+                    own_copy = proposal_client_service.untouched_client_copy(instance, validated_data)
                 proposal_client_service.update_client_profile(
                     target,
                     name=client_inputs['name'] or None,
@@ -730,9 +734,14 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         proposal = super().update(instance, validated_data)
 
         # When we just switched FK or propagated upstream, reset the snapshot
-        # so this proposal mirrors the canonical client identity.
+        # so this proposal mirrors the canonical client identity, except for
+        # what was written only on it and this save did not send.
         if explicit_profile is not None or client_inputs['propagate']:
             proposal_client_service.sync_snapshot(proposal)
+        if own_copy:
+            for name, value in own_copy.items():
+                setattr(proposal, name, value)
+            proposal.save(update_fields=[*own_copy])
 
         return proposal
 

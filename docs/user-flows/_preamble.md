@@ -1558,6 +1558,7 @@ No active browser flow is registered for client profile editing at this time.
   - [Branch A — New client has placeholder email] Autocomplete badge shows "Sin email real"; proposal automations are paused for this client until a real email is provided.
   - [Branch B — Client cleared without selection] Autocomplete input left empty → proposal save fails validation (client is required for existing proposals).
   - [Branch C — "Crear nuevo" with an email that already has an owner] API returns 400 under `client_email` → the reason shows under the email field; the proposal and that client stay as they were.
+  - [Branch D — Only some contact data is corrected] The save sends just what was changed → the client's record takes the correction; what was written only for this proposal stays on it.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-update-client.spec.js`
 
