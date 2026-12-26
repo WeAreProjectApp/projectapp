@@ -178,6 +178,31 @@ describe('BaseTooltip', () => {
     wrapper.unmount()
   })
 
+  // While it appears it is drawn smaller than it will be: its edge depends on the final size.
+  it('stays inside the screen with its final size', async () => {
+    const wrapper = mount(BaseTooltip, {
+      attachTo: document.body,
+      props: { floating: true, text: 'A help text near the edge of a phone' },
+      slots: { trigger: '<button>Help</button>' },
+    })
+    const trigger = wrapper.get('[data-base-tooltip-trigger]')
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+    trigger.element.getBoundingClientRect = () => ({
+      top: 100, right: 380, bottom: 120, left: 360, width: 20, height: 20,
+    })
+    await trigger.trigger('pointerenter', { pointerType: 'mouse' })
+    await nextTick()
+    const body = document.body.querySelector('[role="tooltip"]')
+    Object.defineProperties(body, { offsetWidth: { value: 320 }, offsetHeight: { value: 40 } })
+    body.getBoundingClientRect = () => ({ top: 0, right: 304, bottom: 38, left: 0, width: 304, height: 38 })
+    window.dispatchEvent(new Event('resize'))
+    await nextTick()
+
+    // Its right edge ends at 382, eight pixels before the edge of the screen.
+    expect(body.style.left).toBe('62px')
+    wrapper.unmount()
+  })
+
   it('does not create a positioning boundary for a floating trigger', () => {
     const wrapper = mount(BaseTooltip, {
       props: { floating: true },

@@ -15,9 +15,12 @@ export function readRequirementFilters(query) {
   }
 }
 
+const KEYS = ['ver', 'fase', 'etapa', 'estado', 'buscar', 'sin', 'sub', 'pagina']
+export const hasRequirementFilters = query => KEYS.some(key => Boolean(query?.[key]))
+
 export function requirementUrl(query, filters) {
   const next = { ...query }
-  for (const key of ['ver', 'fase', 'etapa', 'estado', 'buscar', 'sin', 'sub', 'pagina']) delete next[key]
+  for (const key of KEYS) delete next[key]
   if (filters.group_by !== 'stage') next.ver = filters.group_by
   if (filters.phase_id) next.fase = String(filters.phase_id)
   if (filters.stage_id) next.etapa = String(filters.stage_id)

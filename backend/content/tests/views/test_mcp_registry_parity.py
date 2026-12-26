@@ -149,6 +149,8 @@ def _paged_tools(rpc, token=None):
         'get_proposal_requirement_catalog', 'manage_proposal_requirement_catalog',
         'preview_requirement_catalog_merge', 'suggest_requirement_discovery_categories',
         'set_requirement_discovery_categories', 'query_requirement_discovery',
+        'read_requirement_discovery_outline', 'set_requirement_discovery_test_data',
+        'set_requirement_discovery_visibility',
     }, {'get_proposal_requirements_discovery'}),
     ('projects', {
         'get_delivery_requirement_catalog', 'manage_delivery_requirement_catalog',

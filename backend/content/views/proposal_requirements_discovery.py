@@ -106,6 +106,59 @@ def validate_proposal_requirements_discovery(request, proposal_id):
     })
 
 
+def _private(payload):
+    response = Response(payload)
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@api_view(['GET'])
+@permission_classes([IsAdminUser])
+def proposal_requirements_outline(request, proposal_id):
+    """The discovery in reading order, as the team or as the client would see it."""
+    from accounts.services import requirement_outline
+
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    return _private(requirement_outline.for_proposal(
+        proposal, client_preview=request.query_params.get('view') == 'client',
+    ))
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def proposal_requirements_test_data(request, proposal_id):
+    from accounts.services import requirement_test_data
+
+    proposal, data = get_object_or_404(BusinessProposal, pk=proposal_id), _object(request)
+    if request.headers.get('If-Match'):
+        data['if_match'] = request.headers['If-Match'].strip('"')
+    return _private(requirement_test_data.write(request.user, data, proposal))
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def proposal_requirements_test_data_password(request, proposal_id):
+    from accounts.services import requirement_outline
+
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    return _private(requirement_outline.reveal(_object(request), proposal=proposal))
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
+def proposal_requirements_visibility(request, proposal_id):
+    from accounts.services import requirement_visibility
+
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    return _private(requirement_visibility.set_visibility(request.user, _object(request), proposal))
+
+
+def _object(request):
+    if not isinstance(request.data, dict):
+        raise ValidationError({'detail': 'Se esperaba un objeto JSON.'})
+    return dict(request.data)
+
+
 @api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
 def proposal_categories(request, operation, proposal_id=None, project_id=None):

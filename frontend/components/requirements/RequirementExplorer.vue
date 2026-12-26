@@ -7,10 +7,12 @@ import BaseButton from '~/components/base/BaseButton.vue'
 import RequirementCatalog from './RequirementCatalog.vue'
 import RequirementHighlight from './RequirementHighlight.vue'
 import RequirementPicker from './RequirementPicker.vue'
+import RequirementTestData from './outline/RequirementTestData.vue'
 
 const props = defineProps({
   request: { type: Function, required: true }, scope: { type: String, required: true },
   admin: Boolean, discovery: Boolean, version: { type: Number, default: 0 },
+  reveal: { type: Function, default: null },
 })
 const emit = defineEmits(['review', 'browse', 'changed'])
 const route = useRoute() || { query: {} }
@@ -22,7 +24,6 @@ const catalog = ref(null)
 const catalogView = ref(null)
 const editor = ref(null)
 const preview = ref(null)
-const clientPreview = ref(false)
 const selected = ref([])
 const proposed = ref([])
 const pending = ref(false)
@@ -36,12 +37,12 @@ const expanded = reactive({})
 let sequence = 0
 let timer
 const field = computed(() => props.discovery ? 'req_id' : 'delivery_requirement_id')
-const editing = computed(() => props.admin && !clientPreview.value)
+const editing = computed(() => props.admin)
 // The two tree shapes are incompatible. Keep the selectors available during
 // a transition, but only render rows produced by the current, authorized query.
-const queryKey = computed(() => JSON.stringify({ ...filters.value, client_preview: clientPreview.value }))
+const queryKey = computed(() => JSON.stringify(filters.value))
 const result = computed(() => lastQuery.value?.key === queryKey.value ? lastQuery.value.data : null)
-const facets = computed(() => lastQuery.value?.clientPreview === clientPreview.value ? lastQuery.value.data.facets : {})
+const facets = computed(() => lastQuery.value?.data.facets || {})
 const axes = computed(() => facets.value.categories || [])
 const assignable = computed(() => catalog.value?.categories.filter(a => !a.archived) || [])
 const category = computed(() => assignable.value.find(a => a.key === assignAxis.value))
@@ -89,7 +90,7 @@ async function refresh() {
     const key = queryKey.value
     const response = await props.request('query', JSON.parse(key))
     if (id !== sequence || key !== queryKey.value || !response?.facets) return
-    lastQuery.value = { key, data: response, clientPreview: clientPreview.value }
+    lastQuery.value = { key, data: response }
     if (!activeAxis.value) axis.value = grouped.value ? filters.value.group_by.replace(/^category:/, '') : axes.value[0]?.key
   } catch (e) {
     if (id === sequence) error.value = message(e)
@@ -186,7 +187,6 @@ watch(() => route.query, next => {
 })
 watch(filtering, value => emit('browse', value), { immediate: true })
 watch(() => props.version, load)
-watch(clientPreview, () => { selected.value = []; reset(); filters.value.group_by = 'stage' }, { flush: 'sync' })
 watch(assignAxis, () => { assignKeys.value = [] })
 onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
 </script>
@@ -199,7 +199,6 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
         <p v-if="result" role="status" class="text-text-muted">{{ result.count }} resultados · {{ progress(result) }}</p>
         <p v-else-if="ready && !error" role="status" class="text-text-muted">Consultando requerimientos…</p>
       </div>
-      <label v-if="admin && discovery"><input v-model="clientPreview" type="checkbox"> Vista del cliente</label>
       <BaseButton v-if="admin && !discovery" size="sm" variant="secondary" @click="showList = !showList">{{ showList ? 'Volver a etapas' : 'Clasificar requerimientos' }}</BaseButton>
     </header>
     <div v-if="error" role="alert" class="rounded-lg border border-border-default p-3">
@@ -285,7 +284,10 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer) })
                 <template v-if="row.guide">
                   <slot name="guide" :row="row" :search="filters.text" />
                 </template>
-                <p v-else class="break-words"><strong>Resultado esperado</strong> · <RequirementHighlight :text="row.expected_result" :search="filters.text" /></p>
+                <template v-else>
+                  <p class="break-words"><strong>Resultado esperado</strong> · <RequirementHighlight :text="row.expected_result" :search="filters.text" /></p>
+                  <RequirementTestData v-if="row.test_data" class="mt-3" title="Datos de prueba de este caso" :entries="row.test_data" :level="6" :reveal="reveal" />
+                </template>
                 <BaseButton v-if="!admin && row.review_status === 'in_review'" size="sm" class="mt-3" @click="emit('review', row)">Validar requerimiento</BaseButton>
               </details>
               <div class="flex flex-wrap gap-1.5 text-xs">

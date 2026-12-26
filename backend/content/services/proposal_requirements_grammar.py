@@ -3,6 +3,8 @@
 import re
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import zip_longest
+from textwrap import dedent
 
 SCHEMA_VERSION = 1
 LABELS = {
@@ -37,7 +39,20 @@ _EXTRA_LABELS = {
     'priority': ['Prioridad', 'Priority'],
     'scope_refs': ['Alcance', 'Scope'],
     'verification': ['Verificación', 'Verification'],
+    'test_data': ['Datos de prueba', 'Test data'],
 }
+# A sentence can begin with these words: they are a label only once something closes them.
+_CLOSED_FIELDS = frozenset({'test_data'})
+# A requirement can carry these without an error, so nobody would notice that one was meant as a datum.
+_QUIET_FIELDS = frozenset({
+    'description', 'expected_result', 'module', 'priority', 'scope_refs', 'verification', 'trigger',
+})
+_LIST_ITEM = re.compile(r'^([ \t]*)(?:[-+*]|\d+[.)])[ \t]+(.*)$')
+_NAMED = re.compile(r'^(\*\*|__)(?P<name>[^\s*_].*?)\1[ \t]*(?P<colon>:?)[ \t]*(?P<value>.*)$', re.DOTALL)
+_PLAIN_NAMED = re.compile(r'^(?P<name>[^:`*_<>\n]{1,60}):[ \t]+(?P<value>\S.*)$', re.DOTALL)
+_THEMATIC_BREAK = re.compile(r'^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$')
+_STEP_NUMBER = re.compile(r'^\s*\d+[.)]\s+')
+_DATA_TAIL = re.compile(r'(?:%s)[*_ \t]*:.*$' % '|'.join(_EXTRA_LABELS['test_data']), re.IGNORECASE)
 _BREAK = re.compile(r'<br\s*/?>', re.IGNORECASE)
 
 
@@ -85,6 +100,11 @@ def schema_for(grammar):
             'priority': text,
             'scope_refs': {'type': 'array', 'items': text},
             'verification': text,
+            'test_data': {'type': 'array', 'items': {
+                'type': 'object', 'additionalProperties': False, 'required': ['group', 'label', 'value'],
+                'properties': {'group': {'type': 'integer', 'minimum': 1},
+                               'label': {'type': 'string'}, 'value': {'type': 'string'}},
+            }},
         })
     return deepcopy({
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
@@ -194,19 +214,28 @@ def requirement_blocks(markdown):
 
 def _marker_for(grammar):
     labels = {label.casefold(): field for field, names in grammar['labels'].items() for label in names}
-    pattern = '|'.join(re.escape(label) for label in sorted(labels, key=len, reverse=True))
-    return re.compile(rf'^({pattern})(?=$|[\s:*_.])', re.IGNORECASE), labels
+    ordered = sorted(labels, key=len, reverse=True)
+    pattern = '|'.join(re.escape(label) for label in ordered if labels[label] not in _CLOSED_FIELDS)
+    closed = '|'.join(re.escape(label) for label in ordered if labels[label] in _CLOSED_FIELDS)
+    strict = rf'|(?:{closed})(?=[*_]|[ \t]*(?::|$))' if closed else ''
+    return re.compile(rf'^((?:{pattern})(?=$|[\s:*_.]){strict})', re.IGNORECASE), labels
 
 
-def _field_line(line):
+def _field_text(line):
+    """Return the style of a row and its text, with the emphasis as written."""
     text = _SECTION_MARKER.sub('', line.strip())
     if text.startswith('|') and text.endswith('|'):
         cells = [part.strip() for part in text[1:-1].split('|', 1)]
         if len(cells) == 2:
-            return 'table', ': '.join(cells).lstrip('*_')
+            return 'table', ': '.join(cells)
     if _LIST_MARKER.match(text):
-        return 'list', _LIST_MARKER.sub('', text).lstrip('*_')
-    return 'inline', text.lstrip('*_')
+        return 'list', _LIST_MARKER.sub('', text)
+    return 'inline', text
+
+
+def _field_line(line):
+    style, text = _field_text(line)
+    return style, text.lstrip('*_')
 
 
 def _compound_fields(line, marker):
@@ -222,32 +251,77 @@ def _compound_fields(line, marker):
     return parts
 
 
-def _fields(rows, grammar, marker, aliases):
-    fields, body = [], None
+def _written(segment, marker):
+    """Return the value after a label, removing only the marks that close the label."""
+    text = segment.strip()
+    opened = re.match(r'[*_]*', text)[0]
+    rest = text[len(opened):]
+    rest = rest[marker.match(rest).end():]
+    closing = re.match(r'([*_]*)[ \t]*[:.]?', rest)
+    value = rest[closing.end():].strip()
+    if opened and not closing[1]:
+        # «**Label:** text» closes after the colon and «**Label: text**» at the end.
+        value = value.replace(opened, '', 1)
+    return value.strip()
+
+
+def _indent(row):
+    row = row.expandtabs(4)
+    return len(row) - len(row.lstrip())
+
+
+def _fields(rows, grammar, marker, aliases, *, exact=False):
+    """Split the rows by label. Exact values keep the marks that belong to the text.
+
+    Whatever hangs from the test data stays in them: a form can have a field called «Description».
+    """
+    fields, body, margin, listed = [], None, None, False
     for number, row in rows:
-        style, line = _field_line(row)
-        if style not in grammar['field_formats'] or not marker.match(line):
+        style, text = _field_text(row)
+        line = text.lstrip('*_')
+        hangs = margin is not None and row.strip() and (listed or style == 'list') and _indent(row) >= margin + 2
+        if hangs or style not in grammar['field_formats'] or not marker.match(line):
             if body is not None:
                 body.append(row)
+            if margin is not None and style == 'list' and not listed:
+                margin, listed = min(margin, _indent(row)), True
             continue
-        for _, field in _compound_fields(line, marker):
-            field = field.lstrip('*_')
-            match = marker.match(field)
+        for _, field in _compound_fields(text if exact else line, marker):
+            label = field.strip().lstrip('*_') if exact else field.lstrip('*_')
+            match = marker.match(label)
             name = aliases[match[1].casefold()]
-            value = field[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
+            value = _written(field, marker) if exact else label[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
             body = _BREAK.split(value)
             fields.append((name, number, row, body))
+        margin, listed = (_indent(row) if name == 'test_data' else None), style == 'list'
     return fields
+
+
+def _cut_by(fields, marker):
+    """Names of the bullets that ended a list of test data because a field of the requirement is called like them."""
+    names = []
+    for (name, first, label, body), (following, number, row, _) in zip(fields, fields[1:]):
+        listed = [_indent(line) for line in body if _LIST_ITEM.match(line)]
+        if (name == 'test_data' and following in _QUIET_FIELDS and number != first
+                and _field_text(label)[0] == 'inline' and _field_text(row)[0] == 'list'
+                and (_indent(row) in listed or not any(line.strip() for line in body))):
+            names.append(marker.match(_field_line(row)[1])[1])
+    return names
 
 
 def _has_value(fields, field):
     return any(name == field and any(line.strip() for line in body) for name, _, _, body in fields)
 
 
+def quoted(text):
+    """Quote a row of the document, without the test data it may carry."""
+    return _DATA_TAIL.sub('…', text)[:500]
+
+
 def _diagnostic(item, rule, message, example, *, location=None):
     line, text = location or (item.line, item.heading)
     return {
-        'requirement_id': item.identifier or None, 'line': line, 'found': text[:500],
+        'requirement_id': item.identifier or None, 'line': line, 'found': quoted(text),
         'rule': rule, 'message': message, 'example': example,
     }
 
@@ -328,6 +402,27 @@ def grammar_rules(lang='es'):
                 'Actions and visibility follow the role name and precede the next role. '
                 'Numbered steps follow the workflow label and end at the next field.'
             ),
+            'test_data': {
+                'label': '**Test data:**, optional, after the description.',
+                'entry': 'One datum per bullet, with its name in bold: - **Account:** reader.one@example.test',
+                'group': 'A blank line separates the data of different accounts. Indented bullets belong to the datum above.',
+                'levels': (
+                    'Write each datum once, at the highest level that covers the requirements using it: general when it '
+                    'serves all of them, category or subcategory when it serves several of its own, and requirement when '
+                    'only that one needs it. Each requirement inherits what is above. If two levels use the same name, '
+                    'the one closest to the requirement prevails. No level is mandatory.'
+                ),
+                'shared': 'General, category and subcategory data are saved with set_requirement_discovery_test_data.',
+                'saved_prevail': 'Data saved for a requirement prevail over the ones written in its text.',
+                'reserved_names': (
+                    'At the first level do not name a datum like a field of the requirement, such as Role, Module, Scope or '
+                    'Description. Indented under another datum it can have that name.'
+                ),
+                'passwords': (
+                    'Never write a password in the document. Save it in the password field of '
+                    'set_requirement_discovery_test_data, which stores it encrypted.'
+                ),
+            },
         }
     return {
         **common,
@@ -342,6 +437,27 @@ def grammar_rules(lang='es'):
             'Las acciones y la visibilidad de cada rol van después de su nombre y antes del siguiente rol. '
             'Los pasos numerados van después de la etiqueta de flujo, hasta el siguiente campo.'
         ),
+        'test_data': {
+            'label': '**Datos de prueba:**, opcional, después de la descripción.',
+            'entry': 'Un dato por viñeta, con su nombre en negrilla: - **Cuenta:** lector.uno@example.test',
+            'group': 'Una línea en blanco separa los datos de cuentas distintas. Las viñetas sangradas son parte del dato de arriba.',
+            'levels': (
+                'Escribe cada dato una sola vez, en el nivel más alto que cobije a los casos que lo usan: general si sirve '
+                'a todos, categoría o sub-categoría si sirve a varios de los suyos, y caso si sólo lo necesita uno. '
+                'Cada caso hereda lo de arriba. Si dos niveles usan el mismo nombre, manda el más cercano al caso. '
+                'Ningún nivel es obligatorio.'
+            ),
+            'shared': 'Los datos generales, de categoría y de sub-categoría se guardan con set_requirement_discovery_test_data.',
+            'saved_prevail': 'Los datos guardados para un caso mandan sobre los escritos en su texto.',
+            'reserved_names': (
+                'En el primer nivel no llames a un dato como un campo del caso: Rol, Módulo, Alcance o Descripción, por '
+                'ejemplo. Sangrado bajo otro dato sí puede llevar ese nombre.'
+            ),
+            'passwords': (
+                'Nunca escribas una contraseña en el documento. Guárdala en el campo password de '
+                'set_requirement_discovery_test_data, que la cifra.'
+            ),
+        },
     }
 
 
@@ -515,5 +631,107 @@ def interpreted(markdown, grammar):
                 row['roles'][-1][field] = '\n'.join(parts)
             if field in ('description', 'expected_result'):
                 row[field] = '\n'.join(line for line in body if not _SECTION_MARKER.match(line)).strip()
+        if any(name == 'test_data' for name, *_ in fields):
+            row['test_data'] = _case_data(_fields(item.rows, grammar, marker, aliases, exact=True))
         result.append(row)
+    return result
+
+
+def _block(rows):
+    """Join the rows of a field, without blank edges or the rule that closes a section."""
+    rows = [row.rstrip() for row in rows]
+    while rows and (not rows[-1] or _THEMATIC_BREAK.match(rows[-1])):
+        rows.pop()
+    while rows and not rows[0]:
+        rows.pop(0)
+    return '\n'.join(rows)
+
+
+def _named(text):
+    """Split «**Name:** value». Text without a name stays whole."""
+    match = _NAMED.match(text)
+    if match and (match['colon'] or match['name'].endswith(':')):
+        return match['name'].rstrip(': '), match['value'].strip()
+    if not match and (match := _PLAIN_NAMED.match(text)):
+        return match['name'].strip(), match['value'].strip()
+    return '', text.strip()
+
+
+def entries(rows):
+    """Read one datum per list item. A blank line starts another group."""
+    result, group, gap, margin, offset = [], 1, False, None, 0
+    for row in rows:
+        row = row.expandtabs(4).rstrip()
+        if not row or _THEMATIC_BREAK.match(row):
+            gap = bool(result)
+            continue
+        indent = len(row) - len(row.lstrip())
+        item = _LIST_ITEM.match(row)
+        nested = margin is not None and indent > margin
+        if result and (nested or not (item or gap)):
+            result[-1]['rows'].extend(([''] if gap else []) + [row[min(indent, offset):]])
+        else:
+            group += int(gap)
+            text = item[2] if item else row.strip()
+            if item:
+                margin, offset = indent, len(row) - len(text)
+            label, value = _named(text)
+            result.append({'group': group, 'label': label, 'rows': [value]})
+        gap = False
+    return [{'id': f't{number}', 'group': entry['group'], 'label': entry['label'], 'value': _block(entry['rows'])}
+            for number, entry in enumerate(result, 1)]
+
+
+def _case_data(fields):
+    return entries([row for name, _, _, body in fields if name == 'test_data' for row in ('', *body)])
+
+
+def _steps(body):
+    """Separate the numbered steps of a workflow from the text around them."""
+    note, steps, margin = [], [], None
+    for row in body:
+        indent = len(row) - len(row.lstrip())
+        if _STEP.match(row) and (margin is None or indent <= margin):
+            margin = indent
+            steps.append([_STEP_NUMBER.sub('', row)])
+        else:
+            (steps[-1] if steps else note).append(row)
+    return _block(note), [_block([first, *dedent('\n'.join(rest)).split('\n')]) for first, *rest in steps]
+
+
+def cases(markdown, grammar):
+    """Return each requirement with the Markdown of its parts, as it was written.
+
+    ``interpreted`` serves the counts, the suggestions and the category lines.
+    This reader serves people: it keeps lists, emphasis and workflow steps.
+    """
+    grammar = _interpretation_grammar(grammar)
+    marker, aliases = _marker_for(grammar)
+    result = []
+    for item in _scan(markdown):
+        if not item.level:
+            continue
+        case = {'id': item.identifier, 'title': _HEADING.match(item.heading)[4].strip(),
+                'description': '', 'roles': [], 'expected_result': ''}
+        fields = _fields(item.rows, grammar, marker, aliases, exact=True)
+        triggers, flows = [], []
+        for field, _, _, body in fields:
+            text = _block(body)
+            if field in ('description', 'expected_result'):
+                case[field] = '\n\n'.join(part for part in (case[field], text) if part)
+            elif field == 'role':
+                name = next((_LIST_MARKER.sub('', row.strip()).strip('*_ \t') for row in body if row.strip()), '')
+                case['roles'].append({'name': name, 'actions': '', 'visibility': ''})
+            elif field in ('actions', 'visibility') and case['roles']:
+                case['roles'][-1][field] = text
+            elif field == 'trigger':
+                triggers.append(text)
+            elif field == 'workflow':
+                flows.append(_steps(body))
+        case['workflows'] = [
+            {'trigger': trigger or '', 'note': flow[0] if flow else '', 'steps': flow[1] if flow else []}
+            for trigger, flow in zip_longest(triggers, flows)
+        ]
+        case['test_data'], case['cut_by'] = _case_data(fields), _cut_by(fields, marker)
+        result.append(case)
     return result
