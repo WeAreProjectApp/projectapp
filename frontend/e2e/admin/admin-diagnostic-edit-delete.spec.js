@@ -293,15 +293,14 @@ test.describe('Admin Diagnostic — Edit page', () => {
   });
 
   // Falla si «Regenerar» escribe el nombre solo, o vuelve a ofrecer las letras del enlace que reemplaza.
-  test('regenerating the link offers the client name with other letters', {
+  test('regenerating the link of a draft offers the client name with other letters', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
+    const draft = buildDiagnostic({ slug: 'acmecorp-kdtrmwbz', status: 'draft', view_count: 0 });
     await mockApi(page, async ({ apiPath }) => {
       if (apiPath === 'auth/check/') return authOk;
       if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
-        return {
-          status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic({ slug: 'acmecorp-kdtrmwbz' })),
-        };
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(draft) };
       }
       return null;
     });
@@ -311,6 +310,37 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(slug).toHaveValue('acmecorp-kdtrmwbz', { timeout: 15000 });
     await page.getByRole('button', { name: 'Regenerar', exact: true }).click();
 
+    await expect(slug).not.toHaveValue('acmecorp-kdtrmwbz');
+    await expect(slug).toHaveValue(/^acmecorp-[bcdfghjkmnpqrstvwxz]{8}$/);
+  });
+
+  // Falla si «Regenerar» cambia sin avisar el enlace que el cliente ya tiene, o si lo cambia después de «Cancelar».
+  test('regenerating a link the client has asks first', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const shared = buildDiagnostic({ slug: 'acmecorp-kdtrmwbz' });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(shared) };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const slug = page.getByTestId('diagnostic-slug-input');
+    const regenerate = page.getByRole('button', { name: 'Regenerar', exact: true });
+    const warning = page.getByText('Este diagnóstico ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.');
+    await expect(slug).toHaveValue('acmecorp-kdtrmwbz', { timeout: 15000 });
+
+    await regenerate.click();
+    await expect(warning).toBeVisible();
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await expect(warning).toHaveCount(0);
+    await expect(slug).toHaveValue('acmecorp-kdtrmwbz');
+
+    await regenerate.click();
+    await page.getByTestId('confirm-modal-confirm').click();
     await expect(slug).not.toHaveValue('acmecorp-kdtrmwbz');
     await expect(slug).toHaveValue(/^acmecorp-[bcdfghjkmnpqrstvwxz]{8}$/);
   });

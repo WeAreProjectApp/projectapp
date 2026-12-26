@@ -657,6 +657,7 @@ import { useClientLinkNotice } from '~/composables/useClientLinkNotice';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { clientContactFields } from '~/utils/clientContact';
+import { isLinkShared } from '~/utils/clientLink';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
 import { randomLinkLetters, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
@@ -770,7 +771,17 @@ watch(
   { immediate: true },
 );
 
-function regenerateSlugFromName() {
+async function regenerateSlugFromName() {
+  if (isLinkShared(store.current)) {
+    const confirmed = await requestConfirm({
+      title: 'Regenerar URL personalizada',
+      message: 'Este diagnóstico ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.',
+      variant: 'warning',
+      confirmText: 'Regenerar',
+      cancelText: 'Cancelar',
+    });
+    if (!confirmed) return;
+  }
   slugDraft.value = toLinkWithLetters(store.current?.client_name, randomLinkLetters(), { fallback: 'diagnostico' });
   slugError.value = '';
 }

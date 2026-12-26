@@ -173,14 +173,26 @@ def test_a_link_with_letters_does_not_need_the_saved_name(admin_client, ana, bet
     assert name_in_link(_hand_over(admin_client, proposal, beto)) == 'beto-gil'
 
 
-def test_a_last_word_of_eight_letters_is_not_taken_for_random_ones(admin_client, ana, beto):
+@pytest.mark.parametrize(('link', 'name'), [
+    ('ana-vega-kdtrmwbz', 'Ana María Vega'), ('ana-vega-s-a-s-kdtrmwbz', 'Ana Vega S.A.S.'),
+], ids=['renamed', 'name-with-dots'])
+def test_a_diagnostic_with_letters_does_not_need_the_saved_name(admin_client, ana, beto, link, name):
+    """Fails if the next client opens a diagnostic under another name, because the saved one no longer matches it."""
+    diagnostic = _diagnostic(ana, slug=link, client_name=name)
+
+    assert name_in_link(_hand_over(admin_client, diagnostic, beto)) == 'beto-gil'
+
+
+@pytest.mark.parametrize('make', [_proposal, _diagnostic], ids=['proposal', 'diagnostic'])
+def test_a_last_word_of_eight_letters_is_not_taken_for_random_ones(admin_client, ana, beto, make):
     """Fails if a link the team wrote is lost because its last word is as long as the letters of a new one."""
-    assert _hand_over(admin_client, _proposal(ana, slug='tienda-juguetes'), beto) == 'tienda-juguetes'
+    assert _hand_over(admin_client, make(ana, slug='tienda-juguetes'), beto) == 'tienda-juguetes'
 
 
+@pytest.mark.parametrize('make', [_proposal, _diagnostic], ids=['proposal', 'diagnostic'])
 @pytest.mark.parametrize('link', ['ana-vega', 'ana-vega-kdtrmwbz'], ids=['written-by-the-team', 'with-letters'])
-def test_a_client_with_the_same_name_keeps_the_link(admin_client, ana, make_client_profile, link):
+def test_a_client_with_the_same_name_keeps_the_link(admin_client, ana, make_client_profile, make, link):
     """Fails if a link that already names the next client gives way to another one."""
     namesake = make_client_profile(company='', first_name='Ana', last_name='Vega', email='ana.vega@example.com')
 
-    assert _hand_over(admin_client, _proposal(ana, slug=link), namesake) == link
+    assert _hand_over(admin_client, make(ana, slug=link), namesake) == link

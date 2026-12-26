@@ -172,6 +172,8 @@ describe('DiagnosticDefaultsPanel', () => {
 
     it('shows plain text as slugified preview when pattern has no placeholders', async () => {
       const wrapper = mountPanel();
+      // The first load writes the saved pattern over the field, so it has to end before typing.
+      await flushPromises();
 
       await wrapper.find('[data-testid="diagnostic-defaults-slug-pattern"]').setValue('Mi Diagnóstico');
       await wrapper.vm.$nextTick();

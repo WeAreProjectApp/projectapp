@@ -1979,7 +1979,7 @@ No active browser flow is registered for client profile editing at this time.
 1. Admin navigates to `/panel/diagnostics`.
 2. Admin clicks **Edit** on a diagnostic card.
 3. Admin is taken to `/panel/diagnostics/{id}/edit`.
-4. Admin modifies one or more fields (title, status, investment amount, etc.). The link («URL personalizada») has its own save button: «Regenerar» offers the client name and eight new random letters, and saving it empty keeps the link the diagnostic has. While nobody has it, it is made again when the diagnostic goes to another client.
+4. Admin modifies one or more fields (title, status, investment amount, etc.). The link («URL personalizada») has its own save button: «Regenerar» offers the client name and eight new random letters, and saving it empty keeps the link the diagnostic has. While nobody has it, it is made again when the diagnostic goes to another client. When it was already sent or opened, «Regenerar» first warns that the link the client has stops opening.
 5. Admin clicks **Guardar** — PATCH sent to `diagnostics/{id}/update/`.
 6. Admin sees success feedback; the updated values are reflected in the form.
 

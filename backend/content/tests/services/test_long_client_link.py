@@ -14,6 +14,8 @@ WORD = 'consorcio'
 REST_OF_THE_NAME = ' '.join([WORD] * 13)
 # 111 letters of the name stay, to make room for a hyphen and the eight random ones.
 ITS_NAME = '-'.join([WORD] * 11) + '-c'
+# Before them twelve whole words stayed, or fewer letters when the link was repeated and took a number.
+OLDER_LINKS = ['-'.join([WORD] * 12), '-'.join([WORD] * 11) + '-conso-2']
 
 
 @pytest.fixture
@@ -76,3 +78,13 @@ def test_the_next_client_does_not_get_the_long_name(admin_client, consortium, be
     config.objects.update_or_create(language='es', defaults={'default_slug_pattern': pattern})
 
     assert name_in_link(_hand_over(admin_client, make(consortium), beto)) == link
+
+
+@pytest.mark.parametrize('make', [_proposal, _diagnostic], ids=['proposal', 'diagnostic'])
+@pytest.mark.parametrize('older', OLDER_LINKS, ids=['whole-words', 'cut-and-numbered'])
+def test_a_long_link_from_before_the_letters_is_still_recognised(admin_client, consortium, beto, make, older):
+    """Fails if the next client opens an older link, which only carries the beginning of the previous name."""
+    record = make(consortium)
+    type(record).objects.filter(pk=record.pk).update(slug=older)
+
+    assert name_in_link(_hand_over(admin_client, record, beto)) == 'beto-gil'
