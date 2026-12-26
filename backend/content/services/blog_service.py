@@ -7,6 +7,7 @@ publication (Huey), LinkedIn auto-post, and frontend rebuild never diverge.
 """
 import copy as _copy
 import logging
+from datetime import timedelta
 
 from django.utils import timezone as tz
 
@@ -152,6 +153,20 @@ def enqueue_scheduled_publish_if_future(post):
         )
     except Exception:
         logger.exception('Failed to enqueue scheduled publish for post %s', post.id)
+
+
+def date_after_take_down(live_since, date):
+    """
+    The publication date of a post that stops being live: `live_since` is the
+    one it was live with, and `date` the one that its new version brings.
+
+    The first one, once past, is not a schedule. Left there, the sweep of every
+    minute takes it for an overdue one and publishes the post again. Whoever
+    saves the post may send it back as it was read, or cut to the minute. Any
+    other date was chosen for the post, and it stays.
+    """
+    same_date = date and live_since and abs(date - live_since) < timedelta(minutes=1)
+    return None if same_date and date <= tz.now() else date
 
 
 def create_post_from_json(validated_data):

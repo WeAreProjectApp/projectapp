@@ -131,6 +131,13 @@ class BlogPostAdmin(admin.ModelAdmin):
         }),
     )
 
+    def save_model(self, request, obj, form, change):
+        from content.services.blog_service import date_after_take_down
+        # Whoever only unticks the box sends the old date back with the rest of the form.
+        if form.initial.get('is_published') and not obj.is_published:
+            obj.published_at = date_after_take_down(form.initial['published_at'], obj.published_at)
+        super().save_model(request, obj, form, change)
+
 
 class ProposalSectionInline(admin.TabularInline):
     """
