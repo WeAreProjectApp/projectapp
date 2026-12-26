@@ -1,0 +1,169 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import RequirementTestDataEditor from '~/components/panel/proposal/RequirementTestDataEditor.vue'
+import { datum } from '../../../helpers/requirementOutline'
+
+const save = jest.fn()
+const reload = jest.fn()
+const ENTRIES = [datum('a', 'Cuenta', 'Ana', { has_password: true }), datum('b', 'Dónde', 'Sala'), datum('c', 'Cuenta', 'Leo', { group: 2 })]
+const stale = { response: { status: 409, data: { code: 'stale_test_data', detail: 'Los datos cambiaron.' } } }
+const previousUuid = Object.getOwnPropertyDescriptor(global.crypto, 'randomUUID')
+let wrapper
+let ids
+
+function render(props = {}) {
+  wrapper = mount(RequirementTestDataEditor, {
+    props: { target: { category: 'roles', subcategory: 'lector' }, name: 'Lector', entries: ENTRIES, etag: 'v1', save, reload, ...props },
+    global: { stubs: { BaseModal: { template: '<div><slot /></div>', emits: ['update:modelValue'], name: 'BaseModal' } } },
+  })
+}
+const press = async (text) => {
+  await wrapper.findAll('button').find(button => button.text() === text).trigger('click')
+  await flushPromises()
+}
+const send = async () => { await wrapper.get('form').trigger('submit'); await flushPromises() }
+const rows = () => wrapper.findAll('[data-testid="requirement-data-row"]')
+const sent = () => save.mock.calls.at(-1)[0].changes[0]
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  ids = 0
+  Object.defineProperty(global.crypto, 'randomUUID', { configurable: true, value: () => `intento-${++ids}` })
+  save.mockResolvedValue()
+})
+afterEach(() => {
+  wrapper.unmount()
+  if (previousUuid) Object.defineProperty(global.crypto, 'randomUUID', previousUuid)
+  else delete global.crypto.randomUUID
+})
+
+// Guardar manda el nivel entero, en orden y con sus grupos, sin inventar contraseñas.
+it('sends the whole level with its groups', async () => {
+  render()
+  await wrapper.get('input').setValue('Usuario')
+  await send()
+  expect(save).toHaveBeenCalledWith({ if_match: 'v1', request_id: 'intento-1', changes: [{
+    category: 'roles', subcategory: 'lector', mode: 'replace', entries: [
+      { id: 'a', group: 1, label: 'Usuario', value: 'Ana' }, { id: 'b', group: 1, label: 'Dónde', value: 'Sala' },
+      { id: 'c', group: 2, label: 'Cuenta', value: 'Leo' }],
+  }] })
+  expect(wrapper.emitted('saved')).toHaveLength(1)
+})
+
+it('adds a datum after the others', async () => {
+  render()
+  await wrapper.get('[data-testid="requirement-data-add"]').trigger('click')
+  await rows()[3].get('textarea').setValue('LIB-01')
+  await send()
+  expect(sent().entries[3]).toEqual({ group: 2, label: '', value: 'LIB-01' })
+})
+
+it('reorders data by their buttons', async () => {
+  render()
+  await wrapper.get('button[aria-label="Bajar el dato 1"]').trigger('click')
+  await send()
+  expect(sent().entries.map(entry => entry.id)).toEqual(['b', 'a', 'c'])
+})
+
+it('removes a datum from the draft', async () => {
+  render()
+  await wrapper.get('button[aria-label="Quitar el dato 2"]').trigger('click')
+  await send()
+  expect(sent().entries.map(entry => entry.id)).toEqual(['a', 'c'])
+})
+
+// La contraseña que ya existe no se ve: se deja, se cambia o se quita.
+it.each([
+  ['Cambiar contraseña', async () => rows()[0].get('input[type="password"]').setValue('Nueva-1'), { password: 'Nueva-1' }],
+  ['Cambiar contraseña', async () => {}, {}],
+  ['Quitar contraseña', async () => {}, { password: '' }],
+])('handles «%s»', async (action, then, expected) => {
+  render()
+  await press(action)
+  await then()
+  await send()
+  expect(sent().entries[0]).toEqual({ id: 'a', group: 1, label: 'Cuenta', value: 'Ana', ...expected })
+})
+
+it('leaves the password as it was', async () => {
+  render()
+  await press('Quitar contraseña')
+  await press('Dejar la contraseña como estaba')
+  await send()
+  expect(sent().entries[0]).toEqual({ id: 'a', group: 1, label: 'Cuenta', value: 'Ana' })
+})
+
+// Si otra persona guardó antes, el borrador sigue y se ve lo que hay ahora.
+it('keeps the draft beside the new state', async () => {
+  save.mockRejectedValueOnce(stale)
+  reload.mockResolvedValue({ entries: [datum('z', 'Cuenta', 'Nora')], etag: 'v2' })
+  render()
+  await wrapper.get('input').setValue('Usuario')
+  await send()
+  expect(wrapper.get('[data-testid="requirement-data-conflict"]').text()).toContain('Nora')
+  expect(wrapper.get('input').element.value).toBe('Usuario')
+  expect(wrapper.emitted('saved')).toBeUndefined()
+})
+
+// Guardar el borrador usa la huella nueva, y lo que ya no existe vuelve como dato nuevo.
+it('saves the draft over the new state', async () => {
+  save.mockRejectedValueOnce(stale)
+  reload.mockResolvedValue({ entries: [ENTRIES[0]], etag: 'v2' })
+  render()
+  await send()
+  await wrapper.get('[data-testid="requirement-data-overwrite"]').trigger('click')
+  await flushPromises()
+  expect(save.mock.calls[1][0].if_match).toBe('v2')
+  expect(sent().entries.map(entry => entry.id)).toEqual(['a', undefined, undefined])
+})
+
+it('takes the new state instead of the draft', async () => {
+  save.mockRejectedValueOnce(stale)
+  reload.mockResolvedValue({ entries: [datum('z', 'Cuenta', 'Nora')], etag: 'v2' })
+  render()
+  await send()
+  await wrapper.get('[data-testid="requirement-data-take-current"]').trigger('click')
+  expect(rows()).toHaveLength(1)
+  expect(rows()[0].get('textarea').element.value).toBe('Nora')
+})
+
+// Reintentar tras perder la respuesta no cuenta como otra escritura.
+it('repeats the same attempt after a lost answer', async () => {
+  save.mockRejectedValueOnce(new Error('sin red'))
+  render()
+  await send()
+  expect(wrapper.get('[role="alert"]').text()).toBe('No se pudieron guardar los datos. Vuelve a intentarlo.')
+  await send()
+  expect(save.mock.calls.map(([payload]) => payload.request_id)).toEqual(['intento-1', 'intento-1'])
+})
+
+it('asks before losing a draft', async () => {
+  render()
+  await wrapper.get('input').setValue('Usuario')
+  await press('Cancelar')
+  expect(wrapper.emitted('close')).toBeUndefined()
+  await press('Descartar')
+  expect(wrapper.emitted('close')).toHaveLength(1)
+})
+
+it('closes at once without changes', async () => {
+  render()
+  await press('Cancelar')
+  expect(wrapper.emitted('close')).toHaveLength(1)
+})
+
+it('explains the reach of the change', () => {
+  render({ live: true, sharedCatalog: true })
+  expect(wrapper.text()).toContain('Verá estos cambios en cuanto los guardes.')
+  expect(wrapper.text()).toContain('Este nivel lo comparten todas las fases del proyecto.')
+})
+
+it('explains data that come from the text', () => {
+  render({ target: { req_id: 'REQ-001' }, fromText: true, sharedCatalog: true })
+  expect(wrapper.text()).toContain('el texto no cambia')
+  expect(wrapper.text()).not.toContain('todas las fases')
+})
+
+it('stops at the limit of a level', () => {
+  render({ entries: Array.from({ length: 40 }, (_item, index) => datum(`d${index}`, `Libro ${index}`, 'x')) })
+  expect(wrapper.get('[data-testid="requirement-data-add"]').attributes('disabled')).toBe('')
+})

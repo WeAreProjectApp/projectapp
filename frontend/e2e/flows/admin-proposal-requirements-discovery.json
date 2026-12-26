@@ -1,0 +1,16 @@
+{
+  "id": "admin-proposal-requirements-discovery",
+  "name": "Proposal requirements discovery",
+  "module": "admin",
+  "roles": [
+    "admin"
+  ],
+  "priority": "P1",
+  "description": "The team reads the discovery by category, edits the test data of every level without touching the text, previews what the client reads, shares or hides it, and keeps the draft when somebody else saved first.",
+  "outcomes": [
+    "display",
+    "success",
+    "error",
+    "failure"
+  ]
+}
