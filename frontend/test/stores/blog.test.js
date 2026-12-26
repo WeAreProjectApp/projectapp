@@ -166,35 +166,45 @@ describe('useBlogStore', () => {
       const result = await store.fetchPost('test-slug', 'en');
 
       expect(get_request).toHaveBeenCalledWith('blog/test-slug/?lang=en');
-      expect(store.currentPost).toEqual(postData);
-      expect(result.success).toBe(true);
+      expect(result).toEqual({ success: true, data: postData });
     });
 
-    it('sets not_found error on 404', async () => {
+    it('answers not_found on 404', async () => {
       get_request.mockRejectedValue({ response: { status: 404 } });
 
       const result = await store.fetchPost('missing');
 
-      expect(result.success).toBe(false);
-      expect(store.error).toBe('not_found');
+      expect(result).toEqual({ success: false, error: 'not_found', status: 404 });
     });
 
-    it('sets unknown error on other status', async () => {
+    it('answers unknown on other status', async () => {
       get_request.mockRejectedValue({ response: { status: 500 } });
 
-      const _result = await store.fetchPost('error-slug');
+      const result = await store.fetchPost('error-slug');
 
-      expect(store.error).toBe('unknown');
+      expect(result).toEqual({ success: false, error: 'unknown', status: 500 });
     });
 
-    it('sets unknown error when error has no response property', async () => {
+    it('answers unknown when error has no response property', async () => {
       get_request.mockRejectedValue(new Error('network'));
 
       const result = await store.fetchPost('slug');
 
       expect(result.success).toBe(false);
-      expect(store.error).toBe('unknown');
+      expect(result.error).toBe('unknown');
       expect(result.status).toBeUndefined();
+    });
+
+    // Falla si abrir un artículo vuelve a tapar el listado que se deja, o a cambiar el que está abierto en el panel.
+    it('leaves what the other pages show as it was', async () => {
+      get_request.mockResolvedValue({ data: { id: 1, title: 'Test' } });
+      store.currentPost = { id: 9, title: 'Open in the panel' };
+
+      const request = store.fetchPost('test-slug');
+
+      expect(store.isLoading).toBe(false);
+      await request;
+      expect(store.currentPost).toEqual({ id: 9, title: 'Open in the panel' });
     });
   });
 
