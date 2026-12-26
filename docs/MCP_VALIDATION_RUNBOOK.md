@@ -4,7 +4,7 @@
 
 ### COMERCIAL
 
-Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.14.0 y se mantienen en `proposals` 6.9.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 8.1.0 y se mantienen en `proposals` 8.1.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
 
 `get_proposal_requirement_catalog`, `manage_proposal_requirement_catalog` y `query_requirement_discovery` admiten exactamente uno de `proposal_id` o `project_id`. Las operaciones sobre el texto y las sugerencias reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
