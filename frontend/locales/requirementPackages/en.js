@@ -58,6 +58,7 @@ export default {
   reverse: "Reverse usage",
   reason: "Reason for correction",
   saved: "The operation has been recorded.",
+  paymentNotApproved: "The payment was not approved.",
   examples: "Manage examples",
   generic: "General",
   custom: "This project",

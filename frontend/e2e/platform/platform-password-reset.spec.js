@@ -142,4 +142,35 @@ test.describe('Platform password recovery', () => {
       expect(page.url()).toContain('/platform/verify-code');
     },
   );
+
+  test(
+    'asking for another code says that it was sent, without saying whether the account exists',
+    { tag: ['@outcome:success', ...PLATFORM_PASSWORD_RESET] },
+    async ({ page }) => {
+      // Bug this catches: the button does nothing that the client can see.
+      let requested = 0;
+      await mockApi(page, async ({ apiPath, method }) => {
+        if (method === 'POST' && apiPath === 'accounts/password-reset/request/') {
+          requested += 1;
+          return {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ reset_request_token: `mock-request-token-${requested}` }),
+          };
+        }
+        return null;
+      });
+
+      await page.goto('/es-co/platform/forgot-password', { waitUntil: 'domcontentloaded' });
+      await waitForForm(page, '#forgot-email');
+      await page.locator('#forgot-email').fill('user@example.com');
+      await page.getByRole('button', { name: 'Enviar código' }).click();
+      await page.waitForURL(/\/platform\/verify-code/, { waitUntil: 'domcontentloaded' });
+
+      await page.getByRole('button', { name: 'Reenviar código' }).click();
+
+      await expect(page.getByText('Si tu correo está registrado, te enviamos otro código.')).toBeVisible();
+      expect(requested).toBe(2);
+    },
+  );
 });
