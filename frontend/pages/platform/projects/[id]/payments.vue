@@ -41,8 +41,12 @@
               </div>
             </div>
 
+            <p v-if="agreedCurrency(phase)" class="text-sm text-text-muted" :data-testid="`phase-hosting-by-agreement-${phase.id}`">
+              Su propuesta está en {{ agreedCurrency(phase) }} y el hosting se cobra en línea sólo en pesos. Acuerda con el cliente el valor y la forma de pago.
+            </p>
+
             <!-- Tiers table -->
-            <div class="overflow-x-auto">
+            <div v-else class="overflow-x-auto">
               <table class="w-full text-sm">
                 <thead>
                   <tr class="border-b border-border-default">
@@ -77,6 +81,13 @@
 
           <p class="text-center text-xs text-text-muted">El cliente aún no ha activado su plan de hosting.</p>
         </div>
+        <!-- A started phase in another currency: there is no plan to activate online -->
+        <div v-else-if="phaseByAgreement" class="rounded-2xl border border-border-default bg-surface p-6" data-testid="hosting-by-agreement">
+          <h2 class="mb-1 text-lg font-bold text-text-default">El hosting de tu proyecto lo acordamos contigo</h2>
+          <p class="text-sm text-text-muted">
+            La propuesta de la fase {{ phaseByAgreement.order }} está en {{ phaseByAgreement.agreedCurrency }} y el hosting se paga en línea sólo en pesos colombianos. Escríbenos a <a href="mailto:team@projectapp.co" class="font-medium text-text-brand underline">team@projectapp.co</a> y acordamos contigo el valor y la forma de pago.
+          </p>
+        </div>
         <div v-else-if="payStore.phases.length" class="rounded-2xl border border-border-default bg-surface p-6">
           <h2 class="mb-1 text-lg font-bold text-text-default">Activa tu plan de hosting</h2>
           <p class="mb-4 text-xs text-text-muted">
@@ -110,7 +121,10 @@
                 <tr v-for="row in phaseRows" :key="row.id" class="border-b border-border-default/40 last:border-0">
                   <td class="px-4 py-3">
                     <p class="font-medium text-text-default">Fase {{ row.order }} · {{ row.title }}</p>
-                    <p v-if="!row.active" class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                    <p v-if="row.agreedCurrency" class="mt-0.5 text-[11px] text-text-muted">
+                      Su propuesta está en {{ row.agreedCurrency }}: el hosting se acuerda aparte
+                    </p>
+                    <p v-else-if="!row.active" class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
                       Inicia el {{ formatDate(row.startDate) }} — se sumará entonces
                     </p>
                   </td>
@@ -211,7 +225,7 @@
           <h3 class="mb-3 text-sm font-medium text-text-default">Desglose por fase · {{ selectedFrequencyLabel }}</h3>
 
           <!-- Frequency still changeable while the subscription is pending -->
-          <div v-if="frequencyEditable" class="mb-3">
+          <div v-if="frequencyEditable && !phaseByAgreement" class="mb-3">
             <div class="flex flex-wrap gap-2">
               <BaseButton unstyled
                 v-for="opt in frequencyOptions"
@@ -227,6 +241,7 @@
             <p class="mt-2 text-[11px] text-text-muted">
               Aún puedes cambiar la frecuencia. Quedará fija cuando registres tu tarjeta y se concrete el primer pago.
             </p>
+            <p v-if="planError" role="alert" class="mt-2 text-xs text-danger-strong">{{ planError }}</p>
           </div>
 
           <div class="overflow-x-auto">
@@ -235,14 +250,15 @@
                 <tr v-for="row in phaseRows" :key="row.id" class="border-b border-border-default/40 last:border-0">
                   <td class="py-2.5">
                     <span class="text-text-default">Fase {{ row.order }} · {{ row.title }}</span>
-                    <span v-if="!row.active" class="ml-2 text-[11px] text-amber-600 dark:text-amber-400">inicia el {{ formatDate(row.startDate) }}</span>
+                    <span v-if="row.agreedCurrency" class="ml-2 text-[11px] text-text-muted">su propuesta está en {{ row.agreedCurrency }}: el hosting se acuerda aparte</span>
+                    <span v-else-if="!row.active" class="ml-2 text-[11px] text-amber-600 dark:text-amber-400">inicia el {{ formatDate(row.startDate) }}</span>
                   </td>
                   <td class="py-2.5 text-right">
-                    <span v-if="row.active" class="font-medium text-text-default">${{ formatMoney(row.amount) }}</span>
+                    <span v-if="row.active && !row.agreedCurrency" class="font-medium text-text-default">${{ formatMoney(row.amount) }}</span>
                     <span v-else class="text-xs text-text-muted">—</span>
                   </td>
                 </tr>
-                <tr class="border-t-2 border-border-default">
+                <tr v-if="showsHostingTotal" class="border-t-2 border-border-default">
                   <td class="py-2.5 text-sm font-bold text-text-default">Total {{ selectedFrequencyLabel.toLowerCase() }}</td>
                   <td class="py-2.5 text-right text-base font-bold text-text-brand">${{ formatMoney(hostingTotal) }} COP</td>
                 </tr>
@@ -715,14 +731,26 @@ const tableFrequency = computed(
 
 async function selectPlan(value) {
   selectedPlan.value = value
+  planError.value = ''
   // A pending subscription already exists — persist the new frequency.
   if (sub.value && sub.value.status === 'pending') {
-    await payStore.updateSubscription(projectId.value, { plan: value })
+    const result = await payStore.updateSubscription(projectId.value, { plan: value })
+    if (!result.success) {
+      // The page keeps showing the plan in force, not the one that was refused.
+      selectedPlan.value = sub.value?.plan || value
+      planError.value = result.message
+    }
   }
 }
 
 function phaseTier(phase, frequency) {
   return (phase.hosting_tiers || []).find((t) => t.frequency === frequency) || null
+}
+
+// Hosting is charged online only in COP. Any other currency is agreed with the
+// team, and the server sends no price for that phase.
+function agreedCurrency(phase) {
+  return phase.hosting_currency && phase.hosting_currency !== 'COP' ? phase.hosting_currency : ''
 }
 
 const phaseRows = computed(() => {
@@ -743,11 +771,17 @@ const phaseRows = computed(() => {
       active: sub.value
         ? !!p.hosting_activated_at
         : (!p.hosting_start_date || new Date(p.hosting_start_date) <= today),
+      agreedCurrency: agreedCurrency(p),
       amount,
       savings: Math.max(fullPrice - amount, 0),
     }
   })
 })
+// With one of these among the phases of the plan, the server neither activates
+// it nor changes its frequency.
+const phaseByAgreement = computed(
+  () => phaseRows.value.find((r) => r.active && r.agreedCurrency) || null,
+)
 
 const hostingTotal = computed(
   () => phaseRows.value.filter((r) => r.active).reduce((sum, r) => sum + r.amount, 0),
@@ -755,7 +789,13 @@ const hostingTotal = computed(
 const hostingSavings = computed(
   () => phaseRows.value.filter((r) => r.active).reduce((sum, r) => sum + r.savings, 0),
 )
-const futurePhaseCount = computed(() => phaseRows.value.filter((r) => !r.active).length)
+// A total of $0 next to a phase agreed apart would read as if hosting were free.
+const showsHostingTotal = computed(
+  () => hostingTotal.value > 0 || !phaseRows.value.some((r) => r.agreedCurrency),
+)
+const futurePhaseCount = computed(
+  () => phaseRows.value.filter((r) => !r.active && !r.agreedCurrency).length,
+)
 
 // Phase hosting-date editing (admin only)
 const phaseEditDates = reactive({})

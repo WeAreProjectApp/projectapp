@@ -18,6 +18,7 @@ from accounts.models import (
     Project,
     UserProfile,
 )
+from accounts.tasks import _reverify_processing_payments
 from accounts.tests.wompi_event_helpers import signed_transaction_event
 from accounts.views import _handle_payment_approved
 
@@ -100,6 +101,33 @@ def approve(request, payment, email_transport, clock, monkeypatch):
         assert response.status_code == 200
         assert response.json() == expected_response
         return response.json()
+
+    return submit
+
+
+@pytest.fixture(params=['webhook', 'verify'])
+def report_attempt(request, payment, email_transport, clock, monkeypatch):
+    """Report one payment attempt through the actual webhook or verification API."""
+    client = APIClient()
+    client.force_authenticate(payment.subscription.project.client)
+
+    def submit(transaction_id, transaction_status):
+        attempt = {
+            'id': transaction_id, 'status': transaction_status,
+            'amount_in_cents': int(payment.amount * 100), 'currency': 'COP',
+            'reference': 'provider-reference', 'payment_link_id': payment.wompi_payment_link_id,
+        }
+        monkeypatch.setattr('accounts.services.wompi.verify_transaction', lambda requested_id: attempt)
+        path, payload = {
+            'webhook': ('/api/accounts/webhooks/wompi/', signed_transaction_event(attempt)),
+            'verify': (
+                f'/api/accounts/projects/{payment.subscription.project_id}/payments/{payment.pk}/verify/',
+                {'transaction_id': transaction_id},
+            ),
+        }[request.param]
+        with TestCase.captureOnCommitCallbacks(execute=True):
+            response = client.post(path, payload, format='json')
+        assert response.status_code == 200
 
     return submit
 
@@ -210,6 +238,69 @@ def test_approval_email_waits_for_commit(payment, email_transport, clock):
 
     assert email_transport.call_count == 1
     assert Payment.objects.get(pk=payment.pk).status == Payment.STATUS_PAID
+
+
+@pytest.mark.parametrize('outcome', ['DECLINED', 'ERROR', 'VOIDED', 'PENDING'])
+def test_other_attempt_keeps_the_paid_payment(payment, report_attempt, outcome):
+    """Fails if the outcome of another attempt reopens a paid payment or replaces its transaction."""
+    report_attempt('paying-attempt', 'APPROVED')
+    settled = _effects(payment)
+
+    report_attempt('other-attempt', outcome)
+
+    assert _effects(payment) == settled
+    assert payment.status == Payment.STATUS_PAID
+    assert payment.wompi_transaction_id == 'paying-attempt'
+
+
+def test_approval_committed_while_another_attempt_is_read_is_kept(payment, report_attempt, monkeypatch):
+    """Fails if an instance loaded before the approval overwrites the committed payment."""
+    def settle_meanwhile(*args, **kwargs):
+        paid = Payment.objects.get(pk=payment.pk)
+        paid.wompi_transaction_id = 'paying-attempt'
+        _handle_payment_approved(paid)
+
+    monkeypatch.setattr('accounts.views.validate_transaction_binding', settle_meanwhile)
+
+    report_attempt('other-attempt', 'DECLINED')
+
+    payment.refresh_from_db()
+    assert payment.status == Payment.STATUS_PAID
+    assert payment.wompi_transaction_id == 'paying-attempt'
+
+
+def test_approval_committed_during_the_daily_recheck_is_kept(payment, email_transport, clock, monkeypatch):
+    """Fails if the daily re-check overwrites a payment that was settled while it was running."""
+    Payment.objects.filter(pk=payment.pk).update(status=Payment.STATUS_PROCESSING)
+
+    def settle_meanwhile(transaction_id):
+        paid = Payment.objects.get(pk=payment.pk)
+        paid.wompi_transaction_id = 'paying-attempt'
+        _handle_payment_approved(paid)
+        return {
+            'id': transaction_id, 'status': 'DECLINED',
+            'amount_in_cents': int(payment.amount * 100), 'currency': 'COP',
+            'reference': 'provider-reference', 'payment_link_id': payment.wompi_payment_link_id,
+        }
+
+    monkeypatch.setattr('accounts.services.wompi.verify_transaction', settle_meanwhile)
+
+    _reverify_processing_payments()
+
+    payment.refresh_from_db()
+    assert payment.status == Payment.STATUS_PAID
+    assert payment.wompi_transaction_id == 'paying-attempt'
+
+
+def test_voiding_the_paying_transaction_keeps_the_paid_date(payment, report_attempt):
+    """Fails if voiding the transaction that paid is ignored or erases when it was paid."""
+    report_attempt('paying-attempt', 'APPROVED')
+
+    report_attempt('paying-attempt', 'VOIDED')
+
+    payment.refresh_from_db()
+    assert payment.status == Payment.STATUS_FAILED
+    assert payment.paid_at == APPROVED_AT
 
 
 def test_replay_does_not_enqueue_another_email(payment, approve, email_transport):

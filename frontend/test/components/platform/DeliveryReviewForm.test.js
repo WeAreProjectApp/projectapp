@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import DeliveryReviewForm from '../../../components/platform/delivery/DeliveryReviewForm.vue'
 import DeliveryDocumentPicker from '../../../components/platform/delivery/DeliveryDocumentPicker.vue'
+import VoiceReportInput from '../../../components/platform/VoiceReportInput.vue'
 import spanish from '../../../locales/platformDelivery/es'
 import english from '../../../locales/platformDelivery/en'
 
@@ -50,6 +51,21 @@ describe('Client requirement review', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.text()).toContain('Describe el motivo de la objeción o rechazo.')
     expect(wrapper.emitted('submit')).toBeUndefined()
+  })
+
+  // Fails if an observation dictated without choosing a result is dropped in silence
+  // when the client sends the results of the other requirements.
+  it('asks for a result before leaving a dictated observation out', async () => {
+    const wrapper = renderForm()
+    const [firstRequirementVoice] = wrapper.findAllComponents(VoiceReportInput)
+    firstRequirementVoice.vm.$emit('apply', { message: 'El total de la factura no cuadra' })
+    await wrapper.get('[data-testid="delivery-review-decision-22"]').setValue('approved')
+
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('submit')).toBeUndefined()
+    expect(wrapper.get('[data-testid="delivery-review-message-20"]').element.value).toBe('El total de la factura no cuadra')
+    expect(wrapper.get('[data-testid="delivery-review-requirement-20"]').text()).toContain('Elige un resultado para enviar esta observación')
   })
 
   it('keeps an objected requirement out of the current decisions', () => {

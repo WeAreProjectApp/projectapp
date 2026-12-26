@@ -498,6 +498,40 @@ test.describe('Admin Accounting Dashboard', () => {
     await expect(modal).toHaveCount(0);
   });
 
+  // Catches: a statistics window that keeps the numbers of the first time it was
+  // opened, while the totals of the page already count a new payment.
+  test('the stats modal reads the numbers again after the page is refreshed', {
+    tag: [...ADMIN_ACCOUNTING_STATS_MODALS, '@role:admin', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the Resumen is where these windows are opened from)
+    let average = '4959688.42';
+    const handler = buildHandler();
+    await mockApi(page, (request) => {
+      if (!request.apiPath.startsWith('accounting/stats/')) return handler(request);
+      const liquid = { ...STATS_PAYLOAD.income.liquid, avg: average };
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ...STATS_PAYLOAD, income: { ...STATS_PAYLOAD.income, liquid } }),
+      };
+    });
+    await page.goto('/panel/accounting', { waitUntil: 'domcontentloaded' });
+    const card = page.getByTestId('accounting-card-liquid-income');
+    const modal = page.getByRole('dialog').filter({ has: page.getByTestId('stats-modal') });
+    await card.click({ timeout: 25_000 });
+    await modal.getByRole('tab', { name: 'Top conceptos' }).click();
+    await expect(modal.getByText('4.959.688')).toBeVisible();
+    await modal.getByRole('button', { name: 'Cerrar' }).click();
+    await expect(modal).toHaveCount(0);
+
+    average = '5200000.00';
+    await page.getByRole('button', { name: 'Actualizar datos' }).click();
+    await card.click();
+    await modal.getByRole('tab', { name: 'Top conceptos' }).click();
+
+    await expect(modal.getByText('5.200.000')).toBeVisible();
+  });
+
   test('renders the 12-month breakdown with a totals row', {
     tag: [...ADMIN_ACCOUNTING_DASHBOARD, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {

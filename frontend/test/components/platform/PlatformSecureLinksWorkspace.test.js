@@ -116,4 +116,13 @@ describe('PlatformSecureLinksWorkspace', () => {
 
     expect(wrapper.findAll('[data-testid="platform-secure-catalog-error"]')).toHaveLength(0)
   })
+
+  it('tells when a link expires in Colombian time', async () => {
+    // Fails if the client reads the raw UTC value, which after 7 p.m. is already the next day.
+    store.links = [{ id: 9, title: 'Acceso al hosting', type_label: 'Credenciales', status: 'active', expires_at: '2026-12-30T04:30:00Z' }]
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="platform-secure-row-9"]').text())
+      .toContain('platformSecureLinks.expires: Mar, 29 dic 2026, 23:30')
+  })
 })

@@ -48,6 +48,8 @@ export const usePlatformDeliverablesStore = defineStore('platformDeliverables', 
     },
 
     async fetchDeliverables(projectId, category = null, includeArchived = false) {
+      // The list of another project never stands in for this one, not even while it loads.
+      if (String(this.projectId) !== String(projectId)) this.deliverables = []
       this.isLoading = true
       this.error = ''
       this.projectId = projectId
@@ -60,15 +62,17 @@ export const usePlatformDeliverablesStore = defineStore('platformDeliverables', 
           includeArchived,
         )
         const response = await get(url)
+        if (this.projectId !== projectId) return { success: false, stale: true }
         this.deliverables = response.data
         return { success: true }
       } catch (error) {
+        if (this.projectId !== projectId) return { success: false, stale: true }
         const message = error.response?.data?.detail || 'No pudimos cargar los entregables.'
         this.error = message
         return { success: false, message }
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false
+        if (this.projectId === projectId) this.isLoading = false
       }
     },
 

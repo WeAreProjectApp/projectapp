@@ -1,6 +1,38 @@
 """Soft-archive helpers: retain rows for audit instead of CASCADE deletes."""
 
+from django.db.models import F, Q
 from django.utils import timezone
+
+# A project can change hands while its proposal stays with the client it was
+# written for. The new client must not see that proposal's deliverable, nor the
+# ones created from each module of its technical document. A proposal without a
+# linked client counts as the project's own: creating a project from a proposal
+# does not fill that field.
+# On its own, the first half is the rule of a commercial phase, which carries the
+# title of its proposal and the hosting price that comes from it.
+OWN_CLIENT_PHASE = (
+    Q(business_proposal__client__isnull=True)
+    | Q(business_proposal__client__user=F('project__client'))
+)
+OWN_CLIENT_PROPOSAL = OWN_CLIENT_PHASE & (
+    Q(source_proposal__client__isnull=True)
+    | Q(source_proposal__client__user=F('project__client'))
+)
+
+
+def proposal_is_from_project_client(proposal, project) -> bool:
+    """Same rule as ``OWN_CLIENT_PROPOSAL``, for one loaded proposal."""
+    return proposal.client_id is None or proposal.client.user_id == project.client_id
+
+
+def deliverable_visible_to_client(deliverable) -> bool:
+    if deliverable.is_archived:
+        return False
+    proposals = (getattr(deliverable, 'business_proposal', None), deliverable.source_proposal)
+    return all(
+        proposal is None or proposal_is_from_project_client(proposal, deliverable.project)
+        for proposal in proposals
+    )
 
 
 def wants_include_archived(request) -> bool:
@@ -19,7 +51,8 @@ def filter_not_archived(qs, request, *, admin_may_include_archived: bool):
 
 
 def filter_deliverables_for_list(qs, request, *, is_admin: bool):
-    return filter_not_archived(qs, request, admin_may_include_archived=is_admin)
+    qs = filter_not_archived(qs, request, admin_may_include_archived=is_admin)
+    return qs if is_admin else qs.filter(OWN_CLIENT_PROPOSAL)
 
 
 def filter_change_requests_for_list(qs, request, *, is_admin: bool):
@@ -38,7 +71,7 @@ def deliverable_visible_for_request(deliverable, request) -> bool:
     profile = getattr(request.user, 'profile', None)
     if profile and profile.is_admin:
         return True
-    return not deliverable.is_archived
+    return deliverable_visible_to_client(deliverable)
 
 
 def bug_visible_for_request(bug, request) -> bool:
