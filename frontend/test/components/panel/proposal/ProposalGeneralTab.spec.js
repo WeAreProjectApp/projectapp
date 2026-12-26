@@ -263,4 +263,62 @@ describe('ProposalGeneralTab registered client details', () => {
     expect(link.value).not.toBe('ana-vega-kdtrmwbz');
     wrapper.unmount();
   });
+
+  describe('when another client is saved', () => {
+    const address = (wrapper) => wrapper.get('[data-testid="proposal-slug-input"]').element;
+    const button = (wrapper, text) => wrapper.findAll('button').find((candidate) => candidate.text() === text);
+
+    function mountDraft() {
+      return mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz' }, {
+        TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+        PanelDownloadLink: true,
+        ProposalExplainerToggle: true,
+      });
+    }
+
+    // The page passes the proposal as the server answers it: nobody had the link, so it was made again.
+    function saveAnotherClient(wrapper) {
+      return wrapper.setProps({
+        proposal: {
+          ...wrapper.props('proposal'), client: { id: 18, name: 'Luis Mora' }, client_name: 'Luis Mora', slug: 'luis-mora-bcdfghjk',
+        },
+      });
+    }
+
+    // Fails if the link made for the new client replaces the address that was being written.
+    it('keeps the address typed and not saved', async () => {
+      const wrapper = mountDraft();
+      await wrapper.get('[data-testid="proposal-slug-input"]').setValue('lanzamiento-de-marzo');
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('lanzamiento-de-marzo');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(false);
+      wrapper.unmount();
+    });
+
+    // Fails if, with nothing typed, the field stays with the link that names the previous client.
+    it('shows the new link when nobody was writing another', async () => {
+      const wrapper = mountDraft();
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('luis-mora-bcdfghjk');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(true);
+      wrapper.unmount();
+    });
+
+    // Fails if what «Regenerar» wrote stays, and one click gives the new client a link with the name of the previous one.
+    it('shows the new link over the one that «Regenerar» wrote and nobody saved', async () => {
+      const wrapper = mountDraft();
+      await button(wrapper, 'Regenerar').trigger('click');
+      expect(address(wrapper).value).not.toBe('ana-vega-kdtrmwbz');
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('luis-mora-bcdfghjk');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(true);
+      wrapper.unmount();
+    });
+  });
 });
