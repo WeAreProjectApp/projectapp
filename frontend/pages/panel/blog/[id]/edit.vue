@@ -534,6 +534,7 @@ const {
   canSaveNow,
   commit: commitBaseline,
   beginSave,
+  isFieldDirty,
   guardedReload,
   discardChanges,
   confirmState,
@@ -791,15 +792,19 @@ async function handleSubmit() {
     linkedin_summary_en: form.linkedin_summary_en,
   };
 
-  if (publishMode.value === 'now') {
-    payload.is_published = true;
-    payload.published_at = null;
-  } else if (publishMode.value === 'schedule') {
-    payload.is_published = false;
-    payload.published_at = scheduledDate.value ? new Date(scheduledDate.value).toISOString() : null;
-  } else {
-    payload.is_published = false;
-    payload.published_at = null;
+  // Untouched, it does not travel: the post may have gone live, or been taken down, since this page was opened.
+  const dateChosen = publishMode.value === 'schedule' && isFieldDirty('scheduledDate');
+  if (isFieldDirty('publishMode') || dateChosen) {
+    if (publishMode.value === 'now') {
+      payload.is_published = true;
+      payload.published_at = null;
+    } else if (publishMode.value === 'schedule') {
+      payload.is_published = false;
+      payload.published_at = scheduledDate.value ? new Date(scheduledDate.value).toISOString() : null;
+    } else {
+      payload.is_published = false;
+      payload.published_at = null;
+    }
   }
 
   if (form.cover_image_url) {

@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.models import User, Group
 from django.contrib.auth.admin import UserAdmin, GroupAdmin
+from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import path, reverse
@@ -130,6 +131,16 @@ class BlogPostAdmin(admin.ModelAdmin):
             'fields': ('created_at', 'updated_at'),
         }),
     )
+
+    def save_model(self, request, obj, form, change):
+        from content.services.blog_service import date_after_take_down
+        from content.services.frontend_build import schedule_rebuild_after_publish
+        # Whoever only unticks the box sends the old date back with the rest of the form.
+        if form.initial.get('is_published') and not obj.is_published:
+            obj.published_at = date_after_take_down(form.initial['published_at'], obj.published_at)
+            # The nightly check of the site only looks at live posts: it would never take this page away.
+            transaction.on_commit(lambda: schedule_rebuild_after_publish(reason='blog'))
+        super().save_model(request, obj, form, change)
 
 
 class ProposalSectionInline(admin.TabularInline):

@@ -5,6 +5,7 @@ import re
 from rest_framework import serializers
 
 from content.models import BlogPost
+from content.services.blog_service import date_after_take_down
 
 # Literal "\uXXXX" sequences (surrogate pairs first so emojis decode as one
 # character). Some MCP clients double-escape non-ASCII text, so the string
@@ -286,10 +287,13 @@ class BlogPostCreateUpdateSerializer(EditorialModelSerializer):
         return decode_literal_unicode_escapes(attrs)
 
     def update(self, instance, validated_data):
-        # The edit page sends no date with a live post: correcting it does not publish it again.
+        # «Publicar ahora» brings no date: over a post that is already live, it does not publish it again.
         stays_live = instance.is_published and validated_data.get('is_published', True)
         if stays_live and validated_data.get('published_at') is None:
             validated_data.pop('published_at', None)
+        if instance.is_published and not stays_live:
+            date = validated_data.get('published_at', instance.published_at)
+            validated_data['published_at'] = date_after_take_down(instance.published_at, date)
         return super().update(instance, validated_data)
 
 
