@@ -4,10 +4,12 @@ from decimal import Decimal
 
 from accounts.models import ProjectHosting
 from content.models import (
-    HostingCycle, HostingIncomePeriod, HostingReceipt, HostingReceiptAllocation, HostingReceiptAttempt,
+    HostingCycle, HostingReceipt, HostingReceiptAllocation, HostingReceiptAttempt,
 )
 from content.services.hosting_cycle_service import register_cycle_payment
-from content.services.hosting_periods import HostingPeriods, PeriodConflict, UNLINKED_CASH, Window, fingerprint
+from content.services.hosting_periods import (
+    HostingPeriods, PeriodConflict, UNLINKED_CASH, Window, claim_window, fingerprint,
+)
 from content.services.income_settlement_allocation import money
 from content.utils import add_months
 
@@ -224,11 +226,7 @@ def attach_effects(receipt, entries, result, data, user):
             raise PeriodConflict(REVIEW)
         check_entry(entry, liquid.total_amount, data)
         w = entry.window
-        period, _ = HostingIncomePeriod.objects.get_or_create(
-            hosting=entry.book.hosting, start=w.start, end=w.end, defaults={'income_id': liquid.expected_income_id},
-        )
-        if period.income_id != liquid.expected_income_id:
-            raise PeriodConflict(REVIEW)
+        period = claim_window(entry.book.hosting.pk, w.income, w.start, w.end)
         options = data.get('_hosting_cycle', {})
         cycle = entry.cycle or register_cycle_payment(entry.book.record, data={
             **options, 'amount': liquid.total_amount, 'paid_at': liquid.period_date,

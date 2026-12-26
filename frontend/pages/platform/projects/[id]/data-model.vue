@@ -5,10 +5,10 @@
       <div class="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-esmerald dark:border-t-lemon" />
     </div>
 
-    <div v-else-if="dataModelStore.error" class="py-10 text-center" data-enter>
-      <p class="text-sm text-red-600 dark:text-red-400">{{ dataModelStore.error }}</p>
+    <div v-else-if="dataModelStore.loadFailed" class="py-10 text-center" data-enter>
+      <p class="text-sm text-red-600 dark:text-red-400">{{ dataModelStore.error || t('platformDataModel.loadError') }}</p>
       <BaseButton variant="secondary" size="sm" class="mt-3" @click="dataModelStore.fetchEntities(projectId)">
-        Reintentar
+        {{ t('platformDataModel.retry') }}
       </BaseButton>
     </div>
 
@@ -16,7 +16,7 @@
       <!-- Header -->
       <div class="mb-6" data-enter>
         <div class="flex items-center gap-3">
-          <h1 class="text-xl font-bold text-text-default sm:text-2xl">Modelo de datos</h1>
+          <h1 class="text-xl font-bold text-text-default sm:text-2xl">{{ t('platformDataModel.title') }}</h1>
           <span
             v-if="dataModelStore.entityCount"
             class="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-indigo-500/10 px-2 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400"
@@ -32,16 +32,21 @@
         class="mb-8 rounded-2xl border border-border-default bg-surface p-5"
         data-enter
       >
-        <h2 class="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">Subir modelo de datos</h2>
+        <h2 class="mb-3 text-xs font-semibold uppercase tracking-wider text-text-muted">{{ t('platformDataModel.upload.submit') }}</h2>
 
         <!-- Template buttons -->
         <div class="mb-4 flex flex-wrap gap-2">
           <BaseButton variant="secondary" size="sm" @click="copyTemplate">
-            {{ templateCopied ? 'Copiado' : 'Copiar plantilla' }}
+            {{ t(templateCopied ? 'platformDataModel.template.copied' : 'platformDataModel.template.copy') }}
           </BaseButton>
           <BaseButton variant="secondary" size="sm" @click="downloadTemplate">
-            Descargar plantilla
+            {{ t('platformDataModel.template.download') }}
           </BaseButton>
+        </div>
+
+        <!-- Template error: apart from the one of the upload, which may still be on screen -->
+        <div v-if="templateError" role="alert" class="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+          {{ templateError }}
         </div>
 
         <!-- File upload -->
@@ -71,23 +76,22 @@
 
         <!-- Preview -->
         <div v-if="jsonParsed && !jsonError" class="mb-3 rounded-xl bg-primary-soft px-4 py-2 text-xs text-text-brand">
-          {{ jsonParsed.entities.length }} entidad{{ jsonParsed.entities.length !== 1 ? 'es' : '' }} detectada{{ jsonParsed.entities.length !== 1 ? 's' : '' }}:
-          {{ jsonParsed.entities.map(e => e.name).join(', ') }}
+          {{ detectedText }}
         </div>
 
         <!-- Submit -->
         <BaseButton variant="accent" size="md" :disabled="!jsonParsed || jsonError || dataModelStore.isUploading" @click="handleSubmit">
-          {{ dataModelStore.isUploading ? 'Subiendo...' : 'Subir modelo de datos' }}
+          {{ t(dataModelStore.isUploading ? 'platformDataModel.upload.submitting' : 'platformDataModel.upload.submit') }}
         </BaseButton>
 
         <!-- Upload error -->
-        <div v-if="uploadError" class="mt-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+        <div v-if="uploadError" role="alert" class="mt-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
           {{ uploadError }}
         </div>
 
         <!-- Upload success -->
         <div v-if="uploadSuccess" class="mt-3 rounded-xl bg-primary-soft px-4 py-2 text-xs text-text-brand">
-          Modelo de datos actualizado correctamente.
+          {{ t('platformDataModel.upload.success') }}
         </div>
       </div>
 
@@ -101,10 +105,10 @@
           <table class="w-full text-left text-sm">
             <thead>
               <tr class="border-b border-border-default">
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Entidad</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Descripcion</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Campos clave</th>
-                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Relacion</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">{{ t('platformDataModel.columns.entity') }}</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">{{ t('platformDataModel.columns.description') }}</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">{{ t('platformDataModel.columns.keyFields') }}</th>
+                <th class="px-5 py-3 text-[10px] font-semibold uppercase tracking-wider text-text-muted">{{ t('platformDataModel.columns.relationship') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -140,8 +144,8 @@
         class="rounded-2xl border border-border-default bg-surface p-10 text-center"
         data-enter
       >
-        <p class="text-sm text-text-muted">No hay modelo de datos definido para este proyecto.</p>
-        <p v-if="authStore.isAdmin" class="mt-2 text-xs text-text-muted">Sube un JSON con las entidades para empezar.</p>
+        <p class="text-sm text-text-muted">{{ t('platformDataModel.empty') }}</p>
+        <p v-if="authStore.isAdmin" class="mt-2 text-xs text-text-muted">{{ t('platformDataModel.emptyHint') }}</p>
       </div>
 </template>
   </div>
@@ -161,6 +165,7 @@ usePageEntrance('#platform-data-model')
 
 const route = useRoute()
 const localePath = useLocalePath()
+const { t } = useI18n()
 const authStore = usePlatformAuthStore()
 const projectsStore = usePlatformProjectsStore()
 const dataModelStore = usePlatformDataModelStore()
@@ -171,9 +176,24 @@ const jsonRaw = ref('')
 const jsonError = ref('')
 const jsonParsed = ref(null)
 const templateCopied = ref(false)
+const templateError = ref('')
 const uploadError = ref('')
 const uploadSuccess = ref(false)
 const fileInput = ref(null)
+
+const detectedText = computed(() => {
+  const names = (jsonParsed.value?.entities || []).map((entity) => entity.name)
+  return t('platformDataModel.upload.detected', { count: names.length, names: names.join(', ') }, names.length)
+})
+
+/** The store brings what the server answered; the sentence is written here, in the language of the page. */
+function uploadReason({ number, field, message }) {
+  if (number) return t('platformDataModel.upload.rejected', { number, field, reason: message })
+  return message || t('platformDataModel.upload.error')
+}
+
+// Optional, and the server takes them only as text. Written by hand or by an assistant, keyFields often comes as a list.
+const TEXT_FIELDS = ['description', 'keyFields', 'relationship']
 
 function parseJson() {
   jsonError.value = ''
@@ -187,19 +207,24 @@ function parseJson() {
   try {
     const parsed = JSON.parse(raw)
     if (!parsed.entities || !Array.isArray(parsed.entities)) {
-      jsonError.value = 'El JSON debe contener una clave "entities" con un array.'
+      jsonError.value = t('platformDataModel.validation.entities')
       return
     }
     for (let i = 0; i < parsed.entities.length; i++) {
       const e = parsed.entities[i]
       if (!e.name || typeof e.name !== 'string') {
-        jsonError.value = `La entidad #${i + 1} debe tener un campo "name" (string).`
+        jsonError.value = t('platformDataModel.validation.name', { number: i + 1 })
+        return
+      }
+      const notText = TEXT_FIELDS.find((field) => !['string', 'number', 'undefined'].includes(typeof e[field]))
+      if (notText) {
+        jsonError.value = t('platformDataModel.validation.text', { number: i + 1, field: notText })
         return
       }
     }
     jsonParsed.value = parsed
   } catch (err) {
-    jsonError.value = `JSON invalido: ${err.message}`
+    jsonError.value = t('platformDataModel.validation.json', { reason: err.message })
   }
 }
 
@@ -217,6 +242,7 @@ function handleFileUpload(event) {
 
 async function copyTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  templateError.value = result.success ? '' : t('platformDataModel.template.error')
   if (result.success) {
     await navigator.clipboard.writeText(JSON.stringify(result.data, null, 2))
     templateCopied.value = true
@@ -226,6 +252,7 @@ async function copyTemplate() {
 
 async function downloadTemplate() {
   const result = await dataModelStore.fetchTemplate(projectId.value)
+  templateError.value = result.success ? '' : t('platformDataModel.template.error')
   if (result.success) {
     const blob = new Blob([JSON.stringify(result.data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
@@ -249,7 +276,7 @@ async function handleSubmit() {
     jsonParsed.value = null
     if (fileInput.value) fileInput.value.value = ''
   } else {
-    uploadError.value = result.message
+    uploadError.value = uploadReason(result)
   }
 }
 

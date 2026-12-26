@@ -132,6 +132,22 @@ describe('FooterMobile', () => {
       ]);
   });
 
+  // Falla si visitar una página baja el video del pie sin acercarse a él.
+  it('downloads the background video one screen before the footer', () => {
+    const { play } = HTMLVideoElement.prototype;
+    play.mockClear();
+    const wrapper = mountFooterMobile();
+    const [report, options] = IntersectionObserver.mock.calls.at(-1);
+
+    expect(wrapper.get('video').attributes('preload')).toBe('none');
+    expect(options.rootMargin).toBe('0px 0px 100% 0px');
+    expect(play).not.toHaveBeenCalled();
+
+    report([{ isIntersecting: true }]);
+
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
   it('renders the Waiter legal strip in its overlay variant', () => {
     const wrapper = mountFooterMobile();
 

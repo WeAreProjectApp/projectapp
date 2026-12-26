@@ -15,8 +15,7 @@
 export function normalizeApiError(error, fallback = 'Ocurrió un error. Inténtalo de nuevo.') {
   const data = error?.response?.data;
   const status = error?.response?.status ?? null;
-  const headers = error?.response?.headers;
-  const contentType = headers?.get?.('content-type') || headers?.['content-type'] || '';
+  const contentType = contentTypeOf(error?.response);
 
   if (data == null || /\btext\/html\b|\bapplication\/xhtml\+xml\b/i.test(contentType)) {
     return { message: fallback, code: null, hint: null, fieldErrors: null, status };
@@ -115,12 +114,37 @@ export function numericIdsFromError(error, key = 'missing_ids') {
     .filter((id) => typeof id === 'number' && Number.isFinite(id));
 }
 
+const MARKUP = /<!doctype\b|<\/?[a-z][^>]*>/i;
+
+/** What a response says its body is, or an empty string. */
+function contentTypeOf(response) {
+  const headers = response?.headers;
+  return headers?.get?.('content-type') || headers?.['content-type'] || '';
+}
+
+/**
+ * Drop the page that answered a failed request in place of the API: a proxy, a
+ * restarting server, a file over the size limit. The API always answers JSON.
+ *
+ * Screens look for the reason in the body of the error, and a text read as a list
+ * of fields came out letter by letter. Without a body each one shows its own
+ * message, as it already does when the network fails.
+ *
+ * @param {*} error - The value thrown by an HTTP call. Changed in place.
+ */
+export function dropErrorPage(error) {
+  const response = error?.response;
+  if (typeof response?.data !== 'string') return;
+  const contentType = contentTypeOf(response);
+  if (MARKUP.test(response.data) || (contentType && !/\bjson\b/i.test(contentType))) response.data = null;
+}
+
 /** Return `value` as a trimmed string if it's a non-empty string, else null. */
 function firstString(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   // Django/proxy/login HTML is never a user-facing API explanation. Do not
   // strip tags: the remaining text could still expose a server traceback.
-  if (/<!doctype\b|<\/?[a-z][^>]*>/i.test(value)) return null;
+  if (MARKUP.test(value)) return null;
   return value.trim();
 }
 

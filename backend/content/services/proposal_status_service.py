@@ -13,8 +13,11 @@ of the same name so both surfaces behave identically.
 
 import logging
 
+from django.db import transaction
+
 from content.api_errors import ProposalActionError
 from content.models import BusinessProposal, ProposalChangeLog
+from content.services.proposal_audit import log_proposal_email
 
 logger = logging.getLogger(__name__)
 
@@ -61,28 +64,24 @@ def change_status(proposal, new_status, *, source='inline', acting_user_id=None)
         from content.services.proposal_service import ProposalService
 
         delivery = ProposalService.send_proposal(proposal)  # may raise
-        ProposalChangeLog.objects.create(
-            proposal=proposal,
-            change_type='sent',
-            actor_type='seller',
-            description=f'Proposal sent to {proposal.client_email} ({source}).',
-        )
+        log_proposal_email(proposal, 'sent', f'Proposal sent to {proposal.client_email} ({source}).')
         return delivery, False
 
-    proposal.status = new_status
-    proposal.save(update_fields=['status'])
-    ProposalChangeLog.objects.create(
-        proposal=proposal,
-        change_type='status_change',
-        field_name='status',
-        old_value=old_status,
-        new_value=new_status,
-        actor_type='seller',
-        description=(
-            f'Status changed from {old_status} to {new_status} ({source}'
-            f'{"" if natural else ", admin forced"}).'
-        ),
-    )
+    with transaction.atomic():
+        proposal.status = new_status
+        proposal.save(update_fields=['status'])
+        ProposalChangeLog.objects.create(
+            proposal=proposal,
+            change_type='status_change',
+            field_name='status',
+            old_value=old_status,
+            new_value=new_status,
+            actor_type='seller',
+            description=(
+                f'Status changed from {old_status} to {new_status} ({source}'
+                f'{"" if natural else ", admin forced"}).'
+            ),
+        )
 
     if natural and new_status == BusinessProposal.Status.FINISHED:
         # Only reachable naturally from 'accepted'.

@@ -705,7 +705,7 @@ import {
 } from '~/composables/useAccountingFilters';
 import { useAccountingStore } from '~/stores/accounting';
 import { usePanelProjectsStore } from '~/stores/panel_projects';
-import { buildExportParams } from '~/utils/accountingExportParams';
+import { buildExportParams, RELATION_EXPORT_PARAMS } from '~/utils/accountingExportParams';
 import { describeAssignmentResult } from '~/utils/clientAssignment';
 import { describeBulkSettleResult } from '~/utils/settleAllocation';
 import { settlementBlockedReason } from '~/utils/incomeSettlement';
@@ -1169,10 +1169,11 @@ const EXPORT_MAPPING = {
   amountMin: 'amount_min',
   amountMax: 'amount_max',
   kind: 'kind',
+  muted: 'reminders_muted',
   paymentStatus: 'payment_status',
   partner: 'partner',
   ledger: 'ledger',
-  clients: 'client',
+  ...RELATION_EXPORT_PARAMS,
   origin: 'origin',
   search: 'q',
 };

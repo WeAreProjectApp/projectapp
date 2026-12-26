@@ -531,6 +531,26 @@ def test_commercial_pdf_uses_confirmed_client_identity(reviewed_proposal, admin_
     assert greeting.content_json == {'clientName': 'Wrong Previous Client'}
 
 
+@pytest.mark.parametrize(('another_client', 'greeted'), [(True, 'Clara Gómez'), (False, 'Acme Corp')])
+def test_public_greeting_follows_only_a_client_replaced_at_approval(
+    reviewed_proposal, approval_client, admin_user, another_client, greeted,
+):
+    """Falla si la página sigue saludando al anterior, o si aprobar con el mismo cliente reescribe el saludo."""
+    user = get_user_model().objects.create_user(
+        username='another-client', email='another@example.com', first_name='Clara', last_name='Gómez',
+    )
+    replacement = UserProfile.objects.create(user=user, role='client')
+    greeting = ProposalSection.objects.create(
+        proposal=reviewed_proposal, section_type='greeting', title='Greeting', order=1,
+        content_json={'clientName': 'Acme Corp'},
+    )
+
+    confirm(reviewed_proposal, replacement if another_client else approval_client, admin_user)
+
+    greeting.refresh_from_db()
+    assert greeting.content_json == {'clientName': greeted}
+
+
 def test_inline_client_rejects_existing_admin_email(reviewed_proposal, admin_user):
     from rest_framework.exceptions import ValidationError
     values = payload(reviewed_proposal, reviewed_proposal.client)

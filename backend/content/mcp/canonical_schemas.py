@@ -18,6 +18,7 @@ _FILTER_DESCRIPTIONS = {
     'amount_max': 'Monto máximo del registro, incluido en el filtro.',
     'is_active': 'Filtra registros activos con true e inactivos con false.',
     'is_receivable_candidate': 'Filtra por inclusión manual en la previsión de cobro.',
+    'reminders_muted': 'Filtra ingresos con los avisos silenciados con true y con aviso con false.',
 }
 _FOLDER_DESCRIPTIONS = {
     'name': 'Nombre de la carpeta de comunicaciones, hasta 120 caracteres.',

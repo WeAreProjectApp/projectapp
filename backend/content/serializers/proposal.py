@@ -4,6 +4,7 @@ from rest_framework import serializers
 from accounts.models import UserProfile
 from accounts.services import proposal_client_service
 from content.serializers.service_contract_settings import ServiceTermField
+from content.services.client_link_service import follow_client_in_link
 from content.services.contract_variants import (
     COMBINED,
     MODALITY_VARIANTS,
@@ -11,6 +12,7 @@ from content.services.contract_variants import (
     SERVICE_PARAM_KEYS,
     VARIANTS,
 )
+from content.services.proposal_contract_signer import release_signer, signer_outlook
 from content.services.proposal_module_links import (
     ensure_functional_requirements_item_ids,
     normalize_technical_document_module_links,
@@ -34,8 +36,17 @@ from content.serializers.proposal_clients import (
 from content.utils import validate_editable_slug, validate_email_domain_mx
 
 
+# Sample addresses this system used to hand out: the import form started with one
+# and the JSON template carried the other. They belong to nobody, and looking a
+# client up by one files every proposal that keeps it under the same client.
+SAMPLE_CLIENT_EMAILS = frozenset({'usuario@temp.example.com', 'client@example.com'})
+
+
 def _validate_client_email_mx(value):
-    """Shared field validator: reject emails whose domain has no MX/A records."""
+    """Shared field validator: a sample address counts as no email, and a domain
+    with no MX/A records is rejected."""
+    if value and value.strip().lower() in SAMPLE_CLIENT_EMAILS:
+        return ''
     if value and not validate_email_domain_mx(value):
         raise serializers.ValidationError(
             'El dominio de este correo no puede recibir emails (sin registros MX).'
@@ -117,6 +128,10 @@ class ProposalSectionDetailSerializer(EditorialModelSerializer):
         return data
 
 
+# What ProposalListSerializer reads besides the proposal itself. Every list joins it.
+PROPOSAL_LIST_RELATED = ('client__user', 'deliverable__project__client__profile')
+
+
 class ProposalListSerializer(EditorialModelSerializer):
     """
     Lightweight serializer for listing proposals in admin views.
@@ -127,7 +142,8 @@ class ProposalListSerializer(EditorialModelSerializer):
     available_transitions = serializers.SerializerMethodField()
     project_review_required = serializers.ReadOnlyField()
     linked_project = serializers.ReadOnlyField()
-    client = ProposalClientSerializer(read_only=True)
+    # The full client serializer runs about 25 queries per proposal here, for counts that no list shows.
+    client = ProposalNestedClientSerializer(read_only=True)
 
     class Meta:
         model = BusinessProposal
@@ -253,6 +269,7 @@ class ProposalDetailSerializer(EditorialModelSerializer):
             data['proposal_source_hash'] = source_hash(instance)
             package = instance.approval_packages.order_by('-number').first()
             data['approval_package_number'] = package.number if package else None
+            data['contract_signer_on_client_change'] = signer_outlook([instance]).get(instance.pk, '')
             for section in data.get('sections', []):
                 section['proposal_source_hash'] = data['proposal_source_hash']
         from content.services.video_resource_service import public_resource
@@ -656,6 +673,14 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         return proposal
 
     def update(self, instance, validated_data):
+        previous_client = instance.client_id, instance.client_name
+        proposal = self._update_with_client(instance, validated_data)
+        proposal_client_service.follow_client_in_greeting(proposal, *previous_client)
+        follow_client_in_link(proposal, *previous_client)
+        release_signer(proposal, previous_client[0])
+        return proposal
+
+    def _update_with_client(self, instance, validated_data):
         client_inputs = self._pop_client_inputs(validated_data)
         explicit_profile = client_inputs['client']
 

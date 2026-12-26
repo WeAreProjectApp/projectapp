@@ -170,6 +170,18 @@ describe('ProposalGeneralTab registered client details', () => {
     wrapper.unmount();
   });
 
+  // Falla si se guarda otro cliente sin saber antes que el contrato pierde a quien firma.
+  it('says what another client does to the contract, and only then', async () => {
+    const wrapper = mountClient({ contract_signer_on_client_change: 'ask_again' });
+    const notice = '[data-testid="proposal-general-contract-signer-notice"]';
+    expect(wrapper.find(notice).exists()).toBe(false);
+
+    await wrapper.setProps({ selectedClient: { id: 18, name: 'Cliente B', email: 'b@example.com' } });
+
+    expect(wrapper.get(notice).text()).toContain('Se van a pedir de nuevo los datos del contrato');
+    wrapper.unmount();
+  });
+
   // Fails if the team shares a link that the client cannot open, or if a client loses a readable one.
   it.each([
     ['a draft that was never sent', { status: 'draft', sent_at: null }, '4f1c2a9e-0000-4000-8000-000000000226'],

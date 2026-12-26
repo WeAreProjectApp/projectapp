@@ -1,7 +1,7 @@
 {
   "accounting": {
-    "sha256": "60711cc328119216c7159ae7c705b3a2fc7e7269789ac1b8632b4784c060d040",
-    "version": "3.2.0"
+    "sha256": "b93ab7a230cf29ed8cfe9df4751f00e64a3849dead75a4c8121e9cf9e5aed8bf",
+    "version": "3.3.0"
   },
   "accounting-billing": {
     "sha256": "73c71dbc5647dabf9834e22d340867435341818d6581bee4c6c4d48faab42181",
@@ -12,8 +12,8 @@
     "version": "3.0.0"
   },
   "accounting-ledger": {
-    "sha256": "42deec3899b372ea7c6f8cca62a246b23bef1c854ccf0fe48ba60a97ce3ce9d8",
-    "version": "4.1.0"
+    "sha256": "08854825f9172b630b52a4376c85a3b8cda6d12567beba637542a7517d8843f6",
+    "version": "4.2.0"
   },
   "additional-modules": {
     "sha256": "f445c081b9511306c756cb6829e0e0a962e363534ab45ae99f001c1c0124a974",

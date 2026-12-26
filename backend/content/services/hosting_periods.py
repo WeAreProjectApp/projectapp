@@ -23,6 +23,9 @@ UNLINKED_CASH = 'Selecciona el pago ya registrado y concilia las evidencias del 
 AMBIGUOUS = 'Las evidencias del período discrepan. Revisa las fechas, los importes y los vínculos en Conciliar hosting.'
 STALE = 'El período cambió desde la revisión. Actualiza los datos antes de confirmar.'
 
+# Suspending a project cancels its prepared charge, and the team may write one off by hand.
+CLOSED_KINDS = (IncomeRecord.Kind.CANCELLED, IncomeRecord.Kind.LOST)
+
 
 def fingerprint(data):
     encoded = json.dumps(data, cls=DjangoJSONEncoder, sort_keys=True).encode()
@@ -175,7 +178,7 @@ class HostingPeriods:
         document_income_ids = set(Document.objects.filter(
             billing_context__hosting=self.hosting, income_record_id__isnull=False,
         ).values_list('income_record_id', flat=True))
-        sole_service = self.record and not self.hosting.accounting_sources.exclude(hosting_record=self.record).exists()
+        self.sole_service = self.record and not self.hosting.accounting_sources.exclude(hosting_record=self.record).exists()
         # The settlement writer reduces the original income when it creates a
         # follow-up. Its committed distribution preserves the original contract value.
         followups = IncomeRecord.objects.filter(project_id=self.hosting.project_id, origin='hosting', kind='expected',
@@ -186,16 +189,21 @@ class HostingPeriods:
                 self.rescheduled[parent_id] = self.rescheduled.get(parent_id, Decimal('0')) + Decimal(str(item['amount']))
         for income in incomes:
             link = getattr(income, 'hosting_period', None)
+            has_cash = any(row.kind == 'liquid' for row in income.liquid_records.all())
+            if link and income.kind in CLOSED_KINDS and not has_cash:
+                # Nobody owes a closed charge that received no money. Without a link it is not even read;
+                # with one, it must not hide the other periods either.
+                continue
             if link and (link.hosting_id != self.hosting.pk or income.project_id != self.hosting.project_id
                          or income.client_id != self.client_id or income.origin != 'hosting' or income.kind != 'expected'
                          or (link.start, link.end) != (income.period_start, income.period_end)):
                 raise PeriodConflict('El esperado vinculado cambió de servicio, estado o fechas. Revisa la conciliación.')
             if not income.period_start or not income.period_end:
-                if not income.settlement_id and any(row.kind == 'liquid' for row in income.liquid_records.all()):
+                if not income.settlement_id and has_cash:
                     self.unassigned_cash = True
                 continue
             key = income.period_start, income.period_end
-            if not link and income.pk not in document_income_ids and not (sole_service and key in self.windows):
+            if not link and income.pk not in document_income_ids and not (self.sole_service and key in self.windows):
                 self.unlinked_incomes.append(income)
                 continue
             window = self._window(*key)
@@ -353,6 +361,36 @@ class HostingPeriods:
         if not window or window.conflict:
             raise PeriodConflict(window.conflict if window else EMPTY_PERIOD)
         return window
+
+    def was_written_off(self, start, end):
+        """Whether the team gave up on a period that already began, in a service without a subscription.
+
+        A subscription keeps its own calendar of payments, and a charge lost before its
+        period begins leaves those dates free for another one.
+        """
+        if self.hosting.subscription_id or start > today_bogota():
+            return False
+        lost = IncomeRecord.objects.filter(
+            project_id=self.hosting.project_id, client_id=self.client_id, origin='hosting', ledger='company',
+            kind=IncomeRecord.Kind.LOST, period_start=start, period_end=end,
+        )
+        if not self.sole_service:
+            # With several services only an explicit link says whose period was lost.
+            lost = lost.filter(hosting_period__hosting=self.hosting)
+        return lost.exists()
+
+
+def claim_window(hosting_id, income, start, end):
+    """Link an obligation to its window. A closed charge gives its place to the one that replaces it."""
+    period, _ = HostingIncomePeriod.objects.get_or_create(
+        hosting_id=hosting_id, start=start, end=end, defaults={'income': income},
+    )
+    if period.income_id != income.pk:
+        if period.income.kind not in CLOSED_KINDS:
+            raise PeriodConflict(AMBIGUOUS)
+        period.income = income
+        period.save(update_fields=['income'])
+    return period
 
 
 def current_summary(project_id):

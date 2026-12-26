@@ -245,7 +245,8 @@ export const useCommunicationsStore = defineStore('communications', {
     _failure(error, fallback, target = 'error') {
       const fieldMessage = Object.values(error?.response?.data || {})
         .find((value) => typeof value === 'string');
-      this[target] = error?.response?.data?.detail || fieldMessage || 'request_failed';
+      // Shown after what failed, so without a reason it only says what to do.
+      this[target] = error?.response?.data?.detail || fieldMessage || 'Intenta de nuevo.';
       return {
         success: false,
         errors: error?.response?.data,

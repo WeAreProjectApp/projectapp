@@ -273,10 +273,10 @@ COMMUNICATION_EMAIL_TOOLS = [
     _op('read_email_body', 'Abre el cuerpo conservado de un correo del historial.', 'standalone-email-body', path=('log_id',)),
     _op('download_email_attachment', 'Conserva un adjunto histórico como asset temporal.', 'standalone-email-attachment', path=('log_id', 'attachment_id')),
     _op('preview_email', 'Renderiza un correo y sus adjuntos sin enviarlo.', 'preview-composed-email', 'POST'),
-    _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, assets={
+    _op('send_email', 'Envía el correo previsualizado a recipient_emails y cc_emails (máximo 10 direcciones únicas) y registra una evidencia agrupada.', 'send-standalone-email', 'POST', risk='sensitive', confirm=True, durable=True, assets={
         'attachment_asset_id': {'field': 'attachments'},
     }),
-    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True),
+    _op('resend_email', 'Reenvía un correo histórico usando su snapshot; sólo permite cambiar recipient_emails y cc_emails, con máximo 10 direcciones únicas.', 'resend-standalone-email', 'POST', ('log_id',), 'sensitive', True, durable=True),
     _op('list_email_copy_recipients', 'Lista destinatarios de copia por familia de correo.', 'client-email-copy-recipients'),
     _op('create_email_copy_recipient', 'Crea un destinatario de copia administrable.', 'client-email-copy-recipients', 'POST', risk='write'),
     _op('update_email_copy_recipient', 'Actualiza un destinatario de copia.', 'client-email-copy-recipient-detail', 'PATCH', ('recipient_id',), 'write'),
@@ -292,7 +292,7 @@ COMMERCIAL_PARITY_TOOLS = [
     _op('unarchive_client', 'Restaura un cliente archivado.', 'unarchive-proposal-client', 'POST', ('client_id',), 'write'),
     _op('list_client_emails', 'Lista el historial de correos de un cliente.', 'list-client-emails', path=('client_id',)),
     _op('read_client_email_body', 'Abre el cuerpo de un correo autorizado por cliente.', 'client-email-body', path=('client_id', 'log_id')),
-    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True),
+    _op('retry_client_email', 'Reintenta un correo fallido del cliente.', 'retry-client-email', 'POST', ('client_id', 'log_id'), 'sensitive', True, durable=True),
 ] + PROPOSAL_PARITY_TOOLS + [
     # Diagnostics administration.
     _op('bulk_action_diagnostics', 'Aplica una acción masiva a diagnósticos.', 'bulk-diagnostic-action', 'POST', risk='sensitive', confirm=True),
@@ -306,14 +306,14 @@ COMMERCIAL_PARITY_TOOLS = [
         'asset_id': {'field': 'file'},
     }),
     _op('delete_diagnostic_attachment', 'Elimina un adjunto diagnóstico.', 'delete-diagnostic-attachment', 'DELETE', ('diagnostic_id', 'attachment_id'), 'sensitive', True),
-    _op('send_diagnostic_attachments', 'Envía adjuntos del diagnóstico.', 'send-diagnostic-attachments', 'POST', ('diagnostic_id',), 'sensitive', True),
+    _op('send_diagnostic_attachments', 'Envía adjuntos del diagnóstico.', 'send-diagnostic-attachments', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True),
     _op('update_diagnostic_confidentiality', 'Actualiza parámetros de confidencialidad.', 'diagnostic-update-confidentiality-params', 'PATCH', ('diagnostic_id',), 'write'),
     _op('generate_diagnostic_confidentiality', 'Genera el documento de confidencialidad.', 'diagnostic-generate-confidentiality', 'POST', ('diagnostic_id',), 'write'),
     _op('render_diagnostic_confidentiality_pdf', 'Genera el acuerdo vigente como asset temporal.', 'diagnostic-download-confidentiality', path=('diagnostic_id',)),
     _op('render_diagnostic_draft_confidentiality_pdf', 'Genera el borrador de confidencialidad como asset temporal.', 'diagnostic-download-draft-confidentiality', path=('diagnostic_id',)),
     _op('get_diagnostic_email_defaults', 'Obtiene defaults del correo diagnóstico.', 'diagnostic-email-defaults', path=('diagnostic_id',)),
     _op('list_diagnostic_emails', 'Lista correos enviados para el diagnóstico.', 'list-diagnostic-emails', path=('diagnostic_id',)),
-    _op('send_diagnostic_email', 'Envía un correo manual del diagnóstico con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-diagnostic-email', 'POST', ('diagnostic_id',), 'sensitive', True),
+    _op('send_diagnostic_email', 'Envía un correo manual del diagnóstico con recipient_emails y cc_emails visibles (máximo 10 direcciones únicas).', 'send-diagnostic-email', 'POST', ('diagnostic_id',), 'sensitive', True, durable=True),
     _op('get_diagnostic_defaults', 'Obtiene defaults de diagnósticos.', 'diagnostic-defaults'),
     _op('update_diagnostic_defaults', 'Actualiza defaults de diagnósticos.', 'diagnostic-defaults', 'PUT', risk='write'),
     _op('reset_diagnostic_defaults', 'Restaura defaults de diagnósticos.', 'reset-diagnostic-defaults', 'POST', risk='sensitive', confirm=True),
@@ -435,9 +435,11 @@ FORECAST_CONFIRMATION_SCHEMA['properties']['version']['description'] = 'Versión
 FORECAST_CONFIRMATION_SCHEMA['properties']['reference_income_id']['description'] = 'Ingreso del período de referencia.'
 
 BILLING_PARITY_TOOLS = [
+    # The three tools that email a collection account are durable: the client must
+    # never receive one that a later failure leaves unsaved.
     _op('send_hosting_collection_account', 'Emite y envía el período revisado del servicio o documenta un pago acreditado.',
         'send-hosting-collection-account', 'POST', ('record_id',), 'sensitive', True,
-        payload_schema=writable_schema(HostingAccountEmissionSerializer)),
+        payload_schema=writable_schema(HostingAccountEmissionSerializer), durable=True),
     _op('get_hosting_receipt_options', 'Consulta los períodos, asientos y ciclos del hosting antes de acreditar un pago.',
         'hosting-cycle-receipt', path=('record_id',), query_schema=closed_object({}), envelope_aliases=False),
     _op('record_hosting_receipt', 'Revisa el comprobante con preview=1. Confirma con el preview_hash obtenido.',
@@ -461,14 +463,14 @@ BILLING_PARITY_TOOLS = [
     _op('download_collection_account_pdf', 'Conserva el PDF inmutable como asset temporal.', 'collection-account-pdf', path=('doc_id',)),
     _op('get_collection_account_next_number', 'Obtiene el siguiente consecutivo disponible.', 'collection-account-next-number'),
     _op('preview_collection_account', 'Valida y previsualiza una cuenta sin emitirla.', 'preview-collection-account', 'POST', payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA),
-    _op('create_collection_account', 'Emite una cuenta de cobro y conserva su PDF inmutable.', 'create-collection-account', 'POST', risk='sensitive', confirm=True, payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA),
-    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True),
+    _op('create_collection_account', 'Emite una cuenta de cobro y conserva su PDF inmutable.', 'create-collection-account', 'POST', risk='sensitive', confirm=True, payload_schema=COLLECTION_ACCOUNT_CREATE_SCHEMA, durable=True),
+    _op('resend_collection_account', 'Reenvía una cuenta emitida usando el snapshot.', 'resend-collection-account', 'POST', ('doc_id',), 'sensitive', True, durable=True),
     _op('mark_collection_account_paid', 'Marca una cuenta emitida como pagada.', 'mark-collection-account-paid', 'POST', ('doc_id',), 'sensitive', True),
     _op('cancel_collection_account', 'Anula una cuenta de cobro.', 'cancel-collection-account', 'POST', ('doc_id',), 'sensitive', True),
     _op('delete_collection_account_draft', 'Elimina una cuenta que aún sea borrador.', 'delete-collection-account', 'DELETE', ('doc_id',), 'sensitive', True),
     _op('list_accounting_email_logs', 'Lista correos contables y sus resultados.', 'list-accounting-email-log'),
     _op('read_accounting_email_body', 'Abre el cuerpo de un correo contable.', 'accounting-email-log-body', path=('log_id',)),
-    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True),
+    _op('retry_accounting_email', 'Reintenta un correo contable fallido.', 'retry-accounting-email-log', 'POST', ('log_id',), 'sensitive', True, durable=True),
     _op('get_accounting_settings_full', 'Obtiene configuración de recordatorios y agrupación.', 'get-accounting-settings'),
     _op('update_accounting_settings_full', 'Actualiza configuración contable.', 'update-accounting-settings', 'PATCH', risk='write'),
 ]

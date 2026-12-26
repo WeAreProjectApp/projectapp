@@ -1,4 +1,5 @@
 import axios from "axios";
+import { dropErrorPage } from "./normalize_api_error";
 
 export function getCookie(name) {
   /* c8 ignore next */
@@ -65,6 +66,7 @@ async function makeRequest(method, url, params = {}, config = {}) {
 
     return response;
   } catch (error) {
+    dropErrorPage(error);
     // Axios errors contain request bodies (secrets and reveal tokens). The
     // secure-links caller renders a safe message; never log its raw error.
     if (!url.startsWith('secure-links/') && !url.startsWith('platform/ai/') && !url.startsWith('auth/')) console.error(error);

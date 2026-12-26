@@ -17,6 +17,8 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.services import diagnostic_service
+from content.services.client_link_service import follow_client_in_link
+from content.services.diagnostic_agreement_signer import release_agreement_signer
 from content.services.editorial_format import validate_nested_formats
 from content.utils import validate_editable_slug
 
@@ -200,6 +202,10 @@ class DiagnosticDetailSerializer(DiagnosticListSerializer):
         )
 
 
+# Client data a diagnostic copies from the record and lets the team edit.
+CLIENT_COPY_FIELDS = ('client_name', 'client_email', 'client_phone', 'client_company')
+
+
 class DiagnosticUpdateSerializer(EditorialModelSerializer):
     """Admin update payload — pricing/radiography/client edits."""
 
@@ -245,12 +251,30 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         validated_data.pop('propagate_client_updates', None)
         new_client = validated_data.get('client')
         client_changed = new_client is not None and new_client.pk != instance.client_id
+        previous_client = instance.client_id, instance.client_name
+        written = {}
+        if client_changed:
+            # Sent with the new client and different from what the diagnostic
+            # had: somebody wrote it for this client, so the sync keeps it.
+            written = {
+                name: validated_data[name] for name in CLIENT_COPY_FIELDS
+                if name in validated_data and validated_data[name] != getattr(instance, name)
+            }
+            # The address of the previous client never stays behind. The sync
+            # below fills in the one of the new client, when it has one.
+            validated_data.setdefault('client_email', '')
         diagnostic = super().update(instance, validated_data)
         if client_changed:
             # Reassignment: rebuild the snapshot from the new profile so the
             # list views show the new client, mirroring proposals'
             # sync_snapshot behavior on client_id switches.
             sync_diagnostic_snapshot(diagnostic)
+            for name, value in written.items():
+                setattr(diagnostic, name, value)
+            if written:
+                diagnostic.save(update_fields=[*written])
+            follow_client_in_link(diagnostic, *previous_client)
+            release_agreement_signer(diagnostic)
         return diagnostic
 
 

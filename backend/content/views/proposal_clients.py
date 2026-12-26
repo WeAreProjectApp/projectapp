@@ -49,9 +49,10 @@ from content.serializers.accounting import (
     IncomeRecordSerializer,
     money_str,
 )
-from content.serializers.proposal import ProposalListSerializer
+from content.serializers.proposal import PROPOSAL_LIST_RELATED, ProposalListSerializer
 from content.services import accounting_service
 from content.services.project_state_service import ProjectStateError
+from content.services.proposal_contract_signer import signer_outlook
 from content.serializers.document import ClientDocumentRowSerializer
 from content.serializers.proposal_clients import (
     ClientBillingFieldsSerializer,
@@ -617,10 +618,13 @@ def retrieve_proposal_client(request, client_id):
     payload = ProposalClientSerializer(profile).data
     proposals = (
         profile.proposals
-        .select_related('client__user')
+        .select_related(*PROPOSAL_LIST_RELATED)
         .order_by('-created_at')
     )
     payload['proposals'] = ProposalListSerializer(proposals, many=True).data
+    signers = signer_outlook(proposals)
+    for row in payload['proposals']:
+        row['contract_signer_on_client_change'] = signers.get(row['id'], '')
     projects = profile.user.projects.select_related('client__profile').order_by('-created_at')
     payload['projects'] = ProjectListSerializer(projects, many=True).data
     diagnostics = profile.web_app_diagnostics.select_related('client__user').order_by('-created_at')

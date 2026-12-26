@@ -67,7 +67,7 @@ import ContactSection from '../../components/home/ContactSection.vue';
 import { useContactsStore } from '../../stores/contacts';
 
 function mountContactSection() {
-  return mount(ContactSection);
+  return mount(ContactSection, { global: { mocks: { $t: (key) => key } } });
 }
 
 describe('ContactSection (home) after the message is sent', () => {

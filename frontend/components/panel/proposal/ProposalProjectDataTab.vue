@@ -3,7 +3,7 @@
     <section class="rounded-xl border border-border-muted bg-surface p-5">
       <h2 class="mb-4 text-base font-semibold text-text-default">Cliente y datos de contacto</h2>
       <fieldset :disabled="saving">
-        <ProposalClientFields :proposal="proposal" :form="form"
+        <ProposalClientFields :proposal="proposal" :form="form" :client-removed="clientRemoved"
           @client-selected="emit('client-selected', $event)" @create-inline-client="emit('create-inline-client', $event)" />
       </fieldset>
       <p v-if="retainedProject" class="mt-3 text-sm text-text-muted" data-testid="proposal-retained-project-note">El cliente pertenece a los datos conservados del proyecto eliminado. Sus fases y entregables quedaron en consulta: reasígnala abajo a un proyecto vigente del mismo cliente.</p>
@@ -58,7 +58,7 @@ import ProposalClientFields from './ProposalClientFields.vue';
 import { get_request } from '~/stores/services/request_http';
 import { useProposalStore } from '~/stores/proposals';
 import { usePanelNotify } from '~/composables/usePanelNotify';
-const props = defineProps({ proposal: { type: Object, required: true }, form: { type: Object, required: true }, saving: { type: Boolean, default: false } });
+const props = defineProps({ proposal: { type: Object, required: true }, form: { type: Object, required: true }, clientRemoved: { type: Boolean, default: false }, saving: { type: Boolean, default: false } });
 const emit = defineEmits(['save-client', 'client-selected', 'create-inline-client', 'review']);
 const store = useProposalStore();
 const notify = usePanelNotify();

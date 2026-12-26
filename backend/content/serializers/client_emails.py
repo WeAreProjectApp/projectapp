@@ -16,6 +16,8 @@ from content.serializers.accounting import (
 # The keys in neither EMAIL_TEMPLATE_LABELS nor the editable template
 # registry. Without them the "Aviso" column would render raw snake_case.
 EXTRA_TEMPLATE_LABELS = {
+    # Retired: nothing sends it any more, but the sends on file keep their name.
+    'proposal_accepted_client': 'Confirmación de Aceptación',
     'login_code': 'Código de acceso',
     'magic_link': 'Acceso directo',
     'team_copy': 'Copia al equipo',

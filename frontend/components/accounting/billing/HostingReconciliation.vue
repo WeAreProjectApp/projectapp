@@ -5,8 +5,9 @@ import HostingDecisionSummary from './HostingDecisionSummary.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import { get_request, create_request } from '~/stores/services/request_http'
 import { INPUT_FIELD_BASE, INPUT_FIELD_SIZE } from '~/components/base/inputClasses'
+import { formatDateTime } from '~/utils/formatDate'
 const props = defineProps({ projectId: { type: [String, Number], required: true }, returnTo: { type: Object, default: null }, returnMissing: { type: Boolean, default: false } })
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const selection = ref(null), applied = ref(false)
 const localePath = useLocalePath()
 const inventory = ref(null), overview = ref(null), error = ref(''), loading = ref(false), saving = ref(false)
@@ -15,12 +16,13 @@ const evidence = ref({ group_id: null, label: '', payment_ids: [], cycle_ids: []
 const preview = ref(null), previewType = ref('')
 const fieldClass = `${INPUT_FIELD_BASE} ${INPUT_FIELD_SIZE.md || ''}`
 const cycles = computed(() => (overview.value?.accounting_sources || []).flatMap(row => row.cycles))
-let sequence = 0, mutationSequence = 0
-onBeforeUnmount(() => { sequence += 1; mutationSequence += 1 })
+let sequence = 0, mutationSequence = 0, mounted = true
+onBeforeUnmount(() => { sequence += 1; mutationSequence += 1; mounted = false })
 async function load() {
   const request = ++sequence
   mutationSequence += 1
-  loading.value = true; saving.value = false; inventory.value = null; overview.value = null; preview.value = null; error.value = ''
+  loading.value = true; saving.value = false; applied.value = false
+  inventory.value = null; overview.value = null; preview.value = null; error.value = ''
   try {
     const result = await get_request(`admin/billing-context/projects/${props.projectId}/hosting/`)
     if (request !== sequence) return
@@ -42,7 +44,7 @@ async function review(type) {
   if (!inventory.value || saving.value) return
   const request = ++mutationSequence
   const projectId = props.projectId
-  saving.value = true; error.value = ''; preview.value = null
+  saving.value = true; error.value = ''; preview.value = null; applied.value = false
   const data = { ...(type === 'identity' ? identity.value : evidence.value), expected_version: inventory.value.version }
   const payload = JSON.parse(JSON.stringify(data))
   try {
@@ -57,11 +59,14 @@ async function apply() {
   if (!current || saving.value) return
   const request = ++mutationSequence
   const projectId = props.projectId
+  // Typing while it is applied starts a new decision, but the server already has this one.
+  const stillHere = () => mounted && projectId === props.projectId
   saving.value = true; error.value = ''
   try {
     await create_request(`admin/billing-context/projects/${projectId}/${previewType.value === 'identity' ? 'hosting' : 'evidence'}/`, current.payload)
-    if (request === mutationSequence) { await load(); applied.value = true }
-  } catch (err) { if (request === mutationSequence) error.value = err.response?.data?.detail || 'No se pudo aplicar. Actualiza el inventario si cambió.' }
+    if (stillHere()) await load()
+    if (stillHere()) applied.value = true
+  } catch (err) { if (stillHere()) error.value = err.response?.data?.detail || 'No se pudo aplicar. Actualiza el inventario si cambió.' }
   finally { if (request === mutationSequence) saving.value = false }
 }
 watch([identity, evidence], () => { preview.value = null; mutationSequence += 1; saving.value = false }, { deep: true, flush: 'sync' })
@@ -120,7 +125,7 @@ watch(() => props.projectId, load, { immediate: true })
       <details class="space-y-2">
         <summary class="cursor-pointer font-semibold text-text-default">{{ t('hostingBilling.history') }}</summary>
         <p v-if="!inventory.events.length" class="text-sm text-text-muted">Sin decisiones administrativas registradas.</p>
-        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ event.created_at }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
+        <p v-for="event in inventory.events" :key="event.id" class="text-sm">{{ formatDateTime(event.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ event.reason }} · responsable #{{ event.actor_id || 'Sistema' }}</p>
       </details>
     </template>
   </section>

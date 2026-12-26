@@ -1264,6 +1264,9 @@ webhook, cobros con tarjeta y tareas comparten esta comprobación. El webhook
 mantiene la firma y consulta la transacción canónica del proveedor antes de
 resolver el pago. Una discrepancia conserva el pago y su historial; el alta de
 una tarjeta ya verificada conserva sus datos aunque falle el cobro posterior.
+Cada intento de pago se informa por separado: un pago pagado sólo cambia por la
+transacción que lo pagó. Ni el cobro diario ni el alta de una tarjeta cobran un
+pago que ya tiene fecha de pago.
 
 | Service | Footprint | Responsibilities |
 |---------|-----------|-----------------|
@@ -1291,7 +1294,6 @@ una tarjeta ya verificada conserva sus datos aunque falle el cobro posterior.
 | **CollectionAccountSnapshotService** | Small | Owns immutable issue-time PDF storage, SHA-256/provenance, exact-byte reads, rollback compensation and email-first historical recovery. |
 | **TechnicalDocumentPdf** | Medium | PDF generation for technical documents |
 | **TechnicalDocumentFilter** | Small | Filtering logic for technical document modules |
-| **PlatformOnboardingPdf** | Small | PDF generation for platform onboarding documents |
 
 ---
 
@@ -1783,9 +1785,11 @@ flowchart TD
         SendAction["Admin: Send Proposal"]
         DailyCron["Daily Cron (midnight)"]
         TrackEndpoint["Client: Track Engagement"]
+        ClientAction["Client: Answer, comment on or share a proposal"]
     end
 
     subgraph HueyTasks["Huey Tasks"]
+        ClientActionEmails["send_proposal_response_emails / send_proposal_comment_email / send_proposal_share_email"]
         SendReminder["send_proposal_reminder"]
         SendUrgency["send_urgency_reminder"]
         ExpireStale["expire_stale_proposals (periodic)"]
@@ -1809,6 +1813,7 @@ flowchart TD
         BlogPublish["Blog, additional-modules, explainer-video, video-resource or Partnership Program change"]
     end
 
+    ClientAction -->|once the request commits| ClientActionEmails
     SendAction -->|schedule delay| SendReminder
     SendAction -->|schedule delay| SendUrgency
     DailyCron --> ExpireStale
@@ -1898,7 +1903,7 @@ The explicit `$proposal-create` / `/proposal-create` workflow can precede the pa
 7. The gateway offers executive, detailed and technical views; eligible Spanish proposals also offer **Contrato y condiciones**. That legal mode lazily loads the current masked global template into a full-content-width intro/index panel followed by one continuous vertical contract panel contained in one semantic, accessible paper surface. PDF download remains a persistent floating proposal action and is not duplicated inside the introduction.
 8. After five visible seconds the browser sends the first validated heartbeat; subsequent 30-second heartbeats update the same session and hide/unload sends a final beacon. The transaction records section time, reading mode and active technical fragment or legal clause in `subsection_key` without double-counting the session.
 9. The first qualified view creates a persistent panel alert and durable email delivery state. Huey retries transport failures and a five-minute reconciler recovers pending/failed/stale claims; historical unverified views never generate retroactive mail. Other automated emails continue based on behavior — every client-facing send checks `_is_unsendable_client_email()` first, so placeholder accounts never receive mail.
-10. Client responds: accept / reject (with reason) / negotiate / comment. Acceptance fires `ProposalEmailService.send_acceptance_confirmation()` to the client (this branch was added 2026-04-09 — see ERR-007).
+10. Client responds: reject (with reason) / negotiate / comment. The public link does not accept a proposal: the team approves it from the panel after an internal review (see [Aprobación de propuestas](../PROPOSAL_APPROVAL.md)), and that approval sends no confirmation email to the client.
 11. Admin monitors via dashboard, alerts, analytics, scorecard. Orphan clients (zero proposals, zero projects) can be cleaned up from `/panel/clients` Huérfanos tab.
 
 ### Hosting Terms → Public Snapshot → Operational Billing

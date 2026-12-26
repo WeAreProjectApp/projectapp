@@ -70,3 +70,133 @@ describe('Proposal shared document writes', () => {
     expect(result).toMatchObject({ success: true, data: { id: 31, title: 'Anexo firmado' } });
   });
 });
+
+const openedProposal = () => ({
+  id: 3, title: 'Portal Atlas', proposal_source_hash: 'opened',
+  sections: [
+    { id: 10, title: 'Alcance', proposal_source_hash: 'opened' },
+    { id: 11, title: 'Cronograma', proposal_source_hash: 'opened' },
+  ],
+});
+
+// Like the real one: a single version for the whole proposal, and a save goes
+// through only when it brings the current one.
+function versionedServer() {
+  const server = { version: 'opened', saved: [] };
+  const save = async (url, { source_hash, ...fields }) => {
+    if (source_hash !== server.version) {
+      throw Object.assign(new Error('409'), {
+        response: { status: 409, data: { detail: 'La propuesta cambió.', code: 'stale_source' } },
+      });
+    }
+    const name = fields.title ?? fields.section_type;
+    server.saved.push(name);
+    server.version = `after ${name}`;
+    const sectionId = Number(url.match(/sections\/(\d+)\//)?.[1]) || 12;
+    return {
+      data: url.includes('sections/')
+        ? { section: { id: sectionId, ...fields } }
+        : { ...openedProposal(), ...fields, proposal_source_hash: server.version },
+      headers: { 'x-proposal-version': server.version },
+    };
+  };
+  patch_request.mockImplementation(save);
+  create_request.mockImplementation(save);
+  return server;
+}
+
+describe('Proposal saves in a row', () => {
+  // Falla si guardar una sección hace que la siguiente, o los datos generales, se rechacen como si los hubiera cambiado otro.
+  it('saves two sections and then the general data opened before them', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+
+    await store.updateSection(10, { title: 'Alcance final', source_hash: 'opened' });
+    await store.updateSection(11, { title: 'Cronograma final', source_hash: 'opened' });
+    const general = await store.updateProposal(3, { title: 'Atlas final', source_hash: 'opened' });
+
+    expect(server.saved).toEqual(['Alcance final', 'Cronograma final', 'Atlas final']);
+    expect(general).toMatchObject({ success: true, data: { title: 'Atlas final' } });
+  });
+
+  // Falla si una sección recién agregada no se puede guardar porque llegó sin su versión.
+  it('saves a section that was just added', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+
+    await store.createSection(3, 'timeline');
+    await store.updateSection(12, { title: 'Cronograma nuevo' });
+
+    expect(server.saved).toEqual(['timeline', 'Cronograma nuevo']);
+    expect(store.currentProposal.sections.at(-1)).toMatchObject({ id: 12, title: 'Cronograma nuevo' });
+  });
+
+  // Falla si recordar los guardados propios deja pasar uno hecho encima de un cambio ajeno.
+  it('still rejects a save over what somebody else changed meanwhile', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await store.updateSection(10, { title: 'Alcance final' });
+    server.version = 'changed by somebody else';
+    const result = await store.updateSection(11, { title: 'Cronograma final' });
+
+    expect(result).toMatchObject({ success: false, code: 'stale_source' });
+    expect(server.saved).toEqual(['Alcance final']);
+    errorLog.mockRestore();
+  });
+
+  // Falla si otro deshace un cambio nuestro y ni recargar alcanza para volver a guardar.
+  it('saves again after a refresh brings back an earlier version', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+    get_request.mockResolvedValue({ data: openedProposal() });
+
+    await store.updateSection(10, { title: 'Alcance final' });
+    server.version = 'opened';
+    await store.fetchProposal(3);
+    await store.updateSection(11, { title: 'Cronograma final' });
+
+    expect(server.saved).toEqual(['Alcance final', 'Cronograma final']);
+  });
+});
+
+describe('Proposal saves at the same time', () => {
+  // Falla si dos guardados lanzados a la vez salen con la misma versión y el segundo se rechaza.
+  it('sends each one after the one before it', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+
+    const results = await Promise.all([
+      store.updateSection(10, { title: 'Alcance final' }),
+      store.updateSection(11, { title: 'Cronograma final' }),
+      store.updateProposal(3, { title: 'Atlas final' }),
+    ]);
+
+    expect(server.saved).toEqual(['Alcance final', 'Cronograma final', 'Atlas final']);
+    expect(results.map((result) => result.success)).toEqual([true, true, true]);
+  });
+
+  // Falla si un guardado que no llegó al servidor deja sin salir al que esperaba detrás.
+  it('sends the next one even if the one before it fails', async () => {
+    const store = useProposalStore();
+    store.currentProposal = openedProposal();
+    const server = versionedServer();
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    patch_request.mockRejectedValueOnce(new Error('Network Error'));
+
+    const results = await Promise.all([
+      store.updateSection(10, { title: 'Alcance final' }),
+      store.updateSection(11, { title: 'Cronograma final' }),
+    ]);
+
+    expect(results.map((result) => result.success)).toEqual([false, true]);
+    expect(server.saved).toEqual(['Cronograma final']);
+    errorLog.mockRestore();
+  });
+});

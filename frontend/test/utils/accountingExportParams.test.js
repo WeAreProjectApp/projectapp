@@ -1,4 +1,4 @@
-import { buildExportParams } from '../../utils/accountingExportParams';
+import { buildExportParams, RELATION_EXPORT_PARAMS } from '../../utils/accountingExportParams';
 
 const MAPPING = {
   periodAfter: 'date_from',
@@ -35,5 +35,12 @@ describe('buildExportParams', () => {
       buildExportParams({ categories: ['business', 'personal'] }, MAPPING),
     ).toEqual({ category: 'business,personal' });
     expect(buildExportParams({ categories: [] }, MAPPING)).toEqual({});
+  });
+
+  // Fails if a file exported with a project filter carries the rows of every project.
+  it('sends the client and project filters, also for the rows without one', () => {
+    expect(
+      buildExportParams({ clients: [7], projects: ['none', 12] }, RELATION_EXPORT_PARAMS),
+    ).toEqual({ client: '7', project: 'none,12' });
   });
 });

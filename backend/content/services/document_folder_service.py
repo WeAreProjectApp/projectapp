@@ -26,6 +26,7 @@ from content.models import AccountingChangeLog, Document, DocumentFolder
 from content.services import accounting_service
 from content.services.document_ownership_planner import (
     OwnershipPlanError,
+    follow_client_in_copies,
     portal_audience,
 )
 from content.services.document_type_codes import COLLECTION_ACCOUNT
@@ -285,6 +286,8 @@ def _reassign(entity_type, record, new_user, user, *, hide_new_exposure=False):
     if hide_new_exposure:
         record.is_client_visible = False
         fields.append('is_client_visible')
+    if entity_type == EntityType.DOCUMENT:
+        fields += follow_client_in_copies(record, new_user)
     record.save(update_fields=[*fields, 'updated_at'])
     accounting_service.log_entity_diff(entity_type, record, old_values, user)
 

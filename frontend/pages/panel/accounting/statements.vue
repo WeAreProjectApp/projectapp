@@ -212,6 +212,7 @@ import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useAccountingStore } from '~/stores/accounting';
+import { todayISO } from '~/utils/periodDates';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth', 'superuser-only'] });
 
@@ -459,7 +460,7 @@ async function openTxModal(tx) {
 
 function openCreateTxModal() {
   txForm.id = null;
-  txForm.transaction_date = new Date().toISOString().slice(0, 10);
+  txForm.transaction_date = todayISO();
   txForm.raw_description = '';
   txForm.merchant_name = '';
   txForm.category = 'other';

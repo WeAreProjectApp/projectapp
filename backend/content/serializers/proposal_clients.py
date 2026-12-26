@@ -417,16 +417,16 @@ class ProposalClientSerializer(ClientBillingSnapshotMixin, serializers.ModelSeri
 
 class ProposalNestedClientSerializer(serializers.ModelSerializer):
     """
-    Client payload nested inside a proposal detail response.
+    Client payload nested inside a proposal, in the detail and in every list.
 
     Same identity/contact/status fields as ``ProposalClientSerializer`` minus the
     cross-entity aggregates (``total_proposals``, ``projects_count``,
     ``diagnostics_count``, ``is_orphan``, ``accepted_count``, ``last_status``,
     ``last_sent_at``, ``project_types``, ``market_types``). Those are
     ``SerializerMethodField``s that fall back to a per-instance query whenever
-    the queryset was not annotated -- which is the case for the proposal detail
-    endpoint -- costing ~8-10 queries for numbers the proposal surfaces never
-    read. ``/panel/clients`` still uses the full serializer.
+    the queryset was not annotated -- which is the case for the proposal
+    endpoints -- costing ~8-10 queries per proposal for numbers the proposal
+    surfaces never read. ``/panel/clients`` still uses the full serializer.
     """
 
     name = serializers.CharField(required=False, allow_blank=True, max_length=311)

@@ -64,6 +64,8 @@ function buildHandler(diagnostic, overrides = {}) {
 
 test.describe('Admin Diagnostic — Send Flows', () => {
   test.setTimeout(60_000);
+  // The team works 5 hours behind the server, which answers in UTC.
+  test.use({ timezoneId: 'America/Bogota' });
 
   test.beforeEach(async ({ page }) => {
     await setAuthLocalStorage(page, {
@@ -90,8 +92,13 @@ test.describe('Admin Diagnostic — Send Flows', () => {
     await expect(page.getByRole('tab', { name: 'Documentos' })).toBeVisible();
   });
 
-  for (const initialExpiry of [null, '2026-12-15T15:20:01Z']) {
+  for (const { initialExpiry, shownExpiry } of [
+    { initialExpiry: null, shownExpiry: '2026-12-10T08:37' },
+    { initialExpiry: '2026-12-15T15:20:01Z', shownExpiry: '2026-12-15T10:20' },
+  ]) {
     test(`shows ${initialExpiry ? 'the preset' : 'the new'} expiration after the initial send`, {
+      // Bug this catches: a field that shows the UTC hour, so saving another day
+      // stores the expiration 5 hours later.
       tag: [...ADMIN_DIAGNOSTIC_SEND_INITIAL, '@role:admin', '@outcome:success'],
     }, async ({ page }) => {
       const diagnostic = buildMockDiagnostic({ expires_at: initialExpiry, days_remaining: initialExpiry ? 20 : null });
@@ -134,21 +141,40 @@ test.describe('Admin Diagnostic — Send Flows', () => {
 
       await page.goto('/panel/diagnostics/7/edit');
       const expiry = page.getByLabel('Vigencia de la propuesta');
-      await expect(expiry).toHaveValue(initialExpiry?.slice(0, 16) || '');
+      await expect(expiry).toHaveValue(initialExpiry ? shownExpiry : '');
       await expect(page.getByRole('button', { name: /enviar envío inicial/i })).toBeVisible({ timeout: 15000 });
       await page.getByRole('button', { name: /enviar envío inicial/i }).click();
       await expect(page.getByTestId('diagnostic-scorecard-modal')).toBeVisible();
       await page.getByTestId('scorecard-send-btn').click();
 
       await expect(page.getByTestId('diagnostic-scorecard-modal')).not.toBeVisible();
-      await expect(expiry).toHaveValue(savedExpiry.slice(0, 16));
+      await expect(expiry).toHaveValue(shownExpiry);
       await expect(page.getByTestId('diagnostic-expiration-chip')).toHaveText('Vence en 20 d');
       expect(sends).toBe(1);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(expiry).toHaveValue(savedExpiry.slice(0, 16));
+      await expect(expiry).toHaveValue(shownExpiry);
       await expect(page.getByTestId('diagnostic-expiration-chip')).toHaveText('Vence en 20 d');
     });
   }
+
+  test('sending with unsaved general data warns first', {
+    // Bug this catches: the client receives the stored diagnostic while the seller
+    // believes that the data on screen went out.
+    tag: [...ADMIN_DIAGNOSTIC_SEND_INITIAL, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, buildHandler(buildMockDiagnostic()));
+    await page.goto('/panel/diagnostics/7/edit');
+    const expiry = page.getByLabel('Vigencia de la propuesta');
+    await expect(expiry).toHaveValue('');
+    await expiry.fill('2027-01-15T10:00');
+
+    await page.getByRole('button', { name: /enviar envío inicial/i }).click();
+    await expect(page.getByText('El cliente recibe la última versión guardada.')).toBeVisible();
+    await page.getByRole('button', { name: 'Seguir editando' }).click();
+
+    await expect(page.getByTestId('diagnostic-scorecard-modal')).toHaveCount(0);
+    await expect(expiry).toHaveValue('2027-01-15T10:00');
+  });
 
   test('a failed initial send keeps the scorecard modal open with a fallback error', {
     // Bug this catches: a send failure that still dismisses the scorecard

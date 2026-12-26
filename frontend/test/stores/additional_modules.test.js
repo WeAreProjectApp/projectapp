@@ -149,4 +149,14 @@ describe('useAdditionalModulesStore', () => {
       errors: { detail: 'No se pudo generar el PDF.' },
     })
   })
+
+  it('does not pass on a page returned as a PDF blob', async () => {
+    // Bug caught: the page of the proxy is shown whole as the reason of the failure.
+    const page = new Blob(['<html><title>502 Bad Gateway</title></html>'], { type: 'text/html' })
+    create_request.mockRejectedValue({ response: { status: 502, data: page } })
+
+    const result = await store.downloadPdf({ language: 'es', module_ids: [10] })
+
+    expect(result).toEqual({ success: false, errors: { detail: 'request_failed' } })
+  })
 })

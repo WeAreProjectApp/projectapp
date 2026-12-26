@@ -7,7 +7,7 @@
         muted
         loop
         playsinline
-        preload="auto"
+        preload="none"
       >
         <source src="~/assets/videos/presentationPrevPc.mp4" type="video/mp4">
         <p class="sr-only">Video showcasing our web design and development services</p>
@@ -351,7 +351,7 @@ onMounted(() => {
   // Verificar que window esté definido
   if (typeof window === 'undefined') return;
 
-  // Lazy-load: play background video only when footer is visible
+  // Lazy-load: the background video is downloaded only by whoever gets to the footer
   if (mainVideo.value) {
     videoObserver = new IntersectionObserver(
       ([entry]) => {
@@ -361,7 +361,8 @@ onMounted(() => {
           mainVideo.value?.pause();
         }
       },
-      { threshold: 0.1 }
+      // One screen ahead, so the video has a head start.
+      { rootMargin: '0px 0px 100% 0px', threshold: 0.1 }
     );
     videoObserver.observe(mainVideo.value);
   }

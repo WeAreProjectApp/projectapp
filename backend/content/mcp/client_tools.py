@@ -28,7 +28,7 @@ from accounts.services import client_deletion, proposal_client_service
 from content.mcp.protocol import ToolError
 from content.mcp.schema_policy import close_root_schemas
 from content.serializers.diagnostic import DiagnosticListSerializer
-from content.serializers.proposal import ProposalListSerializer
+from content.serializers.proposal import PROPOSAL_LIST_RELATED, ProposalListSerializer
 from content.serializers.proposal_clients import (
     ProposalClientSearchSerializer,
     ProposalClientSerializer,
@@ -117,7 +117,7 @@ def list_clients(arguments):
 def get_client(arguments):
     profile = _get_client_or_error(arguments.get('client_id'))
     payload = ProposalClientSerializer(profile).data
-    proposals = profile.proposals.select_related('client__user').order_by('-created_at')
+    proposals = profile.proposals.select_related(*PROPOSAL_LIST_RELATED).order_by('-created_at')
     payload['proposals'] = ProposalListSerializer(proposals, many=True).data
     projects = profile.user.projects.select_related('client__profile').order_by('-created_at')
     payload['projects'] = ProjectListSerializer(projects, many=True).data

@@ -130,6 +130,16 @@ describe('error handling', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it('does not hand a screen the page that answered in place of the API', async () => {
+    // Bug caught: the screens read the page as a list of fields and show it letter by letter.
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockAxios.post.mockRejectedValue(Object.assign(new Error('Request failed'), {
+      response: { status: 413, data: '<html><title>413 Request Entity Too Large</title></html>' },
+    }));
+
+    await expect(create_request('documents/', {})).rejects.toMatchObject({ response: { status: 413, data: null } });
+  });
+
   it('propagates axios errors', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
     const error = new Error('Network error');

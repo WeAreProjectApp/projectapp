@@ -15,10 +15,11 @@ const { t, locale } = useI18n()
 const inputId = useId()
 const store = usePlatformAIStore()
 const { recording, seconds, audio, audioUrl, start, stop, clear } = useVoiceRecorder()
+const root = ref(null)
 const open = ref(false), busy = ref(false), error = ref(''), transcript = ref(''), proposal = ref(null)
 const transcriptionId = ref(''), draftId = ref(''), recoverable = ref([])
 let disposed = false, timer, quotaTimer, controller, finishDelay, epoch = 0
-let transcriptionRequestId = '', draftRequestId = '', draftRequestBody = ''
+let transcriptionRequestId = '', draftRequestId = '', draftRequestBody = '', unfinishedId = ''
 const contextKey = computed(() => [props.projectId, props.scenario, props.requirementId, props.stageId].join(':'))
 const context = () => ({
   ...(props.requirementId ? { source_requirement_id: Number(props.requirementId) } : {}),
@@ -34,7 +35,7 @@ watch(() => store.capabilities?.quota?.next_available_at, (next) => {
 function cancelPolling() { clearTimeout(timer); finishDelay?.(); controller?.abort() }
 function resetPreparation() {
   proposal.value = null; transcript.value = ''; draftId.value = ''; transcriptionId.value = ''; clear()
-  transcriptionRequestId = ''; draftRequestId = ''; draftRequestBody = ''
+  transcriptionRequestId = ''; draftRequestId = ''; draftRequestBody = ''; unfinishedId = ''
 }
 watch(contextKey, () => {
   epoch++; cancelPolling(); stop(); resetPreparation()
@@ -74,7 +75,11 @@ async function waitForJob(job, token) {
     job = await store.job(job.id, controller.signal)
   }
   if (!current(token)) return null
-  if (!job || job.status !== 'ready') throw new Error('failed')
+  if (!job || job.status !== 'ready') {
+    // The server repeats a failed job for the same request: the next try needs a new one.
+    transcriptionRequestId = ''; draftRequestBody = ''
+    throw new Error('failed')
+  }
   return job
 }
 function convert() {
@@ -82,10 +87,13 @@ function convert() {
     transcriptionRequestId ||= crypto.randomUUID()
     const item = await store.transcribe(audio.value, { purpose: 'voice_report', projectId: props.projectId, requestId: transcriptionRequestId })
     if (!current(token)) return
-    transcriptionId.value = item.id
-    if (item.status === 'failed') transcriptionRequestId = ''
+    unfinishedId = item.id
     const result = await waitForJob(item, token)
-    if (result) { transcript.value = result.transcript; proposal.value = null; clear() }
+    if (result) {
+      // Only a finished dictation takes the place of the one behind the text on screen.
+      transcriptionId.value = item.id; unfinishedId = ''
+      transcript.value = result.transcript; proposal.value = null; clear()
+    }
     await store.refreshCapabilities()
   })
 }
@@ -100,14 +108,13 @@ function generate() {
     const item = await store.generateReport(props.projectId, { ...body, request_id: draftRequestId })
     if (!current(token)) return
     draftId.value = item.id
-    if (item.status === 'failed') draftRequestBody = ''
     const result = await waitForJob(item, token)
     if (result) proposal.value = result.proposal
   })
 }
 async function discard() {
   await run(async (token) => {
-    for (const id of [draftId.value, transcriptionId.value].filter(Boolean)) await store.discard(id)
+    for (const id of [draftId.value, transcriptionId.value, unfinishedId].filter(Boolean)) await store.discard(id)
     if (current(token)) { resetPreparation(); recoverable.value = [] }
   })
 }
@@ -127,6 +134,8 @@ async function apply() {
     await store.job(draftId.value)
     if (!current(token)) return
     emit('apply', { ...proposal.value })
+    // For the dialog around the form, dictated text counts as typed.
+    root.value?.dispatchEvent(new Event('input', { bubbles: true }))
     for (const id of [draftId.value, transcriptionId.value].filter(Boolean)) await store.discard(id)
     if (current(token)) { resetPreparation(); open.value = false; recoverable.value = [] }
   })
@@ -134,7 +143,7 @@ async function apply() {
 </script>
 
 <template>
-  <section v-if="store.voiceAvailable || open" class="space-y-3 rounded-xl border border-border-muted p-3" data-testid="voice-report-input">
+  <section v-if="store.voiceAvailable || open" ref="root" class="space-y-3 rounded-xl border border-border-muted p-3" data-testid="voice-report-input">
     <BaseButton v-if="!open && store.voiceAvailable" type="button" variant="secondary" data-tour="voice-report" @click="show">{{ t('platformAI.reportByVoice') }}</BaseButton>
     <PlatformAIQuotaMeter :quota="store.capabilities?.quota" />
     <template v-if="open">

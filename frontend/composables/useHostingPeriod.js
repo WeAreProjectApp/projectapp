@@ -228,21 +228,24 @@ export function useHostingPeriod(form, { isHosting, isEdit, isDuplicate, seed })
       anchorOriginEnd.value = anchor?.origin_end || ''
       return
     }
-    const requestedFor = form.value.client
-    const result = await store.fetchIncomePeriodSuggestion({
-      client: form.value.client,
-      project: form.value.project,
-    })
-    // The operator may have moved on to another client while this was in
-    // flight; answering for the previous one would fill in a stranger's dates.
-    if (form.value.client !== requestedFor) return
-    if (!result.success) {
-      anchorStart.value = todayISO()
-      previousPeriodEnd.value = ''
-      return
-    }
-    anchorStart.value = result.data?.suggested_start || todayISO()
-    previousPeriodEnd.value = result.data?.previous_period_end || ''
+    const { client, project } = form.value
+    const result = await store.fetchIncomePeriodSuggestion({ client, project })
+    // The operator may have moved on to another client or project while this
+    // was in flight; answering for the previous one would fill in a stranger's
+    // dates.
+    if (form.value.client !== client || form.value.project !== project) return
+    const suggestion = result.success ? result.data : null
+    anchorStart.value = suggestion?.suggested_start || todayISO()
+    previousPeriodEnd.value = suggestion?.previous_period_end || ''
+    moveProposedWindow()
+  }
+
+  /** A window proposed for the previous client opens where this one's does. */
+  function moveProposedWindow() {
+    const { period_start: start, period_cadence: cadence } = form.value
+    // Same line as above: dates written by hand, and `custom`, stay put.
+    if (!start || start !== proposedStart.value) return
+    if (cadence && cadence !== CUSTOM_FREQUENCY) writeStart(anchorFor(cadence))
   }
 
   return {

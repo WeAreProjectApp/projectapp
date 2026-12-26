@@ -24,14 +24,9 @@ async function downloadableErrorPayload(error) {
   if (typeof Blob === 'undefined' || !(payload instanceof Blob)) return errorPayload(error)
 
   try {
-    const text = await readBlobText(payload)
-    if (!text) return { detail: 'request_failed' }
-    try {
-      return JSON.parse(text)
-    } catch {
-      return { detail: text }
-    }
+    return JSON.parse(await readBlobText(payload))
   } catch {
+    // Empty, unreadable or a page: not a reason of the API.
     return { detail: 'request_failed' }
   }
 }

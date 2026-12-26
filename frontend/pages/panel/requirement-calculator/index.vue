@@ -4,9 +4,10 @@ import { REVISION_PAGE_SIZE, useRequirementCalculatorStore } from '~/stores/requ
 import CostCoverage from '~/components/RequirementCalculator/CostCoverage.vue';
 import DefinitionEditor from '~/components/RequirementCalculator/DefinitionEditor.vue';
 import ConfirmModal from '~/components/ConfirmModal.vue';
+import { formatDateTime } from '~/utils/formatDate';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const localePath = useLocalePath();
 const store = useRequirementCalculatorStore();
@@ -206,7 +207,7 @@ async function saveActual() {
         <label class="block text-sm text-text-default">{{ t('requirementCalculator.note') }}<input v-model="note" :class="fieldClass" data-testid="calculator-note"></label>
         <BaseButton :disabled="store.busy || !note.trim() || !baseRevisionId" :disabled-reason="t('requirementCalculator.noteRequired')" @click="createDraft">{{ t('requirementCalculator.createDraft') }}</BaseButton>
       </template>
-      <details v-if="selectedVersion?.changes?.length" class="rounded-xl border border-border-default p-3"><summary class="cursor-pointer text-sm font-medium text-text-default">{{ t('requirementCalculator.versions') }}</summary><p v-for="change in selectedVersion.changes" :key="change.id" class="mt-2 text-sm text-text-muted">{{ change.created_at }} · {{ t(`requirementCalculator.${change.status}`) }} · {{ change.note }}</p></details>
+      <details v-if="selectedVersion?.changes?.length" class="rounded-xl border border-border-default p-3"><summary class="cursor-pointer text-sm font-medium text-text-default">{{ t('requirementCalculator.versions') }}</summary><p v-for="change in selectedVersion.changes" :key="change.id" class="mt-2 text-sm text-text-muted">{{ formatDateTime(change.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ t(`requirementCalculator.${change.status}`) }} · {{ change.note }}</p></details>
       <p v-if="!store.general?.initialized" class="text-sm text-text-muted">{{ t('requirementCalculator.initializeFirst') }}</p>
     </section>
     <section v-if="tab === 'definition' && definition" class="space-y-5">
@@ -234,7 +235,7 @@ async function saveActual() {
         role="status"
       />
       <article v-for="revision in store.revisions" :key="revision.id" class="space-y-2 rounded-xl border border-border-default p-4">
-        <p class="font-semibold text-text-default">#{{ revision.id }} · {{ revision.created_at }}</p><p class="text-sm text-text-muted">{{ revision.note }}</p>
+        <p class="font-semibold text-text-default">#{{ revision.id }} · {{ formatDateTime(revision.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }}</p><p class="text-sm text-text-muted">{{ revision.note }}</p>
         <BaseButton variant="secondary" @click="restoreToEditor(revision.id)">{{ t('requirementCalculator.restore') }}</BaseButton>
       </article>
       <div v-if="store.revisionCount > REVISION_PAGE_SIZE" class="flex flex-wrap gap-3">
