@@ -3746,7 +3746,7 @@ STORAGES = {
 }
 
 DBBACKUP_FILENAME_TEMPLATE = '{datetime}.sql'
-DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.tar'
+DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.{extension}'  # .tar.gz with --compress: cleanup and restore need it
 DBBACKUP_CLEANUP_KEEP = 5      # ~90 days at 20-day intervals
 DBBACKUP_CLEANUP_KEEP_MEDIA = 5
 ```
