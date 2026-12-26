@@ -15,7 +15,7 @@ const id = useId()
 </script>
 
 <template>
-  <BaseTooltip floating position="bottom" width="w-max max-w-xs" min-width="min-w-0" root-class="-my-3 inline-flex shrink-0" trigger-class="inline-flex">
+  <BaseTooltip floating position="bottom" width="w-[min(20rem,calc(100vw-1rem))]" min-width="min-w-0" root-class="-my-3 inline-flex shrink-0" trigger-class="inline-flex">
     <template #trigger>
       <BaseButton type="button" variant="ghost" size="sm" icon-only :native-title="false"
         :aria-label="t('platformHelp.about', { name: about })" :aria-describedby="id" data-testid="platform-hint">

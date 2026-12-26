@@ -36,6 +36,7 @@ export default {
     open: 'Open a requirement and read what it should do.',
     follow: 'Follow the steps of the workflow, if it has any.',
     compare: 'Compare what you see with the expected result.',
+    matches: 'If everything matches, there is nothing to mark here. You record your results in “{deliveries}”, when the team publishes a delivery to test.',
     report: 'If something does not match, press “{action}” at the end of the requirement.',
   },
   help: {

@@ -32,6 +32,7 @@ const props = defineProps({
   /** Help icons, for whoever reads it to test. The team works without them. */
   help: Boolean,
 })
+const emit = defineEmits(['leave'])
 const { t, locale } = useI18n()
 const id = useId()
 const axisKey = ref(null)
@@ -102,6 +103,8 @@ async function goTo(key) {
   closedNodes[nodeId(place)] = false
   openCases[caseId(place, { key })] = true
   await nextTick()
+  // A page that arrives is drawn apart until the previous one has left: there, nothing scrolls or takes the focus.
+  while (root.value?.isConnected === false) await new Promise(requestAnimationFrame)
   const title = root.value?.querySelector(`[data-node="${nodeId(place)}"] [data-requirement="${key}"] button`)
   title?.scrollIntoView({ block: 'start' })
   title?.focus({ preventScroll: true })
@@ -178,7 +181,7 @@ defineExpose({ goTo })
             <slot v-else-if="node.key" name="empty-level" :target="{ category: axis.key, subcategory: node.key }" :label="nameOf(node)" />
             <RequirementCase v-for="row in node.requirements" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
               :phase="phaseLabel(row.proposal_id)" :link="linkOf ? linkOf(row.key) : ''" :report="reportFor(row)" :help="help"
-              :open="Boolean(openCases[caseId(node, row)])" @toggle="openCases[caseId(node, row)] = !openCases[caseId(node, row)]">
+              :open="Boolean(openCases[caseId(node, row)])" @toggle="openCases[caseId(node, row)] = !openCases[caseId(node, row)]" @leave="emit('leave', row.key)">
               <template #data-actions><slot name="case-actions" :requirement="row" /></template>
               <template #empty-data><slot name="empty-case" :requirement="row" /></template>
               <template #data-note><slot name="case-note" :requirement="row" /></template>
@@ -190,7 +193,7 @@ defineExpose({ goTo })
               </div>
               <RequirementCase v-for="row in node.references" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
                 class="border-dashed" :phase="phaseLabel(row.proposal_id)" :report="reportFor(row)" :help="help"
-                :open="Boolean(openCases[caseId(node, row, true)])" @toggle="openCases[caseId(node, row, true)] = !openCases[caseId(node, row, true)]" />
+                :open="Boolean(openCases[caseId(node, row, true)])" @toggle="openCases[caseId(node, row, true)] = !openCases[caseId(node, row, true)]" @leave="emit('leave', row.key)" />
             </template>
           </div>
         </BaseCollapse>
