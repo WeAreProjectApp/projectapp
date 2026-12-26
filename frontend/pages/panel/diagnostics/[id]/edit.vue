@@ -457,10 +457,11 @@
           <DiagnosticSectionEditor
             v-for="section in orderedSections"
             :key="section.id"
-            :section="section"
+            :section="sectionWithEdits(section)"
             :is-saving="sectionSavingId === section.id"
             :last-saved-at="sectionLastSaved[section.id]"
             :save-error="sectionSaveErrors[section.id] || ''"
+            :revision="sectionRevisions[section.id]"
             @update:content="(json) => onSectionContentChange(section, json)"
             @update:section="(meta) => onSectionMetaChange(section, meta)"
             @reset="() => onSectionReset(section)"
@@ -657,6 +658,7 @@ import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
 import { toSlug } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
@@ -847,10 +849,6 @@ function pctOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-function expiryInputValue(iso) {
-  return iso ? iso.slice(0, 16) : '';
-}
-
 watch(() => form.payment_initial_pct, (v) => {
   const n = pctOrNull(v);
   if (n === null) {
@@ -879,7 +877,7 @@ function syncFormGeneral() {
   form.payment_initial_pct = pt.initial_pct ?? null;
   form.payment_final_pct = pt.final_pct ?? null;
   form.duration_label = c.duration_label || '';
-  form.expires_at = expiryInputValue(c.expires_at);
+  form.expires_at = toLocalDatetime(c.expires_at);
   // El watcher del slug se declara ANTES que éste, así que para cuando corre
   // esto `slugDraft` ya refleja lo guardado y la baseline sale consistente.
   commitBaseline();
@@ -904,6 +902,7 @@ const {
   commit: commitBaseline,
   isFieldDirty,
   guardedReload,
+  guardedExport,
 } = useUnsavedGuard({
   snapshot: () => ({
     ...form,
@@ -930,7 +929,7 @@ const {
   // Sin `save`: los datos generales y el slug se guardan por separado, cada uno
   // con su botón. Un "Guardar y salir" tendría que decidir cuál, o los dos y
   // contar una historia de fallo parcial.
-  reload: () => store.fetchDetail(id.value),
+  reload: loadDiagnostic,
   // La página ya monta su propio <ConfirmModal>: se inyecta ese requestConfirm
   // en vez de crear un segundo confirmState que nadie renderizaría.
   confirm: requestConfirm,
@@ -1041,7 +1040,43 @@ const sectionLastSaved = reactive({});
 const sectionTimers = new Map();
 
 const sectionSaveErrors = reactive({});
+// What was edited and the server does not have yet.
 const sectionPendingPayload = new Map();
+// What the current request of each section carries. There is one at a time, so
+// an older answer never lands on a newer one.
+const sectionSentPayload = new Map();
+// Grows to make a section's editor take the stored content again.
+const sectionRevisions = reactive({});
+
+/** The section as its editor has to open it: coming back to the tab keeps the last edits. */
+function sectionWithEdits(section) {
+  const edits = sectionPendingPayload.get(section.id);
+  return edits ? { ...section, ...edits } : section;
+}
+
+function repaintSection(sectionId) {
+  sectionRevisions[sectionId] = (sectionRevisions[sectionId] || 0) + 1;
+}
+
+/**
+ * Bring the diagnostic from the server and show it in the sections too. Coming
+ * back to the page opens them with the content of the last visit, and an edit
+ * on top of it would overwrite whatever changed since.
+ */
+async function loadDiagnostic() {
+  const result = await store.fetchDetail(id.value);
+  if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
+}
+
+/** Take away the edits waiting to be saved, because other content replaces them. */
+function takeSectionEdits(sectionId) {
+  const edits = sectionPendingPayload.get(sectionId);
+  clearTimeout(sectionTimers.get(sectionId));
+  sectionTimers.delete(sectionId);
+  sectionPendingPayload.delete(sectionId);
+  delete sectionSaveErrors[sectionId];
+  return edits;
+}
 
 function scheduleSectionUpdate(sectionId, payload, delay = 600) {
   // Merge with any in-flight payload so a quick meta change does not drop
@@ -1054,18 +1089,25 @@ function scheduleSectionUpdate(sectionId, payload, delay = 600) {
   if (existing) clearTimeout(existing);
   sectionTimers.set(sectionId, setTimeout(async () => {
     sectionTimers.delete(sectionId);
+    if (sectionSentPayload.has(sectionId)) {
+      scheduleSectionUpdate(sectionId, {}, 300);
+      return;
+    }
     sectionSavingId.value = sectionId;
     const merged = sectionPendingPayload.get(sectionId);
+    sectionSentPayload.set(sectionId, merged);
     try {
       const res = await store.updateSection(id.value, sectionId, merged);
       if (res.success) {
         sectionLastSaved[sectionId] = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
         delete sectionSaveErrors[sectionId];
-        sectionPendingPayload.delete(sectionId);
+        // Anything typed after this was sent is still waiting for its own save.
+        if (sectionPendingPayload.get(sectionId) === merged) sectionPendingPayload.delete(sectionId);
       } else {
         sectionSaveErrors[sectionId] = res.message || 'Error al guardar la sección.';
       }
     } finally {
+      sectionSentPayload.delete(sectionId);
       sectionSavingId.value = null;
     }
   }, delay));
@@ -1093,7 +1135,10 @@ async function onSectionReset(section) {
     variant: 'warning',
     confirmText: 'Restaurar',
     onConfirm: async () => {
+      const edits = takeSectionEdits(section.id);
       const r = await store.resetSection(id.value, section.id);
+      if (r.success) repaintSection(section.id);
+      else if (edits) scheduleSectionUpdate(section.id, edits);
       notifyResult(r, 'Sección restaurada.', 'No se pudo restaurar la sección.');
     },
   });
@@ -1102,6 +1147,12 @@ async function onSectionReset(section) {
 onBeforeUnmount(() => {
   sectionTimers.forEach((t) => clearTimeout(t));
   sectionTimers.clear();
+  // Leaving the page saves the edits that were waiting, instead of dropping them.
+  sectionPendingPayload.forEach((edits, sectionId) => {
+    if (store.current && edits !== sectionSentPayload.get(sectionId)) {
+      store.updateSection(store.current.id, sectionId, edits);
+    }
+  });
 });
 
 // ── JSON tab (export + import) ────────────────────────────────────────
@@ -1174,7 +1225,7 @@ let jsonCopiedTimer = null;
 
 async function refreshExportJson() {
   // Pull a fresh copy from the server; store mutation re-renders the computed.
-  await store.fetchDetail(id.value);
+  await loadDiagnostic();
 }
 
 async function copyExportJson() {
@@ -1309,6 +1360,7 @@ async function _applyImportJson() {
     return;
   }
 
+  sections.forEach((s) => takeSectionEdits(s.id));
   jsonImportMsg.value = { type: 'success', text: 'JSON aplicado correctamente.' };
   jsonImportRaw.value = '';
   jsonImportParsed.value = null;
@@ -1333,6 +1385,7 @@ const scorecardOpen = computed({
 });
 
 async function openSendFlow(kind) {
+  if (!(await guardedExport('send'))) return;
   scorecardKind.value = kind;
   scorecardLoading.value = true;
   scorecard.value = null;
@@ -1362,7 +1415,7 @@ async function confirmScorecardSend() {
     if (r?.success) {
       if (kind === 'initial') {
         const pendingExpiry = isFieldDirty('expires_at') ? form.expires_at : null;
-        form.expires_at = expiryInputValue(r.data.expires_at);
+        form.expires_at = toLocalDatetime(r.data.expires_at);
         commitBaseline(['expires_at']);
         if (pendingExpiry !== null) form.expires_at = pendingExpiry;
       }
@@ -1414,7 +1467,7 @@ function onDelete() {
   });
 }
 
-onMounted(() => store.fetchDetail(id.value));
+onMounted(loadDiagnostic);
 // El refresh pisa el borrador del slug (su watcher sigue a store.current.slug);
 // los datos generales sobreviven porque su watcher va por id. Se pregunta igual
 // antes de recargar.

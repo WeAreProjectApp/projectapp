@@ -184,15 +184,18 @@ def test_email_verify_request_sends_otp(api_client, client_user, client_headers,
 
 
 def test_email_verify_confirm_success_marks_verified_and_enqueues_notice(
-    api_client, client_user, client_headers,
+    api_client, client_user, client_headers, django_capture_on_commit_callbacks,
 ):
+    """Fails if the notice does not go out, or goes out before the change is saved."""
     code = VerificationCode.create_for_user(
         client_user, purpose=VerificationCode.PURPOSE_EMAIL_VALIDATION,
     )
     with patch('accounts.tasks.notify_team_email_validated_task') as task:
-        resp = api_client.post(
-            '/api/accounts/email/verify/confirm/', {'code': code.code}, **client_headers,
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = api_client.post(
+                '/api/accounts/email/verify/confirm/', {'code': code.code}, **client_headers,
+            )
+            task.assert_not_called()
     assert resp.status_code == 200
     client_user.profile.refresh_from_db()
     assert client_user.profile.email_verified is True
@@ -236,16 +239,38 @@ def test_sign_rejected_for_non_signable_document(api_client, client_user, client
     assert resp.status_code == 400
 
 
-def test_sign_success_sets_fields_and_enqueues_notice(
-    api_client, client_user, client_headers, project,
+def test_sign_survives_a_queue_that_is_down(
+    api_client, client_user, client_headers, project, django_capture_on_commit_callbacks,
 ):
+    """Fails if a notice that cannot be queued costs the client their signature."""
+    client_user.profile.email_verified = True
+    client_user.profile.save()
+    doc = _make_document(client_user, project, requires_signature=True)
+    queue_down = ConnectionError('queue down')
+    with patch('accounts.tasks.notify_team_document_signed_task', side_effect=queue_down) as task:
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = api_client.post(
+                f'/api/accounts/documents/{doc.uuid}/sign/', {'accept': True}, **client_headers,
+            )
+    doc.refresh_from_db()
+    assert resp.status_code == 200
+    assert doc.signed_by_id == client_user.id
+    task.assert_called_once_with(doc.id)
+
+
+def test_sign_success_sets_fields_and_enqueues_notice(
+    api_client, client_user, client_headers, project, django_capture_on_commit_callbacks,
+):
+    """Fails if the notice does not go out, or goes out before the signature is saved."""
     client_user.profile.email_verified = True
     client_user.profile.save()
     doc = _make_document(client_user, project, requires_signature=True)
     with patch('accounts.tasks.notify_team_document_signed_task') as task:
-        resp = api_client.post(
-            f'/api/accounts/documents/{doc.uuid}/sign/', {'accept': True}, **client_headers,
-        )
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = api_client.post(
+                f'/api/accounts/documents/{doc.uuid}/sign/', {'accept': True}, **client_headers,
+            )
+            task.assert_not_called()
     assert resp.status_code == 200
     doc.refresh_from_db()
     assert doc.signed_at is not None

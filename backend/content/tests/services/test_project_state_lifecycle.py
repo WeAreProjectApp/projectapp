@@ -149,10 +149,11 @@ def future_project_preview_target(project):
     return state('suspended'), timezone.now() + timedelta(days=1)
 
 
-def expected_income(project, client_profile, *, days=0):
+def expected_income(project, client_profile, *, days=0, receivable=False):
     return IncomeRecord.objects.create(
         concept='Hosting pendiente',
         kind=IncomeRecord.Kind.EXPECTED,
+        is_receivable_candidate=receivable,
         client=client_profile,
         project=project,
         origin=IncomeRecord.Origin.HOSTING,
@@ -398,15 +399,17 @@ def test_suspended_transition_keeps_expected_income(project, client_profile, act
     assert income.kind == IncomeRecord.Kind.EXPECTED
 
 
+@pytest.mark.parametrize('receivable', [False, True], ids=['projected', 'pending-to-collect'])
 def test_suspended_transition_cancels_future_projection(
-    project, client_profile, actor,
+    project, client_profile, actor, receivable,
 ):
-    future = expected_income(project, client_profile, days=30)
+    """Fails if a charge the team marked as pending to collect keeps a project from being suspended."""
+    future = expected_income(project, client_profile, days=30, receivable=receivable)
 
     transition(project, state('suspended'), actor)
 
     future.refresh_from_db()
-    assert future.kind == IncomeRecord.Kind.CANCELLED
+    assert (future.kind, future.is_receivable_candidate) == (IncomeRecord.Kind.CANCELLED, False)
 
 
 def test_transition_rejects_a_stale_preview(project, actor):
@@ -512,12 +515,13 @@ def test_decommission_keeps_debt_and_cancels_future_service(
     assert subscription.status == HostingSubscription.STATUS_CANCELLED
 
 
+@pytest.mark.parametrize('receivable', [False, True], ids=['projected', 'pending-to-collect'])
 def test_decommission_write_off_marks_an_unpaid_income_lost(
-    project, client_profile, actor,
+    project, client_profile, actor, receivable,
 ):
     """Fails if a write-off leaves an unpaid caused income collectible or duplicates it."""
     with freeze_time(project.created_at + timedelta(hours=1)):
-        income = expected_income(project, client_profile)
+        income = expected_income(project, client_profile, receivable=receivable)
         transition(project, state('suspended'), actor)
         preview = preview_transition(project, state('decommissioned'))
 
@@ -530,8 +534,9 @@ def test_decommission_write_off_marks_an_unpaid_income_lost(
         )
 
         income.refresh_from_db()
-        assert (income.kind, income.reminders_muted) == (
+        assert (income.kind, income.is_receivable_candidate, income.reminders_muted) == (
             IncomeRecord.Kind.LOST,
+            False,
             True,
         )
         assert IncomeRecord.objects.filter(expected_income=income).count() == 0

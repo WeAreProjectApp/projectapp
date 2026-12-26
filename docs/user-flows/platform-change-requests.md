@@ -17,7 +17,8 @@ la pestaña Solicitudes y el ticket mediante la interfaz.
 | error | Crear sin título/requerimiento o convertir una solicitud ya vinculada. | Validación; no se duplica ninguna guía. |
 | error | Seleccionar etapa de otro contrato o documento de otro contexto. | Rechazo sin cambiar el ticket ni la entrega. |
 | error | Reutilizar preparación ajena o con conversación/versiones antiguas. | No se crea respuesta ni modifica el ticket; preparar evidencia actualizada. |
-| failure | API, descarga o conflicto de versión. | Error visible y estado anterior conservado; recargar antes de continuar. |
+| failure | Responder o evaluar cuando otra persona ya escribió en la solicitud. | Rechazo visible; la solicitud se actualiza sola y el texto queda para volver a enviarlo. |
+| failure | API, descarga, o conflicto de versión al convertir. | Error visible y estado anterior conservado; recargar antes de continuar. |
 
 El cliente sólo consulta solicitudes de sus proyectos. Los comentarios no amplían
 el alcance. La aprobación de una solicitud no constituye aceptación de una guía;
