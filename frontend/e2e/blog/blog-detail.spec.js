@@ -195,13 +195,20 @@ test.describe('Blog Post Detail', () => {
   });
 
   test('going back to an article leaves the reader where they stopped', {
-    // Bug this catches: the article being asked for again, and the page still
-    // short when the browser returns to the place, so the reader ends up at the
-    // contact form.
+    // Bug this catches: the page waiting for the article that was already read,
+    // too short when the browser returns to the place, so the reader ends up at
+    // the contact form; or a correction that arrives later taking them away.
     tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
   }, async ({ page }) => {
-    let isSlow = false;
-    await setupMock(page, (slug) => (isSlow && slug === 'ai-trends-2026' ? new Promise(() => {}) : null));
+    let isBack = false;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const corrected = { ...mockPostWithJson, meta_title: 'AI Trends 2026, corrected' };
+    await setupMock(page, async (slug) => {
+      if (!isBack || slug !== 'ai-trends-2026') return null;
+      await held;
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(corrected) };
+    });
     // quality: allow-deep-link (both articles are reached by clicking from the listing; navbar navigation is covered by the layout spec)
     await page.goto('/en-us/blog');
     await page.getByRole('link', { name: 'AI Trends 2026', exact: true }).click();
@@ -210,10 +217,13 @@ test.describe('Blog Post Detail', () => {
     await related.click();
     await expect(page.getByText('This is HTML content.')).toBeVisible();
 
-    isSlow = true;
+    isBack = true;
     await page.goBack({ waitUntil: 'domcontentloaded' });
-
     await expect(page).toHaveTitle('AI Trends 2026 — Project App');
+    await expect(related).toBeInViewport();
+
+    release();
+    await expect(page).toHaveTitle('AI Trends 2026, corrected');
     await expect(related).toBeInViewport();
   });
 

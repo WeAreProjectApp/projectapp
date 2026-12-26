@@ -52,7 +52,9 @@ let server
 let answers
 
 const loads = (data) => async () => ({ data })
-const fails = (status) => async () => { throw Object.assign(new Error('Request failed'), { response: { status } }) }
+const failure = (status) => Object.assign(new Error('Request failed'), { response: { status } })
+const fails = (status) => async () => { throw failure(status) }
+const neverAnswers = () => new Promise(() => {})
 
 async function mountPage() {
   const Host = defineComponent({
@@ -177,6 +179,41 @@ describe('blog article page', () => {
     expect(wrapper.get('h1').text()).toBe('No pudimos cargar este artículo.')
   })
 
+  it('says that the article did not load when the answer comes empty', async () => {
+    // Bug caught: the wheel turns forever over an answer that brought nothing.
+    answers.requested = loads('')
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[role="alert"] h1').text()).toBe('No pudimos cargar este artículo.')
+  })
+
+  it('repeats the request in the language of the first one', async () => {
+    // Bug caught: the reader changes the language meanwhile, and the article in English is kept as the one in Spanish.
+    let failLate
+    answers.requested = () => new Promise((_resolve, reject) => { failLate = reject })
+    await mountPage()
+
+    locale.value = 'en-us'
+    failLate(failure(502))
+    await flushPromises()
+
+    expect(get_request.mock.calls).toEqual([['blog/requested/?lang=es'], ['blog/requested/?lang=es']])
+  })
+
+  it('does not repeat the request of a page that the reader has left', async () => {
+    // Bug caught: the server is asked for an article that nobody is waiting for.
+    let failLate
+    answers.requested = () => new Promise((_resolve, reject) => { failLate = reject })
+    const wrapper = await mountPage()
+
+    wrapper.unmount()
+    failLate(failure(502))
+    await flushPromises()
+
+    expect(timesAsked()).toBe(1)
+  })
+
   it('still says that an article does not exist, with nothing to try again', async () => {
     // Bug caught: a wrong address is asked for again, or offers a second try, that can never work.
     answers.requested = fails(404)
@@ -234,11 +271,57 @@ describe('blog article page', () => {
     const firstTime = await mountPage()
     firstTime.unmount()
     server = null
-    answers.requested = () => new Promise(() => {})
+    answers.requested = neverAnswers
 
     const wrapper = await mountPage()
 
     expect(wrapper.get('h1').text()).toBe('Requested')
+  })
+
+  it.each([
+    ['shows the correction that was made meanwhile', loads({ ...REQUESTED, title: 'Corrected' }), 'Corrected'],
+    ['says that the article does not exist any more', fails(404), 'Artículo no encontrado'],
+    ['keeps the article that was read when the server fails', fails(500), 'Requested'],
+  ])('going back %s', async (_what, answerNow, heading) => {
+    // Bug caught: what was corrected or taken down stays as it was read, or a failure hides an article that is fine.
+    const firstTime = await mountPage()
+    firstTime.unmount()
+    answers.requested = answerNow
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('h1').text()).toBe(heading)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(timesAsked()).toBe(2)
+  })
+
+  it('forgets an article that does not exist any more', async () => {
+    // Bug caught: it shows up again every time the reader goes back, until the server says that it is gone.
+    const read = await mountPage()
+    read.unmount()
+    answers.requested = fails(404)
+    const gone = await mountPage()
+    gone.unmount()
+    answers.requested = neverAnswers
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toBe(ONLY_THE_WAY_BACK)
+  })
+
+  it('remembers the last 20 articles and no more', async () => {
+    // Bug caught: a long visit keeps every article in memory, or a short one loses what was just read.
+    const others = Array.from({ length: 20 }, (_, n) => ({ id: 100 + n, slug: `other-${n}`, title: `Other ${n}` }))
+    others.forEach((other) => { answers[other.slug] = loads(other) })
+    const wrapper = await mountPage()
+    const open = async (slug) => { route.params.slug = slug; await flushPromises() }
+    for (const { slug } of others) await open(slug)
+    answers = { list: answers.list, requested: neverAnswers, 'other-0': neverAnswers }
+
+    await open('requested')
+    expect(wrapper.text()).toBe(ONLY_THE_WAY_BACK)
+    await open('other-0')
+    expect(wrapper.get('h1').text()).toBe('Other 0')
   })
 
   it('asks for the article in a language in which it was not read', async () => {

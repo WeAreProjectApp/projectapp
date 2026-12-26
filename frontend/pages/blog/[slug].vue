@@ -273,7 +273,7 @@
 
 <script setup>
 import { resolveEditorialContent } from '~/utils/editorialMetadata';
-import { computed, nextTick, onBeforeMount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ContactSection from '~/components/sections/ContactSection.vue';
 import FooterSection from '~/components/sections/FooterSection.vue';
 import BlogContentRenderer from '~/components/blog/BlogContentRenderer.vue';
@@ -320,10 +320,17 @@ const blogLang = computed(() => isEnglish.value ? 'en' : 'es');
 const post = ref(null);
 const loadError = ref(''); // 'not_found', or 'unknown' when it could not be loaded
 
-// The articles read since the site was opened, in memory. Going back shows them
-// at once, as tall as they were, and so the reader is left where they stopped.
-const readArticles = useState('blog-read-articles', () => ({}));
+// The last articles read since the site was opened, in memory. Going back shows
+// them at once, as tall as they were, so the reader is left where they stopped.
+// They are asked for all the same: loadArticle puts in place what has changed.
+const readArticles = useState('blog-read-articles', () => []);
 const articleKey = computed(() => `${blogLang.value}/${route.params.slug}`);
+
+/** Keep the article just read, among the last 20, or forget it when there is none any more. */
+function remember(key, article) {
+  const others = readArticles.value.filter((read) => read.key !== key);
+  readArticles.value = article ? [{ key, article }, ...others].slice(0, 20) : others;
+}
 
 // Fetch the post during SSR/prerender so the generated HTML carries the full
 // article + metas (crawlers and link previews never run onMounted). On the
@@ -462,23 +469,25 @@ let latestRequest = 0;
 async function loadArticle() {
   latestRequest += 1;
   const request = latestRequest;
+  // Taken once: the language of the site can change before the answer comes.
   const key = articleKey.value;
-  post.value = readArticles.value[key] || null;
+  const { slug } = route.params;
+  const lang = blogLang.value;
+  post.value = readArticles.value.find((read) => read.key === key)?.article || null;
   loadError.value = '';
-  if (post.value) return;
-  let result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+
+  let result = await blogStore.fetchPost(slug, lang);
   // The server can fail just once, as when it restarts: ask again before saying so.
-  if (result.error === 'unknown' && request === latestRequest) {
-    result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+  if (result.error === 'unknown' && !post.value && request === latestRequest) {
+    result = await blogStore.fetchPost(slug, lang);
   }
-  // Another article was asked for while this one was on its way.
+  // Another article was asked for, or the reader left, while this one was on its way.
   if (request !== latestRequest) return;
-  if (result.success) {
-    readArticles.value[key] = result.data;
-    post.value = result.data;
-  } else {
-    loadError.value = result.error;
-  }
+  // The one read before stays when the server cannot tell whether it has changed.
+  if (result.error === 'unknown' && post.value) return;
+  remember(key, result.data);
+  post.value = result.data || null;
+  loadError.value = post.value ? '' : result.error || 'unknown';
 }
 
 onBeforeMount(() => {
@@ -489,17 +498,23 @@ onBeforeMount(() => {
 onMounted(() => {
   // Not before: the first render has to match what the server left on screen.
   if (ssrError.value) loadArticle();
-  if (ssrPost.value) readArticles.value[articleKey.value] = ssrPost.value;
+  if (ssrPost.value) remember(articleKey.value, ssrPost.value);
 
-  // Runs for the article of the server and for the one that loads later.
-  watch(post, (article) => {
-    if (!article) return;
+  // Runs for the article of the server and for the one that loads later, but not
+  // for a correction of the one on screen.
+  watch(() => post.value?.id, (id) => {
+    if (!id) return;
     // A search can leave this article alone in the list, with none to offer next.
-    if (!blogStore.posts.some((item) => item.id !== article.id)) {
+    if (!blogStore.posts.some((item) => item.id !== id)) {
       blogStore.fetchPosts(blogLang.value);
     }
     runArticleAnimations();
   }, { immediate: true });
+});
+
+onBeforeUnmount(() => {
+  // Whatever is still on its way belongs to a page that the reader has left.
+  latestRequest += 1;
 });
 
 watch(() => route.params.slug, (newSlug) => {
