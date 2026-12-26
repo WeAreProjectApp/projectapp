@@ -698,6 +698,7 @@ const id = computed(() => Number(route.params.id));
 const loaded = ref(false);
 const loadError = ref('');
 const isOpen = computed(() => loaded.value && store.current?.id === id.value);
+let pageLeft = false;
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -1109,7 +1110,9 @@ async function loadDiagnostic() {
   loadError.value = '';
   const result = await store.fetchDetail(id.value);
   if (!result.success) {
-    loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    if (!isOpen.value) loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    // The notices belong to the whole panel: after leaving, this one would speak over the next page.
+    else if (!pageLeft) notify.error({ title: 'No se pudo volver a leer el diagnóstico', detail: 'La pantalla no cambió.' });
     return;
   }
   loaded.value = true;
@@ -1566,6 +1569,7 @@ onMounted(loadDiagnostic);
 // sin guardar, se pregunta antes de recargar.
 usePanelRefresh(guardedReload);
 onUnmounted(() => {
+  pageLeft = true;
   if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer);
 });
 </script>
