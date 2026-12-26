@@ -128,7 +128,7 @@ export default {
         email: 'Tu dirección de correo',
         message: 'Cuéntanos sobre tu proyecto',
         budgetLabel: 'Presupuesto del proyecto (USD)',
-        privacy: 'Al enviar este formulario, tu información será enviada directamente al negocio listado. No será vendida, compartida o divulgada por Chilliwack Connect. Para más detalles, consulta nuestra',
+        privacy: 'Al enviar este formulario, tu información será tratada de acuerdo con nuestra',
         privacyLink: 'Política de Privacidad.',
         submit: 'Enviar',
         sending: 'Enviando...',

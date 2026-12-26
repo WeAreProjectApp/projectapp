@@ -108,7 +108,7 @@ export default {
         email: 'Tu correo electrónico',
         message: '¿Qué quieres desarrollar? MVP, plataforma, app o software interno',
         budgetLabel: 'Presupuesto estimado del proyecto (USD)',
-        privacy: 'Al enviar este formulario, tu información será enviada directamente al negocio listado. No será vendida, compartida o divulgada por Chilliwack Connect. Para más detalles, consulta nuestra',
+        privacy: 'Al enviar este formulario, tu información será tratada de acuerdo con nuestra',
         privacyLink: 'Política de Privacidad.',
         submit: 'Enviar',
         sending: 'Enviando...',
