@@ -83,9 +83,18 @@ async function openDiagnostic() {
 const addressOf = (wrapper) => wrapper.get('[data-testid="diagnostic-slug-input"]');
 const titleOf = (wrapper) => wrapper.get('[data-testid="diagnostic-edit-title"]');
 const amountOf = (wrapper) => wrapper.get('[data-testid="diagnostic-edit-investment"]');
+const phoneOf = (wrapper) => wrapper.get('[data-testid="diagnostic-edit-client-phone"]');
 const press = (wrapper, selector, label) => (
   wrapper.findAll(selector).find((control) => control.text() === label).trigger('click')
 );
+
+/** Paste a JSON in its tab and apply it: the general data go first, and then the sections. */
+async function applyJson(wrapper, json) {
+  await press(wrapper, '[role="tab"]', 'JSON');
+  await wrapper.get('textarea:not([readonly])').setValue(JSON.stringify(json));
+  await press(wrapper, 'button', 'Aplicar JSON');
+  await flushPromises();
+}
 
 /** Pick another client and save the general data, which do not carry the address. */
 async function handTo(wrapper, client) {
@@ -172,6 +181,54 @@ describe('diagnostic edit page', () => {
       'diagnostics/55/update/',
       expect.objectContaining({ title: 'Diagnóstico corregido', investment_amount: '9000000.00' }),
     );
+    wrapper.unmount();
+  });
+
+  // Fails if a JSON goes over what was typed in General, before it or while its sections are answered.
+  it.each([
+    { json: 'whole', metadata: { investment_amount: '9000000.00' }, end: 'stored', amount: '9000000.00' },
+    { json: 'whole', metadata: { investment_amount: '9000000.00' }, end: 'refused', amount: '9000000.00' },
+    { json: 'that only brings sections', metadata: {}, end: 'stored', amount: '5000000.00' },
+  ])('keeps what was typed in General when the sections of a JSON $json are $end', async ({ metadata, end, amount }) => {
+    let answer;
+    patch_request.mockResolvedValueOnce({ data: { ...DRAFT, investment_amount: '9000000.00' } });
+    create_request.mockReturnValueOnce(new Promise((resolve, reject) => {
+      answer = {
+        stored: () => resolve({ data: { ...DRAFT, investment_amount: amount } }),
+        refused: () => reject({ response: { status: 400, data: { error: 'falta el título' } } }),
+      }[end];
+    }));
+    const wrapper = await openDiagnostic();
+    await phoneOf(wrapper).setValue('+57 300 000 0001');
+    await applyJson(wrapper, { metadata, sections: DRAFT.sections });
+    await press(wrapper, '[role="tab"]', 'General');
+    await titleOf(wrapper).setValue('Diagnóstico corregido');
+
+    answer();
+    await flushPromises();
+
+    expect(titleOf(wrapper).element.value).toBe('Diagnóstico corregido');
+    expect(phoneOf(wrapper).element.value).toBe('+57 300 000 0001');
+    expect(amountOf(wrapper).element.value).toBe(amount);
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('Título y teléfono del cliente sin guardar');
+    wrapper.unmount();
+  });
+
+  // Fails if the phone typed for one client ends up in the diagnostic of the one that the JSON brings.
+  it('leaves behind the contact data typed for a client that a JSON replaces', async () => {
+    const handed = { ...DRAFT, client: BRISA, client_name: BRISA.name, client_email: BRISA.email, slug: 'clinica-brisa' };
+    patch_request.mockResolvedValueOnce({ data: handed });
+    create_request.mockResolvedValueOnce({ data: handed });
+    const wrapper = await openDiagnostic();
+    await phoneOf(wrapper).setValue('+57 300 000 0001');
+    await titleOf(wrapper).setValue('Diagnóstico corregido');
+
+    await applyJson(wrapper, { metadata: { client: { id: BRISA.id } }, sections: DRAFT.sections });
+    await press(wrapper, '[role="tab"]', 'General');
+
+    expect(phoneOf(wrapper).element.value).toBe('');
+    expect(titleOf(wrapper).element.value).toBe('Diagnóstico corregido');
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('Título sin guardar');
     wrapper.unmount();
   });
 

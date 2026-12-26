@@ -1387,6 +1387,21 @@ async function handleApplyImportJson() {
   }
 }
 
+/**
+ * Fill General with what is stored now. What was typed there stays, still as not saved; the
+ * contact data, only with the client they were typed for.
+ */
+function refillGeneral() {
+  const before = { ...form };
+  const typed = Object.keys(before).filter((key) => isFieldDirty(key));
+  const ofClient = ['propagate_client_updates', ...Object.keys(savedClientFields())];
+  syncFormGeneral();
+  let kept = typed;
+  if (typed.includes('client_id')) kept = [...typed, ...ofClient];
+  else if (form.client_id !== before.client_id) kept = typed.filter((key) => !ofClient.includes(key));
+  kept.forEach((key) => { form[key] = before[key]; });
+}
+
 async function _applyImportJson() {
   const { metadata = {}, sections = [] } = jsonImportParsed.value;
 
@@ -1413,7 +1428,7 @@ async function _applyImportJson() {
     }
     metaApplied = true;
     // They are stored whatever happens to the sections: General saves all its fields, and must not send the previous ones.
-    syncFormGeneral();
+    refillGeneral();
   }
 
   const sectionsPayload = sections.map((s) => ({
@@ -1439,7 +1454,6 @@ async function _applyImportJson() {
   jsonImportRaw.value = '';
   jsonImportParsed.value = null;
   jsonImportFileName.value = '';
-  syncFormGeneral();
 }
 
 // ── Activity ──────────────────────────────────────────────────────────
