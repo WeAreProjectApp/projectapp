@@ -171,9 +171,12 @@ def verify_reset_code(request_token: str, code: str) -> str:
     return get_password_reset_verified_token(user)
 
 
-def confirm_password_reset(verified_token: str, new_password: str) -> dict:
+def confirm_password_reset(verified_token: str, new_password: str, *, request=None) -> dict:
     """Step 3. Sets the new password, fires the confirmation email, and returns
-    a session payload identical in shape to a successful /login/ response."""
+    a session payload identical in shape to a successful /login/ response.
+
+    An account that had never signed in finishes its first access here: the
+    emailed code already proved its address, so nobody asks it for another one."""
     try:
         payload = decode_password_reset_token(verified_token, expected_purpose=PASSWORD_RESET_VERIFIED_PURPOSE)
     except TokenError:
@@ -210,9 +213,13 @@ def confirm_password_reset(verified_token: str, new_password: str) -> dict:
             pk=user.pk, password=original_password,
         ).update(password=user.password)
         if updated == 1:
-            from accounts.services.access import revoke
+            from accounts.services.access import complete_access, revoke
             revoke(user)
             user.profile.refresh_from_db()
+            if not user.profile.is_onboarded:
+                user = complete_access(
+                    user, method='code', surface='platform', request=request, keep_password=True,
+                )
     if updated != 1:
         raise PasswordResetError('invalid_or_expired_token', http_status=401)
 
