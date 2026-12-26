@@ -12,6 +12,7 @@ from django.utils import timezone as tz
 
 from content.models import BlogPost
 from content.services.frontend_build import schedule_rebuild_after_publish
+from content.utils import to_bogota_date
 
 logger = logging.getLogger(__name__)
 
@@ -240,7 +241,8 @@ def get_calendar_posts(start_dt, end_dt):
     """
     Posts with published_at in [start_dt, end_dt] plus drafts created in
     range, as calendar dicts (shape shared by the panel calendar and the
-    MCP get_blog_calendar tool).
+    MCP get_blog_calendar tool). Their days, and the range, are those of
+    Bogotá.
     """
     published_qs = BlogPost.objects.filter(
         published_at__gte=start_dt,
@@ -275,9 +277,6 @@ def get_calendar_posts(start_dt, end_dt):
             'published_at': p.published_at.isoformat() if p.published_at else None,
             'created_at': p.created_at.isoformat(),
             'calendar_status': cal_status,
-            'date': (
-                p.published_at.strftime('%Y-%m-%d') if p.published_at
-                else p.created_at.strftime('%Y-%m-%d')
-            ),
+            'date': to_bogota_date(p.published_at or p.created_at).isoformat(),
         })
     return data

@@ -158,6 +158,44 @@ class TestAdminUpdateBlogPost:
         response = admin_client.patch(url, {}, format='json')
         assert response.status_code == 404
 
+    def test_correcting_a_live_post_keeps_its_date(self, admin_client, blog_post):
+        """Fails if fixing a typo dates the post today, which also takes it to the top of the blog."""
+        published = dj_timezone.make_aware(datetime(2026, 3, 1, 12))
+        BlogPost.objects.filter(pk=blog_post.pk).update(published_at=published)
+        url = reverse('update-blog-post', kwargs={'post_id': blog_post.id})
+
+        # The edit page sends a live post like this: published, and without a date.
+        response = admin_client.patch(
+            url, {'title_es': 'Título corregido', 'is_published': True, 'published_at': None}, format='json'
+        )
+
+        assert response.status_code == 200
+        blog_post.refresh_from_db()
+        assert blog_post.title_es == 'Título corregido'
+        assert blog_post.published_at == published
+
+    @freeze_time('2026-05-04 15:00:00')
+    @pytest.mark.parametrize(('stored', 'sent', 'expected'), [
+        ((False, None), None, datetime(2026, 5, 4, 15)),
+        ((False, datetime(2026, 6, 1, 9)), None, datetime(2026, 5, 4, 15)),
+        ((True, datetime(2026, 3, 1, 12)), '2026-04-02T10:00:00Z', datetime(2026, 4, 2, 10)),
+    ], ids=['a post that was taken down', 'a scheduled post', 'a live post with another date'])
+    def test_publishing_dates_the_post_now_or_when_it_is_told(self, admin_client, blog_post, stored, sent, expected):
+        """Fails if keeping the date of a live post also reaches one that was not live, or ignores a date chosen by hand."""
+        is_published, published_at = stored
+        BlogPost.objects.filter(pk=blog_post.pk).update(
+            is_published=is_published,
+            published_at=published_at and dj_timezone.make_aware(published_at),
+        )
+        url = reverse('update-blog-post', kwargs={'post_id': blog_post.id})
+
+        response = admin_client.patch(url, {'is_published': True, 'published_at': sent}, format='json')
+
+        assert response.status_code == 200
+        blog_post.refresh_from_db()
+        assert blog_post.is_published is True
+        assert blog_post.published_at == dj_timezone.make_aware(expected)
+
 
 class TestAdminDeleteBlogPost:
     def test_returns_401_for_unauthenticated(self, api_client, blog_post):
@@ -648,6 +686,20 @@ class TestBlogCalendar:
         assert response.status_code == 200
         drafts = [p for p in response.data if p['calendar_status'] == 'draft']
         assert len(drafts) >= 1
+
+    def test_counts_the_days_in_bogota(self, admin_client, blog_post, draft_blog_post):
+        """Fails if an article of 8 p.m. in Bogotá shows up on the next day, or in the next week."""
+        evening = dj_timezone.make_aware(datetime(2026, 4, 1, 1))  # In Bogotá, 31 March at 20:00.
+        BlogPost.objects.filter(pk=blog_post.pk).update(published_at=evening)
+        BlogPost.objects.filter(pk=draft_blog_post.pk).update(created_at=evening)
+
+        march = admin_client.get(self._url(), {'start': '2026-03-30', 'end': '2026-03-31'})
+        april = admin_client.get(self._url(), {'start': '2026-04-01', 'end': '2026-04-05'})
+
+        assert {post['id']: post['date'] for post in march.data} == {
+            blog_post.id: '2026-03-31', draft_blog_post.id: '2026-03-31',
+        }
+        assert april.data == []
 
     @freeze_time('2026-03-15 12:00:00')
     def test_returns_empty_list_for_range_without_posts(self, admin_client, db):

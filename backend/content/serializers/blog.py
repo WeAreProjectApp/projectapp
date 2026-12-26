@@ -285,6 +285,13 @@ class BlogPostCreateUpdateSerializer(EditorialModelSerializer):
     def validate(self, attrs):
         return decode_literal_unicode_escapes(attrs)
 
+    def update(self, instance, validated_data):
+        # The edit page sends no date with a live post: correcting it does not publish it again.
+        stays_live = instance.is_published and validated_data.get('is_published', True)
+        if stays_live and validated_data.get('published_at') is None:
+            validated_data.pop('published_at', None)
+        return super().update(instance, validated_data)
+
 
 # ---------------------------------------------------------------------------
 # JSON content validation helper
