@@ -1,12 +1,15 @@
 /** An invented library, as the server describes its discovery, and the real Spanish texts. */
 import { ref } from 'vue'
+import deliveryEn from '../../locales/platformDelivery/en'
+import deliveryEs from '../../locales/platformDelivery/es'
 import helpEn from '../../locales/platformHelp/en'
 import helpEs from '../../locales/platformHelp/es'
 import en from '../../locales/requirementOutline/en'
 import es from '../../locales/requirementOutline/es'
 
 export function outlineI18n(language = 'es-co') {
-  const messages = language === 'es-co' ? { requirementOutline: es, platformHelp: helpEs } : { requirementOutline: en, platformHelp: helpEn }
+  const messages = language === 'es-co' ? { requirementOutline: es, platformHelp: helpEs, platformDelivery: deliveryEs }
+    : { requirementOutline: en, platformHelp: helpEn, platformDelivery: deliveryEn }
   function t(key, named = {}, plural = named.n) {
     const text = key.split('.').reduce((node, part) => node?.[part], messages) ?? key
     const forms = text.split(' | ')

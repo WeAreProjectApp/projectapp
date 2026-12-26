@@ -104,6 +104,7 @@ def link(proposal, project, confirmation, actor, *, source=None, context=None, n
         cat.bump(origin)
     elif not context:
         origin.events.update(catalog=target)
+        test_data.discard(origin)
         origin.delete()
     cat.event(target, actor, 'link', proposal_id=proposal.pk, preview_hash=report['preview_hash'])
     cat.bump(target)

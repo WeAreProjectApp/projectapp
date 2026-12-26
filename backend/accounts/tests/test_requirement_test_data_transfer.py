@@ -63,7 +63,9 @@ def reassign(c, proposal, project):
     }, actor=c.admin)
 
 
-# Al pasar al proyecto, cada dato llega a su nivel con su contraseña.
+# Al pasar al proyecto, cada dato llega a su nivel con su contraseña, también en la base de producción,
+# que revisa cada paso del borrado del catálogo de la propuesta.
+@pytest.mark.usefixtures('non_deferring_constraints')
 @pytest.mark.parametrize('new_project', [False, True])
 def test_linking_keeps_every_level(c, proposal, new_project):
     report = preview(proposal, None if new_project else c.project)

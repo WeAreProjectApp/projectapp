@@ -36,6 +36,7 @@ export default {
     open: 'Abre un caso y lee qué debe hacer.',
     follow: 'Sigue los pasos del flujo, si los tiene.',
     compare: 'Compara lo que ves con el resultado esperado.',
+    matches: 'Si todo coincide, aquí no tienes que marcar nada. Tus resultados se registran en «{deliveries}», cuando el equipo publique una entrega para probar.',
     report: 'Si algo no coincide, pulsa «{action}» al final del caso.',
   },
   help: {
