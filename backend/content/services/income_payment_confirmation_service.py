@@ -30,6 +30,7 @@ from content.services.email_markdown import markdown_to_email_html
 from content.services.income_settlement_policy import (
     MISSING_ACCOUNT_REASON,
     issued_collection_account,
+    origin_collection_account,
 )
 from content.utils import SPANISH_MONTHS, format_bogota_date
 from django.conf import settings
@@ -141,7 +142,8 @@ def confirmation_context(income, *, account=_CONTEXT_UNSET, pending=_CONTEXT_UNS
 
     The single source for the panel's checkbox and last notice, the send
     itself and the MCP preview, so the three always name the same address:
-    the one the issued cuenta de cobro went to.
+    the one the issued cuenta de cobro went to. A balance moved to another
+    date without an account of its own answers with the one that charges it.
     """
     from accounts.services.proposal_client_service import (
         build_client_display_name,
@@ -164,7 +166,7 @@ def confirmation_context(income, *, account=_CONTEXT_UNSET, pending=_CONTEXT_UNS
     context['client_name'] = build_client_display_name(income.client)
     context['rescheduled_pending'] = money_str(pending_elsewhere(income) if pending is _CONTEXT_UNSET else pending)
     if account is _CONTEXT_UNSET:
-        account = issued_collection_account(income)
+        account = issued_collection_account(income) or origin_collection_account(income)
     if account is None:
         context['blocked_reason'] = MISSING_ACCOUNT_REASON
         return context
@@ -232,7 +234,9 @@ def confirmation_contexts(incomes):
         row.pk: pending_elsewhere(row) for row in records
         if row.client_id and row.source_ref.startswith('income:')
     })
-    return {row.pk: confirmation_context(row, account=accounts.get(row.pk), pending=totals[row.pk]) for row in records}
+    return {row.pk: confirmation_context(
+        row, account=accounts.get(row.pk) or origin_collection_account(row), pending=totals[row.pk],
+    ) for row in records}
 
 
 # Every fact the email states; the log's metadata stores exactly these, next

@@ -38,15 +38,20 @@ def issued_collection_account(income):
     )
 
 
-def billed_by_its_origin(income):
-    """Whether the account of the income this balance was moved out of charges it.
+def origin_collection_account(income):
+    """The account of the income this balance was moved out of, if it charges it.
 
-    That account waits for this payment, so nobody has to issue another one.
+    That account waits for this payment: nobody has to issue another one, and
+    it is the one the confirmation of the payment names.
     """
     from content.services.accounting_settlement_service import account_charges, moved_out_of
 
-    return any(
-        account_charges(account, origin, balance)
-        for balance, origin in moved_out_of(income)
-        if (account := issued_collection_account(origin)) is not None
-    )
+    for balance, origin in moved_out_of(income):
+        account = issued_collection_account(origin)
+        if account is not None and account_charges(account, origin, balance):
+            return account
+    return None
+
+
+def billed_by_its_origin(income):
+    return origin_collection_account(income) is not None

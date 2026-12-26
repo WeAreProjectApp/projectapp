@@ -45,6 +45,8 @@ retención ni un tratamiento del IVA como dinero faltante.
 - Correo por ingreso elegible, al destinatario de su cuenta emitida. Revisar y
   confirmar ocurre en el mismo modal. Sin cuenta puede liquidarse igual;
   el aviso interno de ingreso completo pendiente de facturar se conserva.
+  El pago de un saldo trasladado que no tiene cuenta propia se confirma con la
+  cuenta que lo cobra: su número, su destinatario y lo que falta de todo el cobro.
 - Una cuenta sigue emitida hasta que entra todo lo que cobra. La parte que se
   traslada a otro esperado después de emitirla la sigue cobrando esa cuenta, aunque
   vuelva a dividirse: el pago que la completa la marca pagada, se registre donde se

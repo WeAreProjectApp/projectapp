@@ -321,6 +321,73 @@ def test_paying_one_instalment_still_counts_the_other_one(billed_income, superus
     assert service.confirmation_contexts([instalment])[instalment.pk] == context
 
 
+def moved_rest(income, user):
+    """The 400.000 of a charge left on another date, without an account of its own."""
+    split, _ = settle(
+        income, user, total_amount=Decimal('600000.00'),
+        expected_incomes=[{
+            'concept': 'Portal Acme - Saldo', 'period_date': date(2026, 9, 1),
+            'amount': Decimal('400000.00'),
+        }],
+    )
+    return split['expected_incomes'][0]
+
+
+@pytest.mark.parametrize(('received', 'closing'), [
+    ('150000.00', 'Saldo pendiente: $250.000 COP'),
+    ('400000.00', 'Con este pago quedaste al día'),
+], ids=['part-of-the-rest', 'the-whole-rest'])
+def test_the_rest_is_confirmed_with_the_account_that_charges_it(
+    billed_income, superuser, mailoutbox, received, closing,
+):
+    """Fails if the payment of a balance moved to another date cannot be confirmed to the client."""
+    rest = moved_rest(billed_income, superuser)
+    result, data = settle(rest, superuser, total_amount=Decimal(received))
+
+    block = service.confirm_settlement(result, data)
+
+    account = billed_income.collection_documents.get()
+    log = EmailLog.objects.get(template_key=service.TEMPLATE_KEY)
+    assert (block['status'], block['recipient']) == ('sent', 'pagos@acme.co')
+    assert mailoutbox[0].subject == 'Confirmación de pago — Cuenta de cobro PA-ACME-001'
+    assert closing in mailoutbox[0].body
+    assert log.targets.get(entity_type='collection_account').object_id == account.pk
+
+
+def test_a_grouped_payment_names_the_same_account_for_the_rest(billed_income, superuser):
+    """Fails if paying several incomes at once leaves the rest without its confirmation."""
+    rest = moved_rest(billed_income, superuser)
+
+    contexts = service.confirmation_contexts([rest])
+
+    assert contexts[rest.pk]['collection_account_number'] == 'PA-ACME-001'
+    assert contexts[rest.pk] == service.confirmation_context(rest)
+
+
+def test_a_rest_with_its_own_account_is_confirmed_with_it(billed_income, superuser):
+    """Guard: fails if the original account answers for a balance that has one of its own."""
+    rest = moved_rest(billed_income, superuser)
+    issue_account(rest, email='cuotas@acme.co')
+
+    context = service.confirmation_context(rest)
+
+    assert context['collection_account_number'] == 'PA-ACME-002'
+    assert context['recipient'] == 'cuotas@acme.co'
+
+
+def test_a_rest_that_no_account_charges_still_needs_one(superuser):
+    """Guard: fails if an account issued for what stayed confirms the payment of the rest."""
+    income = make_income(client=make_client())
+    rest = moved_rest(income, superuser)
+    income.refresh_from_db()
+    issue_account(income, status=Document.CommercialStatus.PAID)
+
+    context = service.confirmation_context(rest)
+
+    assert context['can_send'] is False
+    assert context['blocked_reason'] == MISSING_ACCOUNT_REASON
+
+
 def test_schedule_waits_for_the_commit(
     billed_income, superuser, mailoutbox, django_capture_on_commit_callbacks,
 ):
