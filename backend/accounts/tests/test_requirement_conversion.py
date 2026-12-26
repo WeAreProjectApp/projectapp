@@ -196,6 +196,20 @@ def test_checking_writes_nothing_and_needs_no_new_table(capsys, proposal):
         '  Cada palabra tiene su casa · se puede convertir', 'No se escribió nada.']
 
 
+# Una contraseña que estaba a la vista en el texto se avisa, también si ya no se usaba y pasa a las notas.
+@pytest.mark.parametrize('hidden', [False, True])
+def test_checking_notices_a_password_in_sight(capsys, hidden):
+    proposal = old_library(LIBRARY.replace('- Usa siempre el buscador grande.', '- **Contraseña:** Estante*2026*'))
+    if hidden:
+        keep(entry(**BOOK), proposal=proposal, req_id='REQ-001')
+
+    call_command('requirement_cases', 'check')
+
+    shown = capsys.readouterr().out
+    assert 'Revisar: REQ-001 · parece que tiene una contraseña a la vista' in shown
+    assert 'Estante' not in shown
+
+
 # Lo que conviene revisar antes se dice con su caso y su renglón, y nunca con sus palabras.
 def test_checking_points_to_what_needs_a_look(capsys, admin_user):
     text = LIBRARY.replace('El bibliotecario recibe el libro.', 'El bibliotecario recibe el libro.\n\nNota interna: Acta del 12.')

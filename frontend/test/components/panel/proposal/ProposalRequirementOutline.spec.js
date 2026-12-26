@@ -201,6 +201,21 @@ it('closes the text of a signed discovery', async () => {
   expect(wrapper.get('[data-testid="requirement-signed"]').text()).toContain('firmado o anexo')
   expect(['requirement-new-case', 'requirement-new-in-node', 'requirement-case-tools'].filter(id => wrapper.find(`[data-testid="${id}"]`).exists())).toEqual([])
   expect(wrapper.find('[data-testid="requirement-edit-case"]').exists()).toBe(true)
+  await press('requirement-open-document')
+  expect(wrapper.emitted('document')).toHaveLength(1)
+})
+
+// Un caso a medias dice qué le falta, ahí mismo. Es cosa del equipo.
+it.each([
+  [['workflows'], 'Le faltan los pasos.'], [['description'], 'Le falta la descripción.'],
+  [['description', 'workflows', 'expected_result'], 'Le faltan la descripción, los pasos y el resultado esperado.'],
+])('says what a requirement lacks: %j', async (missing, text) => {
+  team = library({ requirements: [requirement('REQ-001', 'Buscar', { missing, categories: [{ category: 'roles', subcategory: 'lector' }] }), ...library().requirements.slice(1)] })
+  await render()
+  await openFirst()
+  expect(wrapper.get('[data-testid="requirement-missing"]').text()).toBe(text)
+  await press('requirement-client-view')
+  expect(wrapper.find('[data-testid="requirement-missing"]').exists()).toBe(false)
 })
 
 it('chooses the data that a requirement uses', async () => {

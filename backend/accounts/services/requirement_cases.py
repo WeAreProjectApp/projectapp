@@ -97,6 +97,13 @@ def etag(case):
     return cat.digest([case[name] for name in (*CONTENT, *TEAM, 'internal_notes')])
 
 
+def missing(case):
+    """What a case still needs so that somebody can test it. Until then it is kept, unfinished."""
+    lacking = {'description': not case['description'], 'workflows': not any(flow['steps'] for flow in case['workflows']),
+               'expected_result': not case['expected_result']}
+    return [name for name, empty in lacking.items() if empty]
+
+
 def write_document(proposal, parts, *, tags=None):
     return document.write(parts, current_grammar(), lang=proposal.language, tags=tags)
 

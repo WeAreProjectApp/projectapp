@@ -65,6 +65,16 @@ def test_a_discovery_can_start_with_one_case(admin_user):
     assert '### REQ-001 — Renovar un préstamo' in document(empty)['markdown']
 
 
+# Un caso se puede guardar a medias, y la lectura del equipo dice qué le falta.
+def test_an_unfinished_case_says_what_it_lacks(admin_user, proposal):
+    write(admin_user, proposal, {'mode': 'add', 'title': 'Renovar un préstamo'}, {'mode': 'add', **RENEW})
+
+    result = reading(proposal)
+    assert {code: case(result, code)['missing'] for code in ('REQ-001', 'REQ-002', 'REQ-004', 'REQ-005')} == {
+        'REQ-001': ['workflows'], 'REQ-002': [], 'REQ-004': ['description', 'workflows', 'expected_result'], 'REQ-005': []}
+    assert 'missing' not in case(reading(proposal, client_preview=True), 'REQ-004')
+
+
 # ── Corregir ──
 
 def test_only_the_fields_that_were_sent_change(admin_user, proposal):

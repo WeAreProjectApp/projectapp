@@ -132,7 +132,7 @@ def inspect(t, proposal, config):
             case['test_data'] = kept.pop(code)
             reading.saved += len(case['test_data'])
             _hide(reading, case, in_text)
-        if exposed(case['test_data']):
+        if exposed([*case['test_data'], *in_text]):
             reading.warnings.append(f'{code} · parece que tiene una contraseña a la vista')
     reading.warnings += _internal_lines(reading)
     reading.warnings += [f'{code} · la lista de datos se corta en un nombre de campo' for code in _cut(markdown, config)]

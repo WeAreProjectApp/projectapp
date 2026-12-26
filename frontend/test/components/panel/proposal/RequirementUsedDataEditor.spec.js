@@ -29,6 +29,24 @@ it('leaves internal categories out', () => {
   expect(wrapper.text()).not.toContain('Sólo para el equipo')
 })
 
+// Entre muchos datos se busca, y lo ya elegido no se pierde de vista.
+it('finds a datum among many', async () => {
+  const outline = library()
+  outline.dimensions[0].subcategories[0].test_data = [datum('r1', 'Cuenta', '`leo@example.test`'), ...Array.from({ length: 9 }, (_item, index) => datum(`x${index}`, 'Libro', `LIB-010${index}`))]
+  render(outline, [used(datum('r1', 'Cuenta', '`leo@example.test`'), 'roles', 'lector')])
+  await wrapper.get('[data-testid="requirement-used-search"]').setValue('lib-0103')
+  const shown = wrapper.findAll('[data-testid^="requirement-used-"]').map(row => row.attributes('data-testid').slice(17))
+  expect(shown.filter(id => /^(g|r|x)\d/.test(id))).toEqual(['r1', 'x3'])
+  await wrapper.get('[data-testid="requirement-used-search"]').setValue('sin nada así')
+  expect(wrapper.text()).toContain('Roles › Lector')
+})
+
+it('says that nothing matches a search', async () => {
+  render(library({ general: Array.from({ length: 9 }, (_item, index) => datum(`g${index}`, 'Libro', `LIB-010${index}`)) }))
+  await wrapper.get('[data-testid="requirement-used-search"]').setValue('inventario')
+  expect(wrapper.get('[role="status"]').text()).toContain('Ningún dato coincide')
+})
+
 it('explains that there is nothing to choose', () => {
   const outline = library({ general: [] })
   outline.dimensions[0].subcategories[0].test_data = []

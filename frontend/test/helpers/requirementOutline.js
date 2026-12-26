@@ -24,7 +24,7 @@ export const datum = (id, label, value, extra = {}) => ({ id, group: 1, label, v
 export const requirement = (id, title, extra = {}) => ({
   key: `12-${id}`, id, proposal_id: 12, title, description: `Descripción de ${title}.`, expected_result: 'Queda listo.',
   roles: [{ name: 'Lector', actions: '- Buscar\n- Filtrar', visibility: 'Los libros' }], workflows: [], categories: [],
-  test_data: [], overridden: [], uses: [], etag: `e-${id}`, internal_notes: '', module: '', priority: '', scope: '', verification: '', ...extra,
+  test_data: [], overridden: [], uses: [], missing: [], etag: `e-${id}`, internal_notes: '', module: '', priority: '', scope: '', verification: '', ...extra,
 })
 
 /** A datum of an upper level that a requirement points to, as the server sends it inside the requirement. */

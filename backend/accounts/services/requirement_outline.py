@@ -70,7 +70,7 @@ def _requirement(proposal, case, tags, axes, levels, origins, *, client, render)
         'categories': tags, 'test_data': render(own), 'overridden': _overridden(own, tags, axes, levels, pointed),
         'uses': [{**render([origins[pk][0]])[0], 'from': origins[pk][1]} for pk in pointed],
     }
-    return row if client else {**row, **{field: case[field] for field in INTERNAL}, 'etag': cases.etag(case)}
+    return row if client else {**row, **{field: case[field] for field in INTERNAL}, 'etag': cases.etag(case), 'missing': cases.missing(case)}
 
 
 def _dimension(axis, requirements, levels, *, client, render):

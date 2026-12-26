@@ -28,7 +28,7 @@ function render() {
     global: {
       stubs: {
         BaseButton: { template: '<button><slot /></button>' },
-        ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify'], template: '<div data-testid="outline" />' },
+        ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify', 'document'], template: '<div data-testid="outline" />' },
         RequirementExplorer: { template: '<div data-testid="explorer" />' },
         BaseSegmented: {
           props: ['options', 'modelValue'],
@@ -113,6 +113,16 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     expect(mockSigned).toHaveBeenCalledWith(241, 7);
     expect(filename).toBe('levantamiento-firmado-241-2026-03-02.md');
     expect(await blobContent(file)).toBe('Texto  \r\nfirmado');
+    wrapper.unmount();
+  });
+
+  // El aviso de la firma lleva hasta el documento, donde está lo firmado.
+  it('goes from the outline to the document', async () => {
+    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN } });
+    const wrapper = render();
+    wrapper.findComponent({ name: 'ProposalRequirementOutline' }).vm.$emit('document');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="proposal-discovery-rendered"]').text()).toContain('Consultar');
     wrapper.unmount();
   });
 

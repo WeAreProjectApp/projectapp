@@ -6,7 +6,7 @@
       </h2>
       <BaseSegmented v-model="section" :options="sections" />
     </div>
-    <ProposalRequirementOutline v-if="section === 'outline'" :key="proposalId" :proposal-id="proposalId" :focus="focus" @classify="section = 'classify'" />
+    <ProposalRequirementOutline v-if="section === 'outline'" :key="proposalId" :proposal-id="proposalId" :focus="focus" @classify="section = 'classify'" @document="section = 'document'" />
     <RequirementExplorer v-else-if="section === 'classify'" :key="'explorer-' + proposalId" :scope="'proposal-' + proposalId" discovery admin
       :request="categories" :reveal="outlineApi.reveal" />
     <template v-else>

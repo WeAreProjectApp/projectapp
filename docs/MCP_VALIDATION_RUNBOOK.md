@@ -31,7 +31,7 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 
 | OPERACIÓN | CONTRATO |
 |---|---|
-| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. Una contraseña sólo se anuncia con `has_password`. |
+| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. `missing` dice qué partes le faltan a uno que se guardó a medias. Una contraseña sólo se anuncia con `has_password`. |
 | `set_requirement_discovery_test_data` | Aplica hasta 100 cambios juntos, o ninguno. Cada cambio nombra un nivel: `general`, `category`, `category` con `subcategory`, o `req_id`. `mode` admite `add`, `update` por `id`, `remove` por `ids`, `replace` y, en un caso, `point`, con la lista completa de los datos de otros niveles que usa. Quitar un dato que un caso usa responde primero `saved: false` con sus casos, y se confirma. Usa `test_data_etag` en `if_match` y un `request_id` estable. |
 | `set_requirement_discovery_visibility` | Muestra u oculta una propuesta al cliente de su proyecto. Requiere la confirmación MCP. La previa dice cuántos casos y datos verá, y caduca si algo cambia. |
 

@@ -2,9 +2,12 @@
 import ast
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE, CONVERSION = 'accounts/services/requirement_cases.py', 'accounts/services/requirement_conversion.py'
 MODELS = {'RequirementCase', 'RequirementCaseVersion'}
+RELATIONS = {'requirement_cases', 'case_version'}  # From a proposal and from a datum.
 WRITES = {'create', 'bulk_create', 'update', 'bulk_update', 'delete', 'get_or_create', 'update_or_create', 'save'}
 
 
@@ -33,8 +36,12 @@ def writes_cases(tree):
         if isinstance(node, ast.Call):
             names = list(chain(node.func))
             built = names[0] in known if names else False
-            if built or names and names[0] in WRITES and known & {*names[1:]} and 'through' not in names:
+            written = names and names[0] in WRITES and (known | RELATIONS) & {*names[1:]} and 'through' not in names
+            asked = names and names[0] == 'get_model' and any(isinstance(arg, ast.Constant) and str(arg.value).split('.')[-1] in MODELS for arg in node.args)
+            if built or written or asked:
                 yield node.lineno
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and 'accounts_requirementcase' in node.value:
+            yield node.lineno
 
 
 def reads_the_old_form(tree):
@@ -50,6 +57,16 @@ def test_only_the_service_and_the_conversion_write_cases():
     writers = {name for name, tree in sources() if any(writes_cases(tree))}
 
     assert writers == {SERVICE, CONVERSION, 'accounts/models_requirement_cases.py'}
+
+
+# El recorrido reconoce cada forma de escribir por fuera: con el modelo, con otro nombre, por la relación, pedido por su nombre o con SQL.
+@pytest.mark.parametrize('code', [
+    'from accounts.models import RequirementCase as Case\nCase.objects.filter(pk=1).update(code="x")',
+    'from accounts import models\nmodels.RequirementCaseVersion(case=1).save()', 'proposal.requirement_cases.all().delete()',
+    'apps.get_model("accounts", "RequirementCase").objects.create()', 'cursor.execute("UPDATE accounts_requirementcaseversion SET title = 1")',
+], ids=['alias', 'module', 'relation', 'by name', 'sql'])
+def test_every_way_of_writing_a_case_is_noticed(code):
+    assert list(writes_cases(ast.parse(code)))
 
 
 # La forma anterior se queda quieta: si alguien la leyera vería el levantamiento viejo.

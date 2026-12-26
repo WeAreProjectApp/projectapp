@@ -43,6 +43,7 @@
 
       <p v-if="!asClient && outline.text_locked" class="rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" data-testid="requirement-signed">
         <strong>Este levantamiento está firmado o anexo a un contrato.</strong> El texto de sus casos no se cambia. Los datos de prueba y las categorías sí.
+        <BaseButton variant="link" size="sm" data-testid="requirement-open-document" @click="emit('document')">Ver el documento y lo firmado</BaseButton>
       </p>
       <div v-else-if="!asClient"><BaseButton size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
@@ -55,8 +56,9 @@
             <BaseActionIcon action="create" />Datos de prueba de {{ label }}
           </BaseButton></div>
         </template>
-        <template v-if="editable" #case-tools="{ requirement, siblings }">
-          <div class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
+        <template v-if="!asClient" #case-tools="{ requirement, siblings }">
+          <p v-if="requirement.missing.length" class="text-text-muted" data-testid="requirement-missing">{{ missingText(requirement.missing) }}</p>
+          <div v-if="editable" class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
             <BaseButton size="sm" variant="secondary" :aria-label="'Editar ' + requirement.id" data-testid="requirement-edit-text" @click="writeCase(requirement)">Editar</BaseButton>
             <BaseActionButton action="move-up" :label="'Subir ' + requirement.id" :disabled="!neighbour(siblings, requirement, -1) || moving" disabled-reason="Ya es el primero de su grupo."
               @click="move(requirement, { before: neighbour(siblings, requirement, -1) })" />
@@ -138,7 +140,7 @@ const props = defineProps({
   proposalId: { type: Number, required: true },
   focus: { type: String, default: '' },
 });
-const emit = defineEmits(['classify']);
+const emit = defineEmits(['classify', 'document']);
 const notify = usePanelNotify();
 const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal();
 const api = computed(() => createPanelOutlineApi({ get: get_request, post: create_request }, props.proposalId));
@@ -245,6 +247,12 @@ async function currentLevel() {
 
 const LABELS = { internal_notes: 'Notas internas', module: 'Módulo', priority: 'Prioridad', scope: 'Alcance', verification: 'Verificación' };
 const internal = (row) => Object.entries(LABELS).filter(([name]) => row[name]).map(([name, label]) => [label, row[name]]);
+
+const PARTS = { description: 'la descripción', workflows: 'los pasos', expected_result: 'el resultado esperado' };
+function missingText(names) {
+  const verb = names.length > 1 || names[0] === 'workflows' ? 'Le faltan' : 'Le falta';
+  return `${verb} ${names.map((name) => PARTS[name]).join(', ').replace(/, ([^,]*)$/, ' y $1')}.`;
+}
 
 /** A new case is born where it was asked for: already classified and below the others of its group. */
 function writeCase(row = null, category = null, node = null) {
