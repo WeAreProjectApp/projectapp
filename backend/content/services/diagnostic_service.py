@@ -106,6 +106,20 @@ def readable_payment_terms(value) -> bool:
     return bool(stored) and all(_is_percentage(pct) for pct in stored)
 
 
+def complete_payment_terms(terms: dict) -> dict | None:
+    """Readable terms as they are saved, or None when the two payments are not the whole price.
+
+    One percentage alone leaves the rest of 100 to the other. With none decided there is nothing to add up.
+    """
+    keys = ('initial_pct', 'final_pct')
+    written = {key: float(terms[key]) for key in keys if terms.get(key) not in (None, '')}
+    rest = round(100 - sum(written.values()), 2)
+    if len(written) == 1:
+        missing = next(key for key in keys if key not in written)
+        return {**terms, missing: int(rest) if rest.is_integer() else rest}
+    return terms if not written or rest == 0 else None
+
+
 def build_render_context(diagnostic: WebAppDiagnostic) -> dict:
     """Build the variable map used by section components to hydrate headings.
 

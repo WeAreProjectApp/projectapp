@@ -251,7 +251,10 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         """With another shape the page has no percentages to show, and nobody would know."""
         if not diagnostic_service.readable_payment_terms(value):
             raise serializers.ValidationError('Usa los porcentajes: {"initial_pct": 60, "final_pct": 40}.')
-        return value
+        terms = diagnostic_service.complete_payment_terms(value) if value else value
+        if terms is None:
+            raise serializers.ValidationError('El pago inicial y el pago final deben sumar 100.')
+        return terms
 
     def validate_radiography(self, value):
         """The page reads the stack by its parts; every other key of the radiography stays free."""
