@@ -536,18 +536,13 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': '\U0001f4ac Hablemos por WhatsApp',
             },
         ],
-        'available_variables': [
-            'client_name', 'title', 'total_investment', 'currency',
-            'discount_percent', 'discounted_investment',
-        ],
+        'available_variables': ['client_name', 'title', 'total_investment', 'currency'],
         'sample_context': {
             'client_name': 'Carlos Rodríguez',
             'title': 'Plataforma E-commerce Premium',
             'proposal_title': 'Plataforma E-commerce Premium',
             'total_investment': format_cop_email(15000000),
             'currency': 'COP',
-            'discount_percent': 10,
-            'discounted_investment': format_cop_email(13500000),
         },
     },
 
