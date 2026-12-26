@@ -124,42 +124,6 @@ export const usePlatformCollectionAccountsStore = defineStore('platformCollectio
       }
     },
 
-    async markPaid(id) {
-      this.isUpdating = true
-      this.error = ''
-      try {
-        const { post } = usePlatformApi()
-        const response = await post(`collection-accounts/${id}/mark-paid/`)
-        this.currentAccount = response.data
-        return { success: true, data: response.data }
-      } catch (error) {
-        const message = error.response?.data?.detail || 'Could not mark as paid.'
-        this.error = message
-        return { success: false, message }
-      /* c8 ignore next 3 */
-      } finally {
-        this.isUpdating = false
-      }
-    },
-
-    async markCancelled(id) {
-      this.isUpdating = true
-      this.error = ''
-      try {
-        const { post } = usePlatformApi()
-        const response = await post(`collection-accounts/${id}/mark-cancelled/`)
-        this.currentAccount = response.data
-        return { success: true, data: response.data }
-      } catch (error) {
-        const message = error.response?.data?.detail || 'Could not cancel.'
-        this.error = message
-        return { success: false, message }
-      /* c8 ignore next 3 */
-      } finally {
-        this.isUpdating = false
-      }
-    },
-
     /**
      * The backend names the file after the consecutivo; prefer that over any
      * caller-supplied title so the client saves the same PA-XXXX-001.pdf the
