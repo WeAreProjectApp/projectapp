@@ -61,6 +61,22 @@ describe('Approval result synchronization', () => {
     expect(store.currentProposal).toMatchObject({ client_email: '', client_phone: '', client: { company: '' } });
   });
 
+  // Falla si, hasta recargar, la propuesta queda con el correo inventado de la ficha y no con la dirección a la que escribe.
+  it('keeps the address of the proposal when its approved client has no email', async () => {
+    const store = useProposalStore();
+    const client = { id: 27, name: 'Ana Pérez', email: 'cliente_27@temp.example.com', phone: '', company: '', is_email_placeholder: true };
+    store.currentProposal = { ...createProposal(), client, client_email: 'ana@example.com' };
+    store.proposals = [{ ...store.currentProposal }];
+    create_request.mockResolvedValue({ data: {
+      action: 'confirm', draft_client: { ...client, profile_id: 27 }, proposal: { id: 91, status: 'accepted' },
+    } });
+
+    await store.submitApproval(91, { action: 'confirm' });
+
+    expect(store.currentProposal).toMatchObject({ status: 'accepted', client, client_email: 'ana@example.com' });
+    expect(store.proposals[0].client_email).toBe('ana@example.com');
+  });
+
   it('keeps the current client when a historical review is deferred', async () => {
     const store = useProposalStore();
     store.currentProposal = { ...createProposal(), client: { id: 12, name: 'Cliente actual' } };

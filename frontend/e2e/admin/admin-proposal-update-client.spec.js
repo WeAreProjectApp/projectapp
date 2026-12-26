@@ -186,6 +186,46 @@ test.describe('Admin Proposal Update Client', () => {
     await expect(page.getByTestId('edit-client-email')).toHaveValue('nuevo@example.com');
   });
 
+  // Falla si la dirección a la que sigue escribiendo la propuesta queda escondida porque la ficha ya no tiene correo, o si vuelve a la ficha sin que nadie la toque.
+  test('shows the address that the proposal still uses when its client has none', {
+    tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let current = {
+      ...initialProposal,
+      client: { ...initialProposal.client, email: 'cliente_701@temp.example.com', is_email_placeholder: true },
+    };
+    const saves = [];
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(current);
+      if (apiPath === `proposals/${PROPOSAL_ID}/update/` && method === 'PATCH') {
+        saves.push(route.request().postDataJSON());
+        current = { ...current, ...saves.at(-1) };
+        return json(current);
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/proposals/${PROPOSAL_ID}/edit`, { waitUntil: 'domcontentloaded' });
+    await selectProposalDestination(page, 'project', 'project-data');
+    const email = page.getByTestId('edit-client-email');
+    const save = page.getByRole('button', { name: 'Guardar cliente' });
+    await expect(email).toHaveValue('actual@example.com');
+    await expect(page.getByText('los correos de esta propuesta van a actual@example.com.')).toBeVisible();
+
+    await page.getByTestId('edit-client-phone').fill('+57 311 000 0002');
+    await save.click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0]).toEqual({ client_phone: '+57 311 000 0002', create_new_client: false, propagate_client_updates: true });
+
+    await email.fill('');
+    await save.click();
+    await expect(page.getByText('las automatizaciones de correo están pausadas')).toBeVisible();
+    expect(saves[1]).toEqual({ client_email: '', create_new_client: false, propagate_client_updates: true });
+    await expect(email).toHaveValue('');
+  });
+
   // Falla si, al quitar al cliente, lo que se escribe se guarda en su ficha; o si volver a él trae datos distintos de los guardados.
   test('asks for a client before saving and restores what was saved for the linked one', {
     tag: [...ADMIN_PROPOSAL_UPDATE_CLIENT, '@role:admin', '@outcome:error'],
