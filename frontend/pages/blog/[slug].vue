@@ -484,7 +484,7 @@ async function loadArticle() {
   // Another article was asked for, or the reader left, while this one was on its way.
   if (request !== latestRequest) return;
   // The one read before stays when the server cannot tell whether it has changed.
-  if (result.error === 'unknown' && post.value) return;
+  if (!result.data && result.error !== 'not_found' && post.value) return;
   remember(key, result.data);
   post.value = result.data || null;
   loadError.value = post.value ? '' : result.error || 'unknown';

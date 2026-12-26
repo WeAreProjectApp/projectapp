@@ -282,6 +282,7 @@ describe('blog article page', () => {
     ['shows the correction that was made meanwhile', loads({ ...REQUESTED, title: 'Corrected' }), 'Corrected'],
     ['says that the article does not exist any more', fails(404), 'Artículo no encontrado'],
     ['keeps the article that was read when the server fails', fails(500), 'Requested'],
+    ['keeps the article that was read when the answer comes empty', loads(''), 'Requested'],
   ])('going back %s', async (_what, answerNow, heading) => {
     // Bug caught: what was corrected or taken down stays as it was read, or a failure hides an article that is fine.
     const firstTime = await mountPage()
