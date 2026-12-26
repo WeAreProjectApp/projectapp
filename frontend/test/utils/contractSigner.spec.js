@@ -8,6 +8,13 @@ describe('contractSignerNotice', () => {
     );
   });
 
+  // Falla si un contrato que no pide firmante se archiva sin que nadie lo sepa, o se anuncian datos que no tiene.
+  it('says that a contract without a signer has to be generated again', () => {
+    expect(contractSignerNotice('generate_again')).toBe(
+      'El contrato generado es del cliente anterior: queda archivado y hay que generarlo de nuevo. Si tiene un texto propio, revísalo: puede nombrar al cliente anterior.',
+    );
+  });
+
   // Falla si un contrato firmado o enviado se anuncia como si fuera a perder sus datos.
   it('says that a signed or sent contract keeps them', () => {
     expect(contractSignerNotice('kept')).toBe(
