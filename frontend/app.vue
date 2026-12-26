@@ -72,6 +72,7 @@ import { computed } from 'vue'
 import Navbar from '~/components/layouts/Navbar.vue'
 import MediaOptimizer from '~/components/layouts/MediaOptimizer.vue'
 import { useGtagConversions } from '~/composables/useGtagConversions'
+import { isPrivateRoute } from '~/utils/privateRoute'
 
 const route = useRoute()
 const { trackWhatsAppClick } = useGtagConversions()
@@ -83,10 +84,7 @@ const showNavbar = computed(() => {
 
 // Public marketing routes only — gates the GTM noscript fallback to match the
 // analytics loader (plugins/analytics.client.js).
-const isPublicRoute = computed(() => {
-  const path = route.path
-  return !path.includes('/panel') && !path.includes('/platform') && !path.includes('/proposal') && !path.includes('/diagnostic') && !path.includes('/lk/') && !path.includes('/secure-link')
-})
+const isPublicRoute = computed(() => !isPrivateRoute(route.path) && !route.path.includes('/lk/'))
 
 const showWhatsApp = computed(() => {
   const path = route.path
