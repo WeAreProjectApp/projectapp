@@ -20,7 +20,8 @@
           </div>
         </div>
         <div class="flex min-w-0 items-start gap-3">
-          <BaseToggle :model-value="asClient" aria-label="Vista del cliente" data-testid="requirement-client-view" @update:model-value="showAsClient" />
+          <BaseToggle :model-value="asClient" aria-label="Vista del cliente" :disabled="access.reason === 'other_client'"
+            :disabled-reason="reason" data-testid="requirement-client-view" @update:model-value="showAsClient" />
           <div class="min-w-0">
             <p class="font-semibold">Vista del cliente</p>
             <p class="text-text-muted">{{ asClient ? 'Así lo ve el cliente. Para editar, apágala.' : 'Compruébalo como lo verá el cliente, también antes de mostrarlo.' }}</p>
@@ -98,7 +99,7 @@ import { create_request, get_request } from '~/stores/services/request_http';
 const REASONS = {
   no_document: 'Carga primero el levantamiento.',
   no_project: 'Podrás mostrarlo cuando la propuesta tenga un proyecto.',
-  other_client: 'Esta propuesta es de otro cliente: el del proyecto no la ve.',
+  other_client: 'Esta propuesta es de otro cliente: el del proyecto no la ve. Los datos generales y los de una categoría son del proyecto, y ésos sí puede verlos.',
 };
 
 const props = defineProps({

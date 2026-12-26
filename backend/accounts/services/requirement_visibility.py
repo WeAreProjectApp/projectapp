@@ -83,8 +83,9 @@ def set_visibility(actor, data, proposal):
             fail('La propuesta aún no tiene proyecto. Podrás mostrarlo cuando lo tenga.', 'visibility_without_project')
         if not proposal_is_from_project_client(proposal, phase.project):
             fail('La propuesta es de otro cliente: el del proyecto no la ve.', 'visibility_other_client')
-    if phase and is_shared(phase) != data['shared']:
-        phase.discovery_share = _recipient(phase.project) if data['shared'] else None
+    wanted = _recipient(phase.project) if phase and data['shared'] else None
+    if phase and phase.discovery_share != wanted:
+        phase.discovery_share = wanted
         phase.save(update_fields=['discovery_share'])
         log_proposal_change(
             proposal, 'updated', field_name=FIELD, old_value=str(not data['shared']).lower(),
