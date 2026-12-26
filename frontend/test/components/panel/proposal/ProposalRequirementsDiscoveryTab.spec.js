@@ -5,6 +5,9 @@ import ProposalRequirementsDiscoveryTab from '~/components/panel/proposal/Propos
 const mockFetch = jest.fn();
 const mockDownload = jest.fn();
 const mockCopy = jest.fn();
+const mockRoute = { query: {} };
+jest.mock('vue-router', () => ({ useRoute: () => mockRoute }));
+jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn() }));
 jest.mock('~/stores/proposals', () => ({
   useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch }),
 }));
@@ -23,6 +26,8 @@ function render() {
     global: {
       stubs: {
         BaseButton: { template: '<button><slot /></button>' },
+        ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify'], template: '<div data-testid="outline" />' },
+        RequirementExplorer: { template: '<div data-testid="explorer" />' },
         BaseSegmented: {
           props: ['options', 'modelValue'],
           emits: ['update:modelValue'],
@@ -59,9 +64,15 @@ it('only adds the requirements prompt to surfaces that supply its slot', async (
   proposal.unmount();
 });
 
+async function openDocument(wrapper) {
+  await wrapper.get('[data-testid="proposal-discovery-document"]').trigger('click');
+  await flushPromises();
+}
+
 describe('ProposalRequirementsDiscoveryTab', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    mockRoute.query = {};
     mockCopy.mockResolvedValue();
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mockCopy } });
   });
@@ -69,7 +80,7 @@ describe('ProposalRequirementsDiscoveryTab', () => {
   it('renders safe Markdown and uses the exact source for viewing, copying and downloading', async () => {
     mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN } });
     const wrapper = render();
-    await flushPromises();
+    await openDocument(wrapper);
     expect(mockFetch).toHaveBeenCalledWith(241);
     expect(wrapper.get('[data-testid="proposal-discovery-rendered"] h3').text()).toBe('REQ-001 — Consultar');
     expect(wrapper.get('[data-testid="proposal-discovery-rendered"] strong').text()).toBe('visible');
@@ -89,12 +100,50 @@ describe('ProposalRequirementsDiscoveryTab', () => {
   it('recovers an unavailable request and shows a historical proposal without a document', async () => {
     mockFetch.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ document: null });
     const wrapper = render();
-    await flushPromises();
+    await openDocument(wrapper);
     expect(wrapper.get('[role="alert"]').text()).toContain('No se pudo cargar');
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('[role="alert"] button').trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('aún no tiene un levantamiento');
     expect(mockFetch).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  // De entrada se ve ordenado por categorías, y el documento no se pide hasta abrirlo.
+  it('starts with the ordered reading', async () => {
+    mockRoute.query = { caso: '241-REQ-002' };
+    const wrapper = render();
+    await flushPromises();
+    expect(wrapper.getComponent({ name: 'ProposalRequirementOutline' }).props('focus')).toBe('241-REQ-002');
+    expect(mockFetch).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  // Un enlace ya compartido con filtros sigue abriendo el explorador.
+  it('keeps shared filters on the explorer', () => {
+    mockRoute.query = { tab: 'requirements-discovery', ver: 'roles' };
+    const wrapper = render();
+    expect(wrapper.find('[data-testid="explorer"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('opens the categories of an empty discovery', async () => {
+    const wrapper = render();
+    wrapper.getComponent({ name: 'ProposalRequirementOutline' }).vm.$emit('classify');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="explorer"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  // Las líneas de categorías van en el texto: al volver de clasificar se lee otra vez.
+  it('reads the document again every time it opens', async () => {
+    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN } });
+    const wrapper = render();
+    await openDocument(wrapper);
+    await wrapper.get('[data-testid="proposal-discovery-classify"]').trigger('click');
+    await openDocument(wrapper);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.text()).toContain('Los datos de prueba guardados aparte');
     wrapper.unmount();
   });
 });

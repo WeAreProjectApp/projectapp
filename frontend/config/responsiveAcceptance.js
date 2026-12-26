@@ -51,6 +51,7 @@ export const RESPONSIVE_MODULES = Object.freeze({
   clients: module('clients', [
     'frontend/components/clients/',
     'frontend/components/platform/',
+    'frontend/components/requirements/',
     'frontend/layouts/platform.vue',
     'frontend/pages/panel/clients/',
     'frontend/pages/platform/',
@@ -59,6 +60,7 @@ export const RESPONSIVE_MODULES = Object.freeze({
     'Leer los datos prioritarios de una tarjeta de cliente.',
     'Abrir acciones y reasignación.',
     'Preparar, publicar y revisar guías de entrega sin perder las conformidades anteriores.',
+    'Leer el levantamiento por categorías y copiar el correo y la contraseña de una cuenta de prueba.',
   ]),
   projects: module('projects', [
     'frontend/pages/panel/requirement-packages/',

@@ -56,7 +56,7 @@ def extract(markdown, config, catalog, report, proposal):
             def issue(rule, token, suggestions=None):
                 invalid_headings.add(row['line'])
                 report['diagnostics'].append({
-                    'requirement_id': row['id'], 'line': number, 'found': raw[:500], 'rule': rule,
+                    'requirement_id': row['id'], 'line': number, 'found': grammar.quoted(raw), 'rule': rule,
                     'message': f'Revisa la clasificación «{token}» en el catálogo.',
                     'example': '**Categorías:** Roles › Docente', 'suggestions': suggestions or [],
                 })
