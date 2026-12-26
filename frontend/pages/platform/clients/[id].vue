@@ -69,7 +69,7 @@
         <article class="rounded-3xl border border-border-default bg-surface p-6 shadow-sm">
           <h2 class="text-base font-medium text-text-default">Acciones rápidas</h2>
           <div class="mt-5 flex flex-col gap-3">
-            <BaseButton variant="secondary" size="md" :disabled="platformClientsStore.isUpdating" @click="handleResendInvite">
+            <BaseButton variant="secondary" size="md" v-if="!platformClientsStore.currentClient.is_onboarded && platformClientsStore.currentClient.is_active" :disabled="platformClientsStore.isUpdating" @click="handleResendInvite">
               Reenviar invitación
             </BaseButton>
 

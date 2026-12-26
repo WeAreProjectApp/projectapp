@@ -118,6 +118,8 @@ class TestClientDetail:
 @pytest.mark.django_db
 class TestResendInvite:
     def test_resend_invite_success(self, api_client, admin_headers, sample_client, mailoutbox):
+        UserProfile.objects.filter(user=sample_client).update(is_onboarded=False)
+
         resp = api_client.post(
             f'/api/accounts/clients/{sample_client.id}/resend-invite/',
             **admin_headers,
@@ -126,4 +128,19 @@ class TestResendInvite:
         assert resp.status_code == 200
         assert len(mailoutbox) == 1
         sample_client.refresh_from_db()
-        assert sample_client.profile.is_onboarded is False
+        assert sample_client.check_password('temp1234') is False
+
+    def test_resend_invite_refused_once_the_client_got_in(
+        self, api_client, admin_headers, sample_client, mailoutbox,
+    ):
+        resp = api_client.post(
+            f'/api/accounts/clients/{sample_client.id}/resend-invite/',
+            **admin_headers,
+        )
+
+        assert resp.status_code == 400
+        assert resp.json()['detail'].startswith('Ya ingresó a la plataforma')
+        assert mailoutbox == []
+        sample_client.refresh_from_db()
+        assert sample_client.check_password('temp1234') is True
+        assert UserProfile.objects.get(user=sample_client).is_onboarded is True
