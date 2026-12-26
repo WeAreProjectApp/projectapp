@@ -13,7 +13,7 @@ export const useBlogStore = defineStore('blog', {
    * - posts (Array): List of blog posts.
    * - filters (Object): What the public list on screen was narrowed by.
    * - publishedCategories (Array): Categories of every published post.
-   * - currentPost (Object|null): Currently viewed/edited post.
+   * - currentPost (Object|null): Post open in the panel.
    * - isLoading (Boolean): Whether a fetch operation is in progress.
    * - isUpdating (Boolean): Whether a mutation operation is in progress.
    * - error (String|null): Last error message.
@@ -114,28 +114,21 @@ export const useBlogStore = defineStore('blog', {
     },
 
     /**
-     * fetchPost: Retrieve a single published blog post by slug.
+     * fetchPost: Retrieve a single published blog post by slug. The page that
+     * asks keeps the answer: held here, it would still be on screen for the
+     * next article.
      * @param {string} slug - Post slug.
      * @param {string} lang - Language code ('es' or 'en').
+     * @returns {Object} The post in `data`, or why there is none in `error`:
+     *   'not_found' if it does not exist, 'unknown' if it could not be loaded.
      */
     async fetchPost(slug, lang = 'es') {
-      this.isLoading = true;
-      this.error = null;
       try {
         const response = await get_request(`blog/${slug}/?lang=${lang}`);
-        this.currentPost = response.data;
         return { success: true, data: response.data };
       } catch (error) {
         const status = error.response?.status;
-        if (status === 404) {
-          this.error = 'not_found';
-        } else {
-          this.error = 'unknown';
-        }
-        return { success: false, error: this.error, status };
-      /* c8 ignore next 3 */
-      } finally {
-        this.isLoading = false;
+        return { success: false, error: status === 404 ? 'not_found' : 'unknown', status };
       }
     },
 
