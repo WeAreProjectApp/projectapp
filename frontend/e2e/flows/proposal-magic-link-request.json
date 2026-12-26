@@ -6,9 +6,10 @@
     "guest"
   ],
   "priority": "P1",
-  "description": "Guest who lands on an expired proposal submits their email to receive a fresh magic-link via the form in ProposalExpired.vue. Calls POST /api/proposals/request-link/ with { email } and shows a neutral confirmation message ('Si tenemos propuestas asociadas a ese email, recibirás un enlace en breve.') regardless of backend outcome to avoid leaking which emails are clients. Out of scope of proposal-expired-graceful (which covers the expired-state UI).",
+  "description": "Guest who lands on an expired proposal submits their email to receive a fresh magic-link via the form in ProposalExpired.vue. Calls POST /api/proposals/request-link/ with { email } and shows a neutral confirmation message ('Si tenemos propuestas asociadas a ese email, recibirás un enlace en breve.') whether or not that email belongs to a client, to avoid leaking which ones do. A request that did not get through says so. Out of scope of proposal-expired-graceful (which covers the expired-state UI).",
   "expectedSpecs": 1,
   "outcomes": [
-    "success"
+    "success",
+    "failure"
   ]
 }

@@ -1,9 +1,9 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
+
+const mockRequestMagicLink = jest.fn();
 
 jest.mock('../../stores/proposals', () => ({
-  useProposalStore: jest.fn(() => ({
-    requestMagicLink: jest.fn().mockResolvedValue({}),
-  })),
+  useProposalStore: jest.fn(() => ({ requestMagicLink: mockRequestMagicLink })),
 }));
 
 import ProposalExpired from '../../components/BusinessProposal/ProposalExpired.vue';
@@ -59,5 +59,24 @@ describe('ProposalExpired', () => {
 
     const link = wrapper.findAll('a').find(a => a.attributes('href') === 'https://wa.me/123456789');
     expect(link).toBeTruthy();
+  });
+
+  // Bug caught: a request that never arrived tells the client to wait for an email that nobody sent.
+  it('promises the link only when the request got through', async () => {
+    const promise = 'Si tenemos propuestas asociadas a ese email, recibirás un enlace en breve.';
+    mockRequestMagicLink.mockResolvedValueOnce({ success: false }).mockResolvedValueOnce({ success: true });
+    const wrapper = mountProposalExpired();
+    await wrapper.find('input[type="email"]').setValue('cliente@example.com');
+
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text())
+      .toBe('Puede ser un problema temporal de conexión. Intenta de nuevo en unos segundos.');
+    expect(wrapper.text()).not.toContain(promise);
+
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain(promise);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 });
