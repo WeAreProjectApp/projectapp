@@ -68,13 +68,37 @@ describe('Approval result synchronization', () => {
     store.currentProposal = { ...createProposal(), client, client_email: 'ana@example.com' };
     store.proposals = [{ ...store.currentProposal }];
     create_request.mockResolvedValue({ data: {
-      action: 'confirm', draft_client: { ...client, profile_id: 27 }, proposal: { id: 91, status: 'accepted' },
+      action: 'confirm', draft_client: { ...client, profile_id: 27 },
+      proposal: { id: 91, status: 'accepted', client_email: 'ana@example.com' },
     } });
 
     await store.submitApproval(91, { action: 'confirm' });
 
     expect(store.currentProposal).toMatchObject({ status: 'accepted', client, client_email: 'ana@example.com' });
     expect(store.proposals[0].client_email).toBe('ana@example.com');
+  });
+
+  // Falla si, hasta recargar, la propuesta dice que todavía le escribe al cliente anterior, o que lo saluda a él.
+  it('lets go of the address and the greeting of the previous client', async () => {
+    const store = useProposalStore();
+    const greeting = { id: 9, section_type: 'greeting', content_json: { clientName: 'Acme', inspirationalQuote: 'Crear juntos' } };
+    store.currentProposal = {
+      ...createProposal(), client: { id: 12, name: 'Acme' }, client_email: 'compras@example.com', sections: [greeting],
+    };
+    store.proposals = [{ id: 91, client_name: 'Acme', client_email: 'compras@example.com' }];
+    create_request.mockResolvedValue({ data: {
+      action: 'confirm', greeting_client_name: 'Beto Gil',
+      draft_client: { profile_id: 27, name: 'Beto Gil', email: 'cliente_27@temp.example.com', phone: '', company: '', is_email_placeholder: true },
+      proposal: { id: 91, status: 'accepted', client_email: '' },
+    } });
+
+    await store.submitApproval(91, { action: 'confirm' });
+
+    expect(store.currentProposal.client_email).toBe('');
+    expect(store.currentProposal.sections).toEqual([
+      { ...greeting, content_json: { clientName: 'Beto Gil', inspirationalQuote: 'Crear juntos' } },
+    ]);
+    expect(store.proposals[0]).toMatchObject({ client_name: 'Beto Gil', client_email: '' });
   });
 
   it('keeps the current client when a historical review is deferred', async () => {

@@ -10,8 +10,10 @@ from freezegun import freeze_time
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import AccessToken
 from accounts.models import DataModelEntity, Deliverable, Project, UserProfile
+from accounts.services.proposal_client_service import get_or_create_client_for_proposal
 from content.models import DocumentState, DocumentStateGroup, ProposalApprovalFile, ProposalApprovalPackage, ProposalDocument, ProposalDocumentBinding, ProposalSection
 from content.services.proposal_approval_service import review_proposal, source_hash
+from content.services.proposal_status_service import change_status
 
 pytestmark = pytest.mark.django_db
 
@@ -568,10 +570,66 @@ def test_public_greeting_follows_only_a_client_replaced_at_approval(
         content_json={'clientName': 'Acme Corp'},
     )
 
-    confirm(reviewed_proposal, replacement if another_client else approval_client, admin_user)
+    result = confirm(reviewed_proposal, replacement if another_client else approval_client, admin_user)
 
     greeting.refresh_from_db()
     assert greeting.content_json == {'clientName': greeted}
+    # The editor that approved has the greeting open: the answer says what it reads now.
+    assert result.get('greeting_client_name') == greeted
+
+
+def client_without_email(chosen):
+    """Beto, who has a phone and no email, chosen by one of the two ways of the review."""
+    beto = {'name': 'Beto Gil', 'phone': '+57 311 222 2222'}
+    return {
+        'existing': lambda: {'client_profile_id': get_or_create_client_for_proposal(**beto).pk},
+        'new': lambda: {'new_client': beto},
+    }[chosen]()
+
+
+def approve_for(proposal, actor, client):
+    values = payload(proposal, proposal.client)
+    values.pop('client_profile_id')
+    return review_proposal(proposal.pk, {**values, **client}, actor=actor, files=[pdf()])
+
+
+@pytest.mark.parametrize('chosen', ['existing', 'new'])
+def test_a_next_client_without_email_gets_no_contact_of_the_previous_one(reviewed_proposal, admin_user, chosen):
+    """Fails if a proposal approved for another client still writes to, calls or names the one that had it."""
+    result = approve_for(reviewed_proposal, admin_user, client_without_email(chosen))
+
+    reviewed_proposal.refresh_from_db()
+    assert reviewed_proposal.client_name == 'Beto Gil'
+    assert reviewed_proposal.client_phone == '+57 311 222 2222'
+    assert reviewed_proposal.client_email == ''
+    assert result['proposal'].get('client_email') == ''
+
+
+def test_finishing_does_not_write_to_the_client_that_had_the_proposal(reviewed_proposal, admin_user, mailoutbox):
+    """Fails if one client is told that the project of another one is finished."""
+    approve_for(reviewed_proposal, admin_user, client_without_email('existing'))
+    reviewed_proposal.refresh_from_db()
+    mailoutbox.clear()
+
+    delivery, _forced = change_status(reviewed_proposal, 'finished')
+
+    assert [message.to for message in mailoutbox] == []
+    assert delivery['reason'] == 'placeholder_email'
+
+
+@pytest.mark.parametrize('had_client', [True, False], ids=['same-client', 'first-client'])
+def test_an_address_that_was_nobody_elses_stays_on_the_proposal(reviewed_proposal, admin_user, had_client):
+    """Fails if approving erases the only address that the proposal has to write to."""
+    beto = get_or_create_client_for_proposal(name='Beto Gil')
+    reviewed_proposal.client = beto if had_client else None
+    reviewed_proposal.save(update_fields=['client'])
+
+    result = confirm(reviewed_proposal, beto, admin_user)
+
+    reviewed_proposal.refresh_from_db()
+    assert reviewed_proposal.client_id == beto.pk
+    assert reviewed_proposal.client_email == 'contact@acme.com'
+    assert result['proposal'].get('client_email') == 'contact@acme.com'
 
 
 def test_inline_client_rejects_existing_admin_email(reviewed_proposal, admin_user):
@@ -602,7 +660,7 @@ def test_confirmed_empty_selection_invalidates_review_source(reviewed_proposal, 
 
 
 def test_inactive_canonical_client_confirmation_returns_current_workflow(reviewed_proposal, admin_user):
-    from accounts.services.proposal_client_service import get_or_create_client_for_proposal, sync_snapshot
+    from accounts.services.proposal_client_service import sync_snapshot
     profile = get_or_create_client_for_proposal(name='Canonical Customer', email='canonical@example.com')
     reviewed_proposal.client = profile
     reviewed_proposal.status = 'accepted'
