@@ -3209,7 +3209,10 @@ Comercial/Propuestas: `get_proposal`, `create_proposal`, `update_proposal`,
 servicio; single conserva el contrato único. La previsualización de aprobación
 expone `contracts.service_contract_approved` y `required_document_types`, y dice
 a nombre de quién están los contratos (`signer_name`) y si alguno del paquete
-lleva texto propio (`has_own_text`).
+lleva texto propio (`has_own_text`). También dice a qué correo escribe la
+propuesta (`proposal.client_email`) y qué nombre lee su saludo
+(`greeting_client_name`): al confirmar con otro cliente sin correo, el primero
+queda vacío; con el mismo cliente, la propuesta conserva el suyo.
 Guardar la decisión no reemplaza los archivos aprobados: requiere reconfirmar.
 
 Documentos: consultar `preview_proposal_document_reconciliation` con proposal_id;
@@ -3346,6 +3349,7 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, el recibo dice de qué propuesta o diagnóstico se trata: consultar su estado con `get_proposal` o `get_diagnostic`, y sus correos con `list_client_emails` o `list_diagnostic_emails`, antes de pedir otra vista previa.
 - Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo. Un correo de documentos o de oferta que falla queda en Emails como intento fallido.
 - Si el correo de una propuesta no sale, la propuesta igual queda enviada y la respuesta trae `email_delivery.ok: false` con el motivo, como en el panel: corregirlo y usar `resend_proposal`. En un reenvío masivo, `affected` cuenta sólo las que salieron y `not_sent` nombra las demás con su motivo. Cada reenvío queda en la actividad de la propuesta.
+- Finalizar con `update_proposal_status` una propuesta sin correo cambia el estado y responde `email_delivery.reason: placeholder_email`: no salió ningún aviso. Reenviar la propuesta no avisa que terminó.
 - 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza. Si iba en un envío conjunto, se rechaza entero y dice cuál se acaba de enviar.
 - `send_initial` y `send_final` rechazan un diagnóstico incompleto en la vista previa, y otra vez al confirmar. Piden lo mismo que el panel: correo y nombre del cliente, inversión, 1 sección habilitada y, si su sección lo está, la radiografía. La respuesta dice qué falta: se completa con `update_diagnostic` o `update_diagnostic_section`.
 - Si el correo de un diagnóstico no sale, el diagnóstico vuelve a como estaba y la respuesta trae `email_delivery.reason: send_failed`: se puede enviar otra vez. Si el servidor de correo deja de contestar en medio del envío, queda enviado con `reason: unconfirmed`, porque no sabemos si el correo salió: preguntarle al cliente antes de reenviarlo.

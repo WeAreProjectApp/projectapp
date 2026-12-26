@@ -152,12 +152,14 @@ def preview(proposal):
         for variant in contract_variants.approved_variants(proposal)
     )
     linked = proposal.linked_project
-    summary = {'id': proposal.pk, 'status': proposal.status, 'platform_onboarding_status': proposal.platform_onboarding_status, 'platform_onboarding_completed_at': proposal.platform_onboarding_completed_at.isoformat() if proposal.platform_onboarding_completed_at else None, 'available_transitions': proposal.available_transitions, 'project_review_required': proposal.project_review_required, 'linked_project': linked}
+    # Its own address, which can differ from the one in the record of its client.
+    summary = {'id': proposal.pk, 'status': proposal.status, 'client_email': proposal.client_email, 'platform_onboarding_status': proposal.platform_onboarding_status, 'platform_onboarding_completed_at': proposal.platform_onboarding_completed_at.isoformat() if proposal.platform_onboarding_completed_at else None, 'available_transitions': proposal.available_transitions, 'project_review_required': proposal.project_review_required, 'linked_project': linked}
+    greeting = next((row.content_json or {} for row in proposal.sections.all() if row.section_type == 'greeting'), {})
     from content.services.proposal_shared_documents import latest_package, summary as shared_summary
     package = latest_package(proposal)
     current_hash = source_hash(proposal)
     shared = [shared_summary(binding, package=package, current_hash=current_hash) for binding in proposal.document_bindings.select_related('proposal', 'document', 'current_file', 'source_document').prefetch_related('revisions__package')]
-    return {'draft_client': draft_client, 'draft_commercial_summary': _commercial_summary(proposal), 'use_proposal_contracts': (package.manifest if package else manifest).get('use_proposal_contracts', True), 'shared_documents': shared, 'package_number': package.number if package else None, 'source_hash': current_hash, 'client': client, 'linked_project': linked, 'project_reassignment_required': bool(linked) and linked['id'] is None, 'commercial_summary': commercial_summary, 'contracts': {'modality': contract_variants.modality(proposal), 'service_contract_approved': proposal.service_contract_approved, 'required_document_types': sorted(contract_variants.approved_doc_types(proposal)), 'available': error is None, 'documents': docs, 'error': error, 'signer_name': params.get('client_full_name') or '', 'has_own_text': has_own_text}, 'selected_document_ids': selected_optional_ids(proposal, package), 'optional_documents': [{'id': row.pk, 'title': row.title, 'document_type': row.document_type} for row in optional_documents(proposal)], 'confirmed': bool(proposal.platform_approval_manifest), 'confirmed_files': [file_summary(row) for row in (package.files.all() if package else proposal.approval_files.all())], 'proposal': summary}
+    return {'draft_client': draft_client, 'greeting_client_name': greeting.get('clientName'), 'draft_commercial_summary': _commercial_summary(proposal), 'use_proposal_contracts': (package.manifest if package else manifest).get('use_proposal_contracts', True), 'shared_documents': shared, 'package_number': package.number if package else None, 'source_hash': current_hash, 'client': client, 'linked_project': linked, 'project_reassignment_required': bool(linked) and linked['id'] is None, 'commercial_summary': commercial_summary, 'contracts': {'modality': contract_variants.modality(proposal), 'service_contract_approved': proposal.service_contract_approved, 'required_document_types': sorted(contract_variants.approved_doc_types(proposal)), 'available': error is None, 'documents': docs, 'error': error, 'signer_name': params.get('client_full_name') or '', 'has_own_text': has_own_text}, 'selected_document_ids': selected_optional_ids(proposal, package), 'optional_documents': [{'id': row.pk, 'title': row.title, 'document_type': row.document_type} for row in optional_documents(proposal)], 'confirmed': bool(proposal.platform_approval_manifest), 'confirmed_files': [file_summary(row) for row in (package.files.all() if package else proposal.approval_files.all())], 'proposal': summary}
 
 
 def _original_contracts(proposal):
@@ -375,6 +377,9 @@ def review_proposal(proposal_id, payload, *, actor, files=()):
             elif proposal.deliverable.is_archived:
                 raise ApprovalConflict({'detail': 'El entregable vinculado está archivado.', 'code': 'archived_deliverable'})
             previous_client = proposal.client_id, proposal.client_name
+            if proposal.client_id not in (None, profile.pk):
+                # As in a project that changes hands: the previous client's address never stays behind.
+                proposal.client_email = '' if profile.is_email_placeholder else (profile.user.email or '')
             proposal.client = profile
             sync_snapshot(proposal)
             follow_client_in_greeting(proposal, *previous_client)
@@ -385,7 +390,7 @@ def review_proposal(proposal_id, payload, *, actor, files=()):
             frozen_technical = filtered_technical_doc_for_sync(proposal, technical.content_json) if technical else {}
             proposal.platform_approval_manifest = {'request_id': data['request_id'], 'payload_hash': fingerprint, 'source_hash': data['source_hash'], 'client_profile_id': profile.pk, 'project_id': project.pk, 'use_proposal_contracts': data['use_proposal_contracts'], 'service_contract_approved': proposal.service_contract_approved, 'confirmed_at': timezone.now().isoformat(), 'confirmed_by': actor.pk, 'selected_document_ids': sorted(set(data['selected_document_ids'])), 'technical_content': frozen_technical, 'client': _client_summary(profile), 'commercial_summary': _commercial_summary(proposal)}
             proposal.platform_onboarding_status = BusinessProposal.ONBOARDING_PENDING
-            proposal.save(update_fields=['client', 'deliverable', 'platform_approval_manifest', 'platform_onboarding_status'])
+            proposal.save(update_fields=['client', 'client_email', 'deliverable', 'platform_approval_manifest', 'platform_onboarding_status'])
             package_rows = []
             for key, title, doc_type, filename, content in packet:
                 row = ProposalApprovalFile(proposal=proposal, project=project, deliverable=proposal.deliverable, source_key=key, title=title, document_type=doc_type, filename=filename[:255], sha256=hashlib.sha256(content).hexdigest(), size=len(content), created_by=actor)
