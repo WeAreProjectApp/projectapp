@@ -1,4 +1,5 @@
 import axios from "axios";
+import { pageLanguage } from "~/utils/requestLanguage";
 import { dropErrorPage } from "./normalize_api_error";
 
 export function getCookie(name) {
@@ -29,8 +30,10 @@ export function getCookie(name) {
 async function makeRequest(method, url, params = {}, config = {}) {
   const csrfToken = getCookie('csrftoken');
   const isFormData = typeof FormData !== 'undefined' && params instanceof FormData;
+  const language = pageLanguage();
   const headers = {
     "X-CSRFToken": csrfToken,
+    ...(language && { "Accept-Language": language }),
     ...(config.headers || {}),
   };
   if (!isFormData) {
