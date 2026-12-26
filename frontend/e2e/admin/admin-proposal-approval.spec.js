@@ -134,9 +134,11 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
       const legacyProposal = { ...state.proposal, client: { ...state.client } };
       state.confirmed = true;
       state.selectedDocumentIds = submission.payload.selected_document_ids || [];
-      state.draftClient = submission.payload.new_client
+      const chosen = submission.payload.new_client
         ? { ...submission.payload.new_client, id: 102 }
         : state.clients.find((client) => client.id === submission.payload.client_profile_id) || state.client;
+      // The server makes up an address for a client that has none.
+      state.draftClient = chosen.email ? chosen : { ...chosen, email: `cliente_${chosen.id}@temp.example.com`, is_email_placeholder: true };
       if (submission.payload.new_client) state.clients.push(state.draftClient);
       if (submission.payload.new_project) {
         state.project = { id: 42, name: submission.payload.new_project.name, client_profile_id: state.draftClient.id };
@@ -144,11 +146,12 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
       } else if (submission.payload.project_id) {
         state.project = state.projects.find((project) => project.id === submission.payload.project_id) || state.project;
       }
+      // A client without email leaves the proposal with its own address, unless it was the previous client's.
+      const ownAddress = state.draftClient.id === state.proposal.client.id ? state.proposal.client_email : '';
       Object.assign(state.proposal, {
         status: 'accepted', project_review_required: false, linked_project: state.project,
         client: { ...state.draftClient }, client_name: state.draftClient.name,
-        // The server leaves the address of the proposal when the client has none.
-        client_email: state.draftClient.is_email_placeholder ? state.proposal.client_email : state.draftClient.email,
+        client_email: state.draftClient.is_email_placeholder ? ownAddress : state.draftClient.email,
         client_phone: state.draftClient.phone,
         platform_onboarding_status: 'completed', available_transitions: ['finished'],
       });
@@ -157,6 +160,7 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
         proposal: {
           ...legacyProposal, status: 'accepted', project_review_required: false,
           linked_project: state.project, platform_onboarding_status: 'completed', available_transitions: ['finished'],
+          client_email: state.proposal.client_email,
         },
         draft_client: { ...state.draftClient, profile_id: state.draftClient.id },
         linked_project: state.project, action: submission.payload.action, idempotent: false,
@@ -229,11 +233,11 @@ async function openApprovalFromEditor(page) {
   await expect(page.getByTestId('approval-defer')).toBeEnabled();
 }
 
-function editorApprovalScenario(kind) {
+function editorApprovalScenario(kind, contact = {}) {
   const state = buildFixture();
   const client = {
     id: 102, name: 'Cliente Canónico', email: 'canonico@example.test',
-    phone: '+573005551212', company: 'Canónica SAS',
+    phone: '+573005551212', company: 'Canónica SAS', ...contact,
   };
   const project = { id: 42, name: 'Proyecto Canónico', client_profile_id: client.id, client: { profile_id: client.id } };
   if (kind === 'existing') {
@@ -571,6 +575,24 @@ for (const kind of ['existing', 'new']) {
     page.once('dialog', (dialog) => dialog.accept());
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expectCanonicalProjectData(page, scenario.client, scenario.project);
+  });
+}
+
+for (const kind of ['existing', 'new']) {
+  test(`editor lets go of the previous contact when the ${kind} approved client has no email`, {
+    tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Catches the editor saying, until reload, that the proposal still writes to the client that had it.
+    const scenario = editorApprovalScenario(kind, { email: '', phone: '', company: '' });
+    await mockApproval(page, scenario.state);
+    const modal = await openEditorApproval(page);
+    await editorApprovalActions[kind](page, modal, scenario);
+    await page.getByTestId('approval-confirm').click();
+    await expect(modal).toHaveCount(0);
+
+    expectEditorApprovalSelection(scenario);
+    await expectCanonicalProjectData(page, scenario.client, scenario.project);
+    await expect(page.getByText('las automatizaciones de correo están pausadas')).toBeVisible();
   });
 }
 

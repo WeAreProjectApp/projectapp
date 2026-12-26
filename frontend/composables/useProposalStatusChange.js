@@ -97,7 +97,8 @@ export function useProposalStatusChange({ requestConfirm, onNegotiate = null, on
               proposal.title,
               delivery.detail || 'No se pudo enviar el correo al cliente. Verifica el correo e intenta reenviar.',
             ].filter(Boolean).join(': '),
-            action: resend ? { label: 'Reenviar', handler: () => resend(proposal.id) } : null,
+            // Only a proposal being sent can be sent again: the server refuses a finished one.
+            action: resend && newStatus === 'sent' ? { label: 'Reenviar', handler: () => resend(proposal.id) } : null,
           });
         } else {
           notify.success({ title: 'Estado actualizado correctamente' });

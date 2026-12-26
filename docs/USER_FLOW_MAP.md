@@ -1776,8 +1776,8 @@ No active browser flow is registered for client profile editing at this time.
   1. Admin opens any surface with the status select (proposals list, clients expanded row, or proposal edit header).
   2. Admin picks a status: natural non-email transitions PATCH directly; `sent`/`finished` naturals and every forced jump show a ConfirmModal first; natural `negotiating` opens the contract modal where the page supports it.
   3. `PATCH /api/proposals/:id/update-status/` is called with `{status}`.
-  4. Row/detail refreshes; toast shows "Estado actualizado correctamente" on success, or surfaces `email_delivery` failure with a "Reenviar" action when applicable.
-- **Coverage:** ✅ Covered — forced confirm + PATCH, natural no-confirm PATCH, labels/grouping, the `draft → sent` email_delivery failure toast, the edit-header select and the actions-modal "Cambiar estado" row are asserted (2026-07-23). The clients-view select shares the same unit-tested composable (`test/composables/useProposalStatusChange.test.js`) and is not separately asserted.
+  4. Row/detail refreshes; toast shows "Estado actualizado correctamente" on success, or surfaces `email_delivery` failure with a "Reenviar" action when the proposal was being sent. Finishing a proposal without a client email changes the status and says that nobody was told.
+- **Coverage:** ✅ Covered — forced confirm + PATCH, natural no-confirm PATCH, labels/grouping, the `draft → sent` email_delivery failure toast, the notice after finishing without a client email, the edit-header select and the actions-modal "Cambiar estado" row are asserted (2026-07-23). The clients-view select shares the same unit-tested composable (`test/composables/useProposalStatusChange.test.js`) and is not separately asserted.
 - **E2E Spec:** `e2e/admin/admin-proposal-inline-status.spec.js` (extend with: email_delivery `ok=false` toast, clients-view/edit-header select smoke, actions-modal "Cambiar estado" row).
 - **Backend Tests:** `content/tests/views/test_proposal_status_and_pdf.py`, `content/tests/views/test_mcp_proposals.py`.
 
@@ -9400,6 +9400,7 @@ El guardado exige la versión leída. Motivo ausente impide guardar. El motivo q
 | success | Aprobar desde una propuesta expandida en Clientes | Modal compartido antes de guardar; al completar se refresca la ficha correspondiente |
 | success | Confirmar cliente y proyecto existentes | Propuesta vinculada al proyecto elegido, sin crear otro |
 | success | Crear cliente y proyecto al confirmar | El vínculo conserva ambos registros y el paquete documental; Proyecto > Datos muestra inmediatamente el cliente confirmado y conserva borradores de otras áreas |
+| success | Confirmar con otro cliente, existente o nuevo, que no tiene correo | La propuesta queda con el nombre y el teléfono de ese cliente y sin correo; Datos, el saludo y el «Para» de Correos lo muestran sin recargar, y lo que alguien ya escribió en ese correo se queda. Con el mismo cliente conserva su propia dirección |
 | success | Desactivar contratos de la propuesta y adjuntar varios archivos | El nuevo paquete usa los personalizados y conserva detalle comercial/técnico |
 | success | Volver a aprobar después de una corrección administrativa de estado | Revisar condiciones del borrador y confirmar otro paquete sin alterar los archivos previos |
 | success | Cancelar antes de confirmar | Estado previo conservado sin crear proyecto ni documentos |

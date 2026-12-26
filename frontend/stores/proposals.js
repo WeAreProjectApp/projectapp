@@ -55,6 +55,19 @@ function showSaved(store, id, data) {
   if (!store.currentProposal || store.currentProposal.id === id) store.currentProposal = data;
 }
 
+/**
+ * The open sections of a proposal that an approval may have handed to another client.
+ *
+ * Then the server makes the greeting follow the next client, and the answer only
+ * brings the name it reads now. The rest of the sections did not change.
+ */
+function sectionsAfterApproval(open, client, greetedName) {
+  if (!client || !greetedName || client.id === open.client?.id) return open.sections;
+  return open.sections?.map((section) => (section.section_type === 'greeting'
+    ? { ...section, content_json: { ...section.content_json, clientName: greetedName } }
+    : section));
+}
+
 // The proposals opened one after the other, by store: how many, and which of them is on screen.
 const openings = new WeakMap();
 
@@ -658,7 +671,8 @@ export const useProposalStore = defineStore('proposals', {
               is_email_placeholder: client.is_email_placeholder ?? false,
             },
             client_name: client.name ?? '',
-            // A client without email leaves the proposal with the address it had, as in the server.
+            // Without one in its record, the address is the one that the answer says: the proposal's
+            // own, or none when it was the previous client's.
             ...(client.is_email_placeholder ? {} : { client_email: client.email ?? '' }),
             client_phone: client.phone ?? '',
           });
@@ -666,7 +680,9 @@ export const useProposalStore = defineStore('proposals', {
         if (response.data.source_hash) proposal.proposal_source_hash = response.data.source_hash;
         if (response.data.proposal) {
           if (this.currentProposal?.id === id) {
-            this.currentProposal = { ...this.currentProposal, ...proposal };
+            const open = this.currentProposal;
+            const sections = sectionsAfterApproval(open, proposal.client, response.data.greeting_client_name);
+            this.currentProposal = { ...open, ...proposal, sections };
           }
           const index = this.proposals.findIndex((record) => record.id === id);
           if (index !== -1) this.proposals[index] = { ...this.proposals[index], ...proposal };

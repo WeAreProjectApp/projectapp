@@ -387,17 +387,17 @@ const nextSectionId = () => ++sectionIdSeq;
 
 // ── Composer state ──
 const activeSubTab = ref('edit');
-const toRecipients = ref(props.proposal.client_email
+const proposalRecipients = () => (props.proposal.client_email
   ? [emailRecipient(props.proposal.client_email, {
     name: props.proposal.client_name || '',
     clientId: props.proposal.client_id || null,
   })]
   : []);
+const proposalGreeting = () => (props.proposal.client_name ? `Hola ${props.proposal.client_name}` : 'Hola');
+const toRecipients = ref(proposalRecipients());
 const ccRecipients = ref([]);
 const subject = ref('');
-const defaultGreeting = ref(
-  props.proposal.client_name ? `Hola ${props.proposal.client_name}` : 'Hola',
-);
+const defaultGreeting = ref(proposalGreeting());
 const defaultFooter = ref('Quedamos atentos a tus comentarios.\nUn abrazo, el equipo de Project App.');
 const greeting = ref(defaultGreeting.value);
 const sections = ref([{ id: nextSectionId(), text: '', markdown: false }]);
@@ -528,6 +528,35 @@ async function loadDefaults() {
     }
   }
 }
+
+/** Replace the address of the proposal in «Para». The ones that somebody chose stay. */
+function followProposalAddress(previousEmail) {
+  const previous = emailRecipient(previousEmail).email;
+  const chosen = toRecipients.value.filter(({ email }) => email !== previous);
+  // Somebody took it out, or there was none and they chose who gets the mail.
+  if (previous ? chosen.length === toRecipients.value.length : chosen.length) return;
+  const own = proposalRecipients();
+  toRecipients.value = [...own, ...chosen.filter(({ email }) => email !== own[0]?.email)];
+}
+
+/** A new default reaches the greeting only while nobody wrote another one. */
+function offerGreeting(value) {
+  if (greeting.value === defaultGreeting.value) greeting.value = value;
+  defaultGreeting.value = value;
+}
+
+// The tab stays alive while another one hands the proposal to another client, or corrects its contact.
+watch(
+  [() => props.proposal.client_email, () => props.proposal.client_name],
+  async ([, name], [previousEmail]) => {
+    followProposalAddress(previousEmail);
+    offerGreeting(proposalGreeting());
+    if (!hasFollowupComposer.value) return;
+    const { success, data } = await proposalStore.fetchEmailDefaults(props.proposal.id, basePath.value);
+    // It may have changed hands again while the answer came.
+    if (success && data?.greeting && name === props.proposal.client_name) offerGreeting(data.greeting);
+  },
+);
 
 watch(activeMode, async () => {
   resetForm();
