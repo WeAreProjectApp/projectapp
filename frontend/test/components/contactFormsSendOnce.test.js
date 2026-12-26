@@ -109,6 +109,18 @@ describe('contact forms send each message once', () => {
     expect(wrapper.get(SEND).element.disabled).toBe(true);
   });
 
+  // The contact page keeps its label and gives the same text as the reason it is locked.
+  it.each(FORMS.filter(([, form]) => form !== ContactPage))('%s: says that the message arrived', async (_name, form) => {
+    // Bug caught: it says "sending" for a message that was already received, for good if the confirmation page fails to open.
+    create_request.mockResolvedValue({ data: { id: 1 } });
+    const wrapper = mountForm(form);
+    await writeMessage(wrapper);
+
+    await send(wrapper);
+
+    expect(wrapper.get(SEND).text()).toContain(contactEs.form.received);
+  });
+
   it.each(FORMS)('%s: stays locked after the message is accepted', async (_name, form) => {
     // Bug caught: the button works again while the confirmation page opens.
     create_request.mockResolvedValue({ data: { id: 1 } });

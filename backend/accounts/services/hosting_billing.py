@@ -5,12 +5,43 @@ A project's hosting subscription bills the sum of all its activated phases at
 a single offered frequency (quarterly/semiannual/nine-month). Each phase derives
 its price from its own BusinessProposal. A phase that starts mid-cycle is
 charged a prorated amount for the remaining days of the current billing cycle.
+
+The subscription is charged only in COP. A phase whose proposal is in another
+currency never enters its amounts: the team agrees that hosting with the client.
 """
 from decimal import Decimal, ROUND_HALF_UP
 
 from dateutil.relativedelta import relativedelta
+from rest_framework.exceptions import ValidationError
 
 from accounts.models import HostingSubscription
+
+ONLINE_CURRENCY = 'COP'
+
+
+def phase_currency(phase):
+    """Currency of the proposal that prices a phase; an empty one means COP."""
+    return getattr(phase.business_proposal, 'currency', None) or ONLINE_CURRENCY
+
+
+def billable_online(phase):
+    """Tell whether a phase can join the subscription, which is charged in COP."""
+    return phase_currency(phase) == ONLINE_CURRENCY
+
+
+def require_online_currency(phases):
+    """Refuse an online plan when one of its phases is priced in another currency."""
+    phase = next((phase for phase in phases if not billable_online(phase)), None)
+    if phase is None:
+        return
+    raise ValidationError({
+        'detail': (
+            f'La propuesta de la fase {phase.order} está en {phase_currency(phase)} y el hosting '
+            'se paga en línea sólo en pesos colombianos. Escríbenos a team@projectapp.co y '
+            'acordamos contigo el valor y la forma de pago.'
+        ),
+        'code': 'hosting_currency_not_online',
+    })
 
 
 def _q(value):
@@ -65,8 +96,11 @@ def phase_tiers(phase):
     """The billing tiers for one phase (client breakdown table), one per plan.
 
     Iterates over every offered plan in PLAN_CHOICES so all client choices stay
-    aligned with the subscription model.
+    aligned with the subscription model. A phase that cannot be charged online
+    offers none, so its amounts are never shown as COP.
     """
+    if not billable_online(phase):
+        return []
     plan_labels = dict(HostingSubscription.PLAN_CHOICES)
     # Undiscounted monthly list price — reference for the "full price" / savings
     # comparison now that month-to-month is no longer an offered tier.
@@ -96,9 +130,9 @@ def activated_phases(project):
 
 
 def project_billing_amount(project, plan):
-    """Recurring billing amount for a project = sum of activated phases."""
+    """Recurring billing amount for a project = sum of activated phases in COP."""
     return sum(
-        (phase_billing_amount(p, plan) for p in activated_phases(project)),
+        (phase_billing_amount(p, plan) for p in activated_phases(project) if billable_online(p)),
         Decimal('0'),
     )
 

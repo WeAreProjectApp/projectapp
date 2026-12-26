@@ -111,7 +111,7 @@ def transfer_blockers(projects, target_user, *, actor=None):
     for project in projects:
         try:
             validate_project_billing_reassignment(project, target_user)
-            assert_delivery_client_transfer_safe(project, target_user, actor=actor)
+            assert_delivery_client_transfer_safe(project, target_user, actor=actor, same_person=True)
             assert_issue_client_transfer_safe(project, target_user)
         except ERRORS as error:
             found.append(_block('project_transfer_frozen', 'Un proyecto conserva entregas, tickets o historia '

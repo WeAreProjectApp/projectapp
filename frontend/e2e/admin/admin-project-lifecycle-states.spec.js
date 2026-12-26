@@ -569,6 +569,53 @@ test.describe('Admin project lifecycle states', () => {
   });
 });
 
+test.describe('Admin project lifecycle dates', () => {
+  test.use({ timezoneId: 'America/Bogota' });
+
+  test('reviews a change on an earlier date, never later than now', {
+    // Bug this catches: a limit 5 hours ahead, with dates the server refuses.
+    tag: [...ADMIN_PROJECT_LIFECYCLE_STATES, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // 20:30 in Bogotá, already the next day for the server.
+    await page.clock.install({ time: new Date('2026-08-21T01:30:00Z') });
+    await setAuthLocalStorage(page, {
+      token: 'e2e-token',
+      userAuth: { id: 9001, role: 'admin', is_staff: true },
+    });
+    const catalog = initialCatalog();
+    let review = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'projects/9/state-transitions/preview/' && method === 'POST') {
+        review = route.request().postDataJSON();
+        return json({
+          target_effect: 'suspended',
+          impact_token: 'a'.repeat(64),
+          effective_at: review.effective_at,
+          pending_incomes: [],
+          future_incomes: [],
+          future_payments: [],
+          active_hostings: [],
+          blockers: [],
+        });
+      }
+      return baseRoutes(apiPath, method, catalog, catalog[1]);
+    });
+
+    await openProjects(page);
+    await openStateTransition(page);
+    await chooseStateOption(page, 'project-state-target', '4');
+    const modal = page.getByTestId('project-state-transition-modal');
+    await modal.getByRole('switch').click();
+    const effectiveAt = modal.getByLabel('Fecha efectiva de la transición');
+    await expect(effectiveAt).toHaveAttribute('max', '2026-08-20T20:30');
+    await effectiveAt.fill('2026-08-20T18:00');
+    await page.getByTestId('project-state-preview').click();
+
+    await expect(page.getByTestId('project-state-impact')).toBeVisible();
+    expect(review).toEqual({ state_id: 4, effective_at: '2026-08-20T23:00:00.000Z' });
+  });
+});
+
 test.describe('Admin project state catalog', () => {
   test.beforeEach(async ({ page }) => {
     await setAuthLocalStorage(page, {

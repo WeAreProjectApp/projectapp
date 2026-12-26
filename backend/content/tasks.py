@@ -131,6 +131,55 @@ def send_urgency_reminder(proposal_id):
 
 
 @task()
+def send_proposal_response_emails(proposal_id, action, comment=''):
+    """Huey task: email the team and the client about the client's answer."""
+    from content.models import BusinessProposal
+    from content.services.proposal_email_service import ProposalEmailService
+
+    proposal = BusinessProposal.objects.filter(pk=proposal_id).first()
+    if proposal is None:
+        logger.warning('Proposal %s not found for response emails.', proposal_id)
+        return
+
+    ProposalEmailService.send_response_notification(proposal, action)
+    if action == 'rejected':
+        ProposalEmailService.send_rejection_thank_you(proposal)
+    elif action == 'negotiating':
+        ProposalEmailService.send_negotiation_notification(proposal, comment)
+        ProposalEmailService.send_negotiation_confirmation(proposal)
+
+
+@task()
+def send_proposal_comment_email(proposal_id, comment):
+    """Huey task: email the team the comment a client left on a proposal."""
+    from content.models import BusinessProposal
+    from content.services.proposal_email_service import ProposalEmailService
+
+    proposal = BusinessProposal.objects.filter(pk=proposal_id).first()
+    if proposal is None:
+        logger.warning('Proposal %s not found for comment email.', proposal_id)
+        return
+
+    ProposalEmailService.send_comment_notification(proposal, comment)
+
+
+@task()
+def send_proposal_share_email(share_link_id):
+    """Huey task: email the team that a client shared a proposal."""
+    from content.models import ProposalShareLink
+    from content.services.proposal_email_service import ProposalEmailService
+
+    share_link = (
+        ProposalShareLink.objects.select_related('proposal').filter(pk=share_link_id).first()
+    )
+    if share_link is None:
+        logger.warning('Share link %s not found for share email.', share_link_id)
+        return
+
+    ProposalEmailService.send_share_notification(share_link.proposal, share_link)
+
+
+@task()
 def send_rejection_reengagement(proposal_id):
     """
     Huey task: send re-engagement email 48h after a budget-related rejection.

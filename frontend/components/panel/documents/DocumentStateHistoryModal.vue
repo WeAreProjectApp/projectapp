@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import StateHistoryModal from '~/components/panel/states/StateHistoryModal.vue';
 import { useDocumentStateStore } from '~/stores/document_states';
+import { toLocalDatetime } from '~/utils/proposalExpiry';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -29,7 +30,8 @@ function updateOpen(value) {
 
 function openCorrection(episode) {
   editingEpisodeId.value = episode.id;
-  correctedAt.value = episode.opened_at ? episode.opened_at.slice(0, 16) : '';
+  // The server answers in UTC, and this field is read back as local time.
+  correctedAt.value = toLocalDatetime(episode.opened_at);
   correctionError.value = '';
 }
 
@@ -89,8 +91,9 @@ async function correctOpening(episode) {
             v-model="correctedAt"
             type="datetime-local"
             class="panel-portrait:max-w-[17rem]"
-            :max="new Date().toISOString().slice(0, 16)"
+            :max="toLocalDatetime(new Date())"
             :disabled="correctionBusy"
+            data-testid="document-state-correction-date"
           />
         </BaseFormField>
         <BaseAlert v-if="correctionError" variant="danger">{{ correctionError }}</BaseAlert>

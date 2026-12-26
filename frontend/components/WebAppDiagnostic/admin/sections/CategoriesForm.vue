@@ -100,7 +100,7 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 import { SEVERITY_LEVELS } from '~/stores/diagnostics_constants';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
@@ -118,20 +118,10 @@ function cloneCategories(list) {
   }));
 }
 
-const form = reactive({
-  ...props.modelValue,
-  categories: cloneCategories(props.modelValue.categories),
-});
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.categories = cloneCategories(next.categories);
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', {
-  ...next,
-  categories: cloneCategories(next.categories),
-}), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  categories: cloneCategories(value.categories),
+}));
 
 function addCategory() {
   form.categories.push({

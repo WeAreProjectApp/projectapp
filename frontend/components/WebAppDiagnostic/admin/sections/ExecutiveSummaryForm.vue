@@ -50,23 +50,13 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({
-  ...props.modelValue,
-  severityCounts: { ...(props.modelValue.severityCounts || { critico: 0, alto: 0, medio: 0, bajo: 0 }) },
-});
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.severityCounts = { ...(next.severityCounts || { critico: 0, alto: 0, medio: 0, bajo: 0 }) };
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', {
-  ...next,
-  severityCounts: { ...next.severityCounts },
-}), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  severityCounts: { ...(value.severityCounts || { critico: 0, alto: 0, medio: 0, bajo: 0 }) },
+}));
 </script>

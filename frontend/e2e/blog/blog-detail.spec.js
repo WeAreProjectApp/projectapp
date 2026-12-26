@@ -59,7 +59,7 @@ const mockPostHtml = {
 const mockPosts = [mockPostWithJson, mockPostHtml];
 
 function setupMock(page) {
-  return mockApi(page, async ({ _route, apiPath }) => {
+  return mockApi(page, async ({ route, apiPath }) => {
     if (apiPath.startsWith('blog/') && !apiPath.includes('admin')) {
       const slugMatch = apiPath.match(/^blog\/([^/?]+)\//);
       if (slugMatch) {
@@ -70,7 +70,9 @@ function setupMock(page) {
         }
         return { status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'Not found.' }) };
       }
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(mockPosts) };
+      const search = new URL(route.request().url()).searchParams.get('search') || '';
+      const listed = mockPosts.filter((post) => post.title.toLowerCase().includes(search));
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(listed) };
     }
     return null;
   });
@@ -144,6 +146,25 @@ test.describe('Blog Post Detail', () => {
 
     await page.getByText('Back to blog').first().click();
     await expect(page).toHaveURL(/\/blog/);
+  });
+
+  test('an article opened from a search still offers others to read', {
+    // Bug this catches: the article picking what to offer next among the results
+    // of the search it was opened from, where it can be the only one.
+    tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    // quality: allow-deep-link (the article is reached by clicking in the listing; navbar navigation is covered by the layout spec)
+    await page.goto('/en-us/blog');
+    const grid = page.locator('.hidden.sm\\:grid');
+    await expect(grid.getByText('Legacy HTML Post')).toBeVisible({ timeout: 15000 });
+
+    await page.getByPlaceholder('Search articles...').fill('legacy');
+    await expect(page.getByText('AI Trends 2026')).toHaveCount(0);
+    await grid.getByRole('link', { name: 'Legacy HTML Post' }).click();
+
+    await expect(page.getByText('This is HTML content.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI Trends 2026' })).toBeVisible();
   });
 
   test('CTA contact button is visible', {
