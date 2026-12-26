@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import RequestFactory
 
 from content.admin import CompanySettingsForm, admin_site
-from content.models import BusinessProposal, CompanySettings, Document, DocumentFolder
+from content.models import BusinessProposal, CompanySettings, Document, DocumentFolder, WebAppDiagnostic
 
 User = get_user_model()
 
@@ -39,17 +39,25 @@ class TestArchiveFieldsSealedInAdmin:
 class TestPublicLinkSealedInAdmin:
     """The link is written in the panel: emptied in the admin, it would be drawn again."""
 
+    def _saved_with_an_empty_link(self, record):
+        form_class = admin_site._registry[type(record)].get_form(
+            RequestFactory().get('/admin/'), record, fields=('title', 'slug'),
+        )
+        form_class({'title': 'Otro título', 'slug': ''}, instance=record).save()
+        record.refresh_from_db()
+        return record.title, record.slug
+
     def test_saving_a_proposal_keeps_the_link_of_its_client(self, db):
         """Fails if a save in the Django admin can empty the link, and the one the client has stops opening."""
         proposal = BusinessProposal.objects.create(title='Tienda', client_name='Ana Vega', slug='ana-vega')
-        form_class = admin_site._registry[BusinessProposal].get_form(
-            RequestFactory().get('/admin/'), proposal, fields=('title', 'slug'),
-        )
 
-        form_class({'title': 'Tienda nueva', 'slug': ''}, instance=proposal).save()
+        assert self._saved_with_an_empty_link(proposal) == ('Otro título', 'ana-vega')
 
-        proposal.refresh_from_db()
-        assert (proposal.title, proposal.slug) == ('Tienda nueva', 'ana-vega')
+    def test_saving_a_diagnostic_keeps_the_link_of_its_client(self, diag_client_profile):
+        """Fails if a save in the Django admin can empty the link, and the one the client has stops opening."""
+        diagnostic = WebAppDiagnostic.objects.create(title='Revisión', client=diag_client_profile, slug='ana-cliente')
+
+        assert self._saved_with_an_empty_link(diagnostic) == ('Otro título', 'ana-cliente')
 
 
 class TestProjectAppAdminSiteGetAppList:

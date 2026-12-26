@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from content import utils
 from content.mcp import proposal_tools
-from content.models import BusinessProposal, WebAppDiagnostic
+from content.models import BusinessProposal
 from content.services.proposal_status_service import change_status
 from content.tests.proposal_links import name_in_link
 
@@ -103,8 +103,3 @@ def test_the_letters_are_consonants_drawn_each_time():
 
     assert [letters for letters in drawn if not re.fullmatch('[bcdfghjkmnpqrstvwxz]{8}', letters)] == []
     assert len(set(drawn)) == 100
-
-
-def test_the_letters_are_ready_for_a_diagnostic():
-    """Fails if the same rule could not be given to the link of a diagnostic without another change."""
-    assert name_in_link(utils.resolve_slug_with_letters('ana-vega', WebAppDiagnostic)) == 'ana-vega'

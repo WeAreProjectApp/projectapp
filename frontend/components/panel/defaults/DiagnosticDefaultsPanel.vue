@@ -151,6 +151,7 @@
                   <li>Se convierte a minúsculas</li>
                   <li>Los espacios se reemplazan por guiones <code>-</code></li>
                   <li>Se eliminan tildes y caracteres especiales</li>
+                  <li>Al final se agregan unas letras al azar</li>
                 </ul>
                 <p class="text-xs opacity-80">
                   Ejemplos: <code>mi-diagnostico</code>, <code>{client_name}-2026</code>.
@@ -279,7 +280,7 @@ import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useDiagnosticsStore } from '~/stores/diagnostics';
-import { toSlug } from '~/utils/slugify';
+import { SAMPLE_LINK_LETTERS, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
 
 const localePath = useLocalePath();
@@ -322,7 +323,7 @@ const slugPatternPreview = computed(() => {
   };
   let rendered = pattern;
   for (const [key, val] of Object.entries(sample)) rendered = rendered.split(key).join(val);
-  return toSlug(rendered, { fallback: 'diagnostico' });
+  return toLinkWithLetters(rendered, SAMPLE_LINK_LETTERS, { fallback: 'diagnostico' });
 });
 
 const sectionsList = ref([]);

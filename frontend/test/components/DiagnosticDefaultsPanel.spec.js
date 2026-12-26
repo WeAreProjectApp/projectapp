@@ -161,20 +161,24 @@ describe('DiagnosticDefaultsPanel', () => {
       expect(wrapper.text()).toContain('/diagnostic/');
     });
 
-    it('renders client_name placeholder as slugified sample', async () => {
+    // Fails if the preview shows a link a new diagnostic would not get, or if nobody says where its letters come from.
+    it('renders client_name placeholder as slugified sample with its letters', async () => {
       const wrapper = mountPanel();
 
       // Default pattern is '{client_name}' → slug of 'María López' = 'maria-lopez'
-      expect(wrapper.text()).toContain('maria-lopez');
+      expect(wrapper.text()).toContain('Vista previa: /diagnostic/maria-lopez-kdtrmwbz');
+      expect(wrapper.text()).toContain('Al final se agregan unas letras al azar');
     });
 
     it('shows plain text as slugified preview when pattern has no placeholders', async () => {
       const wrapper = mountPanel();
+      // The first load writes the saved pattern over the field, so it has to end before typing.
+      await flushPromises();
 
       await wrapper.find('[data-testid="diagnostic-defaults-slug-pattern"]').setValue('Mi Diagnóstico');
       await wrapper.vm.$nextTick();
 
-      expect(wrapper.text()).toContain('mi-diagnostico');
+      expect(wrapper.text()).toContain('/diagnostic/mi-diagnostico-kdtrmwbz');
     });
   });
 

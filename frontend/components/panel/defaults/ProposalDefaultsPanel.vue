@@ -763,7 +763,7 @@ import { useSellerPrompt } from '~/composables/useSellerPrompt';
 import { useTechnicalPrompt } from '~/composables/useTechnicalPrompt';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
-import { toLinkWithLetters } from '~/utils/slugify';
+import { SAMPLE_LINK_LETTERS, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
 
 
@@ -820,9 +820,6 @@ const generalForm = ref({
   discount_percent: 0,
   default_slug_pattern: '{client_name}',
 });
-
-// Stand-in for the letters each new link draws at random: a preview does not change on every key.
-const SAMPLE_LINK_LETTERS = 'kdtrmwbz';
 
 const slugPatternPreview = computed(() => {
   const pattern = (generalForm.value.default_slug_pattern || '').trim() || '{client_name}';

@@ -1,4 +1,4 @@
-"""The shape of the link of a new proposal: a name, a hyphen and eight random letters."""
+"""The shape of the link of a new proposal or diagnostic: a name, a hyphen and eight random letters."""
 
 import re
 

@@ -1983,7 +1983,7 @@ No active browser flow is registered for client profile editing at this time.
 1. Admin navigates to `/panel/diagnostics`.
 2. Admin clicks **Edit** on a diagnostic card.
 3. Admin is taken to `/panel/diagnostics/{id}/edit`.
-4. Admin modifies one or more fields (title, status, investment amount, etc.).
+4. Admin modifies one or more fields (title, status, investment amount, etc.). The link («URL personalizada») has its own save button: «Regenerar» offers the client name and eight new random letters, and saving it empty keeps the link the diagnostic has. While nobody has it, it is made again when the diagnostic goes to another client. When it was already sent or opened, «Regenerar» first warns that the link the client has stops opening.
 5. Admin clicks **Guardar** — PATCH sent to `diagnostics/{id}/update/`.
 6. Admin sees success feedback; the updated values are reflected in the form.
 
@@ -2244,7 +2244,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 **Steps:**
 1. Admin abre `/panel/defaults?mode=diagnostic` desde el botón "Valores por Defecto" del header de `/panel/diagnostics` (o el ítem "Defaults" del sidebar con el switch en modo Diagnóstico).
 2. La página llama `GET /api/diagnostics/defaults/?lang=es` y popula `generalForm` + `sectionsList` + `rawConfig` vía `applyConfig(data)`.
-3. El tab General muestra los inputs precargados (60/40, COP, 21/7/14 días).
+3. El tab General muestra los inputs precargados (60/40, COP, 21/7/14 días). La vista previa del patrón de URL termina en ocho letras de ejemplo: cada diagnóstico nuevo recibe las suyas, al azar.
 4. Admin edita el % inicial — `syncPaymentFinal()` mueve el % final automáticamente para mantener suma=100.
 5. Admin presiona "Guardar cambios" → `PUT /api/diagnostics/defaults/` con language + sections_json + payment_initial_pct + payment_final_pct + default_currency + default_investment_amount + default_duration_label + reminder/urgency/expiration days.
 6. La respuesta se aplica vía `applyConfig(result.data)` (sin re-fetch). `usePanelToast` muestra "Valores guardados correctamente."

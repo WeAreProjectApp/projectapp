@@ -22,6 +22,9 @@ export function toSlug(value, { maxLength = 120, fallback = '' } = {}) {
 const LINK_LETTERS = 'bcdfghjkmnpqrstvwxz';
 const LINK_LETTERS_LENGTH = 8;
 
+/** Stand-in for the letters each new link draws at random: a preview does not change on every key. */
+export const SAMPLE_LINK_LETTERS = 'kdtrmwbz';
+
 /** Random letters for the end of a new link, like the ones the server draws. */
 export function randomLinkLetters() {
   const numbers = crypto.getRandomValues(new Uint32Array(LINK_LETTERS_LENGTH));

@@ -193,6 +193,14 @@ class BusinessProposalAdmin(admin.ModelAdmin):
     )
 
 
+class WebAppDiagnosticAdmin(admin.ModelAdmin):
+    """
+    Custom admin configuration for the WebAppDiagnostic model.
+    """
+    # The link is written in the panel: emptied here, the client would lose the one they have.
+    readonly_fields = ('slug',)
+
+
 class CompanySettingsForm(forms.ModelForm):
     """Require one of the contractor's two identification documents.
 
@@ -618,7 +626,7 @@ admin_site.register(Task)
 admin_site.register(ProposalAlert)
 admin_site.register(ProposalProjectStage)
 admin_site.register(ProposalShareLink)
-admin_site.register(WebAppDiagnostic)
+admin_site.register(WebAppDiagnostic, WebAppDiagnosticAdmin)
 admin_site.register(DiagnosticSection)
 admin_site.register(EmailLog)
 admin_site.register(EmailCopyRecipient)

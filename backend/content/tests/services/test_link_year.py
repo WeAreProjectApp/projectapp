@@ -31,7 +31,7 @@ def test_the_link_of_a_new_diagnostic_carries_its_year(diag_client_profile):
 
     diagnostic = diagnostic_service.create_diagnostic(client=diag_client_profile, language='es')
 
-    assert diagnostic.slug == 'diagnostico-2026'
+    assert name_in_link(diagnostic.slug) == 'diagnostico-2026'
 
 
 def test_a_link_rebuilt_later_keeps_the_year_of_the_proposal():
