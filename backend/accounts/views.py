@@ -877,7 +877,7 @@ def _project_detail_queryset(queryset):
     """Resolve scalar detail fields without multiplying independent relations."""
     from django.db.models import Count, Exists, OuterRef, Subquery, Value
     from django.db.models.functions import Coalesce
-    from accounts.models import BugReport, ChangeRequest, ProjectAdminAccess
+    from accounts.models import BugReport, ChangeRequest, ProjectAdminAccess, ProjectPhase
     from content.models import BusinessProposal
 
     open_bugs = BugReport.objects.filter(
@@ -896,6 +896,7 @@ def _project_detail_queryset(queryset):
     admin_accesses = ProjectAdminAccess.objects.filter(
         project_id=OuterRef('pk'),
     ).exclude(admin_password_encrypted='')
+    shared_phases = ProjectPhase.objects.filter(project_id=OuterRef('pk'), discovery_share__isnull=False)
     return queryset.select_related('hosting_subscription').annotate(
         _list_bugs_open_count=Coalesce(Subquery(open_bugs), Value(0)),
         _list_changes_pending_count=Coalesce(Subquery(pending_changes), Value(0)),
@@ -903,6 +904,7 @@ def _project_detail_queryset(queryset):
         _detail_legacy_proposal_title=Subquery(legacy_proposals.values('title')[:1]),
         _detail_legacy_proposal_owner_id=Subquery(legacy_proposals.values('client__user_id')[:1]),
         _detail_has_admin_access=Exists(admin_accesses),
+        _detail_shares_discovery=Exists(shared_phases),
     )
 
 

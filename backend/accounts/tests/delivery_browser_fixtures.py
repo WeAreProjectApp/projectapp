@@ -304,8 +304,12 @@ def create_browser_fixture(key, *, mode=None):
     }
     if approval_source is not None:
         result['approval_source'] = approval_source
+    if mode in {'discovery-shared', 'discovery-private'}:
+        from accounts.tests.requirement_browser_library import browser_library
+        result['discovery'] = browser_library(admin, project, shared=mode == 'discovery-shared')
     if mode == 'private-resources':
         result['resources'] = private_browser_resources(project, admin, suffix=suffix)
+    if mode in {'private-resources', 'discovery-shared', 'discovery-private'}:
         foreign = User.objects.create_user(
             username=f'foreign-{suffix}@example.com', email=f'foreign-{suffix}@example.com',
             password=password, first_name='Otro cliente', last_name='Recursos',

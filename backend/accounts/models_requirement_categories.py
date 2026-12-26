@@ -57,6 +57,34 @@ class RequirementSubcategory(CatalogEntry):
         constraints = [models.UniqueConstraint(fields=['category', 'key'], name='req_subcategory_key')]
 
 
+class RequirementTestData(models.Model):
+    """Test data kept once, at the highest level that covers every case using it.
+
+    The row belongs to a catalog (general data), a category, a subcategory or a
+    requirement of one proposal. It is never part of the contract text.
+    """
+
+    catalog = models.OneToOneField(RequirementCatalog, null=True, on_delete=models.CASCADE, related_name='test_data')
+    category = models.OneToOneField(RequirementCategory, null=True, on_delete=models.CASCADE, related_name='test_data')
+    subcategory = models.OneToOneField(RequirementSubcategory, null=True, on_delete=models.CASCADE, related_name='test_data')
+    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=models.CASCADE)
+    req_id = models.CharField(max_length=100, blank=True, default='')
+    # [{id, group, label, value, password_encrypted?}]. A password is always a Fernet token.
+    entries = models.JSONField(default=list)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(
+                Q(catalog__isnull=False, category__isnull=True, subcategory__isnull=True, proposal__isnull=True, req_id='')
+                | Q(catalog__isnull=True, category__isnull=False, subcategory__isnull=True, proposal__isnull=True, req_id='')
+                | Q(catalog__isnull=True, category__isnull=True, subcategory__isnull=False, proposal__isnull=True, req_id='')
+                | (Q(catalog__isnull=True, category__isnull=True, subcategory__isnull=True, proposal__isnull=False)
+                   & ~Q(req_id=''))
+            ), name='req_test_data_one_target'),
+            models.UniqueConstraint(fields=['proposal', 'req_id'], name='req_test_data_case'),
+        ]
+
+
 class RequirementAssignment(models.Model):
     proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=models.CASCADE)
     req_id = models.CharField(max_length=100, blank=True, default='')

@@ -3,15 +3,20 @@ from collections import Counter, defaultdict
 
 from accounts.models import ProjectPhase, Requirement
 from accounts.services import requirement_categories as cat
+from accounts.services import requirement_test_data as test_data
 from accounts.services.delivery_access import fail, is_admin
 from content.services import proposal_requirements_grammar as grammar
 from content.services.proposal_requirements_guide import current_grammar
 
 
-def _discovery_rows(proposal, phase, config, tags, *, across_phases=False):
+def _discovery_rows(proposal, phase, config, tags, levels, *, across_phases=False):
     rows = grammar.interpreted(proposal.requirements_discovery.get('markdown', ''), config)
     for row in rows:
         row.pop('annotations')
+        in_text = row.pop('test_data', [])
+        # Data saved for a requirement prevail over the block of its text.
+        if data := levels.cases.get((proposal.pk, row['id']), in_text):
+            row['test_data'] = test_data.public(data)
         row.update(
             key=row['id'], proposal_id=proposal.pk, categories=tags[row['id']],
             phase_id=phase.pk if phase else None, phase=proposal.title if phase else None,
@@ -32,16 +37,17 @@ def rows_for(catalog, actor, *, proposal=None, project=None, client_preview=Fals
     items = cat.axes(catalog, client=client or client_preview)
     if proposal:
         phase = proposal.project_phases.filter(project__isnull=False).first()
-        return items, _discovery_rows(proposal, phase, current_grammar(), cat.tags(items, proposal=proposal))
+        levels = test_data.load(catalog, [proposal])
+        return items, _discovery_rows(proposal, phase, current_grammar(), cat.tags(items, proposal=proposal), levels)
     if discovery:
         phases = list(ProjectPhase.objects.filter(project=project).select_related('business_proposal'))
         assigned = cat.tags(items, group_by_proposal=True,
                             proposal_id__in=[phase.business_proposal_id for phase in phases])
-        config = current_grammar()
+        config, levels = current_grammar(), test_data.load(catalog, [phase.business_proposal for phase in phases])
         rows = [
             row for phase in phases
             for row in _discovery_rows(phase.business_proposal, phase, config,
-                                       assigned[phase.business_proposal_id], across_phases=True)
+                                       assigned[phase.business_proposal_id], levels, across_phases=True)
         ]
         return items, rows
     from accounts.services.delivery_workflow import overview
@@ -116,6 +122,8 @@ def _number(value, maximum):
 def _search_values(row):
     for key in ('key', 'title', 'description', 'expected_result'):
         yield row.get(key, '')
+    for entry in row.get('test_data', []):
+        yield f"{entry['label']} {entry['value']}"
     guide = row.get('guide', {})
     for key in ('role', 'environment', 'preparation', 'access', 'data', 'allowed_actions',
                 'failure_signals', 'blocked_actions', 'blocked_result', 'dependencies',

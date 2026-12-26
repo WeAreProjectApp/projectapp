@@ -74,13 +74,17 @@ const items = computed(() => {
     { label: t('platformBilling.accounts'), href: localePath(`${base}/collection-accounts`) },
     { label: 'Modelo de datos',   href: localePath(`${base}/data-model`), disabled: true },
   ]
+  const loadedProject = String(projectStore.currentProject?.id) === String(props.projectId) ? projectStore.currentProject : null
+  if (loadedProject?.can_view_discovery) {
+    navigationItems.splice(2, 0, { label: t('requirementOutline.navigation'), href: localePath(`${base}/requirements`) })
+  }
   if (authStore.isClient) {
     navigationItems.push({
       label: t('platformSecureLinks.navigation'),
       href: localePath(`${base}/secure-links`), tourTarget: 'project-secure-links',
     })
   }
-  if (authStore.isAdmin || (String(projectStore.currentProject?.id) === String(props.projectId) && projectStore.currentProject?.can_view_client_access)) {
+  if (authStore.isAdmin || loadedProject?.can_view_client_access) {
     navigationItems.push({
       label: t('projectAccess.navigation'),
       href: localePath(`${base}/access`), tourTarget: 'project-access',

@@ -291,8 +291,11 @@ def merge_options(catalog, actor, data):
     dst = axis.subcategories.filter(key=data.get('into'), archived=False).first()
     if not src or not dst:
         fail('Selecciona dos subcategorías activas.')
+    from accounts.services import requirement_test_data as test_data
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
                'assignments': src.assignments.count(), 'categories_etag': etag(catalog)}
+    if moving := test_data.merge_summary(src, dst):
+        preview['test_data'] = moving
     if data.get('confirm') is not True:
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):
@@ -305,6 +308,7 @@ def merge_options(catalog, actor, data):
             event(catalog, actor, 'add', subcategory_id=dst.pk, **target)
         event(catalog, actor, 'remove', subcategory_id=src.pk, **target)
         item.delete()
+    test_data.merge_subcategory(src, dst)
     src.archived = True
     src.save(update_fields=['archived'])
     return None
@@ -377,11 +381,13 @@ def write(actor, data, *, proposal=None, project=None, require_workspace_version
         if preview := merge_options(catalog, actor, data):
             return preview
     elif action == 'seed':
-        if data.get('template') != 'default' or catalog.pk:
+        # General test data can exist before the first category.
+        if data.get('template') != 'default' or (catalog.pk and catalog.categories.exists()):
             fail('Elige la plantilla predeterminada para un catálogo nuevo.')
         if data.get('confirm') is not True:
             return {'requires_confirmation': True, 'preview': list(DEFAULT_AXES)}
-        catalog.save()
+        if not catalog.pk:
+            catalog.save()
         for index, name in enumerate(DEFAULT_AXES):
             key = slugify(name)
             catalog.categories.create(name=name, key=key, order=index, derive_from=DERIVATIONS.get(key, ''))

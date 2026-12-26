@@ -47,6 +47,8 @@
         </div>
       </div>
 
+      <PlatformGuide v-if="!authStore.isAdmin" name="reports" class="mb-5" :title="t('platformIssues.help.guideTitle')" :level="2" :lines="reportGuide" />
+
       <!-- Status filter tabs -->
       <div class="mb-5 flex gap-1.5 overflow-x-auto pb-1" data-enter>
         <!-- design-tokens: allow-raw-button (native status filter tabs select the current list) -->
@@ -195,7 +197,10 @@
         <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
-              <h2 class="mb-5 text-lg font-bold text-text-default">Reportar bug</h2>
+              <div class="mb-5 flex items-center gap-1">
+                <h2 class="text-lg font-bold text-text-default">Reportar bug</h2>
+                <PlatformHint about="Reportar bug" :text="t('platformIssues.help.form')" />
+              </div>
 
               <form class="space-y-4" @submit.prevent="handleCreate">
                 <IssueSourcePicker v-model="createForm.source_requirement_id" :options="projectRequirements" id="bug-source" />
@@ -238,7 +243,7 @@
                   </div>
                 </div>
 
-                <div class="grid grid-cols-3 gap-3">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70" for="bug-severity">Severidad</label>
                     <BaseChoiceSelect id="bug-severity" v-model="createForm.severity" :options="severityOptions" aria-label="Severidad" />
@@ -567,17 +572,23 @@ import IssueContractReply from '~/components/platform/issues/IssueContractReply.
 import IssueReopenForm from '~/components/platform/issues/IssueReopenForm.vue'
 import { formatDate } from '~/utils/formatDate'
 import ProjectShell from '~/components/platform/projects/ProjectShell.vue'
+import PlatformGuide from '~/components/platform/PlatformGuide.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 
 definePageMeta({ layout: 'platform', middleware: ['platform-auth'] })
 usePageEntrance('#platform-bugs')
 
 const route = useRoute()
+const router = useRouter()
 const localePath = useLocalePath()
 const { t } = useI18n()
 const authStore = usePlatformAuthStore()
 const bugStore = usePlatformBugReportsStore()
 const projectsStore = usePlatformProjectsStore()
 const issueStore = usePlatformIssueReportsStore()
+const reportGuide = computed(() => ['tell', 'attach', 'after'].map(key => ({
+  name: t(`platformIssues.help.${key}`), text: t(`platformIssues.help.${key}Text`),
+})))
 const sourceError = ref('')
 const responseEvidence = ref({ contract_id: null, document_ids: [] })
 const contractReply = ref(null)
@@ -629,6 +640,9 @@ const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
 const createBackdrop = useDialogBackdrop(() => { isCreateOpen.value = false })
+// What a link brings is for one report. A delivery sends ?from_req=X&title=Y;
+// a case of the discovery, ?title=Y&environment=Z.
+let asked = route.query
 const createForm = reactive({
   title: '', description: '', severity: 'medium', environment: 'production',
   device_browser: '', is_recurring: false, steps_to_reproduce: [''],
@@ -696,17 +710,27 @@ function openCreateModal() {
   createForm.is_recurring = false; createForm.steps_to_reproduce = ['']
   createForm.expected_behavior = ''; createForm.actual_behavior = ''
   screenshotFile.value = null; screenshotPreview.value = null
-  // Honor ?from_req=X&title=Y from delivery.vue deep-link
-  const fromReq = Number(route.query.from_req)
+  const fromReq = Number(asked.from_req)
   const req = projectRequirements.value.find((r) => r.id === fromReq)
   if (req) {
     createForm.source_requirement_id = req.id
   }
-  if (typeof route.query.title === 'string') {
-    createForm.title = route.query.title
+  if (typeof asked.title === 'string') {
+    createForm.title = asked.title
+  }
+  if (environmentOptions.some(({ value }) => value === asked.environment)) {
+    createForm.environment = asked.environment
   }
   isCreateOpen.value = true
 }
+
+// Sent or closed, the next report starts empty and a reload opens nothing. Only the
+// address changes: a navigation would ask the server again what this client can see.
+watch(isCreateOpen, (open) => {
+  if (open) return
+  asked = {}
+  router.options.history.replace(route.path)
+})
 
 function handleScreenshotSelect(event) {
   const file = event.target.files?.[0]
@@ -938,7 +962,7 @@ onMounted(async () => {
     loadProjectRequirements(),
     projectsStore.currentProject?.id !== Number(projectId.value) ? projectsStore.fetchProject(projectId.value) : Promise.resolve(),
   ])
-  if (!authStore.isAdmin && route.query.from_req && projectRequirements.value.length) {
+  if (!authStore.isAdmin && (asked.from_req ? projectRequirements.value.length : asked.title)) {
     openCreateModal()
   }
 })

@@ -236,6 +236,27 @@ def delivery_closure_email_attachment(request, project_id, preparation_id, file_
     return response
 
 
+@delivery_endpoint(['GET'])
+def delivery_discovery(request, project_id):
+    """Everybody reads here what the client reads: the team works in the Panel."""
+    from accounts.services import requirement_outline
+    from accounts.services.delivery_access import project_for_actor
+    response = Response(requirement_outline.for_client(project_for_actor(project_id, request.user)))
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@delivery_endpoint(['POST'])
+def delivery_discovery_password(request, project_id):
+    from accounts.project_collaboration_api import require_personal_session
+    from accounts.services import requirement_outline
+    from accounts.services.delivery_access import project_for_actor
+    require_personal_session(request)
+    response = Response(requirement_outline.reveal(request.data, project=project_for_actor(project_id, request.user)))
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
 @delivery_endpoint(['POST'])
 def delivery_categories(request, project_id):
     from accounts.services import requirement_categories, requirement_query

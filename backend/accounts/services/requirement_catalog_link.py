@@ -2,6 +2,8 @@
 from django.db import transaction
 from accounts.models import Project, ProjectPhase
 from accounts.services import requirement_categories as cat
+from accounts.services import requirement_test_data as test_data
+from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict, fail, require_admin
 
 
@@ -24,7 +26,7 @@ def preview(proposal, project=None, *, source=None, context=None, lock=False):
         used = set(cat.Assignment.objects.filter(proposal=proposal).values_list('subcategory_id', flat=True))
         incoming = [{**a, 'subcategories': [s for s in a['subcategories'] if s['id'] in used]} for a in incoming]
         incoming = [a for a in incoming if a['subcategories']]
-        if not incoming:
+        if not incoming and not (proposal.requirements_discovery and test_data.load(origin).general):
             return None
     lookup = {a['key']: a for a in existing}
     collisions = []
@@ -38,6 +40,8 @@ def preview(proposal, project=None, *, source=None, context=None, lock=False):
     result = {'proposal_id': proposal.pk, 'project_id': project.pk if project else None,
               'source_etag': cat.etag(origin), 'target_etag': cat.etag(target),
               'incoming': incoming, 'existing': existing, 'collisions': collisions, 'strategy': 'keep_target'}
+    if data := test_data.link_summary(origin, target, incoming):
+        result.update(test_data=data, client_reads_target=bool(project) and sharing.is_readable(project))
     return {**result, 'preview_hash': cat.digest(result), 'requires_confirmation': True}
 
 
@@ -76,9 +80,10 @@ def link(proposal, project, confirmation, actor, *, source=None, context=None, n
     if not target.pk:
         target.save()
     origin = _origin(proposal, source, context, True)
-    mapping = {}
+    mapping, axes = {}, {}
     for incoming in report['incoming']:
         axis, _ = target.categories.get_or_create(key=incoming['key'], defaults={k: incoming[k] for k in cat.AXIS})
+        axes[incoming['id']] = axis.pk
         if not incoming['client_visible'] and axis.client_visible:
             fail('Revisa la visibilidad de la categoría interna antes de vincular.', 'internal_collision')
         for sub in incoming['subcategories']:
@@ -94,10 +99,12 @@ def link(proposal, project, confirmation, actor, *, source=None, context=None, n
         assignment.save(update_fields=['subcategory'])
         cat.event(target, actor, 'add', proposal_id=proposal.pk, req_id=assignment.req_id,
                   subcategory_id=assignment.subcategory_id)
+    test_data.carry(origin, target, report['incoming'], axes, mapping)
     if source:
         cat.bump(origin)
     elif not context:
         origin.events.update(catalog=target)
+        test_data.discard(origin)
         origin.delete()
     cat.event(target, actor, 'link', proposal_id=proposal.pk, preview_hash=report['preview_hash'])
     cat.bump(target)

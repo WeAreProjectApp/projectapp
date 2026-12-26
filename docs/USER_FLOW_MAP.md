@@ -6363,6 +6363,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-quick-log` | admin | P2 | success | 1 |
 | `admin-proposal-quick-send` | admin | P2 | success,failure | 1 |
 | `admin-proposal-reopen-from-expired` | admin | P1 | success,error | 1 |
+| `admin-proposal-requirements-discovery` | admin | P1 | display,success,error,failure | — |
 | `admin-proposal-resend` | admin | P2 | success,error,failure | 1 |
 | `admin-proposal-scorecard` | admin | P2 | display | 1 |
 | `admin-proposal-section-add-delete` | admin | P2 | success,error | 1 |
@@ -6474,6 +6475,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-project-hosting-context` | platform | P1 | display,success,error | — |
 | `platform-project-ideas` | platform | P1 | success,error,failure,display | — |
 | `platform-project-list` | platform | P2 | success,display | 1 |
+| `platform-project-requirements` | platform | P1 | display,success,error,failure | — |
 | `platform-proposal-auto-onboarding` | platform | P1 | — | 0 |
 | `platform-requirement-package-decision` | platform | P1 | display,success,error,failure | — |
 | `platform-requirement-packages-access` | platform | P1 | display,success,error,failure | — |
@@ -9543,6 +9545,20 @@ el anexo comercial separado, rechazo de datos incompletos y de adjuntos obsoleto
   - `display`: La consulta de cliente, contactos y proyecto en todos los estados forma parte de `admin-proposal-edit`.
 - **E2E Spec:** `e2e/admin/admin-proposal-navigation.spec.js`
 
+### FLOW: `admin-proposal-requirements-discovery`
+
+- **Módulo:** admin
+- **Rol:** admin
+- **Prioridad:** P1
+- **Ruta:** `/panel/proposals/:id/edit` → Propuesta → Levantamiento de requerimientos
+- **Recorrido:** abrir «Por categorías»; leer los avisos; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; comprobar la vista del cliente; mostrar u ocultar el levantamiento en Plataforma; pasar a «Clasificar» o a «Documento».
+- **Display:** la misma lectura ordenada de Plataforma, con quién la ve, los avisos y los sitios que aún no tienen datos.
+- **Success:** los datos se guardan en su nivel sin cambiar el texto, también con el documento bloqueado; antes de mostrarlo se confirma cuántos casos y datos verá el cliente.
+- **Error:** si otra persona guardó antes, el borrador se conserva junto a lo que hay ahora; sin proyecto, el interruptor queda apagado y dice por qué.
+- **Failure:** un fallo de red conserva el borrador y repite el mismo intento sin duplicar.
+- **Límites:** 40 datos por nivel. La contraseña se escribe, nunca vuelve en la lectura y no queda en el historial.
+- **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js`.
+
 # Documentos compartidos de una propuesta
 
 | Clase | Interacción | Resultado |
@@ -9677,8 +9693,11 @@ selector cerrado en móvil y escritorio; ver sólo su inicio no acredita el caso
 | Resultado | Interacción | Evidencia esperada |
 |---|---|---|
 | display | Abrir Bugs desde un proyecto y consultar el detalle. | Origen general, publicado o legado; respuestas, PDFs e historia visibles según el rol. |
+| display | Leer la guía «Cómo reportar un problema» y plegarla. | Tres líneas: qué contar, qué adjuntar y qué pasa después. Queda plegada para quien la cerró. |
 | display | Elegir una entrega y cerrar el selector, incluso entre opciones de la misma etapa. | Nombre completo del requerimiento visible debajo del selector, seguido del contrato y la etapa. Cambiar o limpiar la selección actualiza el resumen. |
 | success | Reportar con título, sin guía seleccionada. | Bug general reportado; no se exige contrato ni etapa. |
+| success | Llegar desde «Reportar un problema», en un caso del levantamiento. | El formulario se abre con el código y el título del caso; el reporte es general, sin entrega. El entorno es «Staging», o «Producción» si el proyecto está Activo o Completado. |
+| success | Enviar o cerrar un reporte que venía de un enlace y abrir otro. | El segundo empieza vacío, con «Producción» como entorno. La dirección queda limpia: recargar no abre el formulario. |
 | success | Reportar desde una entrega publicada. | La guía autocompleta los datos vacíos; queda congelada la publicación seleccionada. |
 | success | El equipo responde y marca «Resuelto por equipo». | Respuesta y documentos opcionales quedan en la historia; no cambia ninguna aprobación. |
 | success | Seleccionar fuentes, preparar y verificar borrador, revisar texto final y guardar. | Citas verificadas por el motor compartido; conclusión de alcance pública y procedencia privada conservada. |
@@ -10006,6 +10025,19 @@ DevQA confirmó en el dataset del corte `b01448a2` un nombre sin espacios de
 177 caracteres (proyecto 77) y otro con espacios de 165 (proyecto 1). Se
 conservan para la reprueba; CI añade esas longitudes a las dos variantes de
 175 caracteres. No se requiere renombrar los proyectos del DEV activo.
+
+### FLOW: `platform-project-requirements`
+
+- **Module:** platform
+- **Roles:** platform-client, platform-admin
+- **Priority:** P1
+- **Route:** `/platform/projects/:id/requirements`
+- **Interaction:** entrar desde el menú del proyecto, que sólo aparece si el equipo muestra alguna fase; leer la guía breve y los iconos de ayuda, leer los datos generales, elegir la categoría, abrir un caso, copiar el correo y la contraseña por separado, buscar, compartir el enlace de un caso y reportar un problema con él.
+- **Display:** las sub-categorías llegan abiertas y los casos cerrados, con su código, su título y su fase. Cada caso y cada dato salen una vez; lo demás son referencias que se abren ahí mismo. La guía «Cómo revisar un caso» se pliega y recuerda si la cerraron. El equipo ve lo mismo que el cliente.
+- **Success:** se copia sólo el correo; la contraseña se copia tapada, se ve con el ojo y se tapa sola; la búsqueda abre lo que coincide; el enlace de un caso lo abre y lleva el foco a su título; «Reportar un problema» abre el formulario de Bugs con el código y el título del caso y, mientras el proyecto no esté entregado, el entorno de pruebas; al volver atrás, el caso sigue abierto y a la vista. Lo que coincide no se marca aquí: los resultados se registran en Entregas.
+- **Error:** una sesión prestada no destapa contraseñas; otro cliente recibe «no existe», igual que un proyecto sin nada que mostrar.
+- **Failure:** si el servidor falla se dice y se puede reintentar; si no se puede copiar, el botón lo dice.
+- **Coverage:** `frontend/e2e/delivery/project-requirements.spec.js`, con API y JWT reales sobre una base temporal, y los cinco anchos en `frontend/e2e/responsive/clients.spec.js`.
 
 ### FLOW: `platform-secure-link-create`
 

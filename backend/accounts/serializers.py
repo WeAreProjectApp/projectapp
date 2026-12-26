@@ -346,9 +346,11 @@ class ProjectListSerializer(serializers.ModelSerializer):
                                'phases_total_amount': 'platform.delivery',
                                'hosting_tiers': 'platform.hosting',
                                'has_subscription': 'platform.hosting',
-                               'can_view_client_access': 'platform.project_access'}.items():
+                               'can_view_client_access': 'platform.project_access',
+                               'can_view_discovery': 'platform.delivery'}.items():
                 if field in data and not values[key]:
-                    data[field] = False if field in ('has_subscription', 'can_view_client_access') else None
+                    data[field] = False if field in (
+                        'has_subscription', 'can_view_client_access', 'can_view_discovery') else None
         return data
 
     def _business_proposal(self, obj):
@@ -453,6 +455,13 @@ class ProjectDetailSerializer(ProjectListSerializer):
         from accounts.services.project_client_access import can_view_client_access
         return can_view_client_access(obj)
 
+    can_view_discovery = serializers.SerializerMethodField()
+
+    def get_can_view_discovery(self, obj):
+        """Platform shows the discovery only when the team shares a phase with this client."""
+        from accounts.services.requirement_visibility import is_readable
+        return is_readable(obj)
+
     _ADMIN_ONLY_FIELDS = (
         'payment_milestones',
         'production_url', 'staging_url', 'repository_url',
@@ -468,7 +477,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
 
     class Meta(ProjectListSerializer.Meta):
         fields = ProjectListSerializer.Meta.fields + [
-            'payment_milestones', 'hosting_tiers', 'has_subscription', 'can_view_client_access',
+            'payment_milestones', 'hosting_tiers', 'has_subscription', 'can_view_client_access', 'can_view_discovery',
             'production_url', 'staging_url', 'repository_url',
             'has_admin_password',
         ]

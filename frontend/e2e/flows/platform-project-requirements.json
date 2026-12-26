@@ -1,0 +1,17 @@
+{
+  "id": "platform-project-requirements",
+  "name": "Project requirements discovery",
+  "module": "platform",
+  "roles": [
+    "platform-client",
+    "platform-admin"
+  ],
+  "priority": "P1",
+  "description": "The client reads the phases that the team shares: requirements by category, general, category, subcategory and requirement test data shown once, search, open or close all, shared links, a short guide with help icons, a problem report that already names the requirement and comes back to it, and separate copies of the email and the covered password. Nothing is offered before the team shares it.",
+  "outcomes": [
+    "display",
+    "success",
+    "error",
+    "failure"
+  ]
+}
