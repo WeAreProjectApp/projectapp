@@ -110,13 +110,13 @@ describe('useProposalStatusChange', () => {
     const resend = jest.fn();
     const { changeStatus } = useProposalStatusChange({ requestConfirm, resend });
     await changeStatus(
-      buildProposal({ status: 'draft', available_transitions: ['sent'] }), 'sent',
+      buildProposal({ title: 'Portal Atlas', status: 'draft', available_transitions: ['sent'] }), 'sent',
     );
 
     expect(mockNotify.warning).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Estado actualizado',
-        detail: 'SMTP caido',
+        detail: 'Portal Atlas: SMTP caido',
         action: expect.objectContaining({ label: 'Reenviar' }),
       }),
     );
