@@ -42,9 +42,9 @@ def propose(*markdowns, **data):
     payload = reading(**data)
     catalog = script.Catalog([payload])
     phases = [script.Phase(f'fase-{index}', markdown, payload, catalog) for index, markdown in enumerate(markdowns, 1)]
-    moves, levels, documents, _ = script.propose(phases, catalog)
+    moves, levels, documents, pending = script.propose(phases, catalog)
     assert script.lost(phases, levels, documents, [payload] * len(phases), catalog) == []
-    return script.changes_of(moves), documents, script.report(moves, levels, catalog, phases, [])
+    return script.changes_of(moves), documents, script.report(moves, levels, catalog, phases, pending)
 
 
 def blocks(markdown):
@@ -121,6 +121,15 @@ def test_common_section_is_placed_by_its_headings():
     assert blocks(documents['fase-1'])['REQ-001'] == [('Cuenta', 'Ana Ruiz · Sala infantil')]
 
 
+# La introducción del apartado habla del propio apartado: no sube como dato, y el informe lo dice.
+def test_introduction_of_the_common_section_is_not_a_datum():
+    opening = 'Lo común está aquí,\nuna sola vez.'
+    changes, _, notes = propose(text({1: ([READER], [])}, SECTION.replace('- **Todo es', f'{opening}\n\n- **Todo es')))
+
+    assert [entry['label'] for entry in changes[0]['entries']] == ['Todo es ficticio', 'Dirección']
+    assert 'no se propone como dato: «Lo común está aquí, una sola vez.»' in notes
+
+
 # La misma cuenta con otro propósito en la otra fase no sale dos veces ni pierde el propósito.
 def test_second_purpose_joins_the_first():
     other = SECTION.replace('Usar la biblioteca', 'Renovar un préstamo')
@@ -147,6 +156,25 @@ def test_link_inherited_by_name_leaves_the_requirement():
 
     assert blocks(documents['fase-1']) == {'REQ-001': [], 'REQ-002': [('Sala', 'Infantil')]}
     assert documents['fase-1'].count('Datos de prueba') == 1
+
+
+# Un enlace sube como se escribió, y dos que sólo cambian en una mayúscula son dos.
+def test_links_keep_their_capitals():
+    first, second = ('- **Sala:** https://biblioteca.example.test/Sala-A', '- **Sala:** https://biblioteca.example.test/sala-a')
+    cases = {1: ([READER], [first]), 2: ([READER], [first]), 3: ([READER], [second]), 4: ([READER], [second]), 5: ([LIBRARIAN], [])}
+    changes, _, _ = propose(text(cases))
+
+    assert [entry['value'] for entry in changes[0]['entries']] == [
+        '`https://biblioteca.example.test/Sala-A`', '`https://biblioteca.example.test/sala-a`']
+
+
+# Un campo de formulario que se llama «Descripción» no termina los datos del caso.
+def test_nested_field_name_does_not_end_the_block():
+    form = ['- **Datos para escribir:**', '  - Descripción: Un taller corto', ANA]
+    _, documents, _ = propose(text({1: ([READER], form), 2: ([READER], [ANA]), 3: ([LIBRARIAN], [])}))
+
+    assert blocks(documents['fase-1'])['REQ-001'] == [
+        ('Datos para escribir', '- Descripción: Un taller corto'), ('Cuenta', 'Ana Ruiz · Sala infantil')]
 
 
 # Entre varias cuentas el caso sigue diciendo cuál es la suya, aunque no tuviera nombre.

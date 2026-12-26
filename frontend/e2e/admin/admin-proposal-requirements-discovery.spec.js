@@ -83,7 +83,7 @@ test.describe('Proposal requirements discovery', () => {
     await page.getByRole('switch', { name: 'Vista del cliente' }).click();
     await expect(page.getByRole('button', { name: /Editar datos de prueba/ })).toHaveCount(0);
     await page.getByRole('switch', { name: 'Mostrar al cliente en Plataforma' }).click();
-    await expect(page.getByRole('dialog')).toContainText('Nora Díaz verá en Plataforma 3 casos y 3 datos de prueba.');
+    await expect(page.getByRole('dialog')).toContainText('Nora Díaz verá en Plataforma 3 casos y 5 datos de prueba.');
     expect(state.sent).toEqual([]);
     await page.getByRole('dialog').getByRole('button', { name: 'Mostrar', exact: true }).click();
     await expect(page.getByTestId('requirement-share-state')).toContainText('Nora Díaz lo ve en «Biblioteca del Parque»');
@@ -103,6 +103,23 @@ test.describe('Proposal requirements discovery', () => {
     await expect(editor.getByTestId('requirement-data-conflict')).toContainText('Sara Gil');
     await expect(editor.getByLabel('Valor')).toHaveValue('Leo Paz');
     await editor.getByTestId('requirement-data-overwrite').click();
+    await expect(editor).toHaveCount(0);
+    expect(state.sent.map(({ body }) => body.if_match)).toEqual(['d1', 'd2']);
+  });
+
+  test('the current data can be edited at once after a conflict', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: (current) => {
+      if (current.sent.length > 1) return json(200, {});
+      current.library = withReaderData([{ id: 'other1', group: 1, label: 'Cuenta', value: 'Sara Gil', has_password: false }], 'd2');
+      return json(409, STALE);
+    } });
+    await page.getByRole('button', { name: 'Editar datos de prueba de Lector' }).click();
+    const editor = page.getByTestId('requirement-data-editor');
+    await editor.getByTestId('requirement-data-save').click();
+    await editor.getByTestId('requirement-data-take-current').click();
+    await expect(editor.getByTestId('requirement-data-conflict')).toHaveCount(0);
+    await editor.getByLabel('Valor').fill('Sara Gil, sala infantil');
+    await editor.getByTestId('requirement-data-save').click();
     await expect(editor).toHaveCount(0);
     expect(state.sent.map(({ body }) => body.if_match)).toEqual(['d1', 'd2']);
   });

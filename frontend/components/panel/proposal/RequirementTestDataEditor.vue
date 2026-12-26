@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-data-editor-title" @update:model-value="close">
-    <form class="flex max-h-[90dvh] min-h-0 flex-col" data-testid="requirement-data-editor" @submit.prevent="submit(etag)">
+    <form class="flex max-h-[90dvh] min-h-0 flex-col" data-testid="requirement-data-editor" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-data-editor-title" class="text-lg font-semibold text-text-default">Datos de prueba de {{ name }}</h2>
         <p class="text-sm text-text-muted">{{ hint }}</p>
@@ -38,7 +38,7 @@
             <BaseFormField label="Nombre" :for="entry.key + '-label'">
               <BaseInput :id="entry.key + '-label'" v-model="entry.label" maxlength="120" placeholder="Cuenta" />
             </BaseFormField>
-            <BaseFormField label="Valor" :for="entry.key + '-value'">
+            <BaseFormField label="Valor" :for="entry.key + '-value'" :hint="losesAsterisks(entry.value) ? LOST_ASTERISKS : ''">
               <BaseTextarea :id="entry.key + '-value'" v-model="entry.value" rows="2" maxlength="2000" placeholder="Ana Ruiz · `ana@example.test`" />
             </BaseFormField>
           </div>
@@ -87,8 +87,10 @@ import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import BaseTextarea from '~/components/base/BaseTextarea.vue';
 import RequirementText from '~/components/requirements/outline/RequirementText.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
+import { losesAsterisks } from '~/utils/requirementOutline';
 
 const LIMIT = 40;
+const LOST_ASTERISKS = 'Los asteriscos sueltos no se ven ni se copian. Escribe ese valor entre comillas invertidas: `Clave*2026*`.';
 
 const props = defineProps({
   /** Level that is edited: { general }, { category, subcategory? } or { req_id }. */
@@ -119,6 +121,8 @@ const draft = ref(toDraft(props.entries));
 const saving = ref(false);
 const leaving = ref(false);
 const error = ref('');
+/** Fingerprint of the state that the draft started from. */
+const base = ref(props.etag);
 const conflict = ref(null);
 let attempt = { body: '', id: '' };
 
@@ -132,7 +136,7 @@ const payload = computed(() => {
     };
   });
 });
-const original = JSON.stringify(payload.value);
+let original = JSON.stringify(payload.value);
 const hint = computed(() => [
   props.target.req_id ? 'Sólo los usa este caso.' : 'Escríbelos una sola vez: los casos de este nivel los heredan.',
   props.sharedCatalog && !props.target.req_id ? 'Este nivel lo comparten todas las fases del proyecto.' : '',
@@ -150,7 +154,10 @@ function close() {
 
 function takeCurrent() {
   draft.value = toDraft(conflict.value.entries);
+  base.value = conflict.value.etag;
+  conflict.value = null;
   leaving.value = false;
+  original = JSON.stringify(payload.value);
 }
 
 async function showCurrent() {

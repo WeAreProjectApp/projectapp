@@ -50,7 +50,8 @@ const copyable = label => (label && !isPasswordName(label) ? 'all' : 'targets')
         <dl v-for="group in groups" :key="group.group" class="space-y-3 py-3 first:pt-0 last:pb-0" data-testid="requirement-data-group">
           <div v-for="row in group.rows" :key="row.entries[0].id" class="min-w-0">
             <dt v-if="row.label" class="font-semibold [overflow-wrap:anywhere]">{{ row.label }}</dt>
-            <dd v-for="entry in row.entries" :key="entry.id" class="min-w-0 space-y-1 py-0.5" :data-entry="entry.id">
+            <dd v-for="(entry, index) in row.entries" :key="entry.id" class="min-w-0 space-y-1 py-0.5" :data-entry="entry.id"
+              :class="{ 'mt-2 border-t border-border-muted pt-2.5': index }">
               <RequirementText v-if="entry.value" :source="entry.value" :copyable="copyable(entry.label)" />
               <RequirementSecret v-if="entry.has_password" :id="entry.id" :reveal="reveal" />
               <p v-if="overridden.includes(entry.id)" class="text-xs text-text-muted">{{ t('requirementOutline.data.overridden') }}</p>

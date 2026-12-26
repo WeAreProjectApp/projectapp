@@ -4,7 +4,7 @@ import pytest
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels
 from accounts.tests.requirement_test_data_helpers import (
-    READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
+    LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
 )
 
 pytestmark = pytest.mark.django_db
@@ -53,6 +53,53 @@ def test_datum_already_above_is_silent(admin_user, proposal, level):
     write(admin_user, proposal, add({'req_id': 'REQ-002'}, MAIL), add(level, MAIL))
 
     assert repeated(proposal) == []
+
+
+# Si el dato ya tiene sitio en otro lado, el aviso dice dónde en vez de proponer un segundo.
+def test_repeated_datum_names_the_place_it_already_has(admin_user, proposal):
+    classify(admin_user, {'proposal': proposal}, 'REQ-002', READER_TAG)
+    write(admin_user, proposal, add({'req_id': 'REQ-002'}, MAIL), add({**READER, 'subcategory': 'bibliotecario'}, MAIL))
+
+    notice, = repeated(proposal)
+    assert (notice['requirement_ids'], notice['already_in']) == (['REQ-001', 'REQ-002'], 'Roles › Bibliotecario')
+    assert 'ya está guardado en Roles › Bibliotecario' in notice['message']
+
+
+# Dos enlaces que sólo cambian en una mayúscula son distintos.
+def test_links_are_compared_as_written(admin_user, proposal):
+    first, second = ({'label': 'Sala', 'value': f'https://biblioteca.example.test/{room}'} for room in ('Sala', 'sala'))
+    write(admin_user, proposal, add({'req_id': 'REQ-002'}, first), add({'req_id': 'REQ-003'}, second))
+
+    assert repeated(proposal) == []
+
+
+def field_names(markdown):
+    proposal = library()
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown}
+    proposal.save(update_fields=['requirements_discovery'])
+    return [(notice['requirement_ids'], notice['message']) for notice in reading(proposal)['notices']
+            if notice['rule'] == 'test_data_field_name']
+
+
+# Una viñeta del primer nivel con nombre de campo termina la lista sin error: se dice cuál y en qué caso.
+@pytest.mark.parametrize('name', [
+    'Descripción', 'Resultado esperado', 'Módulo', 'Alcance', 'Prioridad', 'Verificación', 'Evento desencadenante',
+])
+def test_datum_called_like_a_field_is_noticed(name):
+    (requirements, message), = field_names(LIBRARY.replace('- Usa siempre el buscador', f'- **{name}:** Un taller\n- Usa siempre el buscador'))
+
+    assert requirements == ['REQ-001']
+    assert f'«{name}»' in message
+    assert 'Un taller' not in message
+
+
+# Dentro de otro dato, o fuera de la lista, ese nombre no se señala.
+@pytest.mark.parametrize('markdown', [
+    LIBRARY, LIBRARY.replace('  - **Título:**', '  - **Descripción:**'),
+    LIBRARY.replace('**Resultado esperado:** Aparece', '- **Resultado esperado:** Aparece'),
+], ids=['none', 'nested', 'after-another-field'])
+def test_field_name_out_of_the_list_is_silent(markdown):
+    assert field_names(markdown) == []
 
 
 # Un dato en un solo caso no se avisa.

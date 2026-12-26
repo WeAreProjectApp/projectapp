@@ -37,12 +37,12 @@ La migración `accounts.0099_requirement_test_data` agrega una tabla y una colum
 | `set_requirement_discovery_visibility` | Muestra u oculta una propuesta al cliente de su proyecto. Requiere la confirmación MCP. La previa dice cuántos casos y datos verá, y caduca si algo cambia. |
 
 - **Un dato, una vez.** Va en el nivel más alto que cobije a los casos que lo usan. Si dos niveles usan el mismo nombre, manda el más cercano al caso, y el otro sigue a la vista.
-- **El texto también puede traer datos,** con la etiqueta `Datos de prueba` o `Test data`. Los guardados para ese caso mandan sobre ellos.
+- **El texto también puede traer datos,** con la etiqueta `Datos de prueba` o `Test data`. Los guardados para ese caso mandan sobre ellos. Lo que va sangrado bajo un dato es parte del dato, aunque se llame como un campo del caso.
 - **La contraseña** se escribe en `password`, se guarda cifrada y ninguna herramienta la devuelve. No queda en recibos, historial ni registros. Por eso esta escritura no pide confirmación.
-- **Los avisos** de `notices` nunca impiden guardar: `test_data_repeated`, `test_data_saved_prevails` y `test_data_password`.
+- **Los avisos** de `notices` nunca impiden guardar: `test_data_repeated`, con `already_in` si el dato ya tiene sitio; `test_data_saved_prevails`; `test_data_field_name`, cuando un dato del primer nivel se llama como un campo y termina la lista; y `test_data_password`.
 - **Un documento bloqueado** admite cambios en todos los niveles y conserva sus bytes y su `revision`.
 - **Al retirar un REQ** con datos guardados, `update_proposal_requirements_discovery` pide `test_data_etag` y los elimina con él.
-- **Al vincular, reasignar o fusionar** los datos se suman sin repetir los iguales. La previa lo resume en `test_data` y `client_reads_target`, y vence si cambian.
+- **Al vincular, reasignar o fusionar** los datos se suman sin repetir los iguales. Dos valores que sólo cambian en una mayúscula o una tilde son distintos. La previa lo resume en `test_data` y `client_reads_target`, y vence si cambian.
 - **Al cambiar de proyecto o de cliente** la vista se apaga. Volver al anterior no la enciende.
 
 Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_requirement_test_data.py`. Sólo lee archivos y deja una propuesta para revisar.

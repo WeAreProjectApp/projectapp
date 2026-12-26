@@ -97,6 +97,24 @@ def test_linking_joins_both_sides(c, proposal):
     assert values(node(result, 'roles', 'lector')['test_data']) == [ACCOUNT['value'], '', ACCOUNT['value']]
 
 
+# Dos valores que sólo cambian en una mayúscula o en una tilde son dos datos: quedan ambos y la previa lo dice.
+@pytest.mark.parametrize(('here', 'arriving'), [
+    ('GRUPO-A', 'grupo-a'), ('Término', 'termino'),
+    ('https://biblioteca.example.test/Sala', 'https://biblioteca.example.test/sala'),
+], ids=['capitals', 'accent', 'link'])
+def test_linking_keeps_values_that_only_look_alike(c, here, arriving):
+    first, second = library(), library(status='accepted')
+    phase(c.project, first, c.admin)
+    write(c.admin, first, add(GENERAL, {'label': 'Código', 'value': here}))
+    write(c.admin, second, add(GENERAL, {'label': 'Código', 'value': arriving}))
+
+    report = preview(second, c.project)
+    link(second, c.project, confirmed(report), c.admin)
+
+    assert (report['test_data']['moved'], report['test_data']['repeated']) == (1, 0)
+    assert values(reading(first)['general']) == [here, arriving]
+
+
 # Un grupo se conserva entero: su «Dónde» no se pierde porque otro sea igual.
 def test_linking_keeps_groups_whole(c):
     roles(c.admin, c.target)

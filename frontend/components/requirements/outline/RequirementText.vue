@@ -15,6 +15,11 @@ const plain = tokens => (tokens || []).map(token => (
 const hasTarget = tokens => (tokens || []).some(token => (
   ['codespan', 'link'].includes(token.type) || hasTarget(token.tokens)
 ))
+/** A long email breaks after its «@» before breaking a word. */
+const breakable = (text) => {
+  const domain = text.indexOf('@') + 1
+  return domain ? [text.slice(0, domain), h('wbr'), text.slice(domain)] : text
+}
 /** «**Title:** The garden» copies only the garden. */
 function withoutName(tokens) {
   const [first, ...rest] = tokens
@@ -32,16 +37,18 @@ export default defineComponent({
   setup(props) {
     const tokens = computed(() => readText(props.source))
 
+    /** The button never leaves its value: a long email breaks inside its own box. */
     const target = (node, text) => (props.copyable
-      ? h('span', { class: 'inline-flex max-w-full flex-wrap items-center gap-x-1 align-middle' }, [
-          node, h(RequirementCopy, { text, kind: kindOf(text) }),
+      ? h('span', { class: 'inline-flex max-w-full items-center gap-x-1 align-middle' }, [
+          h('span', { class: 'min-w-0' }, [node]),
+          h('span', { class: 'shrink-0' }, [h(RequirementCopy, { text, kind: kindOf(text) })]),
         ])
       : node)
 
     function anchor(token) {
       const text = plain(token.tokens) || token.text
       const address = token.href.replace(/^mailto:/i, '')
-      if (address === text && kindOf(text) === 'email') return target(h('span', { class: 'font-medium' }, text), text)
+      if (address === text && kindOf(text) === 'email') return target(h('span', { class: 'font-medium' }, breakable(text)), text)
       if (!safeHref(token.href)) return text
       const link = h('a', {
         href: token.href, target: '_blank', rel: 'noopener noreferrer',
@@ -60,7 +67,8 @@ export default defineComponent({
       checkbox: token => h('span', { 'aria-hidden': 'true' }, token.checked ? '☑ ' : '☐ '),
       codespan(token) {
         const kind = kindOf(token.text)
-        const code = h('code', { class: 'rounded border border-border-default bg-surface px-1.5 py-0.5 text-[0.95em]' }, token.text)
+        const code = h('code', { class: ['rounded border border-border-default bg-surface px-1.5 py-0.5 text-[0.95em]',
+          props.copyable && 'inline-block max-w-full'] }, breakable(token.text))
         return target(kind === 'link' ? h('a', { href: token.text, target: '_blank', rel: 'noopener noreferrer' }, [code]) : code, token.text)
       },
     }
@@ -74,7 +82,9 @@ export default defineComponent({
     function line(list) {
       const content = inline(list)
       const text = props.copyable === 'all' && !hasTarget(list) ? withoutName(list).trim() : ''
-      return text ? [...content, ' ', h('span', { class: 'inline-flex align-middle' }, [h(RequirementCopy, { text })])] : content
+      // The word joiner keeps the button beside the last word instead of alone on the next row.
+      return text ? [...content, h('span', { class: 'select-none', 'aria-hidden': 'true' }, '\u2060'),
+        h('span', { class: 'ml-1 inline-flex align-middle' }, [h(RequirementCopy, { text })])] : content
     }
 
     const blockRenderers = {

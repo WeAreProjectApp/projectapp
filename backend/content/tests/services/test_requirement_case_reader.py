@@ -72,6 +72,41 @@ def test_value_is_read_letter_by_letter(text, expected):
     assert rows(text) == [expected]
 
 
+FORM = '''
+- **Datos para escribir:**
+  - Nombre: Taller de repaso
+  - {}: Un taller corto
+  - Cupo: 20
+- **Dónde:** Salas'''
+
+
+# Lo que va sangrado bajo un dato es del dato, aunque se llame como un campo del caso.
+@pytest.mark.parametrize('name', [
+    'Descripción', 'Resultado esperado', 'Módulo', 'Alcance', 'Prioridad', 'Verificación', 'Rol',
+    'Qué puede ver', 'Flujo de trabajo', 'Categorías', 'Datos de prueba',
+])
+def test_nested_name_of_a_field_stays_inside_its_datum(name):
+    named, neutral = (grammar.interpreted(block(FORM.format(label)), LIVE)[0] for label in (name, 'Tema'))
+
+    assert rows(FORM.format(name)) == [
+        (1, 'Datos para escribir', f'- Nombre: Taller de repaso\n- {name}: Un taller corto\n- Cupo: 20'),
+        (1, 'Dónde', 'Salas')]
+    assert named.pop('test_data') != neutral.pop('test_data')
+    assert named == neutral
+    assert grammar.diagnose(block(FORM.format(name)), grammar.DEFAULT_GRAMMAR)['valid'] is True
+
+
+# En un caso escrito con viñetas, los datos van un paso adentro y los campos siguen siendo campos.
+def test_requirement_written_as_a_list_keeps_its_fields():
+    text = block('\n  - **Cuenta:** Ana\n  - **Descripción:** Un taller corto').replace('\n**', '\n- **')
+
+    case = grammar.cases(text, LIVE)[0]
+    assert [(entry['label'], entry['value']) for entry in case['test_data']] == [
+        ('Cuenta', 'Ana'), ('Descripción', 'Un taller corto')]
+    assert (case['description'], case['expected_result']) == ('Busca un libro.', 'Aparece el libro.')
+    assert case['roles'] == [{'name': 'Lector', 'actions': 'Buscar', 'visibility': 'Libros'}]
+
+
 # Una línea que divide el documento cierra el bloque sin volverse un dato.
 def test_thematic_break_is_not_a_datum():
     assert rows('\n- **Sala:** Infantil\n\n---') == [(1, 'Sala', 'Infantil')]

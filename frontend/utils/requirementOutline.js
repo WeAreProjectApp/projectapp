@@ -12,6 +12,9 @@ const PASSWORD_NAMES = ['contrasena', 'clave', 'password']
 export const FOLD_AFTER = 6
 
 export const kindOf = text => (EMAIL.test(text) ? 'email' : /^https?:\/\//i.test(text) ? 'link' : 'code')
+/** A lone asterisk is read as italics. Between backticks, in bold or as a bullet it is safe. */
+export const losesAsterisks = value => /\*/.test(String(value ?? '')
+  .replace(/`[^`\n]*`/g, '').replace(/\*\*[^*\n]+\*\*/g, '').replace(/^\s*\*\s/gm, ''))
 export const isPasswordName = label => PASSWORD_NAMES.includes(normalize(label).trim())
 
 /** Category names follow the language of the page and fall back to the shared one. */

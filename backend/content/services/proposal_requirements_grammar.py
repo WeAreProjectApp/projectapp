@@ -43,6 +43,10 @@ _EXTRA_LABELS = {
 }
 # A sentence can begin with these words: they are a label only once something closes them.
 _CLOSED_FIELDS = frozenset({'test_data'})
+# A requirement can carry these without an error, so nobody would notice that one was meant as a datum.
+_QUIET_FIELDS = frozenset({
+    'description', 'expected_result', 'module', 'priority', 'scope_refs', 'verification', 'trigger',
+})
 _LIST_ITEM = re.compile(r'^([ \t]*)(?:[-+*]|\d+[.)])[ \t]+(.*)$')
 _NAMED = re.compile(r'^(\*\*|__)(?P<name>[^\s*_].*?)\1[ \t]*(?P<colon>:?)[ \t]*(?P<value>.*)$', re.DOTALL)
 _PLAIN_NAMED = re.compile(r'^(?P<name>[^:`*_<>\n]{1,60}):[ \t]+(?P<value>\S.*)$', re.DOTALL)
@@ -261,15 +265,26 @@ def _written(segment, marker):
     return value.strip()
 
 
+def _indent(row):
+    row = row.expandtabs(4)
+    return len(row) - len(row.lstrip())
+
+
 def _fields(rows, grammar, marker, aliases, *, exact=False):
-    """Split the rows by label. Exact values keep the marks that belong to the text."""
-    fields, body = [], None
+    """Split the rows by label. Exact values keep the marks that belong to the text.
+
+    Whatever hangs from the test data stays in them: a form can have a field called «Description».
+    """
+    fields, body, margin, listed = [], None, None, False
     for number, row in rows:
         style, text = _field_text(row)
         line = text.lstrip('*_')
-        if style not in grammar['field_formats'] or not marker.match(line):
+        hangs = margin is not None and row.strip() and (listed or style == 'list') and _indent(row) >= margin + 2
+        if hangs or style not in grammar['field_formats'] or not marker.match(line):
             if body is not None:
                 body.append(row)
+            if margin is not None and style == 'list' and not listed:
+                margin, listed = min(margin, _indent(row)), True
             continue
         for _, field in _compound_fields(text if exact else line, marker):
             label = field.strip().lstrip('*_') if exact else field.lstrip('*_')
@@ -278,7 +293,20 @@ def _fields(rows, grammar, marker, aliases, *, exact=False):
             value = _written(field, marker) if exact else label[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
             body = _BREAK.split(value)
             fields.append((name, number, row, body))
+        margin, listed = (_indent(row) if name == 'test_data' else None), style == 'list'
     return fields
+
+
+def _cut_by(fields, marker):
+    """Names of the bullets that ended a list of test data because a field of the requirement is called like them."""
+    names = []
+    for (name, first, label, body), (following, number, row, _) in zip(fields, fields[1:]):
+        listed = [_indent(line) for line in body if _LIST_ITEM.match(line)]
+        if (name == 'test_data' and following in _QUIET_FIELDS and number != first
+                and _field_text(label)[0] == 'inline' and _field_text(row)[0] == 'list'
+                and (_indent(row) in listed or not any(line.strip() for line in body))):
+            names.append(marker.match(_field_line(row)[1])[1])
+    return names
 
 
 def _has_value(fields, field):
@@ -386,7 +414,10 @@ def grammar_rules(lang='es'):
                 ),
                 'shared': 'General, category and subcategory data are saved with set_requirement_discovery_test_data.',
                 'saved_prevail': 'Data saved for a requirement prevail over the ones written in its text.',
-                'reserved_names': 'Do not name a datum like a field of the requirement, such as Role, Module, Scope or Description.',
+                'reserved_names': (
+                    'At the first level do not name a datum like a field of the requirement, such as Role, Module, Scope or '
+                    'Description. Indented under another datum it can have that name.'
+                ),
                 'passwords': (
                     'Never write a password in the document. Save it in the password field of '
                     'set_requirement_discovery_test_data, which stores it encrypted.'
@@ -418,7 +449,10 @@ def grammar_rules(lang='es'):
             ),
             'shared': 'Los datos generales, de categoría y de sub-categoría se guardan con set_requirement_discovery_test_data.',
             'saved_prevail': 'Los datos guardados para un caso mandan sobre los escritos en su texto.',
-            'reserved_names': 'No llames a un dato como un campo del caso: Rol, Módulo, Alcance o Descripción, por ejemplo.',
+            'reserved_names': (
+                'En el primer nivel no llames a un dato como un campo del caso: Rol, Módulo, Alcance o Descripción, por '
+                'ejemplo. Sangrado bajo otro dato sí puede llevar ese nombre.'
+            ),
             'passwords': (
                 'Nunca escribas una contraseña en el documento. Guárdala en el campo password de '
                 'set_requirement_discovery_test_data, que la cifra.'
@@ -698,6 +732,6 @@ def cases(markdown, grammar):
             {'trigger': trigger or '', 'note': flow[0] if flow else '', 'steps': flow[1] if flow else []}
             for trigger, flow in zip_longest(triggers, flows)
         ]
-        case['test_data'] = _case_data(fields)
+        case['test_data'], case['cut_by'] = _case_data(fields), _cut_by(fields, marker)
         result.append(case)
     return result

@@ -29,10 +29,19 @@ export function clientLibrary() {
         roles: [{ name: 'Lector', actions: '- Buscar por título\n- Filtrar por sala', visibility: 'Los libros disponibles' }] }),
       requirement('REQ-002', 'Reservar un libro prestado', { categories: [reader, librarian],
         workflows: [{ trigger: 'El lector pulsa «Reservar».', note: '', steps: ['Se comprueba el **préstamo**.', 'Se guarda su lugar.'] }] }),
-      requirement('REQ-003', 'Prestar un ejemplar', { categories: [librarian] }),
+      requirement('REQ-003', 'Prestar un ejemplar', { categories: [librarian], test_data: [
+        datum('loan01', 'Prestar a', 'Juan Sebastián Mora · `juan.sebastian.mora@lectores.example.test`'),
+        datum('loan02', 'Prestar a', 'Ana Lucía Vega · `ana.lucia.vega@lectores.example.test`')] }),
     ],
   };
 }
+
+/** Whether each email or code keeps its copy button beside it, however long it is. */
+export const copyButtonsBeside = (scope) => scope.locator('code').evaluateAll((chips) => chips.map((chip) => {
+  const value = chip.getBoundingClientRect();
+  const button = chip.parentElement.nextElementSibling.getBoundingClientRect();
+  return button.left >= value.right && button.top < value.bottom && button.bottom > value.top;
+}));
 
 export function teamLibrary() {
   const library = clientLibrary();

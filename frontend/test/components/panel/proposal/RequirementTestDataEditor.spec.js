@@ -126,6 +126,40 @@ it('takes the new state instead of the draft', async () => {
   expect(rows()[0].get('textarea').element.value).toBe('Nora')
 })
 
+// Desde ahí se sigue como si se acabara de abrir: sin aviso, con la huella nueva y sin nada por guardar.
+it('continues from the state that was taken', async () => {
+  save.mockRejectedValueOnce(stale)
+  reload.mockResolvedValue({ entries: [datum('z', 'Cuenta', 'Nora')], etag: 'v2' })
+  render()
+  await send()
+  await wrapper.get('[data-testid="requirement-data-take-current"]').trigger('click')
+  expect(wrapper.find('[data-testid="requirement-data-conflict"]').exists()).toBe(false)
+  await send()
+  expect(save.mock.calls[1][0].if_match).toBe('v2')
+  expect(sent().entries.map(entry => entry.id)).toEqual(['z'])
+})
+
+it('has nothing to discard after taking the new state', async () => {
+  save.mockRejectedValueOnce(stale)
+  reload.mockResolvedValue({ entries: [datum('z', 'Cuenta', 'Nora')], etag: 'v2' })
+  render()
+  await wrapper.get('input').setValue('Usuario')
+  await send()
+  await wrapper.get('[data-testid="requirement-data-take-current"]').trigger('click')
+  await press('Cancelar')
+  expect(wrapper.emitted('close')).toHaveLength(1)
+})
+
+// La ayuda sale sólo cuando el valor perdería sus asteriscos.
+it('explains how to keep the asterisks of a value', async () => {
+  render()
+  const help = 'entre comillas invertidas'
+  const before = wrapper.text()
+  await wrapper.get('textarea').setValue('Clave*2026*x')
+  expect(before).not.toContain(help)
+  expect(wrapper.text()).toContain(help)
+})
+
 // Reintentar tras perder la respuesta no cuenta como otra escritura.
 it('repeats the same attempt after a lost answer', async () => {
   save.mockRejectedValueOnce(new Error('sin red'))

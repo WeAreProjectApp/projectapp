@@ -62,8 +62,13 @@ def plain(text):
     return ' '.join(''.join(char for char in decomposed if not unicodedata.combining(char)).split())
 
 
+def canonical(address):
+    """An email reads the same in capitals. The path of a link does not."""
+    return address if '://' in address else address.lower()
+
+
 def addresses(text):
-    return {match.lower() for match in ADDRESS.findall(text)}
+    return {canonical(match) for match in ADDRESS.findall(text)}
 
 
 @dataclass(frozen=True, order=True)
@@ -147,14 +152,13 @@ class Phase:
         self.name, self.markdown, self.lines = name, markdown, markdown.splitlines()
         self.blocks, inside = {}, set()
         for item in grammar._scan(markdown):
-            rows, current = [], False
-            for number, line in item.rows:
-                label = marker.match(grammar._field_line(line)[1])
-                current = aliases[label[1].casefold()] == 'test_data' if label else current
-                rows += [number - 1] if current else []
-                inside.add(number - 1)
+            inside.update(number - 1 for number, _ in item.rows)
+            fields = grammar._fields(item.rows, config, marker, aliases)
+            ends = [number for _, number, _, _ in fields[1:]] + [float('inf')]
             if item.level:
-                self.blocks[item.identifier] = rows
+                self.blocks[item.identifier] = [
+                    number - 1 for (name, start, _, _), end in zip(fields, ends) if name == 'test_data'
+                    for number, _ in item.rows if number == start or start < number < end]
         self.section = self._section(inside)
         known = {row['id']: [Level(tag['category'], tag['subcategory']) for tag in row['categories']]
                  for row in payload.get('requirements', [])}
@@ -199,6 +203,13 @@ def section_data(lines):
     return result
 
 
+def introduction(lines):
+    """The paragraph that opens the common section. It talks about the section, so it is not a datum."""
+    opening = '\n'.join(lines[1:]).strip().split('\n\n')[0]
+    is_list = load_grammar()._LIST_ITEM.match(opening) or opening.startswith('|')
+    return '' if is_list or addresses(opening) or FILE.search(opening) else ' '.join(opening.split())
+
+
 def join(level_data, new):
     """Add a datum to a level once. The same account with another purpose keeps both."""
     same = next((datum for datum in level_data if datum.value == new.value or addresses(datum.value) & addresses(new.value)), None)
@@ -219,13 +230,13 @@ def segments(line):
 
 def alone(line, value):
     """Whether a value is a part of its line, and not a word of a sentence."""
-    return any(clean(part).lower() == value for part in segments(line)[2][::2])
+    return any(canonical(clean(part)) == value for part in segments(line)[2][::2])
 
 
 def without(line, value):
     """The line without the part that is only this value."""
     head, _, parts = segments(line)
-    index = next(i for i in range(0, len(parts), 2) if clean(parts[i]).lower() == value)
+    index = next(i for i in range(0, len(parts), 2) if canonical(clean(parts[i])) == value)
     # Its dot goes with it: the one before, or the one after when it was the first part.
     start = max(0, index - 1)
     del parts[start:start + 2]
@@ -233,16 +244,21 @@ def without(line, value):
 
 
 def propose(phases, catalog):
-    """Fill the shared levels and write the documents again. Returns (moves, levels, documents)."""
+    """Fill the shared levels and write the documents again. Returns (moves, levels, documents, pending)."""
     levels = {level: list(data) for level, data in catalog.data.items()}
-    placed, homeless = defaultdict(set), []
+    placed, pending = defaultdict(set), []
     for phase in phases:
         for name, rows in phase.section:
             level = catalog.find(name) if name else Level()
-            data = section_data([phase.lines[row] for row in rows])
+            lines = [phase.lines[row] for row in rows]
+            data = section_data(lines)
             if level is None:
-                homeless += [(phase.name, name)] if data else []
+                if data:
+                    pending.append(f'- {phase.name}: «{name}» no es ninguna categoría. Su parte se queda en el texto.')
                 continue
+            if not name and (opening := introduction(lines)):
+                del data[0]
+                pending.append(f'- {phase.name}: la introducción del apartado común no se propone como dato: «{opening}»')
             for datum in data:
                 join(levels.setdefault(level, []), datum)
             placed[phase.name].update(rows)
@@ -269,7 +285,7 @@ def propose(phases, catalog):
             datum.users = sorted({*datum.users, *users})
     documents = {phase.name: rewrite(phase, levels, placed[phase.name]) for phase in phases}
     moves = {level: fresh for level, data in levels.items() if (fresh := [datum for datum in data if not datum.saved])}
-    return moves, levels, documents, homeless
+    return moves, levels, documents, pending
 
 
 def segments_text(line):
@@ -326,7 +342,7 @@ def changes_of(moves):
         {'group': 1, 'label': datum.label, 'value': datum.value} for datum in moves[level]]} for level in sorted(moves)]
 
 
-def report(moves, levels, catalog, phases, homeless):
+def report(moves, levels, catalog, phases, pending):
     lines = ['# Datos que suben de nivel', '']
     for level in sorted(moves):
         lines += [f'## {catalog.names[level]}', '']
@@ -337,8 +353,7 @@ def report(moves, levels, catalog, phases, homeless):
         if len(moves[level]) > MAX_ENTRIES:
             lines += ['', f'Son más de {MAX_ENTRIES}: revisa cuáles hacen falta.']
         lines.append('')
-    lines += ['# Para decidir a mano', '']
-    lines += [f'- {phase}: «{name}» no es ninguna categoría. Su parte se queda en el texto.' for phase, name in homeless]
+    lines += ['# Para decidir a mano', '', *pending]
     whole, files, foreign = defaultdict(set), defaultdict(set), []
     shared = {value: level for level, data in levels.items() for datum in data for value in addresses(datum.value)}
     for phase in phases:
@@ -346,7 +361,7 @@ def report(moves, levels, catalog, phases, homeless):
             for row in rows[1:]:
                 line, user = phase.lines[row].strip(), f'{phase.name} {req_id}'
                 for name in FILE.findall(line):
-                    files[name.lower()].add(user)
+                    files[name].add(user)
                 if line and not addresses(line):
                     whole[line].add(user)
                 foreign += [f'- {user} usa `{value}`, que está en {catalog.names[shared[value]]}. Conserva su copia, o clasifica el caso ahí.'
@@ -366,14 +381,14 @@ def main(arguments=None):
     catalog = Catalog(payloads)
     phases = [Phase(markdown.stem, markdown.read_bytes().decode('utf-8'), payload, catalog)
               for (markdown, _), payload in zip(options.phase, payloads)]
-    moves, levels, documents, homeless = propose(phases, catalog)
+    moves, levels, documents, pending = propose(phases, catalog)
     if missing := lost(phases, levels, documents, payloads, catalog):
         print('Se perderían datos. No se escribió nada.', *(' · '.join(item) for item in missing), sep='\n', file=sys.stderr)
         return 1
     options.output.mkdir(parents=True, exist_ok=True)
     (options.output / 'changes.json').write_text(
         json.dumps(changes_of(moves), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (options.output / 'report.md').write_text(report(moves, levels, catalog, phases, homeless), encoding='utf-8')
+    (options.output / 'report.md').write_text(report(moves, levels, catalog, phases, pending), encoding='utf-8')
     for name, text in documents.items():
         (options.output / f'{name}.md').write_bytes(text.encode('utf-8'))
     print(f'{sum(map(len, moves.values()))} datos suben de nivel y ningún correo o enlace se pierde. '

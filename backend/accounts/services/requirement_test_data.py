@@ -82,10 +82,13 @@ def public(entries):
     ]
 
 
+def _cases(proposal):
+    return grammar.cases(proposal.requirements_discovery.get('markdown', ''), current_grammar())
+
+
 def written(proposal):
     """Data that each requirement carries in the document, including the ones without any."""
-    markdown = proposal.requirements_discovery.get('markdown', '')
-    return {case['id']: case['test_data'] for case in grammar.cases(markdown, current_grammar())}
+    return {case['id']: case['test_data'] for case in _cases(proposal)}
 
 
 def etag(proposal, levels, in_text):
@@ -360,7 +363,8 @@ def _plain(entry):
 
 
 def _facts(entry):
-    return cat.normalized(entry['label']), cat.normalized(entry['value'])
+    """The name reads the same in capitals. A code, a link or a word to type does not."""
+    return cat.normalized(entry['label']), entry['value']
 
 
 def combine(target, source):
@@ -449,7 +453,9 @@ def own(proposal, levels, in_text, req_id):
 
 
 def _reusable(entries):
-    return {match.lower() for entry in entries for match in _REUSABLE.findall(f"{entry['label']} {entry['value']}")}
+    """Emails, links and files that a list of data mentions. Only an email reads the same in capitals."""
+    found = [match for entry in entries for match in _REUSABLE.findall(f"{entry['label']} {entry['value']}")]
+    return {match.lower() if '@' in match and '://' not in match else match for match in found}
 
 
 def _exposed(entries):
@@ -460,10 +466,13 @@ def _exposed(entries):
 
 
 def notices(proposal, items, levels, in_text, tags=None):
-    """List repeated data, data in two places and passwords in plain sight."""
+    """List repeated data, data in two places, lists cut short and passwords in plain sight."""
     tags = cat.tags(items, proposal=proposal) if tags is None else tags
     nodes = {(axis['key'], sub['key']): (axis, sub) for axis in items for sub in axis['subcategories']}
     pairs = {req_id: [(tag['category'], tag['subcategory']) for tag in tags[req_id]] for req_id in in_text}
+    homes = [(name, _reusable(entries)) for axis in items for name, entries in (
+        (axis['name'], levels.categories.get(axis['id'], [])),
+        *((f"{axis['name']} › {sub['name']}", levels.subcategories.get(sub['id'], [])) for sub in axis['subcategories']))]
     common, used = _reusable(levels.general), defaultdict(list)
     for req_id in in_text:
         above = set(common)
@@ -475,6 +484,13 @@ def notices(proposal, items, levels, in_text, tags=None):
     result = []
     for datum, requirements in sorted(used.items()):
         if len(requirements) < 2:
+            continue
+        if home := next((name for name, data in homes if datum in data), None):
+            result.append({
+                'rule': 'test_data_repeated', 'datum': datum, 'requirement_ids': requirements, 'already_in': home,
+                'message': f'«{datum}» está en {len(requirements)} casos y ya está guardado en {home}, que ellos no heredan. '
+                           'Súbelo a un nivel que los cobije a todos.',
+            })
             continue
         shared = set.intersection(*(set(pairs[req_id]) for req_id in requirements))
         axes = set.intersection(*({pair[0] for pair in pairs[req_id]} for req_id in requirements))
@@ -494,6 +510,11 @@ def notices(proposal, items, levels, in_text, tags=None):
     if both:
         result.append({'rule': 'test_data_saved_prevails', 'requirement_ids': both,
                        'message': 'Estos casos tienen datos en el texto y guardados aparte. Mandan los guardados.'})
+    if cut := {case['id']: case['cut_by'] for case in _cases(proposal) if case['cut_by']}:
+        names = '», «'.join(dict.fromkeys(name for found in cut.values() for name in found))
+        result.append({'rule': 'test_data_field_name', 'requirement_ids': list(cut),
+                       'message': f'Nombres de campo entre los datos de prueba: «{names}». Ahí termina la lista, y lo que '
+                                  'sigue no se lee como dato. Cambia el nombre o sángralo bajo otro dato.'})
     exposed = [req_id for req_id in in_text if _exposed(own(proposal, levels, in_text, req_id))]
     shared_levels = [levels.general, *levels.categories.values(), *levels.subcategories.values()]
     if exposed or any(map(_exposed, shared_levels)):

@@ -5,6 +5,9 @@ from accounts.tests.requirement_test_data_helpers import add, phase, write
 from content.models import BusinessProposal
 
 PASSWORD = 'Estante*2026*'
+# As long as the emails that people really use: on a phone they do not fit in one row.
+READERS = (('Juan Sebastián Mora', 'juan.sebastian.mora@lectores.example.test'),
+           ('Ana Lucía Vega', 'ana.lucia.vega@lectores.example.test'), ('Leo Paz', 'leo.paz@lectores.example.test'))
 FIRST_PHASE = '''# Biblioteca del Parque
 
 Notas del equipo que nunca salen del documento.
@@ -34,7 +37,7 @@ Los resultados dicen si hay un ejemplar disponible.
 - **Cuenta que reserva:** Leo Paz · `leo.paz@example.test`
 - **Dónde:** Catálogo › Una casa en la colina
 
-- **Cuenta que ya tiene dos reservas:** Sara Gil · `sara.gil@example.test`
+- **Cuenta que ya tiene dos reservas:** Sara Valentina Gil · `sara.valentina.gil@lectores.example.test`
 - **Dónde:** Mi cuenta › Reservas
 - **Datos para escribir:**
   - **Motivo:** Trabajo del colegio
@@ -132,7 +135,8 @@ def browser_library(admin, project, *, shared):
               {'label': 'Cuenta', 'value': 'Ana Ruiz · `ana.ruiz@example.test`', 'password': PASSWORD},
               {'label': 'Dónde', 'value': 'Catálogo › Buscar'}),
           add({'category': 'roles', 'subcategory': 'bibliotecario'},
-              {'label': 'Cuenta', 'value': 'Nora Díaz · `nora.diaz@example.test`', 'password': PASSWORD}),
+              {'label': 'Cuenta', 'value': 'Nora Díaz · `nora.diaz@example.test`', 'password': PASSWORD},
+              *({'label': 'Prestar a', 'value': f'{name} · `{email}`'} for name, email in READERS)),
           add({'category': 'equipo', 'subcategory': 'soporte'}, {'label': 'Nota interna', 'value': 'Sólo para el equipo'}))
     if shared:
         sharing.set_visibility(admin, {'shared': True}, first)

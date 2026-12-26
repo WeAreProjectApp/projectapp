@@ -2,6 +2,7 @@
 import { test, expect } from '../helpers/test.js'
 import { waitForNuxtApp } from '../helpers/navigation.js'
 import { PLATFORM_PROJECT_REQUIREMENTS } from '../helpers/flow-tags.js'
+import { copyButtonsBeside } from '../helpers/requirement-outline.js'
 import { authenticate, backendUrl, fixture, frontendUrl } from './helpers.js'
 
 test.setTimeout(60_000)
@@ -19,6 +20,7 @@ async function openRequirements(page, data) {
   await expect(page.getByTestId('requirement-outline')).toBeVisible()
 }
 
+const PHONE = { width: 390, height: 844 }
 const address = (data, req = '') => `${frontendUrl}/es-co/platform/projects/${data.project.id}/requirements${req && `?caso=${data.discovery.first}-${req}`}`
 const place = (page, key) => page.locator(`[data-node="${key}"]`)
 const requirement = (scope, data, req) => scope.locator(`[data-requirement="${data.discovery.first}-${req}"]`)
@@ -101,7 +103,7 @@ test('client finds a requirement by its test data', {
   const data = await fixture(request, testInfo, 'discovery-shared')
   await authenticate(page, request, data)
   await openRequirements(page, data)
-  await page.getByRole('searchbox', { name: 'Buscar' }).fill('sara.gil')
+  await page.getByRole('searchbox', { name: 'Buscar' }).fill('sara.valentina')
   await expect(page.getByTestId('requirement-count')).toHaveText('1 caso')
   await expect(page.getByTestId('requirement-body')).toContainText('Trabajo del colegio')
   await page.getByRole('searchbox', { name: 'Buscar' }).fill('')
@@ -122,6 +124,41 @@ test('a shared link opens its requirement after signing in', {
   const row = requirement(place(page, 'roles/bibliotecario'), data, 'REQ-003')
   await expect(row.getByTestId('requirement-body')).toContainText('El préstamo queda registrado')
   await expect(row.getByTestId('requirement-toggle')).toBeFocused()
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: PHONE, hasTouch: true })
+
+  // La barra de arriba no puede quedar encima del título que se buscaba.
+  test('a shared link leaves its title in sight', {
+    tag: [...PLATFORM_PROJECT_REQUIREMENTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the shared address is the behaviour under test)
+    // quality: allow-no-interaction (what matters is what the address shows by itself)
+    const data = await fixture(request, testInfo, 'discovery-shared')
+    await authenticate(page, request, data)
+    await page.goto(address(data, 'REQ-002'), { waitUntil: 'domcontentloaded' })
+    const title = requirement(place(page, 'roles/lector'), data, 'REQ-002').getByTestId('requirement-toggle')
+    await expect(title).toContainText('Reservar un libro prestado')
+    await expect(title).toBeFocused()
+    await expect.poll(() => title.evaluate((button) => {
+      const { left, top } = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(left + 24, top + 4))
+    })).toBe(true)
+  })
+
+  test('long emails keep their copy button beside them', {
+    tag: [...PLATFORM_PROJECT_REQUIREMENTS, '@role:platform-client', '@outcome:display'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the authenticated projects list is the entry point; the discovery is reached through the project menu)
+    const data = await fixture(request, testInfo, 'discovery-shared')
+    await authenticate(page, request, data)
+    await openRequirements(page, data)
+    const accounts = place(page, 'roles/bibliotecario').getByTestId('requirement-test-data').first()
+    await expect(accounts.locator('code')).toHaveText([/^nora/, /^juan/, /^ana/, /^leo/])
+    expect(await copyButtonsBeside(accounts)).toEqual([true, true, true, true])
+    await expect(accounts.locator('dd').filter({ hasText: 'Ana Lucía Vega' })).toHaveCSS('border-top-width', '1px')
+  })
 })
 
 test('a private discovery is not offered', {

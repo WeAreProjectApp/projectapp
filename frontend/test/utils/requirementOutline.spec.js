@@ -1,5 +1,7 @@
 import { library, datum } from '../helpers/requirementOutline'
-import { dataGroups, inheritedLevels, isPasswordName, kindOf, localName, placeOf, visibleDimension } from '~/utils/requirementOutline'
+import {
+  dataGroups, inheritedLevels, isPasswordName, kindOf, localName, losesAsterisks, placeOf, visibleDimension,
+} from '~/utils/requirementOutline'
 
 const shown = (options, axis = 'roles') => visibleDimension(library(), axis, options)
 const cases = view => view.nodes.map(node => [node.key, node.requirements.map(row => row.id), node.references.map(row => row.id)])
@@ -26,6 +28,12 @@ it.each([['ana@example.test', 'email'], ['https://a.example.test/x', 'link'], ['
 it.each([['Contraseña', true], [' clave ', true], ['Password', true], ['Recuperar la contraseña', false]])(
   'tells whether %s names a password', (label, expected) => expect(isPasswordName(label)).toBe(expected),
 )
+
+// Un asterisco suelto se lee como cursiva y desaparece. Entre comillas invertidas, en negrilla o como viñeta, no.
+it.each([
+  ['Clave*2026*x', true], ['`Clave*2026*x`', false], ['**Sala:** Infantil', false], ['* Uno\n* Dos', false],
+  ['**Sala:** a*b', true], ['Ana Ruiz', false],
+])('tells whether %s loses its asterisks', (value, expected) => expect(losesAsterisks(value)).toBe(expected))
 
 it('names a category in the language of the page', () => {
   const [axis] = library().dimensions

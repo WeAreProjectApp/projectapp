@@ -35,7 +35,8 @@ const titleOf = level => (level.node
   <article class="min-w-0 rounded-xl border border-border-default bg-surface" :data-requirement="requirement.key">
     <div class="flex min-w-0 items-start">
       <h5 class="min-w-0 flex-1">
-        <BaseButton unstyled type="button" class="flex min-h-11 w-full min-w-0 items-start gap-3 rounded-xl px-3 py-3 text-left hover:bg-surface-raised sm:px-4"
+        <!-- The margin leaves the title of a shared link below the bars that stay on top. -->
+        <BaseButton unstyled type="button" class="flex min-h-11 w-full min-w-0 scroll-mt-32 items-start gap-3 rounded-xl px-3 py-3 text-left hover:bg-surface-raised sm:px-4"
           :aria-expanded="open" :aria-controls="id" data-testid="requirement-toggle" @click="emit('toggle')">
           <ChevronRightIcon class="mt-1 h-4 w-4 shrink-0 text-text-muted motion-safe:transition-transform" :class="{ 'rotate-90': open }" aria-hidden="true" />
           <span class="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:gap-3">
