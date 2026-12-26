@@ -102,7 +102,7 @@ def commercial_is_overdue(document):
     Derived overdue: issued, past due_date, not paid or cancelled.
 
     An account that only misses money agreed for a later date is not overdue
-    until that date passes too.
+    until that date passes too, and one that misses nothing never is.
     """
     if not _is_past_due(document):
         return False
@@ -356,11 +356,12 @@ def issue_collection_account(
     document.save()
     ext.save()
     _log_status_transition(document, old_values, acting_user)
-    if document.income_record_id:
-        from content.services.accounting_settlement_service import income_payment_status
+    if document.income_record_id and document.income_record.kind == 'expected':
+        from content.services.accounting_settlement_service import close_collected_origins, income_payment_status
         income = document.income_record
-        if income.kind == 'expected' and income_payment_status(income) == 'paid':
+        if income_payment_status(income) == 'paid':
             mark_collection_account_paid(document, acting_user=acting_user)
+        close_collected_origins(income, acting_user)
     # Preserve the public service's in-memory update contract for callers that
     # archive the PDF from the supplied instance. This is a current read too.
     original_document.refresh_from_db(from_queryset=Document.objects.select_for_update())
@@ -408,11 +409,38 @@ def mark_collection_account_paid(document, *, acting_user=None):
     return document
 
 
+def _lock_with_its_origins(document):
+    """Lock an account like a payment of its income does, and read its state again.
+
+    Returns the complete accounts of the incomes this one was moved out of:
+    once this account stops charging it, ``reopen_uncollected`` gives them
+    back what it was waiting for.
+    """
+    if not document.income_record_id:
+        return []
+    from accounts.services.billing_access import BillingConflict
+    from accounts.services.billing_locks import lock_billing_rows
+    from content.services.accounting_settlement_service import collected_origins
+
+    locked = lock_billing_rows(
+        income_ids=[document.income_record_id],
+        include_income_children=True, include_origin_documents=True,
+    )
+    current = locked.documents.get(document.pk)
+    if current is None:
+        raise BillingConflict()
+    document.commercial_status = current.commercial_status
+    return collected_origins(current.income_record)
+
+
 @historical_write
 @transaction.atomic
 def mark_collection_account_cancelled(document, *, acting_user=None):
+    from content.services.accounting_settlement_service import reopen_uncollected
+
     if not is_collection_account(document):
         raise CollectionAccountError('Document is not a collection account.')
+    collected = _lock_with_its_origins(document)
     if document.commercial_status == Document.CommercialStatus.CANCELLED:
         file_collection_account(document)
         return document
@@ -429,6 +457,7 @@ def mark_collection_account_cancelled(document, *, acting_user=None):
     file_collection_account(document)
     document.save(update_fields=['commercial_status', 'updated_by', 'updated_at'])
     _log_status_transition(document, old_values, acting_user)
+    reopen_uncollected(collected, acting_user)
     return document
 
 
@@ -472,10 +501,12 @@ def delete_collection_account(document, *, acting_user=None):
 
     Nothing has to be done about the linked income: "already billed" is derived
     from the existence of a non-cancelled cuenta, so the row's disappearance is
-    what frees it.
+    what frees it. If that income was moved out of another one, though, the
+    account of that one waits for it again.
     """
     if not is_collection_account(document):
         raise CollectionAccountError('Document is not a collection account.')
+    collected = _lock_with_its_origins(document)
     if document.commercial_status == Document.CommercialStatus.PAID:
         raise CollectionAccountError('Una cuenta pagada no se puede eliminar.')
     if (
@@ -494,6 +525,7 @@ def delete_collection_account(document, *, acting_user=None):
         )
 
     from content.services import accounting_service
+    from content.services.accounting_settlement_service import reopen_uncollected
 
     # Before the delete: the helper reads the pk and the repr off the instance.
     accounting_service.log_entity_removal(
@@ -506,6 +538,7 @@ def delete_collection_account(document, *, acting_user=None):
     )
     generated_name = document.generated_file.name if document.generated_file else ''
     document.delete()
+    reopen_uncollected(collected, acting_user)
     if generated_storage is not None and generated_name:
         # Filesystem/object storage is not transactional. Delete only after the
         # database removal commits; a rollback must leave the immutable PDF.

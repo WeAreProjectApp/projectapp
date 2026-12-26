@@ -65,6 +65,7 @@ def issue_account(income, *, email='pagos@acme.co', project=None,
         project=income.project if project is None else project,
         public_number=f'PA-ACME-{Document.objects.count() + 1:03d}',
         total=income.total_amount,
+        metadata={accounting_settlement_service.INCOME_TOTAL_AT_ISSUE: str(income.total_amount)},
     )
     DocumentCollectionAccount.objects.create(
         document=document,
@@ -323,13 +324,13 @@ def test_paying_one_instalment_still_counts_the_other_one(billed_income, superus
     assert service.confirmation_contexts([instalment])[instalment.pk] == context
 
 
-def moved_rest(income, user, received='600000.00'):
-    """The 400.000 of a charge left on another date, without an account of its own."""
+def moved_rest(income, user, received='600000.00', moved='400000.00'):
+    """The part of a charge left on another date, without an account of its own."""
     split, _ = settle(
         income, user, total_amount=Decimal(received),
         expected_incomes=[{
             'concept': 'Portal Acme - Saldo', 'period_date': date(2026, 9, 1),
-            'amount': Decimal('400000.00'),
+            'amount': Decimal(moved),
         }],
     )
     return split['expected_incomes'][0]
@@ -417,6 +418,18 @@ def test_a_rest_with_its_own_account_is_confirmed_with_it(billed_income, superus
     issue_account(rest, email='cuotas@acme.co')
 
     context = service.confirmation_context(rest)
+
+    assert context['collection_account_number'] == 'PA-ACME-002'
+    assert context['recipient'] == 'cuotas@acme.co'
+
+
+def test_what_leaves_a_rest_with_its_own_account_is_confirmed_with_that_one(billed_income, superuser):
+    """Guard: fails if the first account answers for a part the client already owes in the one of the rest."""
+    rest = moved_rest(billed_income, superuser)
+    issue_account(rest, email='cuotas@acme.co')
+    later = moved_rest(rest, superuser, received='100000.00', moved='300000.00')
+
+    context = service.confirmation_context(later)
 
     assert context['collection_account_number'] == 'PA-ACME-002'
     assert context['recipient'] == 'cuotas@acme.co'

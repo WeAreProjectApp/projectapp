@@ -18,8 +18,13 @@ from content.models import (
 from content.serializers.accounting import IncomeRecordCreateUpdateSerializer, IncomeRecordSerializer
 from content.services import accounting_service
 from content.services.accounting_abono_service import update_income_abono
-from content.services.accounting_settlement_service import income_payment_status
+from content.services.accounting_settlement_service import (
+    INCOME_TOTAL_AT_ISSUE, account_pending, income_payment_status, open_balance,
+)
 from content.services.collection_account_create_service import create_income_collection_account
+from content.services.collection_account_service import (
+    delete_collection_account, mark_collection_account_cancelled,
+)
 from content.services.document_type_utils import get_collection_account_document_type
 from content.services.hosting_periods import current_summary
 from content.services.income_settlement_operation_service import (
@@ -44,16 +49,31 @@ def expected_income(client, amount='1000000.00', concept='Entrega'):
 
 
 def issue_account(income, *, status=ISSUED, total=None, due_date=None):
-    """An account like the ones issued before they remembered what their income was for."""
+    """An account that keeps what its income is for at that moment, as every one issued now."""
+    income.refresh_from_db()
     return Document.objects.create(
         title=f'Cuenta de {income.concept}', document_type=get_collection_account_document_type(),
         commercial_status=status, income_record=income, client_user=income.client.user,
         total=income.total_amount if total is None else Decimal(total), due_date=due_date,
+        metadata={INCOME_TOTAL_AT_ISSUE: str(income.total_amount)},
     )
 
 
+def issue_old_account(income, **fields):
+    """An account issued before they kept it: all it knows is its own total."""
+    account = issue_account(income, **fields)
+    account.metadata.pop(INCOME_TOTAL_AT_ISSUE)
+    account.save(update_fields=['metadata'])
+    return account
+
+
+either_account = pytest.mark.parametrize(
+    'issue', [issue_account, issue_old_account], ids=['new-account', 'old-account'],
+)
+
+
 def issue_from_the_panel(income, user, amount):
-    """The account as it is issued now, with its number and its archived PDF."""
+    """The account as the panel really issues it, with its number and its archived PDF."""
     return create_income_collection_account({
         'client_profile_id': income.client_id, 'income_record_id': income.pk,
         'items': [{'description': income.concept, 'quantity': Decimal('1'), 'unit_price': Decimal(amount)}],
@@ -104,6 +124,106 @@ def collected_rest(client, user, concept):
     rest = move_rest(income, user, '600000.00', '400000.00')
     pay(rest, user, '400000.00')
     return rest
+
+
+def rest_billed_apart(client, user, concept):
+    """A balance on another date that already has an account of its own, still to come in."""
+    income = expected_income(client, concept=concept)
+    issue_account(income)
+    rest = move_rest(income, user, '600000.00', '400000.00')
+    issue_account(rest)
+    return rest
+
+
+def write_off(rest):
+    """Give the balance up, as suspending or closing its project does."""
+    IncomeRecord.objects.filter(pk=rest.pk).update(kind=IncomeRecord.Kind.LOST)
+
+
+def corrected_by_a_connector(split, income, user, received, *moved):
+    """The same payment on another day, which writes its balances again."""
+    return update_settlement(
+        split['settlement_id'], payment(income, received, *moved, period_date=date(2026, 10, 16)), user,
+    )
+
+
+def loaded_again_in_the_panel(split, income, user, received, *moved):
+    """The same payment deleted and registered again: how the panel corrects one."""
+    reverse_settlement(split['settlement_id'], user)
+    return pay(income, user, received, *moved)
+
+
+def account_issued_again(income, user):
+    """The account of a rest is corrected once part of that rest moved again."""
+    issue_from_the_panel(income, user, '1000000.00')
+    rest = move_rest(income, user, '600000.00', '400000.00')
+    yield '400000.00'
+    own = issue_from_the_panel(rest, user, '400000.00')
+    yield '400000.00'
+    part = move_rest(rest, user, '100000.00', '300000.00')
+    yield '300000.00'
+    mark_collection_account_cancelled(own, acting_user=user)
+    yield '300000.00'
+    issue_from_the_panel(rest, user, '100000.00')
+    yield '300000.00'
+    pay(part, user, '300000.00')
+    yield '0.00'
+
+
+def payment_loaded_again(income, user):
+    """The payment that had split a rest before its account is deleted and registered again."""
+    issue_from_the_panel(income, user, '1000000.00')
+    rest = move_rest(income, user, '600000.00', '400000.00')
+    split = pay(rest, user, '100000.00', '300000.00')
+    yield '300000.00'
+    issue_from_the_panel(rest, user, '100000.00')
+    yield '300000.00'
+    reverse_settlement(split['settlement_id'], user)
+    yield '400000.00'
+    part = move_rest(rest, user, '100000.00', '300000.00')
+    yield '300000.00'
+    pay(part, user, '300000.00')
+    yield '0.00'
+
+
+def several_dates_done_and_undone(income, user):
+    """Two rests, an account for one of them, for a part of it, and everything in between."""
+    issue_from_the_panel(income, user, '1000000.00')
+    first, second = pay(income, user, '500000.00', '300000.00', '200000.00')['expected_incomes']
+    yield '500000.00'
+    split = pay(first, user, '100000.00', '200000.00')
+    yield '400000.00'
+    issue_from_the_panel(first, user, '100000.00')
+    yield '400000.00'
+    reverse_settlement(split['settlement_id'], user)
+    yield '500000.00'
+    pay(first, user, '150000.00')
+    yield '350000.00'
+    part = move_rest(first, user, '50000.00', '100000.00')
+    yield '300000.00'
+    own = issue_from_the_panel(part, user, '100000.00')
+    yield '300000.00'
+    pay(second, user, '200000.00')
+    yield '100000.00'
+    delete_collection_account(own, acting_user=user)
+    yield '100000.00'
+    pay(part, user, '100000.00')
+    yield '0.00'
+
+
+def follow(steps):
+    """After each step, in columns.
+
+    What has to be missing, what is missing on every date, what the issued
+    accounts wait for between all of them, and how many wait for nothing.
+    """
+    seen = []
+    for expected in steps:
+        issued = Document.objects.filter(commercial_status=ISSUED).select_related('income_record')
+        waits = [account_pending(account, account.income_record) for account in issued]
+        dates = IncomeRecord.objects.filter(kind=IncomeRecord.Kind.EXPECTED)
+        seen.append((Decimal(expected), sum(map(open_balance, dates)), sum(waits), waits.count(0)))
+    return zip(*seen)
 
 
 def balances_in_a_circle(client):
@@ -198,11 +318,12 @@ def late_account(income):
 
 
 @pytest.fixture
-def account_paid_too_early(operator, income, issued_account):
-    """An account from before this rule: paid, with part of it still pending on another date."""
+def old_account_paid_too_early(operator, income):
+    """An account from before this rule: shown as paid, with a part of it still pending on another date."""
+    account = issue_old_account(income)
     split = pay(income, operator, '600000.00', '400000.00')
-    Document.objects.filter(pk=issued_account.pk).update(commercial_status=PAID)
-    return issued_account, split
+    Document.objects.filter(pk=account.pk).update(commercial_status=PAID)
+    return account, split
 
 
 def test_moving_the_rest_to_another_date_keeps_the_account_issued(
@@ -381,7 +502,7 @@ def test_a_lost_rest_leaves_closing_the_account_to_the_team(
 ):
     """Falla si dar el resto por perdido cobra la cuenta sola, o deja al equipo sin cómo cerrarla."""
     rest = move_rest(income, operator, '600000.00', '400000.00')
-    IncomeRecord.objects.filter(pk=rest.pk).update(kind=IncomeRecord.Kind.LOST)
+    write_off(rest)
     before = status_of(issued_account)
     api_client.force_authenticate(operator)
 
@@ -498,10 +619,11 @@ def test_one_payment_for_several_incomes_closes_only_the_complete_accounts(opera
     assert status_of(split_account) == PAID
 
 
-def test_an_account_issued_after_the_split_charges_only_what_stayed(operator, income):
+@either_account
+def test_an_account_issued_after_the_split_charges_only_what_stayed(operator, income, issue):
     """Falla si una cuenta hecha por lo que quedó en el ingreso espera un saldo que no cobra."""
     rest = move_rest(income, operator, '300000.00', '400000.00')
-    account = issue_account(income, total='300000.00')
+    account = issue(income, total='300000.00')
     pay(income, operator, '300000.00')
     paid = status_of(account)
 
@@ -512,10 +634,11 @@ def test_an_account_issued_after_the_split_charges_only_what_stayed(operator, in
     assert status_of(account) == PAID
 
 
-def test_an_account_waits_only_for_what_moved_after_it_was_issued(operator, income):
+@either_account
+def test_an_account_waits_only_for_what_moved_after_it_was_issued(operator, income, issue):
     """Falla si una cuenta espera una parte que ya estaba en otra fecha cuando se emitió."""
     earlier = move_rest(income, operator, '200000.00', '300000.00')
-    account = issue_account(income, total='500000.00')
+    account = issue(income, total='500000.00')
     later = move_rest(income, operator, '100000.00', '400000.00')
     waiting = status_of(account)
 
@@ -539,6 +662,164 @@ def test_an_account_for_the_balance_of_an_earlier_payment_waits_too(operator, in
     assert status_of(account) == PAID
 
 
+def test_an_old_account_for_a_balance_does_not_start_to_wait(operator, income):
+    """Falla si una cuenta de antes, hecha sólo por el saldo, espera una parte que hasta ahora no esperaba."""
+    pay(income, operator, '500000.00')
+    account = issue_old_account(income, total='500000.00')
+
+    move_rest(income, operator, '100000.00', '400000.00')
+
+    assert status_of(account) == PAID
+
+
+def test_an_old_account_split_from_now_on_waits_for_everything(operator, income):
+    """Guarda: falla si una cuenta de antes, al partirse ahora, vuelve a cerrarse con el resto pendiente."""
+    account = issue_old_account(income)
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    waiting = status_of(account)
+
+    pay(rest, operator, '400000.00')
+
+    assert (waiting, status_of(account)) == (ISSUED, PAID)
+
+
+@either_account
+def test_undoing_the_payment_of_a_rest_billed_apart_reopens_only_its_account(operator, income, issue):
+    """Falla si al cliente se le abren 2 cuentas por la misma plata: la del resto y la primera."""
+    account = issue(income)
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    own = issue(rest)
+    last = pay(rest, operator, '400000.00')
+    collected = (status_of(account), status_of(own))
+
+    reverse_settlement(last['settlement_id'], operator)
+
+    assert collected == (PAID, PAID)
+    assert (status_of(account), status_of(own)) == (PAID, ISSUED)
+
+
+@either_account
+def test_a_rest_billed_apart_does_not_keep_the_first_account_open(operator, income, issue):
+    """Falla si la primera cuenta, ya cobrada, sigue «Emitida» por un saldo que el cliente debe en otra."""
+    account = issue(income)
+    rest = move_rest(income, operator, '300000.00', '400000.00')
+    own = issue(rest)
+
+    pay(income, operator, '300000.00')
+
+    assert (status_of(account), status_of(own)) == (PAID, ISSUED)
+
+
+def test_what_leaves_a_rest_billed_apart_belongs_to_its_account(operator, income, issued_account):
+    """Falla si la primera cuenta espera una parte que el cliente ya debe en la cuenta del resto."""
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    own = issue_account(rest)
+    later = move_rest(rest, operator, '100000.00', '300000.00')
+    waiting = (status_of(issued_account), status_of(own))
+
+    pay(later, operator, '300000.00')
+
+    assert waiting == (PAID, ISSUED)
+    assert (status_of(issued_account), status_of(own)) == (PAID, PAID)
+
+
+@pytest.mark.parametrize('again', [corrected_by_a_connector, loaded_again_in_the_panel])
+def test_what_had_left_a_rest_before_its_account_still_belongs_to_the_first(
+    operator, income, issued_account, again,
+):
+    """Falla si, al rehacer ese pago, la parte que la cuenta del resto no cobra se queda sin ninguna, o pide otra."""
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    split = pay(rest, operator, '100000.00', '300000.00')
+    own = issue_from_the_panel(rest, operator, '100000.00')
+    [part] = again(split, rest, operator, '100000.00', '300000.00')['expected_incomes']
+    waiting = (status_of(issued_account), status_of(own))
+
+    pay(part, operator, '300000.00')
+
+    part.refresh_from_db()
+    assert waiting == (ISSUED, PAID)
+    assert status_of(issued_account) == PAID
+    assert IncomeRecordSerializer(part).data['requires_collection_account'] is False
+
+
+def test_a_payment_covers_the_account_of_a_rest_before_the_first_one(operator, income, issued_account):
+    """Falla si, con el resto otra vez entero, la primera no lo espera o la suya sigue abierta ya cobrada."""
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    split = pay(rest, operator, '100000.00', '300000.00')
+    own = issue_from_the_panel(rest, operator, '100000.00')
+    reverse_settlement(split['settlement_id'], operator)
+    undone = (status_of(issued_account), status_of(own))
+
+    pay(rest, operator, '100000.00')
+
+    assert undone == (ISSUED, ISSUED)
+    assert (status_of(issued_account), status_of(own)) == (ISSUED, PAID)
+
+
+@either_account
+def test_issuing_the_account_of_a_rest_closes_the_first_one(operator, income, issue):
+    """Falla si, recién emitida la cuenta del resto, el cliente ve 2 abiertas por la misma plata."""
+    account = issue(income)
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    waiting = status_of(account)
+
+    own = issue_from_the_panel(rest, operator, '400000.00')
+
+    assert (waiting, status_of(account), status_of(own)) == (ISSUED, PAID, ISSUED)
+
+
+@pytest.mark.parametrize('undo', [mark_collection_account_cancelled, delete_collection_account])
+def test_a_rest_left_without_its_account_goes_back_to_the_first_one(operator, income, issued_account, undo):
+    """Falla si, sin la cuenta del resto, la primera sigue «Pagada» y nadie espera esa plata."""
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    own = issue_from_the_panel(rest, operator, '400000.00')
+    closed = status_of(issued_account)
+
+    undo(own, acting_user=operator)
+
+    assert (closed, status_of(issued_account)) == (PAID, ISSUED)
+
+
+def test_an_old_account_stays_paid_when_its_rest_loses_its_own(operator, income):
+    """Falla si anular la cuenta del resto le reabre al cliente una de antes, que ya leía «Pagada»."""
+    account = issue_old_account(income)
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    own = issue_from_the_panel(rest, operator, '400000.00')
+
+    mark_collection_account_cancelled(own, acting_user=operator)
+
+    assert status_of(account) == PAID
+
+
+def test_issuing_again_the_account_of_a_split_rest_leaves_its_part_to_the_first(
+    operator, income, issued_account,
+):
+    """Falla si, al corregir la cuenta del resto, lo que ya cambió de fecha se queda sin ninguna que lo espere."""
+    rest = move_rest(income, operator, '600000.00', '400000.00')
+    own = issue_from_the_panel(rest, operator, '400000.00')
+    part = move_rest(rest, operator, '100000.00', '300000.00')
+    before = (status_of(issued_account), status_of(own))
+
+    mark_collection_account_cancelled(own, acting_user=operator)
+    issued_again = issue_from_the_panel(rest, operator, '100000.00')
+    after = (status_of(issued_account), status_of(issued_again))
+    pay(part, operator, '300000.00')
+
+    assert before == (PAID, ISSUED)
+    assert after == (ISSUED, PAID)
+    assert status_of(issued_account) == PAID
+
+
+@pytest.mark.parametrize('steps', [account_issued_again, payment_loaded_again, several_dates_done_and_undone])
+def test_one_issued_account_waits_for_every_peso_that_is_missing(operator, income, steps):
+    """Falla si en algún paso hay plata que no espera ninguna «Emitida», que esperan 2, o una abierta de más."""
+    expected, missing, waited, waiting_for_nothing = follow(steps(income, operator))
+
+    assert missing == expected
+    assert waited == expected
+    assert not any(waiting_for_nothing)
+
+
 @pytest.mark.parametrize(('received', 'billed', 'later'), [
     ('600000.00', '600000.00', ()),
     ('300000.00', '300000.00', ('300000.00',)),
@@ -557,6 +838,18 @@ def test_loading_an_earlier_payment_again_closes_the_account_it_reopened(
     pay(income, operator, received, '400000.00')
 
     assert (collected, undone, status_of(account)) == (PAID, ISSUED, PAID)
+
+
+def test_an_old_account_for_what_stayed_closes_when_that_payment_is_loaded_again(operator, income):
+    """Falla si recargar un pago viejo le agrega a una cuenta de antes un saldo que no cobra."""
+    split = pay(income, operator, '600000.00', '400000.00')
+    account = issue_old_account(income, status=PAID)
+
+    reverse_settlement(split['settlement_id'], operator)
+    undone = status_of(account)
+    pay(income, operator, '600000.00', '400000.00')
+
+    assert (undone, status_of(account)) == (ISSUED, PAID)
 
 
 def test_correcting_an_earlier_payment_never_closes_an_account_without_its_money(operator, income):
@@ -590,10 +883,11 @@ def test_an_account_issued_between_two_splits_waits_only_for_the_second(operator
     assert status_of(account) == PAID
 
 
-def test_correcting_only_the_date_of_an_earlier_split_keeps_a_later_account_paid(operator, income):
+@either_account
+def test_correcting_only_the_date_of_an_earlier_split_keeps_a_later_account_paid(operator, income, issue):
     """Falla si corregir una liquidación vieja le reabre una cuenta que sólo cobraba lo ya recibido."""
     split = pay(income, operator, '600000.00', '400000.00')
-    account = issue_account(income, status=PAID, total='600000.00')
+    account = issue(income, status=PAID)
 
     update_settlement(split['settlement_id'], payment(
         income, '600000.00', '400000.00', period_date=date(2026, 10, 16),
@@ -602,10 +896,11 @@ def test_correcting_only_the_date_of_an_earlier_split_keeps_a_later_account_paid
     assert status_of(account) == PAID
 
 
-def test_correcting_a_complete_payment_into_a_split_reopens_its_account(operator, income):
+@either_account
+def test_correcting_a_complete_payment_into_a_split_reopens_its_account(operator, income, issue):
     """Falla si una cuenta pagada no vuelve a emitida cuando el pago resulta haber sido parcial."""
     whole = pay(income, operator, '1000000.00')
-    account = issue_account(income, status=PAID)
+    account = issue(income, status=PAID)
 
     update_settlement(
         whole['settlement_id'], payment(income, '600000.00', '400000.00'), operator,
@@ -614,9 +909,9 @@ def test_correcting_a_complete_payment_into_a_split_reopens_its_account(operator
     assert status_of(account) == ISSUED
 
 
-def test_an_account_already_shown_as_paid_is_left_alone(operator, income, account_paid_too_early):
+def test_an_old_account_already_shown_as_paid_is_left_alone(operator, income, old_account_paid_too_early):
     """Falla si un pago parcial, deshacerlo o corregir la fecha vieja le reabre la cuenta al cliente."""
-    account, split = account_paid_too_early
+    account, split = old_account_paid_too_early
     partial = pay(split['expected_incomes'][0], operator, '100000.00')
     after_paying = status_of(account)
     reverse_settlement(partial['settlement_id'], operator)
@@ -629,9 +924,9 @@ def test_an_account_already_shown_as_paid_is_left_alone(operator, income, accoun
     assert (after_paying, after_undoing, status_of(account)) == (PAID, PAID, PAID)
 
 
-def test_undoing_the_payment_that_completed_an_old_account_reopens_it(operator, account_paid_too_early):
+def test_undoing_the_payment_that_completed_an_old_account_reopens_it(operator, old_account_paid_too_early):
     """Falla si una cuenta vieja que se terminó de cobrar no acompaña la corrección de su último pago."""
-    account, split = account_paid_too_early
+    account, split = old_account_paid_too_early
     last = pay(split['expected_incomes'][0], operator, '400000.00')
 
     reverse_settlement(last['settlement_id'], operator)
@@ -719,6 +1014,17 @@ def test_what_stays_on_its_income_keeps_the_date_of_the_account(
     assert portal_says_overdue(api_client, client_user, late_account, '2026-11-10') == (True, True)
 
 
+@pytest.mark.parametrize('leave', [write_off, issue_account], ids=['written-off', 'billed-apart'])
+def test_an_account_that_misses_nothing_is_not_overdue(
+    api_client, client_user, operator, income, late_account, leave,
+):
+    """Falla si el cliente lee «Vencida» en una cuenta por la que ya no debe nada."""
+    [rest] = move_to(income, operator, '600000.00', ('400000.00', date(2026, 10, 20)))
+    leave(rest)
+
+    assert portal_says_overdue(api_client, client_user, late_account, '2026-11-10') == (False, False)
+
+
 def test_the_panel_and_both_dashboards_say_the_same(api_client, operator, client_user):
     """Falla si un tablero cuenta como vencida una cuenta que la lista muestra emitida."""
     waiting = waiting_account(client_user.profile, operator, 'Entrega')
@@ -751,15 +1057,16 @@ def test_more_waiting_accounts_do_not_add_queries(api_client, operator, client_u
     assert queries_to_list(api_client, url) == with_one
 
 
-def test_more_collected_rests_do_not_add_queries_to_the_incomes(api_client, operator, client_user):
+@pytest.mark.parametrize('add_rest', [collected_rest, rest_billed_apart], ids=['collected', 'billed-apart'])
+def test_more_rests_do_not_add_queries_to_the_incomes(api_client, operator, client_user, add_rest):
     """Falla si saber qué cuenta cobra cada saldo suma consultas por renglón de la lista de ingresos."""
-    collected_rest(client_user.profile, operator, 'Entrega 1')
+    add_rest(client_user.profile, operator, 'Entrega 1')
     api_client.force_authenticate(operator)
     queries_to_list(api_client, INCOMES_URL)  # Warms up what the first request caches.
     with_one = queries_to_list(api_client, INCOMES_URL)
 
-    collected_rest(client_user.profile, operator, 'Entrega 2')
-    collected_rest(client_user.profile, operator, 'Entrega 3')
+    add_rest(client_user.profile, operator, 'Entrega 2')
+    add_rest(client_user.profile, operator, 'Entrega 3')
 
     assert queries_to_list(api_client, INCOMES_URL) == with_one
 

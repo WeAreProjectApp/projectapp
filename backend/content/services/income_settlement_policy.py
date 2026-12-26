@@ -50,11 +50,12 @@ def origin_collection_accounts(incomes):
     """{income id: account that charges it} for the balances moved out of another income.
 
     The account of that income waits for the payment: nobody has to issue
-    another one, and it is the one the confirmation names. It never answers
-    for a balance reassigned to another client.
+    another one, and it is the one the confirmation names. For a balance with
+    an account of its own it only answers while part of it is beyond that
+    account, and never for one reassigned to another client.
     """
     from content.services.accounting_settlement_service import (
-        balances_moved_out_of, charged_balances, of_another_client, origins_of,
+        balances_moved_out_of, charged_parts, of_another_client, origins_of,
     )
 
     steps = origins_of(incomes)
@@ -62,15 +63,15 @@ def origin_collection_accounts(incomes):
     accounts = issued_collection_accounts(origins.values())
     moved = balances_moved_out_of(accounts)
     charged = {
-        pk: {balance.pk for balance in charged_balances(account, origins[pk], moved)}
+        pk: {part.pk for part, _ in charged_parts(account, origins[pk], moved)}
         for pk, account in accounts.items()
     }
     found = {}
     for income in incomes:
-        for balance, origin in steps[income.pk]:
+        for _, origin in steps[income.pk]:
             if of_another_client(origin, income):
                 break
-            if balance.pk in charged.get(origin.pk, ()):
+            if income.pk in charged.get(origin.pk, ()):
                 found[income.pk] = accounts[origin.pk]
                 break
     return found
