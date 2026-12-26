@@ -269,7 +269,12 @@ def _due_on_its_income(document, income):
     beyond = _beyond_its_account(document, income, paid)
     if beyond:
         origin = origin_collection_accounts([income]).get(income.pk)
-        if origin is not None and origin.commercial_status == Document.CommercialStatus.ISSUED:
+        # An origin that knows its total at issue counts as open even while paid:
+        # undoing a payment reopens it too, but only after looking at this one.
+        if origin is not None and (
+            origin.commercial_status == Document.CommercialStatus.ISSUED
+            or _total_at_issue(origin) is not None
+        ):
             return due - beyond
     return due
 
