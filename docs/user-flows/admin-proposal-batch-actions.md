@@ -16,5 +16,6 @@
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
+  - [Branch C — Protected proposal] (Dic 2026) Si una propuesta del grupo tiene proyecto, contratos conservados o una copia firmada de su levantamiento, no se elimina ninguna. El aviso dice cuáles lo impiden y por qué, y la selección se conserva.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-batch-actions.spec.js`
