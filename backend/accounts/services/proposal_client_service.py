@@ -96,6 +96,24 @@ def typed_client_copy(proposal, data):
     return {name: value for name, value in typed.items() if value}
 
 
+def untouched_client_copy(proposal, data):
+    """Client data written on a proposal that a correction of its client leaves out.
+
+    ``data`` only brings what was corrected, and copying the record again would
+    replace the rest unasked. A copy that says the same as the record is not
+    here: it follows the record. Nor is that of a proposal with a project, where
+    the panel shows the record instead.
+    """
+    if proposal.client is None or proposal.deliverable_id:
+        return {}
+    _, record = client_snapshot_updates(proposal.client)[0]
+    written = {name: getattr(proposal, name) for name in record if name not in data}
+    return {
+        name: value for name, value in written.items()
+        if value and _comparable(value) != _comparable(record[name])
+    }
+
+
 def unused_client_name_warning(proposal, data):
     """Say that a JSON payload names someone else and the proposal stays with its client.
 

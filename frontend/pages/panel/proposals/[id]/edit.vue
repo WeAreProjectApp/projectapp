@@ -970,6 +970,9 @@ function onGeneralClientSelected(client) {
   generalClientSelection.value = client?.id === proposal.value?.client?.id ? null : client;
 }
 
+// The contact that came with the client picked last, before anything was corrected on it.
+let pickedContact = clientContactFields(null);
+
 function onClientSelected(client) {
   generalClientSelection.value = null;
   creatingNewClient.value = false;
@@ -979,7 +982,8 @@ function onClientSelected(client) {
     CLIENT_FIELDS.forEach((field) => { form[field] = savedForm.value[field]; });
     return;
   }
-  Object.assign(form, clientContactFields(client), { client_id: client?.id ?? null });
+  pickedContact = clientContactFields(client);
+  Object.assign(form, pickedContact, { client_id: client?.id ?? null });
 }
 
 function onCreateInlineClient(typedName) {
@@ -1308,6 +1312,18 @@ function warnAboutGreeting(correctedName) {
   if (notice) notify.warning(notice);
 }
 
+/**
+ * What the person changed. The save also writes the client's record, and what
+ * these fields say can be written only on this proposal: sending all of them
+ * would take it there. A new client has no record yet, so it goes whole.
+ */
+function changedClientFields() {
+  if (creatingNewClient.value) return CLIENT_FIELDS;
+  const picked = form.client_id !== savedForm.value.client_id;
+  const before = picked ? { ...pickedContact, client_id: savedForm.value.client_id } : savedForm.value;
+  return CLIENT_FIELDS.filter((field) => form[field] !== before[field]);
+}
+
 async function saveClientData() {
   if (clientRemoved.value) {
     // The server would keep the linked client and write these data in its record.
@@ -1316,7 +1332,7 @@ async function saveClientData() {
   }
   const previousClientId = proposal.value.client?.id;
   const previousName = proposal.value.client_name;
-  const { success, fieldErrors } = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
+  const { success, fieldErrors } = await saveFormFields(changedClientFields(), { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
   clientEmailError.value = fieldErrors?.client_email || '';
   if (!success) return;
   showSavedClient();
