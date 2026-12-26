@@ -155,6 +155,7 @@ sólo aparece si el equipo decidió mostrarle alguna fase.
 - **Nada se muestra solo.** El equipo lo enciende propuesta por propuesta, en su
   pestaña del panel o con `set_requirement_discovery_visibility`. Si el proyecto
   cambia de cliente, o la propuesta de proyecto, se apaga y hay que decidirlo otra vez.
+  Una propuesta que se quedó con el cliente anterior no se le puede mostrar al nuevo.
 - **Qué recibe:** código, título, descripción, roles, flujo, resultado esperado,
   fase y datos de prueba. No recibe prioridad, alcance, verificación, avisos,
   categorías internas ni lo escrito fuera de los casos.

@@ -73,6 +73,7 @@ compara al cliente en el momento de mostrar y de entregar:
 | Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
 | Valor del proyecto, título y precios de hosting de una fase | Una fase cuya propuesta es de otro cliente no cuenta: ni en la lista, ni en el detalle, ni en Hosting. | `OWN_CLIENT_PHASE` |
+| Levantamiento de una propuesta y sus datos de prueba | Sólo se le muestra al cliente de la propuesta, y al cambiar de cliente se apaga. Los datos generales y de cada categoría son del proyecto y se quedan en él: revísalos en «Vista del cliente» antes de mostrarle una fase al nuevo. | `accounts/services/requirement_visibility.py` |
 | Cobro del hosting | Sólo se cobran las fases que el cliente ve, tanto al activar un plan como en la tarea diaria. Si no queda ninguna, el precio lo acuerda el equipo y lo fija al registrar el primer pago. | `list_phases_of_own_client` |
 
 El equipo sigue viendo todo. Una propuesta sin cliente vinculado cuenta como del

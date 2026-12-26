@@ -258,6 +258,55 @@ def test_new_owner_starts_without_access(c, change_owner):
     assert not sharing.is_readable(c.project)
 
 
+# La propuesta se queda con su cliente: quien recibe el proyecto no la lee, aunque el equipo quiera mostrarla.
+def test_proposal_of_the_previous_client_cannot_be_shown(c):
+    receiver = other_client()
+    by_query(c.project, receiver)
+
+    with pytest.raises(ValidationError):
+        share(c.admin, c.proposal)
+
+    assert sharing.visibility(c.proposal)['reason'] == 'other_client'
+    assert api(receiver).get(discovery_url(c)).status_code == 404
+
+
+# Un permiso guardado tampoco alcanza: lo que decide es de quién es la propuesta en el momento de leer.
+def test_saved_permission_does_not_open_the_proposal_of_another_client(c):
+    share(c.admin, c.proposal)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    assert not sharing.is_readable(c.project)
+    assert api(c.client).get(discovery_url(c)).status_code == 404
+
+
+# Al mostrarla se vuelve a leer de quién es: una propuesta cargada antes del cambio no alcanza.
+def test_sharing_reads_the_client_of_the_proposal_again(c):
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    with pytest.raises(ValidationError):
+        share(c.admin, c.proposal)
+
+
+# Ocultarla borra también un permiso que ya no valía: si vuelve a su cliente, sigue privada.
+def test_hiding_clears_a_permission_that_no_longer_applies(c):
+    share(c.admin, c.proposal)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    sharing.set_visibility(c.admin, {'shared': False}, c.proposal)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=c.client.profile)
+
+    assert not sharing.is_readable(c.project)
+
+
+# Una propuesta sin cliente vinculado cuenta como del proyecto y se puede mostrar.
+def test_proposal_without_a_linked_client_can_be_shown(c):
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=None)
+
+    share(c.admin, c.proposal)
+
+    assert api(c.client).get(discovery_url(c)).status_code == 200
+
+
 # Ninguna fase nace encendida.
 def test_new_phase_is_private(c):
     assert not ProjectPhase.objects.filter(discovery_share__isnull=False).exists()
