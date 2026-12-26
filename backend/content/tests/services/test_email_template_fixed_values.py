@@ -1,8 +1,9 @@
-"""Email templates must not carry hand-written dates or day counts.
+"""Email templates must not carry hand-written dates, day counts or currencies.
 
-A date or a number of days typed into a template reaches every recipient as if
-it were theirs. Those values come from the context; the only exceptions are
-fixed rules that are the same for everyone, listed below with their reason.
+A date, a number of days or a currency typed into a template reaches every
+recipient as if it were theirs. Those values come from the context; the only
+exceptions are fixed rules that are the same for everyone, listed below with
+their reason.
 
 For the same reason, the follow-ups of a proposal carry no term, no number of
 instalments and no discount: those are agreed on each proposal.
@@ -49,6 +50,15 @@ ALLOWED = {
     'content/templates/emails/daily_pipeline_digest.txt': DIGEST_RULES,
     'content/templates/emails/proposal_stage_overdue_notification.html': STAGE_RULE,
     'content/templates/emails/proposal_stage_overdue_notification.txt': STAGE_RULE,
+}
+
+CURRENCY = re.compile(r'\b(?:COP|USD)\b')
+TEMPLATE_TAG = re.compile(r'\{\{.*?\}\}|\{%.*?%\}', re.DOTALL)
+
+# Team notice of an income: incomes are kept in pesos and have no currency of their own.
+PESOS_ONLY = {
+    'content/templates/emails/income_completion_notice.html',
+    'content/templates/emails/income_completion_notice.txt',
 }
 
 PROPOSAL_CONTEXT = {
@@ -101,6 +111,19 @@ def test_email_templates_carry_only_the_listed_fixed_values():
             found[path.relative_to(BACKEND_DIR).as_posix()] = values
 
     assert found == ALLOWED
+
+
+def test_only_the_emails_of_records_in_pesos_write_a_currency():
+    found = set()
+    for path in sorted(BACKEND_DIR.glob('*/templates/emails/**/*')):
+        if not path.is_file():
+            continue
+        # What a tag prints is the currency of the record, or its default.
+        written = TEMPLATE_TAG.sub('', path.read_text(encoding='utf-8'))
+        if CURRENCY.search(written):
+            found.add(path.relative_to(BACKEND_DIR).as_posix())
+
+    assert found == PESOS_ONLY
 
 
 @pytest.mark.parametrize(('days', 'phrase'), [(1, '1 día'), (4, '4 días')])
