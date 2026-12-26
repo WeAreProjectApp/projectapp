@@ -1460,19 +1460,15 @@ async function reloadDocument() {
   const id = route.params.id;
   const revisionAtRequest = ++observationRevision;
   loadError.value = false;
-  const [result, , , usageResult, emailUsageResult] = await Promise.all([
-    documentStore.fetchDocument(id),
+  const opening = documentStore.fetchDocument(id);
+  const theRest = Promise.all([
     folderStore.fetchFolders(),
     stateStore.fetchCatalog(),
     documentStore.fetchDocumentCommunications(id),
     documentStore.fetchDocumentEmailUsage(id),
   ]);
-  documentCommunications.value = usageResult.success
-    ? usageResult.data
-    : { count: 0, results: [] };
-  documentEmailUsage.value = emailUsageResult.success
-    ? emailUsageResult.data
-    : { count: 0, results: [] };
+  // The form is filled as soon as the document arrives: what is typed while the rest answers stays.
+  const result = await opening;
   if (result.success && result.data) {
     Object.assign(form, savedFields(result.data));
     clientDisplayName.value = result.data.client_display_name || '';
@@ -1495,6 +1491,13 @@ async function reloadDocument() {
   } else {
     loadError.value = true;
   }
+  const [, , usageResult, emailUsageResult] = await theRest;
+  documentCommunications.value = usageResult.success
+    ? usageResult.data
+    : { count: 0, results: [] };
+  documentEmailUsage.value = emailUsageResult.success
+    ? emailUsageResult.data
+    : { count: 0, results: [] };
 }
 
 onMounted(reloadDocument);
