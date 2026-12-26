@@ -1,6 +1,7 @@
 /**
  * Edit page of a diagnostic, with the real store: only the server is simulated.
  */
+import { TextEncoder } from 'util';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 
@@ -17,7 +18,7 @@ import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import EditPage from '~/pages/panel/diagnostics/[id]/edit.vue';
-import { get_request, patch_request } from '~/stores/services/request_http';
+import { create_request, get_request, patch_request } from '~/stores/services/request_http';
 
 const AURORA = { id: 701, name: 'Tienda Aurora', email: 'aurora@example.com', phone: '', company: '', is_email_placeholder: false };
 const BRISA = { id: 702, name: 'Clínica Brisa', email: 'brisa@example.com', phone: '', company: '', is_email_placeholder: false };
@@ -40,7 +41,9 @@ const DRAFT = {
   duration_label: '1 semana',
   expires_at: null,
   view_count: 0,
-  sections: [],
+  sections: [{
+    id: 9, section_type: 'purpose', title: 'Propósito', order: 1, is_enabled: true, visibility: 'both', content_json: {},
+  }],
 };
 
 async function openDiagnostic() {
@@ -55,10 +58,14 @@ async function openDiagnostic() {
           emits: ['update:modelValue'],
           template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)">',
         },
+        BaseTabs: {
+          props: ['tabs', 'modelValue'],
+          emits: ['update:modelValue'],
+          template: '<div><button v-for="tab in tabs" :key="tab.id" type="button" role="tab" @click="$emit(\'update:modelValue\', tab.id)">{{ tab.label }}</button></div>',
+        },
         BaseCheckbox: true,
         BaseChoiceSelect: true,
         BaseModal: true,
-        BaseTabs: true,
         ClientAutocomplete: true,
         ConfirmModal: true,
         DiagnosticActionsModal: true,
@@ -73,6 +80,11 @@ async function openDiagnostic() {
 }
 
 const addressOf = (wrapper) => wrapper.get('[data-testid="diagnostic-slug-input"]');
+const titleOf = (wrapper) => wrapper.get('[data-testid="diagnostic-edit-title"]');
+const amountOf = (wrapper) => wrapper.get('[data-testid="diagnostic-edit-investment"]');
+const press = (wrapper, selector, label) => (
+  wrapper.findAll(selector).find((control) => control.text() === label).trigger('click')
+);
 
 /** Pick another client and save the general data, which do not carry the address. */
 async function handTo(wrapper, client) {
@@ -91,10 +103,13 @@ describe('diagnostic edit page', () => {
     global.useLocalePath = () => (path) => path;
     global.useRoute = () => ({ params: { id: '55' }, query: {} });
     global.useRouter = () => ({ push: jest.fn(), replace: jest.fn() });
+    // The JSON tab says how much its text weighs, and jsdom brings no encoder.
+    global.TextEncoder = TextEncoder;
   });
 
   afterEach(() => {
     usePanelNotify().clearAll();
+    delete global.TextEncoder;
     delete global.definePageMeta;
     delete global.useLocalePath;
     delete global.useRoute;
@@ -129,6 +144,33 @@ describe('diagnostic edit page', () => {
 
     expect(addressOf(wrapper).element.value).toBe('clinica-brisa');
     expect(wrapper.findComponent(UnsavedChangesNotice).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  // Fails if General keeps the previous values when the sections of a JSON are refused:
+  // whoever corrects the title there sends them back over what the JSON stored.
+  it('shows and saves in General what a JSON stored before its sections were refused', async () => {
+    const wrapper = await openDiagnostic();
+    patch_request.mockResolvedValue({ data: { ...DRAFT, investment_amount: '9000000.00' } });
+    create_request.mockRejectedValueOnce({ response: { status: 400, data: { error: 'falta el título' } } });
+
+    await press(wrapper, '[role="tab"]', 'JSON');
+    await wrapper.get('textarea:not([readonly])').setValue(
+      JSON.stringify({ metadata: { investment_amount: '9000000.00' }, sections: DRAFT.sections }),
+    );
+    await press(wrapper, 'button', 'Aplicar JSON');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Se aplicaron los datos generales, pero fallaron las secciones: falta el título.');
+    await press(wrapper, '[role="tab"]', 'General');
+
+    expect(amountOf(wrapper).element.value).toBe('9000000.00');
+    await titleOf(wrapper).setValue('Diagnóstico corregido');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(patch_request).toHaveBeenLastCalledWith(
+      'diagnostics/55/update/',
+      expect.objectContaining({ title: 'Diagnóstico corregido', investment_amount: '9000000.00' }),
+    );
     wrapper.unmount();
   });
 });
