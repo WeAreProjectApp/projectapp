@@ -278,6 +278,7 @@ test.describe('Platform Login', () => {
     // Bug this catches: opening the portal during a deploy sends the client back to the login page.
     tag: [...PLATFORM_LOGIN, '@role:platform-client', '@outcome:failure'],
   }, async ({ page }) => {
+    // quality: allow-flow-tag-mismatch (this failure starts with the session open: what it checks is that nobody has to type the credentials again)
     await setPlatformAuth(page, { user: mockPlatformClient });
     let answers = false;
     await mockApi(page, async ({ apiPath, method }) => {
