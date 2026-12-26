@@ -775,10 +775,15 @@ const slugError = ref('');
 const slugSaving = ref(false);
 const slugSaved = ref(false);
 const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+let regeneratedSlug = null;
 
 watch(
   () => proposal.value?.slug,
-  (value) => { slugDraft.value = value || ''; },
+  (value, previous) => {
+    // Saving another client can make the link again: an address typed and not saved yet stays.
+    // The one that «Regenerar» wrote does not: it names the client the proposal had.
+    if ([previous || '', regeneratedSlug].includes(slugDraft.value)) slugDraft.value = value || '';
+  },
   { immediate: true },
 );
 
@@ -794,9 +799,10 @@ async function regenerateSlugFromName() {
     });
     if (!confirmed) return;
   }
-  slugDraft.value = toLinkWithLetters(
+  regeneratedSlug = toLinkWithLetters(
     proposal.value?.client_name, randomLinkLetters(), { fallback: 'propuesta' },
   );
+  slugDraft.value = regeneratedSlug;
   slugError.value = '';
 }
 
