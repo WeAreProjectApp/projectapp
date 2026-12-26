@@ -7,6 +7,7 @@ export default {
     status: { pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', unknown: 'Unknown outcome', cancelled: 'Cancelled' },
   },
   reopenRound: 'Open another review round', awaitingRound: 'The team will open another review round when this requirement is ready to test again.',
+  help: 'Here the team publishes, part by part, what you can already test. Try it and press “{action}” to say whether you approve it.',
   navigation: 'Deliveries', title: 'Scope and deliveries', subtitle: 'See what was agreed, test each requirement and record your results.',
   project: 'Project', contract: 'Original contract', amendment: 'Amendment', scope: 'Scope', phase: 'Delivery phase', stage: 'Stage', requirement: 'Requirement',
   contracts: 'Contracts', amendments: 'Contract amendments', scopes: 'Scopes', phases: 'Delivery phases', stages: 'Stages', requirements: 'Requirements',

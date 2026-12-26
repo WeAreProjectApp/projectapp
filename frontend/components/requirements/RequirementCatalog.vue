@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { normalize } from '~/utils/requirementFilters'
 import { formatDateTime } from '~/utils/formatDate'
 import BaseButton from '~/components/base/BaseButton.vue'
+import RequirementDataMove from './RequirementDataMove.vue'
 
 const props = defineProps({ catalog: { type: Object, required: true }, pending: Boolean, preview: Object })
 const emit = defineEmits(['save', 'confirm', 'cancel'])
@@ -42,6 +43,8 @@ function startMerge(parent, item) {
   editing.value = null
   merge.value = { parent, item, into: '' }
 }
+const dataChange = d => `Datos de prueba ${d.general ? 'generales' : 'de ' + [d.category, d.subcategory].filter(Boolean).join(' › ')}: `
+  + `${d.added} agregados, ${d.updated} cambiados, ${d.removed} quitados`
 defineExpose({ edit })
 </script>
 
@@ -54,12 +57,13 @@ defineExpose({ edit })
     <aside v-if="preview" role="status" class="space-y-2 rounded-lg border border-border-default bg-surface p-3">
       <h4 class="font-semibold">Revisar antes de aplicar</h4>
       <p v-if="preview.from">{{ preview.from.name }} → {{ preview.into.name }} · {{ preview.assignments }} asignaciones. Se archivará el origen.</p>
-      <ul v-else-if="preview.archive" class="list-inside list-disc">
+      <RequirementDataMove v-if="preview.test_data" :move="preview.test_data" />
+      <ul v-if="preview.archive" class="list-inside list-disc">
         <li v-for="item in preview.archive" :key="item.category ? item.category + '/' + item.key : item.key">
           {{ item.category ? item.category + ' › ' : '' }}{{ item.key }} · Se conservarán {{ item.assignments }} asignaciones.
         </li>
       </ul>
-      <p v-else>{{ preview.join(' · ') }}</p>
+      <p v-else-if="!preview.from">{{ preview.join(' · ') }}</p>
       <BaseButton size="sm" :loading="pending" @click="emit('confirm')">Confirmar</BaseButton>
       <BaseButton size="sm" variant="ghost" @click="emit('cancel')">Cancelar</BaseButton>
     </aside>
@@ -107,7 +111,7 @@ defineExpose({ edit })
       </template>
     </div>
     <details v-if="catalog.history?.length"><summary>Historial reciente</summary>
-      <p v-for="event in catalog.history" :key="event.id">{{ formatDateTime(event.created_at) }} · {{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</p>
+      <p v-for="event in catalog.history" :key="event.id">{{ formatDateTime(event.created_at) }} · <template v-if="event.action === 'test_data'">{{ dataChange(event.detail) }}</template><template v-else>{{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</template></p>
     </details>
   </section>
 </template>

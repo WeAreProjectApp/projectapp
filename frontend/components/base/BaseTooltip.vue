@@ -170,7 +170,9 @@ function updateFloatingPosition() {
   if (!trigger || !tooltip) return
 
   const triggerRect = trigger.getBoundingClientRect()
-  const tooltipRect = tooltip.getBoundingClientRect()
+  // Its layout size: while it appears it is drawn smaller, and clamping that size left the edge outside a phone.
+  const drawn = tooltip.getBoundingClientRect()
+  const tooltipRect = { width: tooltip.offsetWidth || drawn.width, height: tooltip.offsetHeight || drawn.height }
   const viewportWidth = window.innerWidth || document.documentElement.clientWidth
   const viewportHeight = window.innerHeight || document.documentElement.clientHeight
   const padding = Math.max(0, props.viewportPadding)

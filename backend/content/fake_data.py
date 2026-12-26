@@ -240,7 +240,7 @@ EXEMPT_MODELS = {
     # author. General demo resets must never seed them or invent an audit trail.
     'accounts.RequirementCatalog', 'accounts.RequirementCategory', 'accounts.RequirementSubcategory',
     'accounts.RequirementAssignment', 'accounts.RequirementCategoryEvent', 'accounts.RequirementCategoryRequest',
-    'accounts.DiscoveryReference',
+    'accounts.DiscoveryReference', 'accounts.RequirementTestData',
     'accounts.PlatformFeatureEvent',
     # Provider ingestion receipts and real authentication material are not
     # evidence that a fake monitoring source actually delivered an event.

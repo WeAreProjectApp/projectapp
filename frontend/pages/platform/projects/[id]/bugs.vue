@@ -47,6 +47,8 @@
         </div>
       </div>
 
+      <PlatformGuide v-if="!authStore.isAdmin" name="reports" class="mb-5" :title="t('platformIssues.help.guideTitle')" :level="2" :lines="reportGuide" />
+
       <!-- Status filter tabs -->
       <div class="mb-5 flex gap-1.5 overflow-x-auto pb-1" data-enter>
         <!-- design-tokens: allow-raw-button (native status filter tabs select the current list) -->
@@ -195,7 +197,10 @@
         <div v-if="isCreateOpen && !authStore.isAdmin" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4 backdrop-blur-sm" v-on="createBackdrop">
           <Transition name="modal-content" appear>
             <div v-if="isCreateOpen" class="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
-              <h2 class="mb-5 text-lg font-bold text-text-default">Reportar bug</h2>
+              <div class="mb-5 flex items-center gap-1">
+                <h2 class="text-lg font-bold text-text-default">Reportar bug</h2>
+                <PlatformHint about="Reportar bug" :text="t('platformIssues.help.form')" />
+              </div>
 
               <form class="space-y-4" @submit.prevent="handleCreate">
                 <IssueSourcePicker v-model="createForm.source_requirement_id" :options="projectRequirements" id="bug-source" />
@@ -567,6 +572,8 @@ import IssueContractReply from '~/components/platform/issues/IssueContractReply.
 import IssueReopenForm from '~/components/platform/issues/IssueReopenForm.vue'
 import { formatDate } from '~/utils/formatDate'
 import ProjectShell from '~/components/platform/projects/ProjectShell.vue'
+import PlatformGuide from '~/components/platform/PlatformGuide.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 
 definePageMeta({ layout: 'platform', middleware: ['platform-auth'] })
 usePageEntrance('#platform-bugs')
@@ -578,6 +585,9 @@ const authStore = usePlatformAuthStore()
 const bugStore = usePlatformBugReportsStore()
 const projectsStore = usePlatformProjectsStore()
 const issueStore = usePlatformIssueReportsStore()
+const reportGuide = computed(() => ['tell', 'attach', 'after'].map(key => ({
+  name: t(`platformIssues.help.${key}`), text: t(`platformIssues.help.${key}Text`),
+})))
 const sourceError = ref('')
 const responseEvidence = ref({ contract_id: null, document_ids: [] })
 const contractReply = ref(null)
@@ -938,7 +948,8 @@ onMounted(async () => {
     loadProjectRequirements(),
     projectsStore.currentProject?.id !== Number(projectId.value) ? projectsStore.fetchProject(projectId.value) : Promise.resolve(),
   ])
-  if (!authStore.isAdmin && route.query.from_req && projectRequirements.value.length) {
+  // A delivery sends its requirement. A case of the discovery sends only its name.
+  if (!authStore.isAdmin && (route.query.from_req ? projectRequirements.value.length : route.query.title)) {
     openCreateModal()
   }
 })

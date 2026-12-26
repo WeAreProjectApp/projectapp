@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import DeliveryNoticeHistory from '~/components/platform/delivery/DeliveryNoticeHistory.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
@@ -283,7 +284,10 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
         <NuxtLink :to="localePath(`/platform/projects/${projectId}`)" class="text-text-brand underline">{{ store.workspace?.project?.name || t('platformDelivery.project') }}</NuxtLink>
         <span aria-hidden="true">/</span><span>{{ t('platformDelivery.navigation') }}</span>
       </nav>
-      <h2 class="text-xl font-semibold text-text-default">{{ t('platformDelivery.title') }}</h2>
+      <div class="flex items-center gap-1">
+        <h2 class="text-xl font-semibold text-text-default">{{ t('platformDelivery.title') }}</h2>
+        <PlatformHint v-if="!authStore.isAdmin" :about="t('platformDelivery.title')" :text="t('platformDelivery.help', { action: t('platformDelivery.review') })" />
+      </div>
       <p class="text-sm text-text-muted">{{ t('platformDelivery.subtitle') }}</p>
     </header>
     <BaseAlert v-if="feedback" :variant="feedbackTone" role="status">{{ feedback }}</BaseAlert>

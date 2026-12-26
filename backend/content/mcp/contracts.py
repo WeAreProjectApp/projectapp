@@ -778,7 +778,11 @@ PROJECT_CONTRACTS = (
         'accounts.ProjectPhase',
         read_only='id project business_proposal hosting_activated_at created_at',
         read_write='order hosting_start_date',
-        excluded=_excluded('Contexto interno de datos conservados; no editable por MCP.', 'retention_context'),
+        excluded=(
+            _excluded('Contexto interno de datos conservados; no editable por MCP.', 'retention_context')
+            | _excluded('Permiso ligado al proyecto y a su cliente: sólo lo escribe '
+                        'set_requirement_discovery_visibility, con vista previa.', 'discovery_share')
+        ),
     ),
     _contract(
         'accounts.Deliverable',
@@ -947,6 +951,8 @@ DELIVERY_CONTRACTS = (
     _contract('accounts.RequirementCategoryEvent', read_only='id catalog author created_at action detail'),
     _contract('accounts.RequirementCategoryRequest', read_only='id actor request_id digest',
               excluded=_excluded('Respuesta privada para reintentos del mismo actor.', 'result')),
+    _contract('accounts.RequirementTestData', read_only='id catalog category subcategory proposal req_id',
+              read_write='entries'),
     _contract('accounts.DiscoveryReference', read_only='id requirement proposal req_id revision'),
     _contract(
         'accounts.DeliveryPublication',

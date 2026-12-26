@@ -1,83 +1,102 @@
 <template>
   <section aria-labelledby="proposal-discovery-title" class="space-y-4" data-testid="proposal-requirements-discovery">
-    <h2 id="proposal-discovery-title" class="text-lg font-semibold text-text-default">
-      Levantamiento de requerimientos
-    </h2>
-    <RequirementExplorer v-if="!loading && !failed" :key="proposalId" :scope="'proposal-' + proposalId" discovery admin
-      :request="categories" @changed="refreshText" />
-    <p v-if="loading" role="status" class="text-sm text-text-muted">Cargando levantamiento…</p>
-    <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-danger-strong">
-      <p>No se pudo cargar el levantamiento.</p>
-      <BaseButton variant="secondary" size="sm" @click="retry += 1">Reintentar</BaseButton>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="proposal-discovery-title" class="text-lg font-semibold text-text-default">
+        Levantamiento de requerimientos
+      </h2>
+      <BaseSegmented v-model="section" :options="sections" />
     </div>
-    <p v-else-if="!markdown" class="text-sm text-text-muted">
-      Esta propuesta aún no tiene un levantamiento de requerimientos.
-    </p>
+    <ProposalRequirementOutline v-if="section === 'outline'" :key="proposalId" :proposal-id="proposalId" :focus="focus" @classify="section = 'classify'" />
+    <RequirementExplorer v-else-if="section === 'classify'" :key="'explorer-' + proposalId" :scope="'proposal-' + proposalId" discovery admin
+      :request="categories" :reveal="outlineApi.reveal" />
     <template v-else>
-      <div class="flex flex-wrap items-center gap-2">
-        <BaseSegmented v-model="view" :options="options" />
-        <BaseButton variant="secondary" size="sm" @click="copyMarkdown">Copiar Markdown</BaseButton>
-        <BaseButton variant="secondary" size="sm" @click="downloadMarkdown">Descargar .md</BaseButton>
+      <p v-if="loading" role="status" class="text-sm text-text-muted">Cargando levantamiento…</p>
+      <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-3 text-sm text-danger-strong">
+        <p>No se pudo cargar el levantamiento.</p>
+        <BaseButton variant="secondary" size="sm" @click="retry += 1">Reintentar</BaseButton>
       </div>
-      <article
-        v-if="view === 'rendered'"
-        class="prose prose-sm max-w-none break-words rounded-xl border border-border-default bg-surface p-5 dark:prose-invert"
-        data-testid="proposal-discovery-rendered"
-        v-html="rendered"
-      />
-      <pre
-        v-else
-        class="whitespace-pre-wrap break-words rounded-xl border border-border-default bg-surface-raised p-5 text-sm text-text-default"
-        data-testid="proposal-discovery-source"
-      >{{ markdown }}</pre>
+      <p v-else-if="!markdown" class="text-sm text-text-muted">
+        Esta propuesta aún no tiene un levantamiento de requerimientos.
+      </p>
+      <template v-else>
+        <div class="flex flex-wrap items-center gap-2">
+          <BaseSegmented v-model="view" :options="options" />
+          <BaseButton variant="secondary" size="sm" @click="copyMarkdown">Copiar Markdown</BaseButton>
+          <BaseButton variant="secondary" size="sm" @click="downloadMarkdown">Descargar .md</BaseButton>
+        </div>
+        <p class="text-sm text-text-muted">Aquí va sólo el texto. Los datos de prueba guardados aparte, y sus contraseñas, no salen al copiarlo, descargarlo o exportarlo.</p>
+        <article
+          v-if="view === 'rendered'"
+          class="prose prose-sm max-w-none break-words rounded-xl border border-border-default bg-surface p-5 dark:prose-invert"
+          data-testid="proposal-discovery-rendered"
+          v-html="rendered"
+        />
+        <pre
+          v-else
+          class="whitespace-pre-wrap break-words rounded-xl border border-border-default bg-surface-raised p-5 text-sm text-text-default"
+          data-testid="proposal-discovery-source"
+        >{{ markdown }}</pre>
+      </template>
     </template>
   </section>
 </template>
 
 <script setup>
+import ProposalRequirementOutline from '~/components/panel/proposal/ProposalRequirementOutline.vue';
 import RequirementExplorer from '~/components/requirements/RequirementExplorer.vue';
 import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
+import { create_request, get_request } from '~/stores/services/request_http';
 import { useProposalStore } from '~/stores/proposals';
 import { downloadBlob } from '~/utils/downloadFile';
 import { sourceToHtml } from '~/utils/editorialFormat';
+import { hasRequirementFilters } from '~/utils/requirementFilters';
 
 const props = defineProps({ proposalId: { type: Number, required: true } });
 const notify = usePanelNotify();
 const store = useProposalStore();
+const query = useRoute()?.query || {};
 const markdown = ref('');
 const loading = ref(true);
 const failed = ref(false);
 const retry = ref(0);
 const view = ref('rendered');
+// Links shared from the explorer carry its filters: they keep opening it.
+const section = ref(hasRequirementFilters(query) ? 'classify' : 'outline');
+const focus = String(query.caso || '');
+const sections = [
+  { value: 'outline', label: 'Por categorías', testId: 'proposal-discovery-outline' },
+  { value: 'classify', label: 'Clasificar', testId: 'proposal-discovery-classify' },
+  { value: 'document', label: 'Documento', testId: 'proposal-discovery-document' },
+];
 const rendered = computed(() => sourceToHtml(markdown.value, 'document', { strict: false }));
 const options = [
   { value: 'rendered', label: 'Vista', testId: 'proposal-discovery-view' },
   { value: 'source', label: 'Markdown', testId: 'proposal-discovery-show-source' },
 ];
+const outlineApi = computed(() => createPanelOutlineApi({ get: get_request, post: create_request }, props.proposalId));
 
-watch([() => props.proposalId, retry], async ([proposalId], _old, onCleanup) => {
-  let current = true;
-  onCleanup(() => { current = false; });
+// The document carries the category lines, so it is read again every time it is opened.
+watch([() => props.proposalId, retry, section], async ([proposalId, , current], _old, onCleanup) => {
+  if (current !== 'document') return;
+  let active = true;
+  onCleanup(() => { active = false; });
   loading.value = true;
   failed.value = false;
   markdown.value = '';
   try {
     const response = await store.fetchRequirementsDiscovery(proposalId);
-    if (current) markdown.value = response.document?.markdown ?? '';
+    if (active) markdown.value = response.document?.markdown ?? '';
   } catch {
-    if (current) failed.value = true;
+    if (active) failed.value = true;
   } finally {
-    if (current) loading.value = false;
+    if (active) loading.value = false;
   }
 }, { immediate: true });
 
 const categories = (op, payload) => store.requirementCategories(props.proposalId, op, payload);
-async function refreshText() {
-  const id = props.proposalId;
-  const result = await store.fetchRequirementsDiscovery(id);
-  if (props.proposalId === id) markdown.value = result.document?.markdown ?? '';
-}
 
 async function copyMarkdown() {
   try {

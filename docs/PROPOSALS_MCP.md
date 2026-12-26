@@ -16,6 +16,23 @@ importación lo recibimos en `sections.requirementsDiscovery`. Omitirlo
 conserva el documento. La revisión propia protege el levantamiento sin
 reemplazar la huella de la propuesta usada para su aprobación.
 
+### Datos de prueba
+
+Cada dato se guarda una sola vez, en el nivel más alto que cobije a los casos
+que lo usan: general, categoría, sub-categoría o caso. El caso hereda lo de
+arriba. `read_requirement_discovery_outline` lee el levantamiento en ese orden y
+`set_requirement_discovery_test_data` cambia uno o varios niveles, también con el
+documento bloqueado, sin tocar su texto ni su revisión.
+
+El bloque `**Datos de prueba:**` de un caso sigue valiendo. Los datos guardados
+para ese caso mandan sobre él. Una contraseña nunca va en el texto: se guarda en
+su campo, cifrada, y ninguna herramienta la devuelve.
+
+El cliente no ve el levantamiento hasta que el equipo se lo muestra, propuesta
+por propuesta, desde el panel o con `set_requirement_discovery_visibility`.
+
+### Revisión de los otros documentos
+
 Después de una escritura efectiva, `document_review` muestra los documentos
 modificados, las revisiones de los otros dos y las referencias comerciales
 que faltan. Aplica también al importar JSON y al ejecutar una confirmación.
@@ -39,6 +56,7 @@ compromisos o comportamientos incompatibles.
 |---|---|
 | Lista, detalle, creación y duplicación | `list_proposals`, `get_proposal`, `create_proposal`, `duplicate_proposal` |
 | Levantamiento de requerimientos | `get_proposal_requirements_discovery`, `create_proposal_requirements_discovery`, `update_proposal_requirements_discovery` |
+| Lectura ordenada, datos de prueba y vista del cliente | `read_requirement_discovery_outline`, `set_requirement_discovery_test_data`, `set_requirement_discovery_visibility` |
 | Importación y exportación JSON | `get_proposal_template`, `export_proposal_json`, `update_proposal`, `update_proposal_from_json` |
 | Ajustes parciales de propuesta | `update_proposal_settings` |
 | Secciones y sincronización | `create_proposal_section`, `update_proposal_section`, `delete_proposal_section`, `reorder_proposal_sections`, `preview_proposal_section_sync`, `apply_proposal_section_sync` |
