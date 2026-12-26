@@ -470,10 +470,3 @@ def delete_collection_account(document, *, acting_user=None):
             lambda: generated_storage.delete(generated_name),
             robust=True,
         )
-
-
-def assert_draft_for_mutation(document):
-    if not is_collection_account(document):
-        raise CollectionAccountError('Document is not a collection account.')
-    if document.commercial_status != Document.CommercialStatus.DRAFT:
-        raise CollectionAccountError('Only draft collection accounts can be edited.')

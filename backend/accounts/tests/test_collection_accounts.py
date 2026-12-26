@@ -2,87 +2,44 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.urls import resolve
 
-from accounts.models import Project, ProjectContract
-from content.models import Document, DocumentCollectionAccount
+from accounts.models import Deliverable, Project, UserProfile
+from accounts.tests.collection_account_helpers import draft_account
+from content.models import CompanySettings, Document, DocumentCollectionAccount
 from content.services.document_type_codes import COLLECTION_ACCOUNT
 from content.services.document_type_utils import get_collection_account_document_type
 
 
-def project_context(project):
-    """Select an actual contract explicitly in project-account test inputs."""
-    contract = ProjectContract.objects.filter(project=project, key='billing-test').first()
-    if contract is None:
-        source = Document.objects.create(title='Billing contract', project=project, client_user=project.client)
-        contract = ProjectContract.objects.create(project=project, key='billing-test', title='Billing contract', document=source)
-    return {'billing_nature': 'contract', 'contract_id': contract.pk}
-
-
-@pytest.mark.django_db
-def test_admin_creates_collection_account_draft(api_client, admin_headers, project):
-    resp = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {
-            'title': 'Invoice one',
-            'project_id': project.id, **project_context(project),
-            'payment_term_days': 15,
-        },
-        format='json',
-        **admin_headers,
+@pytest.fixture
+def other_client(db):
+    user = get_user_model().objects.create_user(
+        username='other@test.com',
+        email='other@test.com',
+        password='pass12345',
     )
-    assert resp.status_code == 201
-    data = resp.json()
-    assert data['commercial_status'] == 'draft'
-    assert data['document_type']['code'] == COLLECTION_ACCOUNT
+    UserProfile.objects.create(user=user, role=UserProfile.ROLE_CLIENT, is_onboarded=True)
+    return user
 
 
 @pytest.mark.django_db
 def test_client_list_excludes_draft_collection_accounts(
-    api_client, admin_headers, client_headers, project,
+    api_client, admin_user, client_headers, project,
 ):
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Hidden draft', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
+    draft_account(admin_user, project=project, concept='Hidden draft')
+
     resp = api_client.get('/api/accounts/collection-accounts/', **client_headers)
+
     assert resp.status_code == 200
     assert resp.json() == []
 
 
 @pytest.mark.django_db
 def test_issue_then_client_sees_account(
-    api_client, admin_headers, client_headers, project,
+    api_client, admin_user, admin_headers, client_headers, project,
 ):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Issued doc', 'project_id': project.id, **project_context(project), 'payment_term_days': 5},
-        format='json',
-        **admin_headers,
-    )
-    assert create.status_code == 201
-    aid = create.json()['id']
-
-    patch = api_client.patch(
-        f'/api/accounts/collection-accounts/{aid}/',
-        {
-            'items': [
-                {
-                    'description': 'Dev milestone',
-                    'quantity': '1',
-                    'unit_price': '100000.00',
-                    'discount_amount': '0',
-                    'tax_amount': '0',
-                    'line_total': '100000.00',
-                },
-            ],
-        },
-        format='json',
-        **admin_headers,
-    )
-    assert patch.status_code == 200
+    aid = draft_account(admin_user, project=project, concept='Dev milestone').pk
 
     issue = api_client.post(
         f'/api/accounts/collection-accounts/{aid}/issue/',
@@ -99,41 +56,10 @@ def test_issue_then_client_sees_account(
 
 
 @pytest.mark.django_db
-def test_client_cannot_patch_collection_account(
-    api_client, admin_headers, client_headers, project,
-):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Doc', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-    api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/issue/',
-        format='json',
-        **admin_headers,
-    )
-    resp = api_client.patch(
-        f'/api/accounts/collection-accounts/{aid}/',
-        {'title': 'Hacked'},
-        format='json',
-        **client_headers,
-    )
-    assert resp.status_code == 403
-
-
-@pytest.mark.django_db
 @pytest.mark.parametrize('action', ['mark-paid', 'mark-cancelled'])
-def test_an_issued_account_changes_only_from_the_panel(api_client, admin_headers, project, action):
+def test_an_issued_account_changes_only_from_the_panel(api_client, admin_user, admin_headers, project, action):
     """Fails if the portal changes the status of an issued account."""
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Issued', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    url = f"/api/accounts/collection-accounts/{create.json()['id']}/"
+    url = f'/api/accounts/collection-accounts/{draft_account(admin_user, project=project).pk}/'
     issue = api_client.post(f'{url}issue/', format='json', **admin_headers)
     assert issue.json()['commercial_status'] == 'issued'
 
@@ -173,16 +99,10 @@ def test_get_collection_account_detail_returns_404_for_unknown_id(api_client, ad
 
 @pytest.mark.django_db
 def test_get_collection_account_pdf_returns_pdf_attachment_when_issued(
-    api_client, admin_headers, project, settings, tmp_path,
+    api_client, admin_user, admin_headers, project, settings, tmp_path,
 ):
     settings.MEDIA_ROOT = tmp_path
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'PDF doc', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
+    aid = draft_account(admin_user, project=project, concept='PDF doc').pk
     issued = api_client.post(
         f'/api/accounts/collection-accounts/{aid}/issue/',
         format='json',
@@ -217,18 +137,12 @@ def test_get_collection_account_pdf_returns_pdf_attachment_when_issued(
 
 @pytest.mark.django_db
 def test_issue_collection_account_returns_400_when_no_issuer_profile_exists(
-    api_client, admin_headers, project,
+    api_client, admin_user, admin_headers, project,
 ):
     from content.models import IssuerProfile
 
+    aid = draft_account(admin_user, project=project, concept='No issuer').pk
     IssuerProfile.objects.all().delete()
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'No issuer', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
 
     resp = api_client.post(
         f'/api/accounts/collection-accounts/{aid}/issue/',
@@ -241,20 +155,34 @@ def test_issue_collection_account_returns_400_when_no_issuer_profile_exists(
 
 
 @pytest.mark.django_db
-def test_client_post_collection_account_returns_403(api_client, client_headers, project):
+def test_issue_refuses_a_draft_over_the_deliverable_of_another_project(
+    api_client, admin_user, admin_headers, project,
+):
+    """Fails if an account is issued for something delivered in another project."""
+    other = Project.objects.create(
+        name='Other CA project', client=project.client, status=Project.STATUS_ACTIVE, progress=0,
+    )
+    foreign = Deliverable.objects.create(
+        project=other, title='Foreign', uploaded_by=admin_user, category=Deliverable.CATEGORY_OTHER,
+    )
+    account = draft_account(admin_user, project=project)
+    Document.objects.filter(pk=account.pk).update(deliverable=foreign)
+
     resp = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Blocked', 'project_id': project.id, **project_context(project)},
+        f'/api/accounts/collection-accounts/{account.pk}/issue/',
         format='json',
-        **client_headers,
+        **admin_headers,
     )
 
-    assert resp.status_code == 403
+    assert resp.status_code == 400
+    assert resp.json()['detail'] == 'La entrega pertenece a otro proyecto.'
+    account.refresh_from_db()
+    assert account.commercial_status == 'draft'
 
 
 @pytest.mark.django_db
 def test_admin_list_collection_accounts_filters_by_project_id_query_param(
-    api_client, admin_headers, project,
+    api_client, admin_user, admin_headers, project,
 ):
     other = Project.objects.create(
         name='Other CA project',
@@ -262,18 +190,8 @@ def test_admin_list_collection_accounts_filters_by_project_id_query_param(
         status=Project.STATUS_ACTIVE,
         progress=0,
     )
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'On target project', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'On other project', 'project_id': other.id, **project_context(other)},
-        format='json',
-        **admin_headers,
-    )
+    draft_account(admin_user, project=project, concept='On target project')
+    draft_account(admin_user, project=other, concept='On other project')
 
     resp = api_client.get(
         f'/api/accounts/collection-accounts/?project_id={project.id}',
@@ -283,20 +201,14 @@ def test_admin_list_collection_accounts_filters_by_project_id_query_param(
     assert resp.status_code == 200
     rows = resp.json()
     assert len(rows) == 1
-    assert rows[0]['title'] == 'On target project'
+    assert rows[0]['title'] == 'Cuenta de cobro — On target project'
 
 
 @pytest.mark.django_db
 def test_client_get_pdf_for_draft_collection_account_returns_404(
-    api_client, admin_headers, client_headers, project,
+    api_client, admin_user, client_headers, project,
 ):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Draft hidden', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
+    aid = draft_account(admin_user, project=project, concept='Draft hidden').pk
 
     resp = api_client.get(
         f'/api/accounts/collection-accounts/{aid}/pdf/',
@@ -307,44 +219,12 @@ def test_client_get_pdf_for_draft_collection_account_returns_404(
 
 
 @pytest.mark.django_db
-def test_create_collection_account_returns_400_when_project_id_is_invalid(
-    api_client, admin_headers,
-):
-    resp = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Bad project', 'project_id': 999999},
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 400
-    assert 'project_id' in resp.json()
-
-
-@pytest.mark.django_db
-def test_create_collection_account_returns_400_when_neither_project_nor_client_provided(
-    api_client, admin_headers,
-):
-    resp = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'No context'},
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 400
-
-
-@pytest.mark.django_db
 def test_admin_list_filters_by_client_user_id_query_param(
-    api_client, admin_headers, client_headers, project, client_user,
+    api_client, admin_user, admin_headers, project, client_user, other_client,
 ):
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'For client', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
+    draft_account(admin_user, project=project, concept='For client')
+    draft_account(admin_user, client_user=other_client, concept='For another client')
+
     resp = api_client.get(
         f'/api/accounts/collection-accounts/?client_user_id={client_user.id}',
         **admin_headers,
@@ -353,21 +233,21 @@ def test_admin_list_filters_by_client_user_id_query_param(
     assert resp.status_code == 200
     rows = resp.json()
     assert len(rows) == 1
-    assert rows[0]['title'] == 'For client'
+    assert rows[0]['title'] == 'Cuenta de cobro — For client'
 
 
 @pytest.mark.django_db
 def test_admin_list_filters_by_commercial_status_query_param(
-    api_client, admin_headers, project,
+    api_client, admin_user, admin_headers, project,
 ):
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Draft one', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
+    draft_account(admin_user, project=project, concept='Draft one')
+
     resp = api_client.get(
         '/api/accounts/collection-accounts/?commercial_status=draft',
+        **admin_headers,
+    )
+    issued = api_client.get(
+        '/api/accounts/collection-accounts/?commercial_status=issued',
         **admin_headers,
     )
 
@@ -375,19 +255,17 @@ def test_admin_list_filters_by_commercial_status_query_param(
     rows = resp.json()
     assert len(rows) == 1
     assert rows[0]['commercial_status'] == 'draft'
+    assert issued.json() == []
 
 
 @pytest.mark.django_db
 def test_admin_get_collection_account_detail_returns_200(
-    api_client, admin_headers, project,
+    api_client, admin_user, admin_headers, project,
 ):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Detail test', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
+    """Fails if the detail hides from the team what the account says."""
+    aid = draft_account(
+        admin_user, project=project, concept='Detail test', city='Bogotá', notes='Some notes',
+    ).pk
 
     resp = api_client.get(
         f'/api/accounts/collection-accounts/{aid}/',
@@ -395,123 +273,43 @@ def test_admin_get_collection_account_detail_returns_200(
     )
 
     assert resp.status_code == 200
-    assert resp.json()['id'] == aid
-    assert resp.json()['title'] == 'Detail test'
+    data = resp.json()
+    assert data['id'] == aid
+    assert data['title'] == 'Cuenta de cobro — Detail test'
+    assert data['commercial_status'] == 'draft'
+    assert data['document_type']['code'] == COLLECTION_ACCOUNT
+    assert data['city'] == 'Bogotá'
+    assert data['notes'] == 'Some notes'
 
 
 @pytest.mark.django_db
-def test_patch_issued_collection_account_returns_400(
-    api_client, admin_headers, project,
-):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Will be issued', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-    api_client.post(
-        f'/api/accounts/collection-accounts/{aid}/issue/',
-        format='json',
-        **admin_headers,
-    )
-
-    resp = api_client.patch(
-        f'/api/accounts/collection-accounts/{aid}/',
-        {'title': 'Try to modify issued'},
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 400
-
-
-@pytest.mark.django_db
-def test_admin_list_collection_accounts_for_project_returns_200(
-    api_client, admin_headers, project,
-):
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Project CA', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
+def test_admin_detail_shows_where_to_pay(api_client, admin_user, admin_headers, project):
+    """Fails if the detail loses the bank account the client has to pay into."""
+    company = CompanySettings.load()
+    company.bank_name = 'Test bank'
+    company.bank_account_number = '123456789'
+    company.save()
+    aid = draft_account(admin_user, project=project).pk
 
     resp = api_client.get(
-        f'/api/accounts/projects/{project.id}/collection-accounts/',
+        f'/api/accounts/collection-accounts/{aid}/',
         **admin_headers,
     )
 
     assert resp.status_code == 200
-    rows = resp.json()
-    assert len(rows) == 1
-    assert rows[0]['title'] == 'Project CA'
+    assert resp.json()['payment_methods'][0]['bank_name'] == 'Test bank'
+    assert resp.json()['payment_methods'][0]['account_number'] == '123456789'
 
 
 @pytest.mark.django_db
-def test_project_collection_accounts_returns_404_for_nonexistent_project(
-    api_client, admin_headers,
-):
-    resp = api_client.get(
-        '/api/accounts/projects/999999/collection-accounts/',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 404
-
-
-@pytest.mark.django_db
-def test_client_cannot_list_another_clients_project_collection_accounts(
-    api_client, client_headers,
-):
-    from django.contrib.auth import get_user_model
-    from accounts.models import UserProfile
-
-    User = get_user_model()
-    other = User.objects.create_user(
-        username='other@test.com',
-        email='other@test.com',
-        password='pass12345',
-    )
-    UserProfile.objects.create(user=other, role=UserProfile.ROLE_CLIENT, is_onboarded=True)
-    other_project = Project.objects.create(
-        name='Other Project', client=other, status=Project.STATUS_ACTIVE, progress=0,
-    )
+def test_admin_detail_adds_the_tax_to_each_line(api_client, admin_user, admin_headers, project):
+    """Fails if a line stops adding its tax to its quantity times its price."""
+    aid = draft_account(
+        admin_user, project=project, quantity='2', unit_price='50000.00', vat_rate=Decimal('19'),
+    ).pk
 
     resp = api_client.get(
-        f'/api/accounts/projects/{other_project.id}/collection-accounts/',
-        **client_headers,
-    )
-
-    assert resp.status_code == 403
-
-
-@pytest.mark.django_db
-def test_admin_patch_items_auto_calculates_line_total(
-    api_client, admin_headers, project,
-):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Auto calc', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-
-    resp = api_client.patch(
         f'/api/accounts/collection-accounts/{aid}/',
-        {
-            'items': [
-                {
-                    'description': 'Work',
-                    'quantity': '2',
-                    'unit_price': '50000.00',
-                    'discount_amount': '0',
-                    'tax_amount': '0',
-                },
-            ],
-        },
-        format='json',
         **admin_headers,
     )
 
@@ -523,6 +321,30 @@ def test_admin_patch_items_auto_calculates_line_total(
 
 
 @pytest.mark.django_db
+def test_client_cannot_list_another_clients_project_collection_accounts(
+    api_client, admin_user, admin_headers, client_headers, other_client,
+):
+    other_project = Project.objects.create(
+        name='Other Project', client=other_client, status=Project.STATUS_ACTIVE, progress=0,
+    )
+    aid = draft_account(admin_user, project=other_project).pk
+    issue = api_client.post(
+        f'/api/accounts/collection-accounts/{aid}/issue/',
+        format='json',
+        **admin_headers,
+    )
+    assert issue.status_code == 200
+
+    resp = api_client.get(
+        f'/api/accounts/collection-accounts/?project_id={other_project.id}',
+        **client_headers,
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+@pytest.mark.django_db
 def test_issue_collection_account_returns_404_for_nonexistent_account(api_client, admin_headers):
     resp = api_client.post(
         '/api/accounts/collection-accounts/999999/issue/',
@@ -531,87 +353,3 @@ def test_issue_collection_account_returns_404_for_nonexistent_account(api_client
     )
 
     assert resp.status_code == 404
-
-
-@pytest.mark.django_db
-def test_admin_list_project_collection_accounts_filters_by_deliverable_id(
-    api_client, admin_headers, project,
-):
-    api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'No deliverable', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-
-    resp = api_client.get(
-        f'/api/accounts/projects/{project.id}/collection-accounts/?deliverable_id=9999',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 200
-    assert resp.json() == []
-
-
-@pytest.mark.django_db
-def test_admin_patch_updates_multiple_fields(api_client, admin_headers, project):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'Original', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-
-    resp = api_client.patch(
-        f'/api/accounts/collection-accounts/{aid}/',
-        {
-            'title': 'Updated',
-            'city': 'Bogotá',
-            'notes': 'Some notes',
-            'terms_and_conditions': 'Terms here.',
-            'billing_concept': 'Desarrollo de software',
-            'payment_term_days': 30,
-            'support_reference': 'REF-001',
-        },
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data['title'] == 'Updated'
-    assert data['city'] == 'Bogotá'
-    assert data['notes'] == 'Some notes'
-
-
-@pytest.mark.django_db
-def test_admin_patch_with_payment_methods(api_client, admin_headers, project):
-    create = api_client.post(
-        '/api/accounts/collection-accounts/',
-        {'title': 'With payment', 'project_id': project.id, **project_context(project)},
-        format='json',
-        **admin_headers,
-    )
-    aid = create.json()['id']
-
-    resp = api_client.patch(
-        f'/api/accounts/collection-accounts/{aid}/',
-        {
-            'payment_methods': [
-                {
-                    'bank_name': 'Bancolombia',
-                    'account_type': 'savings',
-                    'account_number': '123456789',
-                    'account_holder_name': 'ProjectApp SAS',
-                    'is_primary': True,
-                },
-            ],
-        },
-        format='json',
-        **admin_headers,
-    )
-
-    assert resp.status_code == 200
-    assert len(resp.json()['payment_methods']) == 1
-    assert resp.json()['payment_methods'][0]['bank_name'] == 'Bancolombia'

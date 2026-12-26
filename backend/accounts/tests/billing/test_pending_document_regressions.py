@@ -122,12 +122,12 @@ def test_public_pending_filter_includes_explicit_deferrals(account, project, con
     assert {row['context']['status'] for row in response.data} == {'pending'}
 
 
-def test_jwt_creation_without_project_does_not_silently_ignore_pending_flag(panel):
+def test_creation_without_project_does_not_silently_ignore_pending_flag(panel, project, income):
+    IncomeRecord.objects.filter(pk=income.pk).update(project=None)
     before = Document.objects.count()
-    result = panel.post('/api/accounts/collection-accounts/', {
-        'title': 'Cuenta sin proyecto', 'document_pending': True, 'payment_term_type': 'days_after_issue',
-    }, format='json')
+    result = panel.post(BASE + 'create/', creation_payload(project, income, document_pending=True), format='json')
     assert result.status_code == 400
+    assert 'solo aplica a cuentas con proyecto' in result.data['detail']
     assert Document.objects.count() == before
 
 
