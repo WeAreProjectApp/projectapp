@@ -43,6 +43,8 @@ jest.mock('../../composables/usePanelRefresh', () => ({
   usePanelRefresh: jest.fn(),
 }));
 
+const mockRequestConfirm = jest.fn();
+
 jest.mock('../../composables/useConfirmModal', () => ({
   useConfirmModal: () => ({
     confirmState: {
@@ -53,7 +55,7 @@ jest.mock('../../composables/useConfirmModal', () => ({
     cancelText: 'Cancelar',
     variant: 'warning',
   },
-    requestConfirm: jest.fn(),
+    requestConfirm: mockRequestConfirm,
     handleConfirmed: jest.fn(),
     handleCancelled: jest.fn(),
   }),
@@ -125,6 +127,7 @@ describe('panel/clients index page', () => {
     mockStore.fetchClient.mockReset().mockResolvedValue({ success: true, data: { proposals: [] } });
     mockStore.createClient.mockReset().mockResolvedValue({ success: true });
     mockStore.deleteClient.mockReset().mockResolvedValue({ success: true });
+    mockRequestConfirm.mockReset();
     jest.useFakeTimers();
     // The notices are shared by the whole panel: one left by a test would show up in the next.
     usePanelNotify().clearAll();
@@ -399,6 +402,40 @@ describe('panel/clients index page', () => {
 
     expect(mockStore.archiveClient).toHaveBeenCalledWith(77, []);
     expect(notifications.value.map((n) => n.title)).toEqual(['El cliente se creó, pero no se pudo archivar.']);
+  });
+
+  // Fails if the window closes and nobody says that the server kept the client, or why.
+  it.each([
+    [
+      'got a proposal meanwhile',
+      { errorCode: 'client_has_proposals', count: 1 },
+      {
+        title: 'No se puede eliminar',
+        detail: 'No se puede eliminar a "Ana" porque tiene 1 propuesta. Elimina o archiva esos elementos antes de borrar el cliente.',
+      },
+    ],
+    [
+      'has something the list does not count',
+      { errorCode: 'client_has_protected_references', count: 3 },
+      {
+        title: 'No se puede eliminar',
+        detail: 'No se puede eliminar a "Ana" porque tiene elementos asociados. Elimina o archiva esos elementos antes de borrar el cliente.',
+      },
+    ],
+    ['could not be deleted for another reason', {}, { title: 'No se pudo eliminar el cliente.' }],
+  ])('says it when a client that %s is not deleted', async (_reason, refusal, notice) => {
+    mockStore.clients = [{ ...LONG_CLIENT, name: 'Ana', is_orphan: true }];
+    mockStore.deleteClient.mockResolvedValueOnce({ success: false, ...refusal });
+    const wrapper = mountPage();
+    await flushPromises();
+    await wrapper.get('button[data-testid="client-delete-99"]').trigger('click');
+
+    await mockRequestConfirm.mock.calls[0][0].onConfirm();
+
+    expect(mockStore.deleteClient).toHaveBeenCalledWith(99);
+    expect(usePanelNotify().notifications.value).toEqual([expect.objectContaining({ type: 'error', ...notice })]);
+    // The list is read again: what it said about this client was old.
+    expect(mockStore.fetchClientRegister).toHaveBeenCalledTimes(2);
   });
 
   it('debounces search before refetching clients', async () => {
