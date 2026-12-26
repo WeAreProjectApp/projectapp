@@ -56,7 +56,7 @@ WRITINGS = {
 
 def said(parts):
     """Everything a document says, without the numbering of its rows."""
-    return [{name: value for name, value in row.items() if name not in ('position', 'test_data', 'internal_notes')}
+    return [{name: value for name, value in row.items() if name not in ('position', 'test_data', 'internal_notes', 'apart')}
             for row in document.ordered(parts)]
 
 
@@ -97,6 +97,18 @@ def test_parts_keep_what_people_read(text):
 ], ids=['before the fields', 'under a short field', 'repeated field', 'code block', 'actions without role', 'under a role'])
 def test_reader_sets_apart_what_no_field_keeps(body, notes):
     text = requirement(body)
+    parts = read(text)
+
+    assert [case['internal_notes'] for case in parts['cases']] == [notes]
+    assert document.unplaced(text, parts) == {}
+
+
+# El encabezado de una tabla de campos no es una nota de nadie. Otra tabla antes de los campos, sí.
+@pytest.mark.parametrize(('text', 'notes'), [
+    (WRITINGS['table'], ''),
+    (requirement('| Día | Sala |\n| --- | --- |\n| Lunes | Norte |\n**Descripción:** Busca.'), '| Día | Sala |\n| --- | --- |\n| Lunes | Norte |'),
+], ids=['of fields', 'of the requirement'])
+def test_the_heading_of_a_table_of_fields_is_not_a_note(text, notes):
     parts = read(text)
 
     assert [case['internal_notes'] for case in parts['cases']] == [notes]

@@ -833,8 +833,12 @@ def _texts_around(markdown, taken):
 
 def _set_apart(item, fields, scaffolding):
     """Read what only the team sees of a requirement, and collect whatever no field keeps."""
-    first = min((number for _, number, _, _ in fields), default=float('inf'))
-    apart = [(number, row) for number, row in item.rows if number < first] + item.fenced
+    first, opening = min(((number, row) for _, number, row, _ in fields), default=(float('inf'), ''))
+    before = [(number, row) for number, row in item.rows if number < first]
+    while opening.lstrip().startswith('|') and before and before[-1][1].lstrip().startswith('|'):
+        # The heading of a table of fields, such as «Campo | Valor», says nothing of the requirement.
+        scaffolding.append(before.pop()[1])
+    apart = before + item.fenced
     kept, roles = {}, []
     for name, number, row, body in fields:
         rows, text = [(number + offset, line) for offset, line in enumerate(body) if line.strip()], block(body)
