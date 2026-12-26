@@ -1277,6 +1277,31 @@ class TestProposalCreateWithClientId:
         assert proposal.client is not None
         assert proposal.client.user.email == 'brandnew@gmail.com'
 
+    def test_proposal_create_with_the_email_of_a_client_keeps_the_client_name(
+        self, admin_client,
+    ):
+        """Fails if creating a proposal for a client renames it with the contact typed there."""
+        acme = proposal_client_service.get_or_create_client_for_proposal(name='Acme', email='info@gmail.com')
+
+        response = admin_client.post(
+            reverse('create-proposal'),
+            {
+                'title': 'Second proposal for Acme',
+                'client_name': 'Laura Gómez',
+                'client_email': 'info@gmail.com',
+                'total_investment': 1000,
+                'currency': 'COP',
+            },
+            format='json',
+        )
+
+        assert response.status_code == 201
+        proposal = BusinessProposal.objects.get(pk=response.data['id'])
+        acme.user.refresh_from_db()
+        assert proposal.client_id == acme.pk
+        assert acme.user.get_full_name() == 'Acme'
+        assert proposal.client_name == 'Acme'
+
     def test_proposal_create_without_email_generates_placeholder_client(
         self, admin_client,
     ):

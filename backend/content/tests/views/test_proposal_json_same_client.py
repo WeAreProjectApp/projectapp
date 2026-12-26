@@ -126,6 +126,19 @@ def test_address_of_another_client_moves_a_proposal_without_project(admin_client
     assert 'warnings' not in data
 
 
+def test_the_client_a_proposal_moves_to_keeps_its_own_name(admin_client, ana_proposal, make_client_profile):
+    """Fails if the contact named in the JSON changes how the team and the client see that record."""
+    acme = make_client_profile(company='', first_name='Acme', last_name='', email='info@example.com')
+
+    _by_panel(admin_client, ana_proposal, _payload('Laura Gómez', client_email='info@example.com'))
+
+    acme.user.refresh_from_db()
+    ana_proposal.refresh_from_db()
+    assert ana_proposal.client_id == acme.pk
+    assert acme.user.get_full_name() == 'Acme'
+    assert ana_proposal.client_name == 'Acme'
+
+
 @pytest.mark.parametrize('address', ['beto@example.com', 'nuevo@example.com'], ids=['known', 'new'])
 def test_the_next_client_does_not_get_the_phone_of_the_previous_one(admin_client, ana_proposal, beto, address):
     """Fails if the phone the JSON tab fills in ends up on the record of somebody else."""
