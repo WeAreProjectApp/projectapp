@@ -88,6 +88,25 @@ it('explains that the proposal belongs to another client', async () => {
     'Esta propuesta es de otro cliente: el del proyecto no la ve. Los datos generales y los de una categoría son del proyecto: ésos sí puede verlos cuando se le muestre una fase suya.')
 })
 
+// Con otra fase a la vista, el cliente ya puede leer lo general y lo de cada categoría: se dice aquí y al editarlos.
+it('warns that the client already reads the data of the project', async () => {
+  team = library({ client_reads_project: true })
+  await render()
+  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe(
+    'Este levantamiento sólo lo ve el equipo. Los datos generales y los de una categoría son del proyecto: el cliente ya puede verlos, porque se le muestra otra fase.')
+  await wrapper.get('button[aria-label="Editar datos de prueba de Lector"]').trigger('click')
+  expect(editor().props('live')).toBe(true)
+})
+
+// Los datos de un caso siguen a su propuesta: si no se muestra, el editor no avisa de más.
+it('keeps the data of a private requirement private', async () => {
+  team = library({ client_reads_project: true })
+  await render()
+  await openFirst()
+  await press('requirement-edit-case')
+  expect(editor().props('live')).toBe(false)
+})
+
 // La vista del cliente es otra lectura del servidor y no ofrece editar.
 it('reads as the client before sharing', async () => {
   await render()

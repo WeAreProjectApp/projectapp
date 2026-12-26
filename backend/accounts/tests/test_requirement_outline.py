@@ -8,7 +8,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Project, ProjectPhase, RequirementTestData, UserProfile
+from accounts.models import Project, ProjectPhase, RequirementCategoryEvent, RequirementTestData, UserProfile
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_visibility as sharing
 from accounts.tests.delivery_helpers import build_delivery_context
@@ -175,6 +175,17 @@ def test_private_phase_stays_out(c):
     assert 'segunda-fase' not in json.dumps(body)
 
 
+# Lo general y lo de cada categoría es del proyecto: con otra fase a la vista, la que sigue privada lo dice.
+def test_private_phase_tells_that_the_project_is_read(c):
+    second = library()
+    phase(c.project, second, c.admin, order=2)
+    before = reading(second)['client_reads_project']
+    share(c.admin, c.proposal)
+
+    result = reading(second)
+    assert (before, result['client_reads_project'], result['client_visibility']['shared']) == (False, True, False)
+
+
 # Una contraseña nunca viaja con la lectura: se pide aparte y con la cuenta propia.
 def test_client_reveals_a_visible_password(c):
     write(c.admin, c.proposal, add(READERS, ACCOUNT))
@@ -188,6 +199,22 @@ def test_client_reveals_a_visible_password(c):
     assert SECRET not in json.dumps(body)
     assert (revealed.json(), revealed['Cache-Control']) == ({'password': SECRET}, 'private, no-store')
     assert api(c.client, impersonated_by=c.admin.pk).post(url, data, format='json').status_code == 403
+
+
+# Queda escrito quién vio una contraseña y de qué nivel era, nunca cuál es.
+def test_revealed_password_records_who_saw_it(c):
+    write(c.admin, c.proposal, add(READERS, ACCOUNT), add({'req_id': 'REQ-003'}, ACCOUNT))
+    share(c.admin, c.proposal)
+    body = api(c.client).get(discovery_url(c)).json()
+    url = reverse('delivery-discovery-password', args=[c.project.pk])
+
+    api(c.client).post(url, {'id': node(body, 'roles', 'lector')['test_data'][0]['id']}, format='json')
+    api(c.client).post(url, {'id': case(body, 'REQ-003')['test_data'][0]['id']}, format='json')
+
+    event, entry = RequirementCategoryEvent.objects.latest('pk'), ProposalChangeLog.objects.latest('pk')
+    assert (event.action, event.author, event.detail) == ('password', c.client, {**READERS, 'person': 'delivery-client'})
+    assert (entry.proposal, entry.actor_type) == (c.proposal, 'client')
+    assert entry.description == 'delivery-client vio la contraseña de un dato de prueba de REQ-003.'
 
 
 # Una contraseña de una categoría interna no existe para el cliente.

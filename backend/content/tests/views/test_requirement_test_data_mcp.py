@@ -125,6 +125,20 @@ def test_write_warns_that_changes_are_live(c):
     assert 'en cuanto se guarda' in public['live_notice']
 
 
+# Con otra fase a la vista, lo general se ve aunque esta propuesta siga privada. Lo de un caso, no.
+def test_write_warns_that_the_data_of_the_project_are_live(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    share(c.admin, second)
+
+    general = write(c, add(GENERAL, {'label': 'Sala'}))
+    own = write(c, add({'req_id': 'REQ-003'}, {'label': 'Piso'}))
+
+    assert 'El cliente ya ve otra fase de este proyecto' in general['live_notice']
+    assert 'live_notice' not in own
+
+
 # Por proyecto se leen juntas las fases, y la vista del cliente trae sólo las que se le muestran.
 def test_project_reading_joins_its_phases(c):
     second = library()
