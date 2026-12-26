@@ -164,7 +164,7 @@ class TestAdminUpdateBlogPost:
         BlogPost.objects.filter(pk=blog_post.pk).update(published_at=published)
         url = reverse('update-blog-post', kwargs={'post_id': blog_post.id})
 
-        # The edit page sends a live post like this: published, and without a date.
+        # «Publicar ahora», chosen in a page opened before the post went live: published, and without a date.
         response = admin_client.patch(
             url, {'title_es': 'Título corregido', 'is_published': True, 'published_at': None}, format='json'
         )
