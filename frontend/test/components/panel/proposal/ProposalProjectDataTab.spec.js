@@ -147,6 +147,18 @@ describe('ProposalProjectDataTab', () => {
     wrapper.unmount();
   });
 
+  // Falla si el servidor rechaza el correo de un cliente nuevo y el motivo no queda junto al campo.
+  it('says under the email why the client could not be saved with it', async () => {
+    const reason = 'Ese correo ya es de «Ana Ruiz». Búscalo en la lista de clientes para usarlo.';
+    const wrapper = mountTab({ proposal: unlinkedProposal('draft'), clientEmailError: reason });
+    await flushPromises();
+
+    const message = wrapper.get('[data-testid="edit-client-email-error"]');
+    expect(message.text()).toBe(reason);
+    expect(wrapper.get('[data-testid="edit-client-email"]').attributes('aria-describedby')).toBe(message.attributes('id'));
+    wrapper.unmount();
+  });
+
   // Falla si «Guardar cliente» cambia de cliente sin decir antes qué pasa con su contrato.
   it.each([
     ['another client is picked', 62, true],

@@ -281,10 +281,10 @@ def _email_taken(owner):
 
 
 def create_standalone_client(*, email='', **identity):
-    """Create a client on its own: the panel form and the assistant, with no proposal.
+    """Create a client asked for as new: the panel form, the assistant and the edit of a proposal.
 
     ``get_or_create_client_for_proposal`` reuses whoever has the email, which is
-    right while a proposal is being saved. Here it would drop the name, phone
+    right while a proposal is being created. Here it would drop the name, phone
     and company just typed and still answer "created", so a taken email is
     refused with ``ClientEmailTaken`` and nothing is saved.
     """
