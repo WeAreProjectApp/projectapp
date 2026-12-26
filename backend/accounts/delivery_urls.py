@@ -5,6 +5,8 @@ from accounts import views_delivery_notifications as notices
 
 urlpatterns = [
     path('categories/', views.delivery_categories, name='delivery-categories'),
+    path('discovery/', views.delivery_discovery, name='delivery-discovery'),
+    path('discovery/password/', views.delivery_discovery_password, name='delivery-discovery-password'),
     path('notices/', notices.delivery_notice_list, name='delivery-notice-list'),
     path('notices/<uuid:event_id>/', notices.delivery_notice_detail, name='delivery-notice-detail'),
     path('notices/<uuid:event_id>/retry-preview/', notices.delivery_notice_retry_preview, name='delivery-notice-retry-preview'),

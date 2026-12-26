@@ -9,6 +9,7 @@
       "default_enabled": true,
       "routes": [
         "/platform/projects/:id/delivery",
+        "/platform/projects/:id/requirements",
         "/platform/projects/:id/board",
         "/platform/board"
       ],
@@ -29,6 +30,8 @@
         "delivery-notice-retry",
         "delivery-overview",
         "delivery-categories",
+        "delivery-discovery",
+        "delivery-discovery-password",
         "delivery-prompt",
         "delivery-prompt-options",
         "delivery-prompt-contexts",
