@@ -1,7 +1,8 @@
 """Tests targeting uncovered branches in proposal_email_service.py.
 
 Covers: _get_notification_recipients list/fallback branches,
-_check_cooldown cooldown-active path, _build_platform_context with deliverable,
+_check_cooldown cooldown-active path and two emails at the same time,
+reminders the mail server did not take, _build_platform_context with deliverable,
 send_finished_confirmation, send_magic_link_email,
 send_documents_to_client (template disabled + fallback),
 send_standalone_branded_email.
@@ -14,11 +15,13 @@ from django.test import override_settings
 from django.utils import timezone
 from freezegun import freeze_time
 
-from content.models import BusinessProposal
+from content.models import BusinessProposal, EmailLog
 from content.services.proposal_email_service import ProposalEmailService
 from content.tests.email_stubs import stub_email_message
 
 pytestmark = pytest.mark.django_db
+
+SMTP = 'content.services.email_delivery_service.EmailMessage.send'
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +98,66 @@ class TestCheckCooldown:
         assert result is True
         proposal.refresh_from_db()
         assert proposal.last_automated_email_at == timezone.now()
+
+    @pytest.mark.parametrize('email', [
+        'send_reminder', 'send_urgency_email',
+        'send_abandonment_followup', 'send_investment_interest_followup',
+    ])
+    def test_two_automated_emails_of_the_same_reading_deliver_one(self, email, proposal, mailoutbox):
+        # Bug caught: two tasks read the proposal before either of them sends, and the client gets both emails.
+        overtaken = BusinessProposal.objects.get(pk=proposal.pk)
+        first_left = ProposalEmailService.send_reminder(proposal)
+
+        second_left = getattr(ProposalEmailService, email)(overtaken)
+
+        assert (first_left, second_left) == (True, False)
+        assert len(mailoutbox) == 1
+
+
+# ===========================================================================
+# Reminders — only what the mail server took counts as sent
+# ===========================================================================
+
+class TestReminderDelivery:
+    @pytest.mark.parametrize(('email', 'date'), [
+        ('send_reminder', 'reminder_sent_at'),
+        ('send_urgency_email', 'urgency_email_sent_at'),
+    ])
+    @freeze_time('2026-03-01 12:00:00')
+    def test_a_reminder_the_server_did_not_take_can_be_tried_again(self, email, date, proposal, mailoutbox):
+        # Bug caught: it stays as sent, in the proposal and in the history, and the client never gets it.
+        send = getattr(ProposalEmailService, email)
+        previous = timezone.now() - timezone.timedelta(days=3)
+        proposal.last_automated_email_at = previous
+        proposal.save(update_fields=['last_automated_email_at'])
+
+        with patch(SMTP, return_value=0):
+            taken = send(proposal)
+
+        proposal.refresh_from_db()
+        history = EmailLog.objects.get()
+        assert taken is False
+        assert (getattr(proposal, date), proposal.last_automated_email_at) == (None, previous)
+        assert (history.status, history.error_message) == ('failed', 'El backend de correo no aceptó el envío.')
+        assert 'Gap Client' in history.subject
+        assert send(proposal) is True
+        assert len(mailoutbox) == 1
+
+    def test_a_reminder_that_left_never_counts_as_failed(self, proposal, mailoutbox):
+        # Bug caught: its date is not saved, the history says that it failed, and a retry sends the client a second one.
+        save = BusinessProposal.save
+
+        def save_without_the_date(row, *args, **kwargs):
+            if 'reminder_sent_at' in (kwargs.get('update_fields') or ()):
+                raise RuntimeError('date not saved')
+            return save(row, *args, **kwargs)
+
+        with patch.object(BusinessProposal, 'save', save_without_the_date):
+            left = ProposalEmailService.send_reminder(proposal)
+
+        assert left is True
+        assert EmailLog.objects.get().status == 'sent'
+        assert len(mailoutbox) == 1
 
 
 # ===========================================================================

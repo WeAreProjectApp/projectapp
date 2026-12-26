@@ -45,6 +45,16 @@ class TestSendDiscountOfferEndpoint:
         _, kwargs = mock_send.call_args
         assert kwargs.get('force') is True
 
+    def test_an_offer_the_mail_server_did_not_take_is_not_reported_as_sent(self, admin_client):
+        proposal = _proposal()
+        with patch('content.services.email_delivery_service.EmailMessage.send', return_value=0):
+            resp = admin_client.post(self._url(proposal), format='json')
+
+        proposal.refresh_from_db()
+        assert resp.status_code == 500
+        assert resp.json()['error'] == 'Error al enviar el correo. Intenta de nuevo.'
+        assert proposal.urgency_email_sent_at is None
+
     def test_400_when_no_discount(self, admin_client):
         proposal = _proposal(discount_percent=0)
         resp = admin_client.post(self._url(proposal), format='json')
