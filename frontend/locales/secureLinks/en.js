@@ -1,6 +1,6 @@
 export default {
   brand: 'Project App.',
-  pageTitle: 'Secure link | Project App.',
+  pageTitle: "Secure link {'|'} Project App.",
   createTitle: 'Share sensitive information securely',
   createSubtitle: 'Create a one-time link to send passwords, keys or confidential data to the ProjectApp team. Only our team will be able to open it.',
   type: 'Type of information',

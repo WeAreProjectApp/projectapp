@@ -16,7 +16,7 @@ export default {
   explainerVisibilityError: "We could not save video visibility. Try again.",
   title: 'Building on Demand',
   tagline: 'A complete cell to help your product evolve',
-  metaTitle: 'Building on Demand | Your Scrum cell with Project App.',
+  metaTitle: "Building on Demand {'|'} Your Scrum cell with Project App.",
   metaDescription: 'Help your product evolve with a shared Scrum cell, a monthly bag of hours, and a server, maintenance and support included. Let’s talk.',
   serviceType: 'Software development and evolution with a shared Scrum cell',
   spanish: 'Español',
