@@ -4,6 +4,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from accounts.models import Project, ProjectPhase
+from accounts.services.archive import OWN_CLIENT_PHASE
 
 
 class PhaseError(Exception):
@@ -19,6 +20,15 @@ class PhaseError(Exception):
 def list_phases(project):
     """Returns the project's phases as a QuerySet ordered by ``order``."""
     return project.phases.select_related('business_proposal').order_by('order')
+
+
+def list_phases_of_own_client(project):
+    """The phases the project's client sees and pays hosting for.
+
+    When a project passes to someone else, the proposal of a phase stays with the
+    client it was written for: neither its title nor its price is the new one's.
+    """
+    return list_phases(project).filter(OWN_CLIENT_PHASE)
 
 
 def retained_source_name(proposal):

@@ -42,19 +42,15 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({ ...props.modelValue, distribution: [...(props.modelValue.distribution || [])] });
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.distribution = [...(next.distribution || [])];
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', { ...next, distribution: [...next.distribution] }), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  distribution: [...(value.distribution || [])],
+}));
 
 function addItem() { form.distribution.push({ dayRange: '', description: '' }); }
 </script>

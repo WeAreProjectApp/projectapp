@@ -396,6 +396,129 @@ describe('CollectionAccountFormModal', () => {
       .toBe('Desarrollo módulo de reportes');
   });
 
+  describe('changing the chosen income', () => {
+    const firstIncome = {
+      ...incomeFixture,
+      id: 21,
+      client: 5,
+      client_name: 'Acme Soluciones',
+      concept: 'Soporte anual',
+      total_amount: '5000000.00',
+      pending_amount: '5000000.00',
+      period_start: '2026-01-01',
+      period_end: '2026-12-31',
+    };
+    const secondIncome = {
+      ...incomeFixture,
+      id: 22,
+      client: 5,
+      client_name: 'Acme Soluciones',
+      concept: 'Ajuste de la tienda',
+      total_amount: '1200000.00',
+      pending_amount: '1200000.00',
+    };
+
+    async function mountWithIncomes(rows, props = {}) {
+      mockIncomes(rows);
+      const wrapper = mountModal(props);
+      await flushPromises();
+      return wrapper;
+    }
+
+    async function pick(wrapper, income) {
+      await wrapper.get('[data-testid="collection-form-income"]').trigger('focus');
+      await flushPromises();
+      await wrapper.get(`[data-testid="collection-form-income-option-${income.id}"]`).trigger('mousedown');
+      await flushPromises();
+    }
+
+    function field(wrapper, name) {
+      return wrapper.get(`[data-testid="collection-form-${name}"]`).element.value;
+    }
+
+    // Falla si la cuenta del segundo ingreso sale con los datos del primero.
+    it('bills the value, concept and period of the last income chosen', async () => {
+      const wrapper = await mountWithIncomes([firstIncome, secondIncome]);
+      await pick(wrapper, firstIncome);
+      await pick(wrapper, secondIncome);
+
+      await wrapper.get('[data-testid="collection-form-preview"]').trigger('click');
+      await flushPromises();
+
+      expect(create_request.mock.calls.at(-1)[1]).toMatchObject({
+        income_record_id: 22,
+        billing_concept: 'Ajuste de la tienda',
+        items: [{ amount: '1200000', period_start: null, period_end: null }],
+      });
+    });
+
+    // Falla si se pierde lo escrito a mano, o si el valor corregido para un ingreso pasa al otro.
+    it('keeps a handwritten concept and period but never the previous amount', async () => {
+      const wrapper = await mountWithIncomes([firstIncome, secondIncome]);
+      await pick(wrapper, firstIncome);
+      await wrapper.get('[data-testid="collection-form-concept"]').setValue('Soporte de enero');
+      await wrapper.get('[data-testid="collection-form-period-end"]').setValue('2026-01-31');
+      await wrapper.get('[data-testid="collection-form-amount"]').setValue('4500000');
+
+      await pick(wrapper, secondIncome);
+
+      expect(field(wrapper, 'concept')).toBe('Soporte de enero');
+      expect(field(wrapper, 'period-start')).toBe('2026-01-01');
+      expect(field(wrapper, 'period-end')).toBe('2026-01-31');
+      expect(Number(field(wrapper, 'amount'))).toBe(1200000);
+    });
+
+    // Falla si elegir el primer ingreso borra el valor que se escribió antes.
+    it('keeps an amount typed before choosing the first income', async () => {
+      const wrapper = await mountWithIncomes([secondIncome]);
+      await wrapper.get('[data-testid="collection-form-amount"]').setValue('900000');
+
+      await pick(wrapper, secondIncome);
+
+      expect(Number(field(wrapper, 'amount'))).toBe(900000);
+    });
+
+    // Falla si un ingreso con pagos bloquea el campo con un valor que no es el suyo.
+    it('shows the billable amount of an income with payments over a typed one', async () => {
+      const partlyPaid = { ...secondIncome, paid_amount: '200000.00', pending_amount: '1000000.00' };
+      const wrapper = await mountWithIncomes([partlyPaid]);
+      await wrapper.get('[data-testid="collection-form-amount"]').setValue('900000');
+
+      await pick(wrapper, partlyPaid);
+
+      expect(wrapper.get('[data-testid="collection-form-amount"]').element.disabled).toBe(true);
+      expect(Number(field(wrapper, 'amount'))).toBe(1000000);
+    });
+
+    // Falla si un borrador retomado conserva el valor del ingreso que se cambia.
+    it('replaces the data of a resumed draft when another income is chosen', async () => {
+      const wrapper = await mountWithIncomes([firstIncome, secondIncome], {
+        resumeDraft: {
+          selectedIncome: firstIncome,
+          form: {
+            billing_concept: 'Soporte anual',
+            unit_price: 5000000,
+            period_start: '2026-01-01',
+            period_end: '2026-12-31',
+          },
+          clientId: 5,
+          selectedClient: clientFixture,
+          clientFromIncome: null,
+          billingContext: {},
+          numberDirty: false,
+          suggestedNumber: 'PA-ACME-003',
+          incomeQuery: 'Soporte anual',
+        },
+      });
+
+      await pick(wrapper, secondIncome);
+
+      expect(field(wrapper, 'concept')).toBe('Ajuste de la tienda');
+      expect(field(wrapper, 'period-start')).toBe('');
+      expect(Number(field(wrapper, 'amount'))).toBe(1200000);
+    });
+  });
+
   describe('income options scoped to the client', () => {
     const ownIncome = {
       ...incomeFixture,

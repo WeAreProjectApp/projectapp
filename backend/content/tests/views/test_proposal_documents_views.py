@@ -375,12 +375,35 @@ class TestSendDocumentsToClient:
 
     @patch('content.services.proposal_email_service.ProposalEmailService.send_documents_to_client', return_value=True)
     @patch('content.services.contract_pdf_service.generate_contract_pdf', return_value=None)
-    def test_skips_missing_contract_gracefully(self, mock_gen_pdf, mock_email, admin_client, negotiating_proposal):
-        # draft_contract selected but generate_contract_pdf fails — should skip it
+    def test_nothing_is_sent_without_the_chosen_contract_draft(
+        self, mock_gen_pdf, mock_email, admin_client, negotiating_proposal,
+    ):
         payload = self._base_payload()
         payload['documents'] = ['draft_contract']
         response = admin_client.post(self._url(negotiating_proposal), payload, format='json')
-        assert response.status_code == 400  # no attachments generated
+        assert response.status_code == 400
+        assert 'el borrador de «Contrato de desarrollo de software»' in response.data['error']
+        mock_email.assert_not_called()
+
+    @patch('content.services.proposal_email_service.ProposalEmailService.send_documents_to_client', return_value=True)
+    @patch('content.services.technical_document_pdf.generate_technical_document_pdf', return_value=None)
+    @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=b'%PDF-1.4 commercial')
+    def test_nothing_is_sent_when_one_of_the_documents_is_missing(
+        self, mock_commercial, mock_technical, mock_email, admin_client, negotiating_proposal, proposal_document,
+    ):
+        """Fails if the email leaves without a document and is reported as delivered."""
+        payload = self._base_payload()
+        payload['documents'] = ['commercial', 'technical']
+        payload['additional_doc_ids'] = [proposal_document.pk, proposal_document.pk + 1]
+
+        response = admin_client.post(self._url(negotiating_proposal), payload, format='json')
+
+        assert response.status_code == 400
+        assert response.data['error'] == (
+            'No se pudo adjuntar el detalle técnico, un documento que ya no existe. '
+            'El correo no se envió.'
+        )
+        mock_email.assert_not_called()
 
     @patch('content.services.proposal_email_service.ProposalEmailService.send_documents_to_client', return_value=True)
     @patch('content.services.pdf_utils.add_watermark_to_pdf', return_value=b'watermarked')

@@ -126,6 +126,36 @@ describe('useBlogStore', () => {
       expect(store.error).toBe('fetch_failed');
       expect(store.isLoading).toBe(false);
     });
+
+    // Falla si buscar o elegir una categoría vuelve a mirar sólo lo que ya se bajó.
+    it('sends the search and the category, and remembers what the list answers to', async () => {
+      get_request.mockResolvedValue({ data: { results: [{ id: 9 }], count: 1, categories: ['ai', 'design'] } });
+
+      await store.fetchPosts('es', 1, 6, { search: 'diseño & marca', category: 'design' });
+
+      expect(get_request).toHaveBeenCalledWith(
+        'blog/?lang=es&page=1&page_size=6&search=dise%C3%B1o+%26+marca&category=design',
+      );
+      expect(store.filters).toEqual({ search: 'diseño & marca', category: 'design' });
+      expect(store.categories).toEqual(['ai', 'design']);
+    });
+
+    // Falla si, al escribir rápido, lo que contesta la primera letra pisa lo que contesta la palabra entera.
+    it('ignores an older answer that arrives after a newer one', async () => {
+      let answerFirst;
+      get_request
+        .mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; }))
+        .mockResolvedValueOnce({ data: { results: [{ id: 2 }] } });
+
+      const first = store.fetchPosts('es', 1, 6, { search: 'di' });
+      await store.fetchPosts('es', 1, 6, { search: 'diseño' });
+      answerFirst({ data: { results: [{ id: 1 }] } });
+      await first;
+
+      expect(store.posts).toEqual([{ id: 2 }]);
+      expect(store.filters.search).toBe('diseño');
+      expect(store.isLoading).toBe(false);
+    });
   });
 
   describe('fetchPost', () => {

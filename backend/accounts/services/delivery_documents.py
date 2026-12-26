@@ -14,6 +14,7 @@ from accounts.models import (
     ContractAmendment, DeliveryDocumentLink, DeliveryDocumentSnapshot,
     DeliveryPublication, ProjectContract, RequirementReview, ContractSignatureEvidence,
 )
+from accounts.services.archive import proposal_is_from_project_client
 from accounts.services.delivery_access import fail, is_admin, project_for_actor, require_admin
 from content.models import Document, ProposalDocument
 from content.services.document_pdf_service import DocumentPdfService
@@ -211,6 +212,9 @@ class DeliveryDocumentIndex:
             return False
         if self.admin:
             return True
+        # Published evidence stays readable; a live source belongs to its own client.
+        if link.document.client_user_id not in (None, self.actor.pk) and self.snapshot(link) is None:
+            return False
         for sibling in self.by_document[link.document_id]:
             if not self.target_visible(sibling):
                 return False
@@ -267,6 +271,14 @@ def document_pdf(project_id, actor, link_id):
     return _raw_pdf(link.document), link.document.title
 
 
+def contract_source_is_from_client(node, project):
+    """An unsigned source stays with its client when the project changes hands."""
+    if node.document_id:
+        return node.document.client_user_id in (None, project.client_id)
+    source = node.approval_file if node.approval_file_id else node.proposal_document
+    return proposal_is_from_project_client(source.proposal, project)
+
+
 def contract_pdf(project_id, actor, kind, node_id):
     from accounts.services.delivery_workflow import _node, _level_visible
     project = project_for_actor(project_id, actor)
@@ -285,6 +297,8 @@ def contract_pdf(project_id, actor, kind, node_id):
     signed = signed_contract_source(node)
     if signed:
         return signed['raw'], node.title
+    if not is_admin(actor) and not contract_source_is_from_client(node, project):
+        raise NotFound('Contrato no habilitado para el cliente.')
     if node.document_id:
         return _raw_pdf(node.document), node.title
     try:
@@ -315,6 +329,8 @@ def capture_publication_documents(project, stage, publication):
             frozen = frozen_document_source(previous)
             pdf, title = frozen['raw'], frozen['title']
         else:
+            if link.document.client_user_id not in (None, project.client_id):
+                fail('Un documento asociado es de otro cliente. Revísalo antes de publicar.')
             signed = signed_source_for_link(link)
             pdf = signed['raw'] if signed else _raw_pdf(link.document)
             title = signed['title'] if signed else link.document.title

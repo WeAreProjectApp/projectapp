@@ -219,6 +219,72 @@ class TestRetryingTheSend:
         assert mailoutbox[-1].to == ['cliente@test.com']
         assert response.data['retry_of'] == log.id
 
+    def test_a_cancelled_collection_account_is_not_sent_again(
+        self, super_client, mailoutbox,
+    ):
+        """Fails if a client is asked to pay an account the team already cancelled."""
+        from content.models import Document, DocumentCollectionAccount
+
+        document = Document.objects.create(
+            title='Cuenta anulada', commercial_status=Document.CommercialStatus.CANCELLED,
+        )
+        DocumentCollectionAccount.objects.create(
+            document=document, customer_email='cliente@test.com',
+        )
+        log = make_log(
+            template_key='collection_account_sent',
+            recipient='cliente@test.com',
+            metadata={'document_id': document.id},
+        )
+
+        with patch(
+            'content.services.collection_account_email_service'
+            '.stored_collection_account_pdf',
+            return_value=b'%PDF-1.4 fake',
+        ):
+            response = super_client.post(
+                f'/api/accounting/email-log/{log.id}/retry/',
+            )
+
+        assert response.status_code == 400
+        assert 'anulada' in response.data['error']
+        assert mailoutbox == []
+
+    @pytest.mark.parametrize('pressed', [0, 1], ids=['original', 'failed-retry'])
+    def test_an_email_that_left_in_a_later_retry_is_not_sent_again(
+        self, super_client, change_log, mailoutbox, pressed,
+    ):
+        """Fails if a second click on a failed row sends the same email twice."""
+        NotificationRecipient.objects.create(email='ana@test.com')
+        metadata = {'change_log_id': change_log.id}
+        original = make_log(metadata=metadata)
+        failed_retry = make_log(metadata=metadata, retry_of=original)
+        make_log(metadata=metadata, retry_of=failed_retry, status=EmailLog.Status.SENT)
+        row = (original, failed_retry)[pressed]
+
+        response = super_client.post(f'/api/accounting/email-log/{row.id}/retry/')
+
+        assert response.status_code == 400
+        assert 'ya salió' in response.data['error']
+        assert mailoutbox == []
+
+    def test_a_copy_that_reached_someone_else_does_not_stop_the_retry(
+        self, super_client, change_log, mailoutbox,
+    ):
+        """Fails if resending to another address leaves the failed one without its email."""
+        NotificationRecipient.objects.create(email='ana@test.com')
+        metadata = {'change_log_id': change_log.id}
+        log = make_log(metadata=metadata)
+        make_log(
+            metadata=metadata, retry_of=log, recipient='zoe@test.com',
+            status=EmailLog.Status.SENT,
+        )
+
+        response = super_client.post(f'/api/accounting/email-log/{log.id}/retry/')
+
+        assert response.status_code == 201
+        assert [message.to for message in mailoutbox] == [['ana@test.com']]
+
     def _payment_confirmation_log(self, liquid_id, income_id):
         return make_log(
             template_key='income_payment_received_client',

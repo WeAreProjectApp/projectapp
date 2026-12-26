@@ -42,7 +42,7 @@
       :proposal="proposal || {}"
       @close="showActionsModal = false"
       @send="handleSend"
-      @send-multi="showMultiSendModal = true"
+      @send-multi="handleSendMulti"
       @resend="handleResend"
       @negotiate="openContractModal(false)"
       @approve="handleStatusChange('accepted')"
@@ -263,6 +263,7 @@
               :section="technicalSection"
               :module-link-options="technicalModuleLinkOptions"
               :item-link-options="technicalItemLinkOptions"
+              :draft-refresh-count="technicalRefreshCount"
               @save="handleSaveSection"
             />
           </template>
@@ -1063,8 +1064,17 @@ function clientFormValues() {
   };
 }
 
-function hydrateFormFromProposal() {
+/** Fields of this page's own form that differ from what the server has. */
+function editedFormKeys() {
+  if (!savedForm.value) return [];
+  return Object.keys(form).filter(key => JSON.stringify(form[key]) !== JSON.stringify(savedForm.value[key]));
+}
+
+function hydrateFormFromProposal({ keepEdits = false } = {}) {
   if (!proposal.value) return;
+  const edits = keepEdits
+    ? Object.fromEntries(editedFormKeys().map(key => [key, form[key]]))
+    : {};
   Object.assign(form, {
     ...clientFormValues(),
     title: proposal.value.title,
@@ -1095,9 +1105,14 @@ function hydrateFormFromProposal() {
       : DEFAULT_METHOD_PHASES.map((p) => ({ ...p })),
     email_signed_by: proposal.value.email_signed_by || 'gustavo',
   });
+  savedForm.value = JSON.parse(JSON.stringify(form));
+  if (keepEdits) {
+    // Everything else is fresh; the payment percentages follow their own watch.
+    Object.assign(form, edits);
+    return;
+  }
   generalClientSelection.value = null;
   creatingNewClient.value = false;
-  savedForm.value = JSON.parse(JSON.stringify(form));
   investmentPaymentPercentages.value = [...savedPaymentPercentages.value];
 }
 
@@ -1134,9 +1149,10 @@ const {
   unsavedTitle,
   unsavedDetail,
   guardedReload,
+  guardedExport,
 } = useUnsavedGuard({
   flags: {
-    general: () => Boolean(generalClientSelection.value) || paymentPercentagesChanged.value || (savedForm.value && Object.keys(form).some(key => JSON.stringify(form[key]) !== JSON.stringify(savedForm.value[key]))),
+    general: () => Boolean(generalClientSelection.value) || paymentPercentagesChanged.value || editedFormKeys().length > 0,
     sections: () => sectionsDirty.value,
     hourRate: () => hourRateDirty.value,
     emailIntro: () => emailIntroDirty.value,
@@ -1147,20 +1163,31 @@ const {
     hourRate: 'paquetes de requerimientos',
     emailIntro: 'mensaje del correo',
   },
-  reload: refreshData,
+  reload: () => refreshData({ discard: true }),
   // El modal de esta página ya existe: inyectarlo evita un segundo
   // confirmState que nadie renderiza.
   confirm: requestConfirm,
 });
 
-async function refreshData() {
-  // fetchProposal re-hidrata cada SectionEditor abierto por su watch profundo y
-  // pisa las ediciones sin guardar; el guard pregunta antes. El refetch
-  // re-baseliniza los editores, así que las banderas se limpian solas.
+// Cuenta los descartes confirmados: es la única recarga que pisa el borrador
+// del Detalle técnico.
+const technicalRefreshCount = ref(0);
+
+/**
+ * Vuelve a traer la propuesta.
+ *
+ * La piden otras pestañas al terminar lo suyo (subir un documento, reintentar
+ * la analítica), así que lo que está sin guardar se conserva. Sólo `discard` lo
+ * pisa y re-baseliniza los editores: lo usa el guard, que pregunta antes. Si la
+ * recarga falla no hay con qué reemplazarlo, y se conserva también.
+ */
+async function refreshData({ discard = false } = {}) {
   isRefreshing.value = true;
   try {
-    await proposalStore.fetchProposal(route.params.id);
-    hydrateFormFromProposal();
+    const result = await proposalStore.fetchProposal(route.params.id, { discardDrafts: discard });
+    const replaced = discard && result.success;
+    if (replaced) technicalRefreshCount.value += 1;
+    hydrateFormFromProposal({ keepEdits: !replaced });
     if (visitedTabs.value.has('analytics')) {
       analyticsRefreshKey.value += 1;
     }
@@ -1342,6 +1369,7 @@ const sendBlockReasons = computed(() => sendChecklist.value
   .map(item => item.label));
 
 async function handleSend() {
+  if (!(await guardedExport('send'))) return;
   showSendChecklist.value = true;
   scorecardLoading.value = true;
   try {
@@ -1377,12 +1405,16 @@ async function confirmSend() {
   }
 }
 
-function handleResend() {
-  showResendModal.value = true;
+async function handleResend() {
+  if (await guardedExport('send')) showResendModal.value = true;
+}
+
+async function handleSendMulti() {
+  if (await guardedExport('send')) showMultiSendModal.value = true;
 }
 
 function handleResendComplete(result) {
-  hydrateFormFromProposal();
+  hydrateFormFromProposal({ keepEdits: true });
   const ed = result.email_delivery;
   if (ed && ed.ok === false) {
     notify.warning({
@@ -1474,10 +1506,16 @@ function handleSyncCancel() {
   pendingSyncPayload.value = null;
 }
 
+// The investment section was just saved with this percentage, but the contract and
+// the PDF use the one of the general data.
 async function handleSyncHostingPercent(percent) {
-  if (form.hosting_percent !== percent) {
+  if (percent === proposal.value.hosting_percent) return;
+  const result = await proposalStore.updateProposal(proposal.value.id, { hosting_percent: percent });
+  if (result.success) {
     form.hosting_percent = percent;
-    await proposalStore.updateProposal(proposal.value.id, { hosting_percent: percent });
+    savedForm.value.hosting_percent = percent;
+  } else {
+    notify.error({ title: 'La sección se guardó, pero el porcentaje de hosting no.', detail: result.message });
   }
 }
 

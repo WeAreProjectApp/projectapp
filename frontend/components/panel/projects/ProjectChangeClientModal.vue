@@ -46,11 +46,8 @@
           No se puede cambiar el cliente de este proyecto
         </h4>
         <ul class="list-disc pl-4 space-y-1">
-          <li
-            v-for="blocker in blockers"
-            :key="`${blocker.code}-${blocker.resource_type}-${blocker.resource_id}`"
-          >
-            {{ blocker.message }}
+          <li v-for="message in blockerMessages" :key="message">
+            {{ message }}
           </li>
         </ul>
         <p v-if="needsNewProject" class="mt-2" data-testid="project-change-client-resolution">
@@ -67,6 +64,39 @@
           class="rounded-lg border border-border-muted bg-surface-muted divide-y divide-border-muted"
           data-testid="project-change-client-preview"
         >
+          <section
+            v-if="proposals.length && !isBlocked"
+            class="px-3 py-2"
+            data-testid="project-change-client-proposals"
+          >
+            <p class="text-xs font-semibold text-text-default mb-1">
+              Propuestas ({{ proposals.length }}): pasan al nuevo cliente o se
+              quedan con el actual, según lo que elijas.
+            </p>
+            <ul class="text-xs text-text-muted space-y-0.5 max-h-24 overflow-y-auto">
+              <li v-for="row in proposals" :key="`p-${row.id}`" class="break-words">
+                {{ row.title }}
+              </li>
+            </ul>
+          </section>
+          <section
+            v-if="resources.count && !isBlocked"
+            class="px-3 py-2"
+            data-testid="project-change-client-resources"
+          >
+            <p class="text-xs font-semibold text-text-default mb-1">
+              Recursos del proyecto ({{ resources.count }}): siguen en él o
+              quedan archivados, según lo que elijas.
+            </p>
+            <ul class="text-xs text-text-muted space-y-0.5">
+              <li v-for="row in resources.files" :key="`r-${row.label}`" class="break-words">
+                {{ row.label }}: {{ row.count }} {{ row.count === 1 ? 'archivo' : 'archivos' }}
+              </li>
+              <li v-if="!resources.files.length">
+                Sin archivos.
+              </li>
+            </ul>
+          </section>
           <section v-if="movable.length" class="px-3 py-2">
             <p class="text-xs font-semibold uppercase tracking-wide text-text-subtle mb-1">
               Registros del proyecto ({{ movable.length }})
@@ -125,8 +155,8 @@
           </section>
           <section v-if="preview.other_documents_count" class="px-3 py-2">
             <p class="text-xs text-text-muted">
-              {{ preview.other_documents_count }} documento(s) del proyecto lo
-              acompañan sin cambios.
+              {{ preview.other_documents_count }} documento(s) siguen en el
+              proyecto y conservan su cliente.
             </p>
           </section>
           <section
@@ -150,22 +180,36 @@
           </section>
         </div>
 
-        <!-- Each permitted cascade requires an explicit mode choice. -->
-        <BaseFormField
+        <!-- Each permitted cascade requires an explicit choice of its reason. -->
+        <div
           v-if="!isBlocked"
-          class="self-start rounded-xl border border-border-muted bg-surface-muted p-4 panel-landscape:sticky panel-landscape:top-4"
-          label="¿Qué hacemos con los registros?"
-          hint="Mover: siguen al proyecto con el nuevo cliente. Desvincular: conservan su cliente y pierden el proyecto."
+          class="self-start space-y-3 rounded-xl border border-border-muted bg-surface-muted p-4 panel-landscape:sticky panel-landscape:top-4"
+          role="radiogroup"
+          aria-labelledby="project-change-client-mode-label"
+          data-testid="project-change-client-mode"
         >
-          <BaseSegmented
-            v-model="mode"
-            :options="[
-              { value: 'move', label: 'Mover al nuevo cliente' },
-              { value: 'detach', label: 'Desvincular del proyecto' },
-            ]"
-            data-testid="project-change-client-mode"
-          />
-        </BaseFormField>
+          <p id="project-change-client-mode-label" class="text-sm font-medium text-text-default">
+            ¿Por qué cambia de cliente?
+          </p>
+          <label
+            v-for="option in MODE_OPTIONS"
+            :key="option.value"
+            class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
+            :class="mode === option.value ? 'border-primary-strong bg-primary-soft' : 'border-border-default bg-surface'"
+          >
+            <input
+              v-model="mode"
+              type="radio"
+              name="project-change-client-mode"
+              :value="option.value"
+              class="mt-0.5 h-4 w-4 shrink-0 text-text-brand focus:ring-focus-ring/30"
+            />
+            <span class="min-w-0 space-y-0.5">
+              <span class="block text-sm font-medium text-text-default">{{ option.label }}</span>
+              <span class="block text-xs text-text-muted">{{ option.detail }}</span>
+            </span>
+          </label>
+        </div>
       </div>
     </div>
 
@@ -208,9 +252,7 @@
 import { computed, ref, watch } from 'vue';
 import BaseAlert from '~/components/base/BaseAlert.vue';
 import BaseButton from '~/components/base/BaseButton.vue';
-import BaseFormField from '~/components/base/BaseFormField.vue';
 import BaseModal from '~/components/base/BaseModal.vue';
-import BaseSegmented from '~/components/base/BaseSegmented.vue';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelProjectsStore } from '~/stores/panel_projects';
@@ -229,6 +271,20 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'changed']);
 
+// The reason decides what follows the project; the API calls them modes.
+const MODE_OPTIONS = [
+  {
+    value: 'move',
+    label: 'El cliente estaba mal puesto',
+    detail: 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.',
+  },
+  {
+    value: 'detach',
+    label: 'El proyecto pasa a otro cliente',
+    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
+  },
+];
+
 const store = usePanelProjectsStore();
 const notify = usePanelNotify();
 
@@ -241,9 +297,14 @@ const errorMessage = ref('');
 
 const isBlocked = computed(() => preview.value?.can_apply === false);
 const blockers = computed(() => preview.value?.blockers || []);
+// One package has several files, and each one blocks: say its reason once.
+const blockerMessages = computed(() => [...new Set(blockers.value.map((blocker) => blocker.message))]);
 const needsNewProject = computed(() => blockers.value.some(
   (blocker) => blocker.resolution === 'create_new_project',
 ));
+
+const proposals = computed(() => preview.value?.proposals || []);
+const resources = computed(() => preview.value?.resources || { count: 0, files: [] });
 
 const movable = computed(() => {
   if (!preview.value) return [];
@@ -268,7 +329,7 @@ const confirmBlockReasons = computed(() => [
     : '',
   isBlocked.value ? 'No se puede cambiar el cliente de este proyecto.' : '',
   preview.value && !isBlocked.value && !mode.value
-    ? 'Elige qué hacer con los registros vinculados.'
+    ? 'Elige por qué cambia de cliente.'
     : '',
 ].filter(Boolean));
 
@@ -316,10 +377,11 @@ async function confirmChange() {
   if (result.success) {
     const { moved, detached } = result.data;
     const parts = [];
-    const movedTotal = moved.hostings + moved.incomes + moved.draft_accounts;
+    const movedTotal = moved.hostings + moved.incomes + moved.draft_accounts + (moved.proposals ?? 0);
     const detachedTotal = detached.hostings + detached.incomes + detached.draft_accounts;
     if (movedTotal) parts.push(`${movedTotal} movidos al nuevo cliente`);
     if (detachedTotal) parts.push(`${detachedTotal} desvinculados`);
+    if (result.data.archived_resources) parts.push(`${result.data.archived_resources} recursos archivados`);
     if (result.data.detached_communications) {
       parts.push(`${result.data.detached_communications} comunicaciones preservadas`);
     }

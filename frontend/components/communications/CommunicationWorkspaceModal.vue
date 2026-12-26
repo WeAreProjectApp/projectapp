@@ -618,11 +618,15 @@ async function markSent(message) {
 
 function replyTo(message) {
   cancelAction();
-  resetMessageForm();
+  // Linking a reply keeps what is already written, and its channel with it:
+  // each one has its own text format.
+  if (editingMessageId.value || !messageForm.content.trim()) {
+    resetMessageForm();
+    messageForm.channel = message.channel;
+  }
   messageForm.reply_to = message.id;
   messageForm.direction = message.direction === 'incoming' ? 'outgoing' : 'incoming';
-  messageForm.channel = message.channel;
-  if (messageForm.channel === 'email' && message.subject) {
+  if (messageForm.channel === 'email' && message.subject && !messageForm.subject.trim()) {
     messageForm.subject = message.subject.startsWith('Re:') ? message.subject : `Re: ${message.subject}`;
   }
   openComposer();
@@ -639,7 +643,6 @@ async function copyMessage(message) {
 }
 
 function beginAction(kind, message) {
-  resetMessageForm();
   Object.assign(actionState, {
     kind,
     message,
@@ -672,6 +675,10 @@ async function submitInlineAction() {
     return;
   }
   const completedKind = actionState.kind;
+  // Nothing is left to save of a draft that was being edited and is now deleted.
+  if (completedKind === 'delete' && editingMessageId.value === actionState.message.id) resetMessageForm();
+  // The server takes no reply to a voided message: what was written stays, without the link.
+  if (completedKind === 'void' && messageForm.reply_to === actionState.message.id) messageForm.reply_to = null;
   cancelAction();
   emit('changed');
   notify.success({
