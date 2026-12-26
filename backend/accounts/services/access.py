@@ -130,13 +130,18 @@ def verify_code(*, challenge_id, code, surface, browser):
 
 
 @transaction.atomic
-def complete_access(user, *, method, surface, request):
+def complete_access(user, *, method, surface, request, keep_password=False):
+    """Let an eligible account in and, the first time, finish its onboarding.
+
+    That first time also drops the temporary password of the invitation, unless
+    ``keep_password`` says that the account has just chosen its own.
+    """
     user = User.objects.select_for_update().select_related('profile').get(pk=user.pk)
     if not eligible(user, surface):
         raise PermissionDenied('No pudimos iniciar sesión con esta cuenta.')
     profile = user.profile
     first_access = not profile.is_onboarded
-    if first_access:
+    if first_access and not keep_password:
         user.set_unusable_password()
         user.save(update_fields=['password'])
         profile.refresh_from_db()

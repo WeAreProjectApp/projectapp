@@ -349,6 +349,19 @@ describe('usePlatformClientsStore', () => {
   })
 
   describe('createClient filter branches', () => {
+    it('shows the invited client in the list of active clients', async () => {
+      // Fails if the page, which opens on «Activos», hides the client until a reload.
+      store.activeFilter = 'active'
+      store.clients = [SAMPLE_CLIENT]
+      mockPost.mockResolvedValueOnce({ data: { ...SAMPLE_CLIENT, user_id: 2, is_onboarded: false } })
+
+      await store.createClient({
+        email: 'new@test.com', first_name: 'New', last_name: 'Client',
+      })
+
+      expect(store.clients.map((client) => client.user_id)).toEqual([2, 1])
+    })
+
     it('skips prepending to list when activeFilter is inactive', async () => {
       store.activeFilter = 'inactive'
       store.clients = [SAMPLE_CLIENT]
