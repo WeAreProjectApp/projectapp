@@ -56,10 +56,14 @@ class Levels:
     cases: dict = field(default_factory=dict)
 
 
+def _at_any_level(catalog):
+    return Q(catalog=catalog) | Q(category__catalog=catalog) | Q(subcategory__category__catalog=catalog)
+
+
 def load(catalog, proposals=()):
     query = Q(proposal__in=[proposal.pk for proposal in proposals])
     if catalog.pk:
-        query |= Q(catalog=catalog) | Q(category__catalog=catalog) | Q(subcategory__category__catalog=catalog)
+        query |= _at_any_level(catalog)
     levels = Levels()
     for row in Data.objects.filter(query):
         if row.catalog_id:
@@ -436,6 +440,15 @@ def carry(origin, target, incoming, categories, subcategories):
         if source:
             pk = {'general': None, 'category': categories.get(axis), 'subcategory': subcategories.get(sub)}[kind]
             _store(kind, pk, combine(existing, source)[0], catalog=target, proposal=None)
+
+
+def discard(catalog):
+    """Delete the data of a catalog that is about to be deleted.
+
+    They go first because MySQL checks every step: Django empties the key of a
+    dependent row before deleting it, and these rows always need an owner.
+    """
+    Data.objects.filter(_at_any_level(catalog)).delete()
 
 
 def merge_subcategory(source, target):
