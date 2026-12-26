@@ -1580,6 +1580,64 @@ class TestProposalUpdatePropagatesClientChanges:
         sibling.refresh_from_db()
         assert sibling.client_phone == 'untouched'
 
+    def test_correcting_only_the_phone_keeps_the_contact_written_on_the_proposal(
+        self, admin_client, real_client_with_proposal,
+    ):
+        """Fails if a corrected phone also changes where this proposal is sent, or the email its client signs in with."""
+        proposal = real_client_with_proposal.proposals.get()
+        proposal.client_name = 'Compras de ActivaCo'
+        proposal.client_email = 'compras@gmail.com'
+        proposal.save(update_fields=['client_name', 'client_email'])
+
+        response = admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_phone': '+57 311 0000', 'propagate_client_updates': True},
+            format='json',
+        )
+
+        assert response.status_code == 200
+        proposal.refresh_from_db()
+        real_client_with_proposal.refresh_from_db()
+        assert proposal.client_phone == '+57 311 0000'
+        assert proposal.client_name == 'Compras de ActivaCo'
+        assert proposal.client_email == 'compras@gmail.com'
+        assert real_client_with_proposal.phone == '+57 311 0000'
+        assert real_client_with_proposal.user.email == 'activa@gmail.com'
+
+    def test_a_proposal_named_after_the_company_follows_its_correction(self, admin_client):
+        """Fails if the proposal keeps showing the company that its client no longer has."""
+        client = proposal_client_service.get_or_create_client_for_proposal(email='info@gmail.com', company='Acme SAS')
+        proposal = BusinessProposal.objects.create(
+            title='Acme', client=client, client_name='Acme SAS', client_email='info@gmail.com', total_investment=1000,
+        )
+
+        admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_company': 'Acme Group', 'propagate_client_updates': True},
+            format='json',
+        )
+
+        proposal.refresh_from_db()
+        assert proposal.client_name == 'Acme Group'
+
+    def test_a_proposal_with_a_project_takes_the_contact_of_its_client(
+        self, admin_client, real_client_with_proposal,
+    ):
+        """Fails if a proposal keeps an address that the panel does not show once it has a project."""
+        _, proposal = _create_nested_project_aggregates(real_client_with_proposal)
+        proposal.client_email = 'anterior@gmail.com'
+        proposal.save(update_fields=['client_email'])
+
+        admin_client.patch(
+            reverse('update-proposal', args=[proposal.pk]),
+            {'client_phone': '+57 311 0000', 'propagate_client_updates': True},
+            format='json',
+        )
+
+        proposal.refresh_from_db()
+        assert proposal.client_phone == '+57 311 0000'
+        assert proposal.client_email == 'activa@gmail.com'
+
 
 class TestOrphanFlagTransitionsAfterProposalDelete:
     def test_client_becomes_orphan_after_last_proposal_is_deleted(
