@@ -215,6 +215,55 @@ def _income_payload(income, paid):
     }
 
 
+def _closed_by_suspension(project, target_state):
+    """Return the incomes and hosting charges that resuming a project leaves closed.
+
+    A suspension cancels or archives what was still to come and nothing brings
+    it back, so the team has to see it before confirming. It is counted from the
+    last day the project billed, not from the ids a suspension records: projects
+    that came from Pausado have none, and of two suspended states in a row only
+    the first one records them.
+    """
+    resumes = (
+        target_state.operational_effect not in BLOCKS_BILLING_EFFECTS
+        and project.current_state is not None
+        and project.current_state.operational_effect == DocumentState.OperationalEffect.SUSPENDED
+    )
+    if not resumes:
+        return [], []
+    incomes = IncomeRecord.objects.filter(
+        project=project,
+        kind=IncomeRecord.Kind.CANCELLED,
+    ).order_by('period_date', 'id')
+    payments = Payment.objects.filter(
+        subscription__project=project,
+        status__in=OPEN_PAYMENT_STATUSES,
+        is_archived=True,
+    ).order_by('due_date', 'id')
+    billed_until = DocumentStateEpisode.objects.filter(
+        project=project,
+        closed_at__isnull=False,
+    ).exclude(
+        state__operational_effect__in=BLOCKS_BILLING_EFFECTS,
+    ).order_by('-closed_at').values_list('closed_at', flat=True).first()
+    if billed_until:
+        last_billed_day = timezone.localdate(billed_until)
+        incomes = incomes.filter(period_date__gt=last_billed_day)
+        payments = payments.filter(due_date__gt=last_billed_day)
+    return (
+        [
+            {
+                'id': income.pk,
+                'concept': income.concept,
+                'due_date': income.period_date.isoformat(),
+                'total_amount': str(income.total_amount),
+            }
+            for income in incomes
+        ],
+        [payment.pk for payment in payments],
+    )
+
+
 def _impact(project, target_state, effective_at):
     effective_date = timezone.localdate(effective_at)
     expected = list(
@@ -257,6 +306,7 @@ def _impact(project, target_state, effective_at):
         .order_by('id')
     )
     subscription = HostingSubscription.objects.filter(project=project).first()
+    cancelled_incomes, archived_payments = _closed_by_suspension(project, target_state)
 
     blockers = []
     effect = target_state.operational_effect
@@ -299,6 +349,8 @@ def _impact(project, target_state, effective_at):
             for item in open_payments
         ],
         'future_payments': [item.pk for item in future_payments] if cancels_future_billing else [],
+        'cancelled_incomes': cancelled_incomes,
+        'archived_payments': archived_payments,
         'active_hostings': [
             {
                 'id': item['id'],

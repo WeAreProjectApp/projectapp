@@ -408,6 +408,51 @@ test.describe('Admin project lifecycle states', () => {
     await expect(page.getByTestId('accounting-row-9')).toContainText('En evolución');
   });
 
+  test('tells which bills stay closed before a suspended project resumes', {
+    tag: [...ADMIN_PROJECT_LIFECYCLE_STATES, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si el equipo reactiva un proyecto sin enterarse de que sus cobros no vuelven solos.
+    const catalog = initialCatalog();
+    let currentState = catalog[3];
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'projects/9/state-transitions/preview/' && method === 'POST') {
+        return json({
+          target_effect: 'operating',
+          impact_token: 'f'.repeat(64),
+          effective_at: '2026-08-26T10:00:00Z',
+          pending_incomes: [],
+          future_incomes: [],
+          future_payments: [],
+          cancelled_incomes: [
+            { id: 51, concept: 'Hosting septiembre', due_date: '2026-09-01', total_amount: '120000.00' },
+            { id: 52, concept: 'Hosting octubre', due_date: '2026-10-01', total_amount: '120000.00' },
+          ],
+          archived_payments: [71],
+          active_hostings: [],
+          blockers: [],
+        });
+      }
+      if (apiPath === 'projects/9/state-transitions/' && method === 'POST') {
+        currentState = catalog[1];
+        return json({ project: projectRow(currentState), episode: HISTORY[0] });
+      }
+      return baseRoutes(apiPath, method, catalog, currentState);
+    });
+
+    await openProjects(page);
+    await expect(page.getByTestId('accounting-row-9')).toContainText('Suspendido');
+    await openStateTransition(page);
+    await chooseStateOption(page, 'project-state-target', '2');
+    await page.getByTestId('project-state-preview').click();
+
+    const impact = page.getByTestId('project-state-impact');
+    await expect(impact).toContainText('Ingresos esperados que se cancelaron al suspender: 2. No vuelven solos');
+    await expect(impact).toContainText('Cobros de hosting que se archivaron al suspender: 1. No vuelven solos');
+    await page.getByTestId('project-state-apply').click();
+
+    await expect(page.getByTestId('accounting-row-9')).toContainText('Activo');
+  });
+
   test('blocks a direct decommission until debt and note decisions exist', {
     tag: [...ADMIN_PROJECT_LIFECYCLE_STATES, '@role:admin', '@outcome:error'],
   }, async ({ page }) => {

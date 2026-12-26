@@ -1031,6 +1031,9 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
 - Session/CSRF APIs: `GET|POST /api/project-states/`, catalog update/retire/merge,
   `POST /api/projects/<id>/state-transitions/preview/`, apply at
   `/state-transitions/`, and `GET /state-history/`.
+- Nothing reopens what a suspension closed. The preview of the way back lists it in
+  `cancelled_incomes` and `archived_payments`, counted from the last day the project
+  billed, and the transition modal shows both totals before confirming.
 - Nuxt uses the Options-API `project_states.js` store and the same
   `StateCatalogManager` / `StateHistoryModal` primitives as Documents. The project
   transition modal is specific because it must collect financial decisions.
