@@ -31,6 +31,7 @@ test.describe('Navbar Navigation', () => {
     await nav.getByRole('link', { name: /Iniciar sesión/i }).click();
 
     await expect(page).toHaveURL(/\/es-co\/platform\/login/);
+    await waitForNuxtApp(page);
     const opened = await page.evaluate(() => ({
       publicDocument: Boolean(window.publicDocument),
       tags: [...document.scripts].filter((script) => script.src.includes('googletagmanager')).length,

@@ -94,7 +94,7 @@ const loadFacebookPixel = () => {
 const loadTags = () => {
   // They read where a visit comes from, and the pages of this site are not for them to know.
   if (document.referrer.startsWith(`${window.location.origin}/`)) {
-    Object.defineProperty(document, 'referrer', { value: '', configurable: true })
+    Reflect.defineProperty(document, 'referrer', { value: '', configurable: true })
   }
   loadGoogleTagManager()
   loadClarity()
