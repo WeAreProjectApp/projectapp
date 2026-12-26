@@ -39,7 +39,7 @@ from content.serializers.proposal import (
 )
 from content.services import contract_variants
 from content.services.proposal_service import merge_value_added_legal_terms, preserve_manual_hour_rate_keys
-from content.services.proposal_totals_service import editable_payment_options
+from content.services.proposal_totals_service import editable_payment_options, manual_investment_update
 from content.services.requirement_package_service import normalize_section, priced_package
 
 PROPOSAL_PRICES = {
@@ -84,6 +84,8 @@ SECTION_BLOCKS = {'hostingPlan': 'Plan de hosting', 'conditions': 'Módulos de v
 ACCOUNT_WORD = re.compile(r'cuenta|banc|ahorros|corriente|nequi|daviplata|swift|iban', re.IGNORECASE)
 ACCOUNT_NUMBER = re.compile(r'\d(?:[ .-]?\d){5,}|\{bank_')
 AMOUNT = re.compile(r'\$\s?\d[\d.,]*')
+# $1,000,000 and $1.000.000 are the same amount.
+THOUSANDS = re.compile(r'(?<=\d)[.,](?=\d{3}(?!\d))')
 
 
 # ── Shared pieces ────────────────────────────────────────────────────────────
@@ -289,14 +291,32 @@ def _section_changes(stored, new, target):
     ]
 
 
+def _investment_changes(proposal, label):
+    """The amounts that saving the requirements writes again in the investment."""
+    update = manual_investment_update(proposal)
+    if update is None:
+        return []
+    section, content = update
+    return [
+        change for change in _section_changes(section.content_json, content, f'{section.title} · {label}')
+        if THOUSANDS.sub('', change['before']) != THOUSANDS.sub('', change['after'])
+    ]
+
+
 def section_changes(tool, arguments):
     section = _row(ProposalSection.objects.select_related('proposal'), arguments.get('section_id'))
-    new = _validated(ProposalSectionUpdateSerializer, section, _payload(tool, arguments))
-    if 'content_json' not in new:
+    if section is None:
         return []
-    return _section_changes(
-        section.content_json, new['content_json'], f'{section.title} · {_proposal_label(section.proposal)}',
-    )
+    serializer = ProposalSectionUpdateSerializer(section, data=_payload(tool, arguments), partial=True)
+    if not serializer.is_valid():
+        return []
+    label = _proposal_label(section.proposal)
+    content = serializer.validated_data.get('content_json', section.content_json)
+    changes = _section_changes(section.content_json, content, f'{section.title} · {label}')
+    # Any edit of the requirements does it, even one that only changes their title.
+    if section.section_type == ProposalSection.SectionType.FUNCTIONAL_REQUIREMENTS:
+        changes += _investment_changes(section.proposal, label)
+    return changes
 
 
 def proposal_json_changes(tool, arguments):
