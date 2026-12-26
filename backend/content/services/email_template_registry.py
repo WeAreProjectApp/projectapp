@@ -309,7 +309,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'type': 'text',
                 'default': (
                     '\U0001f525 {client_name}, tu propuesta expira pronto — '
-                    '{discount_percent}% de descuento si accedes hoy'
+                    '{discount_percent}% de descuento antes de que expire'
                 ),
             },
             {
@@ -325,7 +325,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': (
                     'Tu propuesta {title} está por expirar. '
                     'Para que no pierdas esta oportunidad, te ofrecemos un '
-                    '{discount_percent}% de descuento si accedes hoy.'
+                    '{discount_percent}% de descuento si confirmas antes de que expire.'
                 ),
             },
             {
