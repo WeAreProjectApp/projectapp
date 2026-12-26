@@ -14,7 +14,8 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from accounts.services.proposal_client_service import build_client_display_name
+from accounts.services.proposal_client_service import build_client_display_name, update_client_profile
+from content.api_errors import ProposalActionError
 from content.models import (
     DiagnosticChangeLog,
     DiagnosticDefaultConfig,
@@ -314,6 +315,42 @@ def transition_status(
         new_value=new_status,
         description=f'Estado: {old_status} → {new_status}',
         actor_type=actor_type or DiagnosticChangeLog.ActorType.SYSTEM,
+    )
+    return diagnostic
+
+
+@transaction.atomic
+def save_general_data(serializer, *, description: str) -> WebAppDiagnostic:
+    """Save a validated edit of the general data, the client profile when asked, and its log entry.
+
+    All of it or nothing: an email that belongs to another user leaves the
+    diagnostic as it was, and the ``ProposalActionError`` says what to do.
+    """
+    propagate = serializer.validated_data.get('propagate_client_updates', False)
+    diagnostic = serializer.save()
+    if propagate:
+        try:
+            update_client_profile(
+                diagnostic.client,
+                name=diagnostic.client_name or None,
+                email=diagnostic.client_email or None,
+                phone=diagnostic.client_phone or None,
+                company=diagnostic.client_company or None,
+            )
+        except ValueError as exc:
+            raise ProposalActionError(
+                str(exc),
+                code='client_email_taken',
+                hint=(
+                    'No se guardó ningún cambio. Escribe otro correo, o guarda sólo en este '
+                    'diagnóstico, sin actualizar el perfil del cliente.'
+                ),
+            ) from exc
+    log_change(
+        diagnostic,
+        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
+        description=description,
+        actor_type=DiagnosticChangeLog.ActorType.SELLER,
     )
     return diagnostic
 

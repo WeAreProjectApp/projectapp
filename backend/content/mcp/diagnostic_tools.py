@@ -20,7 +20,7 @@ Guardrails (mirror the panel by delegating to `diagnostic_service`):
 Each entry: {'name', 'description', 'input_schema', 'handler'}.
 """
 from accounts.models import UserProfile
-from accounts.services.proposal_client_service import update_client_profile
+from content.api_errors import ProposalActionError
 from content.mcp.protocol import ToolError
 from content.mcp.editorial_schemas import TEXT_FORMATS_SCHEMA
 from content.mcp.schema_policy import closed_object, close_root_schemas, open_object
@@ -101,22 +101,12 @@ def update_diagnostic(arguments):
     serializer = DiagnosticUpdateSerializer(diagnostic, data=data, partial=True)
     if not serializer.is_valid():
         raise ToolError(_serializer_errors_to_message(serializer.errors))
-    propagate = serializer.validated_data.get('propagate_client_updates', False)
-    serializer.save()
-    if propagate:
-        update_client_profile(
-            diagnostic.client,
-            name=diagnostic.client_name or None,
-            email=diagnostic.client_email or None,
-            phone=diagnostic.client_phone or None,
-            company=diagnostic.client_company or None,
+    try:
+        diagnostic_service.save_general_data(
+            serializer, description='Datos generales actualizados (vía MCP).',
         )
-    diagnostic_service.log_change(
-        diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
-        description='Datos generales actualizados (vía MCP).',
-        actor_type=DiagnosticChangeLog.ActorType.SELLER,
-    )
+    except ProposalActionError as exc:
+        raise ToolError(f'{exc} {exc.hint}') from exc
     return _detail(diagnostic)
 
 
