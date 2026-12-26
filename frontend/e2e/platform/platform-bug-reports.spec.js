@@ -136,6 +136,30 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(page.getByPlaceholder('¿Qué está fallando?')).not.toBeVisible();
     await expect(page.getByText('New bug report', { exact: true })).toBeVisible();
   });
+
+  // Un enlace sirve para un solo reporte: el siguiente empieza vacío y recargar no abre nada.
+  for (const { ending, button } of [
+    { ending: 'sending', button: 'Reportar bug' },
+    { ending: 'cancelling', button: 'Cancelar' },
+  ]) {
+    test(`after ${ending} the report of a link the next one starts empty`, {
+      tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the address that a requirement gives is the behaviour under test)
+      await setupMocks(page, { user: mockPlatformClient });
+      await page.goto('/es-co/platform/projects/1/bugs?title=REQ-002&environment=staging', { waitUntil: 'domcontentloaded' });
+      const title = page.getByPlaceholder('¿Qué está fallando?');
+      const environment = page.getByRole('combobox', { name: 'Entorno' });
+      await expect(title).toHaveValue('REQ-002');
+      await expect(environment).toHaveText('Staging');
+      await page.locator('form').getByRole('button', { name: button, exact: true }).click();
+      await expect(title).toHaveCount(0);
+      await expect(page).toHaveURL(/\/projects\/1\/bugs$/);
+      await page.getByRole('button', { name: 'Reportar bug', exact: true }).click();
+      await expect(title).toHaveValue('');
+      await expect(environment).toHaveText('Producción');
+    });
+  }
 });
 
 test.describe('Platform Bug Reports — Admin', () => {

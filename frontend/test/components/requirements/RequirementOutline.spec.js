@@ -6,7 +6,7 @@ import { library, outlineI18n } from '../../helpers/requirementOutline'
 let wrapper
 async function render(props = {}, options = {}) {
   global.useI18n = () => outlineI18n(options.language)
-  wrapper = mount(RequirementOutline, { props: { outline: library(), ...props }, slots: options.slots, attachTo: document.body })
+  wrapper = mount(RequirementOutline, { props: { outline: library(), ...props }, slots: options.slots, attachTo: options.attachTo ?? document.body })
   await flushPromises()
 }
 const node = key => wrapper.get(`[data-node="${key}"]`)
@@ -130,6 +130,17 @@ it('takes a shared link to its requirement', async () => {
   expect(bodies()).toHaveLength(1)
 })
 
+// Al volver, la página se dibuja aparte hasta que la anterior termina de salir.
+it('takes nobody to a requirement until it is on the page', async () => {
+  const arriving = document.createElement('div')
+  await render({ focus: '13-REQ-003' }, { attachTo: arriving })
+  expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  document.body.append(arriving)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(document.activeElement).toBe(toggleOf(caseIn('roles/-', '13-REQ-003')).element)
+  arriving.remove()
+})
+
 it('ignores a link to something that is not here', async () => {
   await render({ focus: '99-REQ-001' })
   expect(wrapper.findAll('[data-testid="requirement-toggle"]')).toHaveLength(4)
@@ -170,6 +181,14 @@ it('reports a problem with the requirement already named', async () => {
   const report = wrapper.get('[data-testid="requirement-report"]')
   expect(report.text()).toBe('Reportar un problema')
   expect(report.attributes('to') ?? report.attributes('href')).toBe('/bugs?title=REQ-001 · Buscar un libro · Fase 1')
+})
+
+// Quien sale a reportar vuelve al mismo caso, también si lo leía como referencia.
+it.each([['roles/lector', '12-REQ-001'], ['roles/bibliotecario', '12-REQ-002']])('says which requirement of %s is left', async (at, key) => {
+  await render({ reportOf: title => `/bugs?title=${title}` })
+  await toggleOf(caseIn(at, key)).trigger('click')
+  await press('requirement-report')
+  expect(wrapper.emitted('leave')).toEqual([[key]])
 })
 
 it('speaks the language of the page', async () => {
