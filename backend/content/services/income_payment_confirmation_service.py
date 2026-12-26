@@ -63,11 +63,12 @@ def pending_elsewhere(incomes):
     A short settlement can move part of the balance into its own expected
     income, which shrinks this one, and that one can be split again. Leaving
     the other parts out, the confirmation of one payment would announce "al
-    día" while another is still due. Each part counts once, for the client
-    who owes it. A whole list takes one query per level of splits.
+    día" while another is still due. Each part counts once, unless it was
+    handed to another client. A whole list takes one query per level of splits.
     """
     from content.services.accounting_settlement_service import (
         balances_moved_out_of,
+        of_another_client,
         origins_of,
         still_due,
         with_its_splits,
@@ -83,7 +84,7 @@ def pending_elsewhere(incomes):
         income.pk: sum((
             still_due(part)
             for part in with_its_splits(firsts[income.pk], moved)
-            if part.pk != income.pk and part.client_id == income.client_id
+            if part.pk != income.pk and not of_another_client(part, income)
         ), Decimal('0'))
         for income in incomes
     }

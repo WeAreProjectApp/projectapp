@@ -20,7 +20,7 @@ from content.services import income_payment_confirmation_service as service
 from content.services.document_type_utils import (
     get_collection_account_document_type,
 )
-from content.services.income_settlement_policy import MISSING_ACCOUNT_REASON
+from content.services.income_settlement_policy import MISSING_ACCOUNT_REASON, billed_by_its_origin
 from content.utils import format_bogota_date
 
 User = get_user_model()
@@ -397,6 +397,18 @@ def test_a_rest_handed_to_another_client_says_nothing_of_the_first_one(billed_in
 
     assert (context['recipient'], context['rescheduled_pending']) == ('', '0.00')
     assert context['blocked_reason'] == MISSING_ACCOUNT_REASON
+
+
+def test_a_rest_left_without_a_client_is_still_part_of_the_charge(billed_income, superuser):
+    """Fails if the client reads 'al día', or another account is asked for, because the rest names no client."""
+    rest = moved_rest(billed_income, superuser)
+    IncomeRecord.objects.filter(pk=rest.pk).update(client=None, project=None)
+    rest.refresh_from_db()
+
+    context = service.confirmation_context(billed_income)
+
+    assert context['rescheduled_pending'] == '400000.00'
+    assert billed_by_its_origin(rest) is True
 
 
 def test_a_rest_with_its_own_account_is_confirmed_with_it(billed_income, superuser):

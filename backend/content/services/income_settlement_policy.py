@@ -54,7 +54,7 @@ def origin_collection_accounts(incomes):
     for a balance reassigned to another client.
     """
     from content.services.accounting_settlement_service import (
-        balances_moved_out_of, charged_balances, origins_of,
+        balances_moved_out_of, charged_balances, of_another_client, origins_of,
     )
 
     steps = origins_of(incomes)
@@ -68,7 +68,7 @@ def origin_collection_accounts(incomes):
     found = {}
     for income in incomes:
         for balance, origin in steps[income.pk]:
-            if origin.client_id != income.client_id:
+            if of_another_client(origin, income):
                 break
             if balance.pk in charged.get(origin.pk, ()):
                 found[income.pk] = accounts[origin.pk]

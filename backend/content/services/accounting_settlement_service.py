@@ -165,6 +165,11 @@ def still_due(balance):
     return max(balance.total_amount - balance.paid_amount, Decimal('0'))
 
 
+def of_another_client(record, income):
+    """Whether each one names a client and they differ. Without one it is still part of the charge."""
+    return bool(record.client_id and income.client_id) and record.client_id != income.client_id
+
+
 def charged_balances(document, income, moved):
     """Balances moved out of this income that its account charges.
 
