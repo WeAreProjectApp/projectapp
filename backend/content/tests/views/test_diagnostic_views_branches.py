@@ -1,5 +1,6 @@
 """Branch tests for content/views/diagnostic.py — simple endpoints and error branches."""
 
+from smtplib import SMTPServerDisconnected
 from unittest.mock import patch
 
 import pytest
@@ -8,6 +9,13 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from accounts.models import UserProfile
 from content.models import DiagnosticAttachment, EmailTemplateConfig, WebAppDiagnostic
 from content.services import diagnostic_service
+
+SMTP = 'content.services.email_delivery_service.EmailMessage.send'
+UNANSWERED = [
+    TimeoutError('timed out'),
+    # What the mail library raises when the server takes too long to say that it has the message.
+    SMTPServerDisconnected('Connection unexpectedly closed: The read operation timed out'),
+]
 
 # -- send actions: saved before the email leaves, given back if it does not ----
 
@@ -49,6 +57,61 @@ def test_a_final_email_that_does_not_leave_gives_back_the_negotiation(
     assert diagnostic.status == WebAppDiagnostic.Status.NEGOTIATING
     assert diagnostic.final_sent_at is None
     assert diagnostic.change_logs.filter(description__startswith='El correo no salió').count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('cut', UNANSWERED, ids=['timeout', 'disconnected'])
+@pytest.mark.parametrize(('kind', 'before'), [
+    ('initial', []),
+    ('final', [WebAppDiagnostic.Status.SENT, WebAppDiagnostic.Status.NEGOTIATING]),
+], ids=['initial', 'final'])
+def test_a_send_without_an_answer_stays_as_sent_and_says_that_nobody_knows(
+    kind, before, cut, admin_client, client, diagnostic,
+):
+    # Bug caught: the client may have the email, its link does not open, and the seller is told to send it again.
+    for status in before:
+        diagnostic_service.transition_status(diagnostic, status)
+
+    with patch(SMTP, side_effect=cut):
+        response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-{kind}/', {}, format='json')
+
+    delivery = response.json()['email_delivery']
+    assert (delivery['ok'], delivery['reason']) == (False, 'unconfirmed')
+    assert 'no sabemos si el correo salió' in delivery['detail']
+    diagnostic.refresh_from_db()
+    assert diagnostic.status == WebAppDiagnostic.Status.SENT
+    assert getattr(diagnostic, f'{kind}_sent_at') is not None
+    assert client.get(f'/api/diagnostics/public/{diagnostic.uuid}/').status_code == 200
+
+
+@pytest.mark.django_db
+def test_a_resend_without_an_answer_does_not_ask_to_repeat_it(admin_client, diagnostic):
+    # Bug caught: the notice says that it was not resent, and the client receives one more with every try.
+    diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
+
+    with patch(SMTP, side_effect=SMTPServerDisconnected('Connection unexpectedly closed')):
+        response = admin_client.post(
+            f'/api/diagnostics/{diagnostic.id}/send-initial/', {'resend': True}, format='json',
+        )
+
+    delivery = response.json()['email_delivery']
+    assert delivery['reason'] == 'unconfirmed'
+    assert 'Inténtalo de nuevo' not in delivery['detail']
+
+
+@pytest.mark.django_db
+def test_a_send_without_an_answer_is_recorded_as_unconfirmed(admin_client, diagnostic):
+    # Bug caught: the activity or the emails say later that it did not leave, and someone else sends it again.
+    with patch(SMTP, side_effect=TimeoutError('timed out')):
+        admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
+
+    emails = admin_client.get(f'/api/diagnostics/{diagnostic.id}/email/history/').json()['results']
+    activity = ' '.join(diagnostic.change_logs.values_list('description', flat=True))
+    assert [recipient['error_message'] for email in emails for recipient in email['to_recipients']] == [
+        'El servidor de correo no contestó: no sabemos si el correo salió.',
+    ]
+    assert 'no sabemos si el correo salió' in activity
+    assert 'vuelve a como estaba' not in activity
 
 
 @pytest.mark.django_db

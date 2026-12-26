@@ -278,6 +278,44 @@ test.describe('Admin Diagnostic — Send Flows', () => {
     await expect(page.getByTestId('diagnostic-scorecard-modal')).not.toBeVisible();
   });
 
+  test('an initial send without an answer says that nobody knows whether it left', {
+    // Bug this catches: the panel says that the email did not leave, and the seller
+    // sends again one that the client may already have.
+    tag: [...ADMIN_DIAGNOSTIC_SEND_INITIAL, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    const diagnostic = buildMockDiagnostic({ status: 'draft' });
+    const answer = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    await mockApi(page, buildHandler(diagnostic, {
+      'diagnostics/7/scorecard/': answer({
+        score: 9,
+        checks: [{ key: 'client_email', label: 'Email del cliente', passed: true, blocker: true }],
+        blockers: [],
+        can_send: true,
+        total_checks: 1,
+        passed_checks: 1,
+      }),
+      'diagnostics/7/send-initial/': answer({
+        ...diagnostic,
+        status: 'sent',
+        email_ok: false,
+        email_delivery: {
+          ok: false,
+          reason: 'unconfirmed',
+          detail: 'El servidor de correo no contestó, así que no sabemos si el correo salió. Antes de reenviarlo, pregúntale al cliente si le llegó.',
+        },
+      }),
+    }));
+
+    await page.goto('/panel/diagnostics/7/edit');
+    await page.getByRole('button', { name: /enviar envío inicial/i }).click();
+    await page.getByTestId('scorecard-send-btn').click();
+
+    const toast = page.getByRole('alert').filter({ hasText: 'Envío sin confirmar' });
+    await expect(toast).toContainText('Antes de reenviarlo, pregúntale al cliente si le llegó.');
+    await expect(page.getByText('El correo no salió')).toHaveCount(0);
+    await expect(page.getByTestId('diagnostic-scorecard-modal')).not.toBeVisible();
+  });
+
   test('"Marcar en análisis" button POSTs to mark-in-analysis/ when initial has been sent', {
     tag: [...ADMIN_DIAGNOSTIC_MARK_IN_ANALYSIS, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {
