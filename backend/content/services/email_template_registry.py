@@ -635,8 +635,8 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'label': 'Segundo párrafo',
                 'type': 'textarea',
                 'default': (
-                    '¿Qué tal si hablamos sobre opciones de pago flexibles? '
-                    'Podemos ajustar el plan de pagos a tu presupuesto y tiempos.'
+                    'Podemos revisar contigo un plan de pagos que se ajuste a tu '
+                    'flujo de caja. La inversión total no cambia.'
                 ),
             },
             {
@@ -768,7 +768,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': (
                     'Recibimos tu solicitud para ajustar el alcance de la propuesta '
                     '"{title}". Nuestro equipo revisará tus notas y te contactará '
-                    'en las próximas horas para conversar sobre las opciones.'
+                    'para conversar sobre las opciones.'
                 ),
             },
             {

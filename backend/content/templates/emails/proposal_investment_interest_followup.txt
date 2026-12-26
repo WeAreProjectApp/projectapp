@@ -1,8 +1,8 @@
 {% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
 
 {% editorial_plain_value body|default:"Notamos que pasaste varios minutos en la sección de inversión. Podemos hablar opciones de pago." "body" %}
-{% if body_secondary %}
-{{ body_secondary }}{% endif %}
+
+{{ body_secondary|default:"Podemos revisar contigo un plan de pagos que se ajuste a tu flujo de caja. La inversión total no cambia." }}
 
 {% if total_investment %}Inversión actual: $ {{ total_investment }} {{ currency|default:"COP" }}{% endif %}
 

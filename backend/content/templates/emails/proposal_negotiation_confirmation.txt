@@ -1,6 +1,8 @@
 {% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }} 🤝{% endif %},
 
-{% editorial_plain_value body|default:"Recibimos tu solicitud de \"Aceptar con cambios\". Volvemos en menos de 48 horas con una propuesta ajustada." "body" %}
+{% editorial_plain_value body|default:"Recibimos tu solicitud de \"Aceptar con cambios\"." "body" %}
+
+Revisamos tus cambios y te escribimos apenas tengamos la propuesta ajustada.
 {% if body_secondary %}
 {{ body_secondary }}{% else %}
 Mientras tanto la propuesta original queda en pausa — no se vence.{% endif %}
