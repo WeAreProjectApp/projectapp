@@ -111,13 +111,15 @@ function formatDate(iso) {
   return formatDateTime(iso, { fallback: '' });
 }
 
-// The page stores it and answers whether it went through: what was written stays until it did.
+// The page stores it and answers whether it went through: what was written stays until it did,
+// and so does a note started meanwhile.
 function submit() {
-  if (!form.description.trim() || submitting.value) return;
+  const sent = form.description;
+  if (!sent.trim() || submitting.value) return;
   submitting.value = true;
-  emit('log', { change_type: form.change_type, description: form.description.trim() }, (stored) => {
+  emit('log', { change_type: form.change_type, description: sent.trim() }, (stored) => {
     submitting.value = false;
-    if (stored) form.description = '';
+    if (stored && form.description === sent) form.description = '';
   });
 }
 </script>

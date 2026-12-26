@@ -100,6 +100,32 @@ describe('DiagnosticActivityTab', () => {
     expect(wrapper.find('input[type="text"]').element.value).toBe(left)
   })
 
+  // Bug caught: the note somebody started while the previous one was being stored disappears when that one is.
+  it('keeps the note started while the previous one was being stored', async () => {
+    const received = []
+    let answer
+    const wrapper = mount(DiagnosticActivityTab, {
+      props: {
+        diagnostic: { change_logs: [] },
+        onLog: (payload, reply) => {
+          received.push(payload.description)
+          answer = reply
+        },
+      },
+    })
+    const note = wrapper.find('input[type="text"]')
+    await note.setValue('First note')
+    await wrapper.find('button').trigger('click')
+    await note.setValue('Second note')
+
+    answer(true)
+    await wrapper.vm.$nextTick()
+
+    expect(note.element.value).toBe('Second note')
+    await wrapper.find('button').trigger('click')
+    expect(received).toEqual(['First note', 'Second note'])
+  })
+
   // Bug caught: a second press while the note is on its way stores it twice.
   it('sends the note once while the page has not answered', async () => {
     const wrapper = mountTab()
