@@ -100,6 +100,46 @@ def test_terms_stored_before_stay_as_they_are_until_somebody_saves_them(admin_cl
     assert diagnostic.payment_terms == before
 
 
+@pytest.mark.parametrize(('before', 'sent'), [
+    ({'initial_pct': 60, 'final_pct': 60}, {'initial_pct': 60, 'final_pct': 60}),
+    ({'initial_pct': '60', 'final_pct': '60'}, {'initial_pct': 60, 'final_pct': 60}),
+    ({'initial_pct': 60, 'final_pct': 60, 'nota': 'Contado'}, {'initial_pct': 60, 'final_pct': 60}),
+    ({'initial_pct': 55}, {'initial_pct': 55, 'final_pct': None}),
+    ({'initial_pct': '60%', 'final_pct': '40%'}, {'initial_pct': '60%', 'final_pct': '40%'}),
+], ids=['equal', 'text', 'another-key', 'one-alone', 'unreadable'])
+def test_the_terms_nobody_touched_do_not_stop_another_change(admin_client, diagnostic, before, sent):
+    # Bug caught: the panel sends the terms with every save, and a diagnostic from before cannot be renamed.
+    WebAppDiagnostic.objects.filter(pk=diagnostic.pk).update(payment_terms=before)
+
+    response = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/',
+        data={'title': 'Otro título', 'payment_terms': sent}, format='json',
+    )
+
+    diagnostic.refresh_from_db()
+    assert response.status_code == 200
+    assert diagnostic.title == 'Otro título'
+    assert diagnostic.payment_terms == before
+
+
+@pytest.mark.parametrize('sent', [
+    {'initial_pct': 60, 'final_pct': 50}, {'initial_pct': 60, 'final_pct': 60, 'nota': 'Contado'},
+], ids=['another-percentage', 'another-key'])
+def test_terms_that_do_change_have_to_be_the_whole_price(admin_client, diagnostic, sent):
+    # Bug caught: a diagnostic that did not add up before takes anything from then on.
+    before = {'initial_pct': 60, 'final_pct': 60}
+    WebAppDiagnostic.objects.filter(pk=diagnostic.pk).update(payment_terms=before)
+
+    response = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/', data={'payment_terms': sent}, format='json',
+    )
+
+    diagnostic.refresh_from_db()
+    assert response.status_code == 400
+    assert response.json()['payment_terms'] == ['El pago inicial y el pago final deben sumar 100.']
+    assert diagnostic.payment_terms == before
+
+
 @pytest.mark.parametrize('terms', UNREADABLE_TERMS, ids=['list', 'other-key', 'text'])
 def test_stored_terms_nobody_can_read_show_no_split(diagnostic, default_split, terms):
     # Bug caught: the page shows 60/40, with its amounts, for terms that say something else.

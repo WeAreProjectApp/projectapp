@@ -106,6 +106,29 @@ def readable_payment_terms(value) -> bool:
     return bool(stored) and all(_is_percentage(pct) for pct in stored)
 
 
+def _number_or_itself(value):
+    """A value of the free JSON to compare: «60» is 60, and an empty text is nothing."""
+    if value in (None, ''):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def same_payment_terms(sent, stored) -> bool:
+    """Whether the terms sent are the stored ones, however they were written.
+
+    The panel sends the two percentages, as numbers or null, and none of the other keys.
+    """
+    if not isinstance(sent, dict) or not isinstance(stored, dict):
+        return sent == stored
+    return all(
+        _number_or_itself(sent.get(key)) == _number_or_itself(stored.get(key))
+        for key in {*sent, 'initial_pct', 'final_pct'}
+    )
+
+
 def complete_payment_terms(terms: dict) -> dict | None:
     """Readable terms as they are saved, or None when the two payments are not the whole price.
 

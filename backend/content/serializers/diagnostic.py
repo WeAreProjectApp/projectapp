@@ -249,6 +249,9 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
 
     def validate_payment_terms(self, value):
         """With another shape the page has no percentages to show, and nobody would know."""
+        if self.instance and diagnostic_service.same_payment_terms(value, self.instance.payment_terms):
+            # The panel sends them with every save: the ones nobody touched are not decided again.
+            return self.instance.payment_terms
         if not diagnostic_service.readable_payment_terms(value):
             raise serializers.ValidationError('Usa los porcentajes: {"initial_pct": 60, "final_pct": 40}.')
         terms = diagnostic_service.complete_payment_terms(value) if value else value
