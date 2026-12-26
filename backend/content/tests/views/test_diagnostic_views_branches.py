@@ -1,6 +1,6 @@
 """Branch tests for content/views/diagnostic.py — simple endpoints and error branches."""
 
-from smtplib import SMTPServerDisconnected
+from smtplib import SMTPRecipientsRefused, SMTPServerDisconnected
 from unittest.mock import patch
 
 import pytest
@@ -112,6 +112,21 @@ def test_a_send_without_an_answer_is_recorded_as_unconfirmed(admin_client, diagn
     ]
     assert 'no sabemos si el correo salió' in activity
     assert 'vuelve a como estaba' not in activity
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('refusal', [
+    ConnectionRefusedError('refused'),
+    SMTPRecipientsRefused({'diag@example.com': (550, b'unknown')}),
+], ids=['server-down', 'address-refused'])
+def test_a_send_that_the_server_refused_goes_back_to_draft(refusal, admin_client, diagnostic):
+    # Bug caught: every error counts as a missing answer, and a diagnostic that never left stays as sent.
+    with patch(SMTP, side_effect=refusal):
+        response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
+
+    diagnostic.refresh_from_db()
+    assert response.json()['email_delivery']['reason'] == 'send_failed'
+    assert diagnostic.status == WebAppDiagnostic.Status.DRAFT
 
 
 @pytest.mark.django_db

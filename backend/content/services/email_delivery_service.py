@@ -13,7 +13,7 @@ import logging
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from smtplib import SMTPException
+from smtplib import SMTPException, SMTPServerDisconnected
 
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.utils import timezone
@@ -26,6 +26,10 @@ from content.services.diagnostic_privacy import (
 from content.services.outbound_email_inventory import outbound_email_family
 
 logger = logging.getLogger(__name__)
+
+# The mail server did not answer: it may have taken the message before the cut,
+# so nobody can say that the email did not leave.
+UNANSWERED_ERRORS = (TimeoutError, SMTPServerDisconnected)
 
 
 class DeliveryClassification:

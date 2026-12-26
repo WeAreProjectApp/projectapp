@@ -455,13 +455,16 @@ def send_to_client(
     The status is saved before the email leaves, so a second request for the
     same send finds it taken. An email the server could not deliver gives the
     diagnostic back the state it had; a client without an address keeps it as
-    sent, and the seller shares the link. ``resend`` repeats the last email of a
-    diagnostic already sent, without touching its state.
+    sent, and the seller shares the link. Without an answer of the server the
+    email may have left: it stays as sent too, and the reason is ``unconfirmed``.
+    ``resend`` repeats the last email of a diagnostic already sent, without
+    touching its state.
 
     Returns ``{'ok', 'reason', 'detail'}``, as the proposal sends do. Raises
     ``ValueError`` when the diagnostic cannot be sent from its status.
     """
     from content.services.diagnostic_email_service import DiagnosticEmailService
+    from content.services.email_delivery_service import UNANSWERED_ERRORS
 
     previous = {field: getattr(diagnostic, field) for field in SEND_STATE_FIELDS}
     if not resend:
@@ -486,6 +489,23 @@ def send_to_client(
     )
     try:
         sent = send(diagnostic)
+    except UNANSWERED_ERRORS:
+        # The client may have it: as a draft again, the link of that email would not open.
+        with after_email(f'activity of diagnostic {diagnostic.pk}'):
+            log_change(
+                diagnostic,
+                change_type=DiagnosticChangeLog.ChangeType.NOTE,
+                description=f'Email «{kind}» sin confirmar{via}: el servidor de correo no contestó y no sabemos si el correo salió.',
+                actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
+            )
+        return {
+            'ok': False,
+            'reason': 'unconfirmed',
+            'detail': (
+                'El servidor de correo no contestó, así que no sabemos si el correo salió. '
+                'Antes de reenviarlo, pregúntale al cliente si le llegó.'
+            ),
+        }
     except Exception:
         logger.exception('Email send failed for diagnostic %s (%s)', diagnostic.uuid, kind)
         sent = False
