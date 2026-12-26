@@ -153,77 +153,103 @@ def loaded_again_in_the_panel(split, income, user, received, *moved):
     return pay(income, user, received, *moved)
 
 
+# Each walk yields, after every step, what has to be missing on all the dates
+# and which accounts have to be issued then, with what each one waits for.
+
 def account_issued_again(income, user):
     """The account of a rest is corrected once part of that rest moved again."""
-    issue_from_the_panel(income, user, '1000000.00')
+    first = issue_from_the_panel(income, user, '1000000.00')
     rest = move_rest(income, user, '600000.00', '400000.00')
-    yield '400000.00'
+    yield '400000.00', {first: '400000.00'}
     own = issue_from_the_panel(rest, user, '400000.00')
-    yield '400000.00'
+    yield '400000.00', {own: '400000.00'}
     part = move_rest(rest, user, '100000.00', '300000.00')
-    yield '300000.00'
+    yield '300000.00', {own: '300000.00'}
     mark_collection_account_cancelled(own, acting_user=user)
-    yield '300000.00'
+    yield '300000.00', {first: '300000.00'}
     issue_from_the_panel(rest, user, '100000.00')
-    yield '300000.00'
+    yield '300000.00', {first: '300000.00'}
     pay(part, user, '300000.00')
-    yield '0.00'
+    yield '0.00', {}
 
 
 def payment_loaded_again(income, user):
     """The payment that had split a rest before its account is deleted and registered again."""
-    issue_from_the_panel(income, user, '1000000.00')
+    first = issue_from_the_panel(income, user, '1000000.00')
     rest = move_rest(income, user, '600000.00', '400000.00')
     split = pay(rest, user, '100000.00', '300000.00')
-    yield '300000.00'
-    issue_from_the_panel(rest, user, '100000.00')
-    yield '300000.00'
+    yield '300000.00', {first: '300000.00'}
+    own = issue_from_the_panel(rest, user, '100000.00')
+    yield '300000.00', {first: '300000.00'}
     reverse_settlement(split['settlement_id'], user)
-    yield '400000.00'
+    yield '400000.00', {first: '300000.00', own: '100000.00'}
     part = move_rest(rest, user, '100000.00', '300000.00')
-    yield '300000.00'
+    yield '300000.00', {first: '300000.00'}
     pay(part, user, '300000.00')
-    yield '0.00'
+    yield '0.00', {}
+
+
+def last_payment_undone(income, user):
+    """A rest that is whole again is paid in two parts, and the last one is deleted."""
+    first = issue_from_the_panel(income, user, '1000000.00')
+    rest = move_rest(income, user, '600000.00', '400000.00')
+    split = pay(rest, user, '100000.00', '300000.00')
+    own = issue_from_the_panel(rest, user, '100000.00')
+    reverse_settlement(split['settlement_id'], user)
+    yield '400000.00', {first: '300000.00', own: '100000.00'}
+    pay(rest, user, '100000.00')
+    yield '300000.00', {first: '300000.00'}
+    last = pay(rest, user, '300000.00')
+    yield '0.00', {}
+    reverse_settlement(last['settlement_id'], user)
+    yield '300000.00', {first: '300000.00'}
+    pay(rest, user, '300000.00')
+    yield '0.00', {}
 
 
 def several_dates_done_and_undone(income, user):
     """Two rests, an account for one of them, for a part of it, and everything in between."""
-    issue_from_the_panel(income, user, '1000000.00')
-    first, second = pay(income, user, '500000.00', '300000.00', '200000.00')['expected_incomes']
-    yield '500000.00'
-    split = pay(first, user, '100000.00', '200000.00')
-    yield '400000.00'
-    issue_from_the_panel(first, user, '100000.00')
-    yield '400000.00'
+    first = issue_from_the_panel(income, user, '1000000.00')
+    rest, other = pay(income, user, '500000.00', '300000.00', '200000.00')['expected_incomes']
+    yield '500000.00', {first: '500000.00'}
+    split = pay(rest, user, '100000.00', '200000.00')
+    yield '400000.00', {first: '400000.00'}
+    own = issue_from_the_panel(rest, user, '100000.00')
+    yield '400000.00', {first: '400000.00'}
     reverse_settlement(split['settlement_id'], user)
-    yield '500000.00'
-    pay(first, user, '150000.00')
-    yield '350000.00'
-    part = move_rest(first, user, '50000.00', '100000.00')
-    yield '300000.00'
-    own = issue_from_the_panel(part, user, '100000.00')
-    yield '300000.00'
-    pay(second, user, '200000.00')
-    yield '100000.00'
-    delete_collection_account(own, acting_user=user)
-    yield '100000.00'
+    yield '500000.00', {first: '400000.00', own: '100000.00'}
+    pay(rest, user, '150000.00')
+    yield '350000.00', {first: '350000.00'}
+    part = move_rest(rest, user, '50000.00', '100000.00')
+    yield '300000.00', {first: '300000.00'}
+    of_the_part = issue_from_the_panel(part, user, '100000.00')
+    yield '300000.00', {first: '200000.00', of_the_part: '100000.00'}
+    pay(other, user, '200000.00')
+    yield '100000.00', {of_the_part: '100000.00'}
+    delete_collection_account(of_the_part, acting_user=user)
+    yield '100000.00', {first: '100000.00'}
     pay(part, user, '100000.00')
-    yield '0.00'
+    yield '0.00', {}
 
 
 def follow(steps):
-    """After each step, in columns.
+    """What a walk writes by hand after each step, and what the book says then.
 
-    What has to be missing, what is missing on every date, what the issued
-    accounts wait for between all of them, and how many wait for nothing.
+    The missing amount on all the dates, and {number of every issued account:
+    what it waits for}.
     """
-    seen = []
-    for expected in steps:
-        issued = Document.objects.filter(commercial_status=ISSUED).select_related('income_record')
-        waits = [account_pending(account, account.income_record) for account in issued]
+    written, found = [], []
+    for missing, waits in steps:
+        written.append((
+            Decimal(missing), {account.public_number: Decimal(amount) for account, amount in waits.items()},
+        ))
         dates = IncomeRecord.objects.filter(kind=IncomeRecord.Kind.EXPECTED)
-        seen.append((Decimal(expected), sum(map(open_balance, dates)), sum(waits), waits.count(0)))
-    return zip(*seen)
+        issued = Document.objects.filter(commercial_status=ISSUED).select_related('income_record')
+        found.append((
+            sum(map(open_balance, dates)),
+            {account.public_number: account_pending(account, account.income_record) for account in issued},
+        ))
+    return written, found
 
 
 def balances_in_a_circle(client):
@@ -810,14 +836,15 @@ def test_issuing_again_the_account_of_a_split_rest_leaves_its_part_to_the_first(
     assert status_of(issued_account) == PAID
 
 
-@pytest.mark.parametrize('steps', [account_issued_again, payment_loaded_again, several_dates_done_and_undone])
+@pytest.mark.parametrize('steps', [
+    account_issued_again, payment_loaded_again, last_payment_undone, several_dates_done_and_undone,
+])
 def test_one_issued_account_waits_for_every_peso_that_is_missing(operator, income, steps):
-    """Falla si en algún paso hay plata que no espera ninguna «Emitida», que esperan 2, o una abierta de más."""
-    expected, missing, waited, waiting_for_nothing = follow(steps(income, operator))
+    """Falla si en un paso hay plata que nadie espera, que esperan 2 o que espera la que no es, o una abierta de más."""
+    written, found = follow(steps(income, operator))
 
-    assert missing == expected
-    assert waited == expected
-    assert not any(waiting_for_nothing)
+    assert found == written
+    assert all(missing == sum(waits.values()) for missing, waits in found)
 
 
 @pytest.mark.parametrize(('received', 'billed', 'later'), [
