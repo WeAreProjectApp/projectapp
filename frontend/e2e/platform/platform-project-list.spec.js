@@ -192,6 +192,7 @@ test.describe('Platform Project List — Client', () => {
     // Bug this catches: the failed request reads as an empty list.
     tag: ['@outcome:failure', ...PLATFORM_PROJECT_LIST, '@role:platform-client'],
   }, async ({ page }) => {
+    await setPlatformAuth(page, { user: mockPlatformClient });
     await setupProjectMocks(page, { user: mockPlatformClient });
     let answers = false;
     await page.route('**/api/accounts/projects/', (route) => (answers
