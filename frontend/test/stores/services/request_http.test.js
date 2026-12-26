@@ -117,6 +117,8 @@ describe('error handling', () => {
     'secure-links/create/',
     'secure-links/public/create/',
     'secure-links/public/reveal/',
+    'proposals/12/requirements-discovery/test-data/',
+    'projects/7/access/',
   ])('does not log sensitive request failures for %s', async (url) => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     const error = Object.assign(new Error('Request failed'), {

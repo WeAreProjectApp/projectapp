@@ -51,6 +51,6 @@ export function teamLibrary() {
     dimensions: library.dimensions.map((axis) => ({ ...axis, client_visible: true })),
     categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false,
     notices: [{ rule: 'test_data_repeated', message: '«ana.ruiz@example.test» está en 2 casos. Escríbelo una sola vez en Roles › Lector.', requirement_ids: ['REQ-001', 'REQ-002'] }],
-    client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Díaz' },
+    client_visibility: { shared: false, can_share: true, reason: null, client_reads_project: false, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Díaz' },
   };
 }

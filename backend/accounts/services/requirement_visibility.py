@@ -60,6 +60,8 @@ def visibility(proposal):
         reason = 'other_client'
     return {
         'shared': bool(phase and not reason and is_shared(phase)), 'can_share': reason is None, 'reason': reason,
+        # General data and the ones of a category belong to the project: any phase that is shown opens them.
+        'client_reads_project': bool(phase) and is_readable(phase.project),
         'project': {'id': phase.project_id, 'name': phase.project.name} if phase else None,
         'client': (phase.project.client.get_full_name() or phase.project.client.email) if phase else None,
     }

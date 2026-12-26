@@ -72,8 +72,9 @@
       </RequirementOutline>
     </template>
 
-    <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag" :live="access.shared"
-      :shared-catalog="outline.shared_catalog" :save="save" :reload="currentLevel" @close="editing = null" @saved="editing = null" />
+    <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag"
+      :live="clientReads(editing.target)" :shared-catalog="outline.shared_catalog"
+      :save="save" :reload="currentLevel" @close="editing = null" @saved="editing = null" />
     <ConfirmModal v-model="confirmState.open" :title="confirmState.title" :message="confirmState.message" :confirm-text="confirmState.confirmText"
       :cancel-text="confirmState.cancelText" :variant="confirmState.variant" @confirm="handleConfirmed" @cancel="handleCancelled" />
   </div>
@@ -125,8 +126,16 @@ const access = computed(() => outline.value.client_visibility);
 const reason = computed(() => REASONS[access.value.reason] || '');
 const accessText = computed(() => {
   if (access.value.shared) return `${access.value.client} lo ve en «${access.value.project.name}», con cada cambio en cuanto se guarda.`;
-  return reason.value || 'Sólo lo ve el equipo.';
+  if (reason.value || !access.value.client_reads_project) return reason.value || 'Sólo lo ve el equipo.';
+  return 'Este levantamiento sólo lo ve el equipo. Los datos generales y los de una categoría son del proyecto: '
+    + 'el cliente ya puede verlos, porque se le muestra otra fase.';
 });
+
+/** An internal category stays with the team. The data of a requirement follow this proposal, and the rest follow the project. */
+function clientReads({ req_id: requirement, category }) {
+  if (outline.value.dimensions.some((axis) => axis.key === category && !axis.client_visible)) return false;
+  return access.value.shared || (!requirement && access.value.client_reads_project);
+}
 
 async function load() {
   const current = ++request;

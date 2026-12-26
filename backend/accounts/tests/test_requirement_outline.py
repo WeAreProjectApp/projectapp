@@ -8,7 +8,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Project, ProjectPhase, RequirementTestData, UserProfile
+from accounts.models import Project, ProjectPhase, RequirementCategoryEvent, RequirementTestData, UserProfile
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_visibility as sharing
 from accounts.tests.delivery_helpers import build_delivery_context
@@ -175,6 +175,19 @@ def test_private_phase_stays_out(c):
     assert 'segunda-fase' not in json.dumps(body)
 
 
+# Lo general y lo de cada categoría es del proyecto: con otra fase a la vista, la que sigue privada lo dice.
+def test_private_phase_tells_that_the_project_is_read(c):
+    second = library()
+    phase(c.project, second, c.admin, order=2)
+    before = sharing.visibility(second)
+    share(c.admin, c.proposal)
+    after = sharing.visibility(second)
+    hidden = sharing.set_visibility(c.admin, {'shared': False}, c.proposal)
+
+    assert [state['client_reads_project'] for state in (before, after, hidden)] == [False, True, False]
+    assert after['shared'] is False
+
+
 # Una contraseña nunca viaja con la lectura: se pide aparte y con la cuenta propia.
 def test_client_reveals_a_visible_password(c):
     write(c.admin, c.proposal, add(READERS, ACCOUNT))
@@ -190,6 +203,22 @@ def test_client_reveals_a_visible_password(c):
     assert api(c.client, impersonated_by=c.admin.pk).post(url, data, format='json').status_code == 403
 
 
+# Queda escrito quién vio una contraseña y de qué nivel era, nunca cuál es.
+def test_revealed_password_records_who_saw_it(c):
+    write(c.admin, c.proposal, add(READERS, ACCOUNT), add({'req_id': 'REQ-003'}, ACCOUNT))
+    share(c.admin, c.proposal)
+    body = api(c.client).get(discovery_url(c)).json()
+    url = reverse('delivery-discovery-password', args=[c.project.pk])
+
+    api(c.client).post(url, {'id': node(body, 'roles', 'lector')['test_data'][0]['id']}, format='json')
+    api(c.client).post(url, {'id': case(body, 'REQ-003')['test_data'][0]['id']}, format='json')
+
+    event, entry = RequirementCategoryEvent.objects.latest('pk'), ProposalChangeLog.objects.latest('pk')
+    assert (event.action, event.author, event.detail) == ('password', c.client, {**READERS, 'person': 'delivery-client'})
+    assert (entry.proposal, entry.actor_type) == (c.proposal, 'client')
+    assert entry.description == 'delivery-client vio la contraseña de un dato de prueba de REQ-003.'
+
+
 # Una contraseña de una categoría interna no existe para el cliente.
 def test_internal_password_is_not_found(c):
     write(c.admin, c.proposal, add(INTERNAL, ACCOUNT))
@@ -197,14 +226,14 @@ def test_internal_password_is_not_found(c):
     pk = node(reading(c.proposal), 'equipo', 'soporte')['test_data'][0]['id']
 
     with pytest.raises(NotFound):
-        outline.reveal({'id': pk}, project=c.project)
-    assert outline.reveal({'id': pk}, proposal=c.proposal) == {'password': SECRET}
+        outline.reveal({'id': pk}, c.client, project=c.project)
+    assert outline.reveal({'id': pk}, c.admin, proposal=c.proposal) == {'password': SECRET}
 
 
 @pytest.mark.parametrize('data', [{}, {'id': 5}, {'id': 'x', 'extra': 1}, []], ids=str)
 def test_reveal_requires_one_identifier(c, data):
     with pytest.raises(ValidationError):
-        outline.reveal(data, proposal=c.proposal)
+        outline.reveal(data, c.admin, proposal=c.proposal)
 
 
 # Mostrar y ocultar deja escrito quién lo hizo, y repetirlo no añade ruido.
@@ -350,6 +379,7 @@ def test_panel_routes_complete_the_cycle(c):
 
     assert (saved.status_code, saved['Cache-Control']) == (200, 'private, no-store')
     assert secret.json() == {'password': SECRET}
+    assert RequirementCategoryEvent.objects.latest('pk').detail == {**GENERAL, 'person': 'delivery-admin'}
     assert shown.json()['shared'] is True
     assert panel.get(routes['outline'], {'view': 'client'}).json() == api(c.client).get(discovery_url(c)).json()
 

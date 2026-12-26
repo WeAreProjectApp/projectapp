@@ -114,6 +114,13 @@ it('explains a change of test data in the history', () => {
   expect(wrapper.text()).toContain('Datos de prueba de roles › docente: 2 agregados, 1 cambiados, 0 quitados')
 })
 
+// El historial dice quién vio una contraseña, nunca cuál es.
+it('tells who saw a password in the history', () => {
+  const history = [{ id: 2, created_at: '2026-12-26', action: 'password', detail: { general: true, person: 'nora' } }]
+  wrapper = mount(RequirementCatalog, { props: { catalog: { ...catalog, history } }, global: { stubs } })
+  expect(wrapper.text()).toContain('nora vio una contraseña de los datos de prueba generales')
+})
+
 // Antes de fusionar se dice cuántos datos se mueven y cuáles quedarán dos veces.
 it('explains what a merge does with test data', () => {
   const preview = { from: option, into: { name: 'Estudiante' }, assignments: 1, test_data: { moved: 3, repeated: 1, only_password_differs: ['Cuenta'] } }
@@ -121,6 +128,17 @@ it('explains what a merge does with test data', () => {
   const text = wrapper.get('[data-testid="requirement-data-move"]').text()
   expect(text).toContain('se agregan al destino: 3.')
   expect(text).toContain('con distinta contraseña: Cuenta')
+  expect(text).not.toContain('El cliente ya lee')
+})
+
+// Si el cliente ya lee el proyecto, la previa de la fusión lo avisa.
+it('warns that a merge shows the data to the client', () => {
+  const preview = {
+    from: option, into: { name: 'Estudiante' }, assignments: 1, client_reads_target: true,
+    test_data: { moved: 3, repeated: 0, only_password_differs: [] },
+  }
+  wrapper = mount(RequirementCatalog, { props: { catalog, preview }, global: { stubs } })
+  expect(wrapper.get('[data-testid="requirement-data-move"]').text()).toContain('El cliente ya lee el levantamiento de ese proyecto: verá estos datos al confirmar.')
 })
 
 // El botón accesible identifica la etiqueta y sólo retira esa asignación.
