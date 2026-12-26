@@ -1,5 +1,5 @@
 """Tests for the Blog Publisher MCP tool handlers."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -101,9 +101,10 @@ class TestListBlogPosts:
 @pytest.mark.django_db
 class TestGetBlogCalendar:
     def test_returns_posts_in_range(self, blog_post):
-        today = tz.now().strftime('%Y-%m-%d')
-        result = _tool('get_blog_calendar')['handler']({'start': today, 'end': today})
-        assert any(p['id'] == blog_post.id for p in result['posts'])
+        """The days are those of Bogotá: there, an article of 01:00 UTC is still of the day before."""
+        BlogPost.objects.filter(pk=blog_post.pk).update(published_at=tz.make_aware(datetime(2026, 4, 1, 1)))
+        result = _tool('get_blog_calendar')['handler']({'start': '2026-03-31', 'end': '2026-03-31'})
+        assert [(p['id'], p['date']) for p in result['posts']] == [(blog_post.id, '2026-03-31')]
 
     def test_invalid_dates_raise_tool_error(self):
         with pytest.raises(ToolError) as exc:

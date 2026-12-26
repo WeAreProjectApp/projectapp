@@ -687,6 +687,20 @@ class TestBlogCalendar:
         drafts = [p for p in response.data if p['calendar_status'] == 'draft']
         assert len(drafts) >= 1
 
+    def test_counts_the_days_in_bogota(self, admin_client, blog_post, draft_blog_post):
+        """Fails if an article of 8 p.m. in Bogotá shows up on the next day, or in the next week."""
+        evening = dj_timezone.make_aware(datetime(2026, 4, 1, 1))  # In Bogotá, 31 March at 20:00.
+        BlogPost.objects.filter(pk=blog_post.pk).update(published_at=evening)
+        BlogPost.objects.filter(pk=draft_blog_post.pk).update(created_at=evening)
+
+        march = admin_client.get(self._url(), {'start': '2026-03-30', 'end': '2026-03-31'})
+        april = admin_client.get(self._url(), {'start': '2026-04-01', 'end': '2026-04-05'})
+
+        assert {post['id']: post['date'] for post in march.data} == {
+            blog_post.id: '2026-03-31', draft_blog_post.id: '2026-03-31',
+        }
+        assert april.data == []
+
     @freeze_time('2026-03-15 12:00:00')
     def test_returns_empty_list_for_range_without_posts(self, admin_client, db):
         """Returns empty list when no posts exist in the date range."""
