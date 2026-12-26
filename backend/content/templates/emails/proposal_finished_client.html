@@ -45,7 +45,7 @@ a{text-decoration:none}
 <tr><td style="padding:0 40px;"><div style="height:1px;background:#ece8db;line-height:1px;font-size:1px;">&nbsp;</div></td></tr>
 
 <tr><td style="background:#F0FF3D;padding:48px 40px;">
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;letter-spacing:2.5px;color:#001713;text-transform:uppercase;margin-bottom:16px;">◆ &nbsp;Proyecto finalizado · {{ total_duration|default:"32 días" }}</div>
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:11px;letter-spacing:2.5px;color:#001713;text-transform:uppercase;margin-bottom:16px;">◆ &nbsp;Proyecto finalizado{% if total_duration %} · {{ total_duration }}{% endif %}</div>
 <div class="display-xl" style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:300;font-size:42px;line-height:46px;letter-spacing:-0.8px;color:#001713;">Lo logramos, {{ client_name }}<span style="color:#001713;">.</span></div>
 </td></tr>
 
