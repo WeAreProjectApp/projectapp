@@ -78,6 +78,14 @@ it('explains why it cannot be shared yet', async () => {
   expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe('Podrás mostrarlo cuando la propuesta tenga un proyecto.')
 })
 
+// El proyecto pasó a otro cliente y la propuesta se quedó con el suyo: el interruptor se apaga y dice por qué.
+it('explains that the proposal belongs to another client', async () => {
+  team = library({ client_visibility: access({ can_share: false, reason: 'other_client' }) })
+  await render()
+  expect(wrapper.get('[data-testid="requirement-share"]').attributes('disabled')).toBe('')
+  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe('Esta propuesta es de otro cliente: el del proyecto no la ve.')
+})
+
 // La vista del cliente es otra lectura del servidor y no ofrece editar.
 it('reads as the client before sharing', async () => {
   await render()

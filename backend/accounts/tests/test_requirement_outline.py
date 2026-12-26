@@ -258,6 +258,27 @@ def test_new_owner_starts_without_access(c, change_owner):
     assert not sharing.is_readable(c.project)
 
 
+# La propuesta se queda con su cliente: quien recibe el proyecto no la lee, aunque el equipo quiera mostrarla.
+def test_proposal_of_the_previous_client_cannot_be_shown(c):
+    receiver = other_client()
+    by_query(c.project, receiver)
+
+    with pytest.raises(ValidationError):
+        share(c.admin, c.proposal)
+
+    assert sharing.visibility(c.proposal)['reason'] == 'other_client'
+    assert api(receiver).get(discovery_url(c)).status_code == 404
+
+
+# Un permiso guardado tampoco alcanza: lo que decide es de quién es la propuesta en el momento de leer.
+def test_saved_permission_does_not_open_the_proposal_of_another_client(c):
+    share(c.admin, c.proposal)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    assert not sharing.is_readable(c.project)
+    assert api(c.client).get(discovery_url(c)).status_code == 404
+
+
 # Ninguna fase nace encendida.
 def test_new_phase_is_private(c):
     assert not ProjectPhase.objects.filter(discovery_share__isnull=False).exists()
