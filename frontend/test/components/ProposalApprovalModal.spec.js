@@ -102,6 +102,41 @@ describe('ProposalApprovalModal',()=>{
     expect(wrapper.get('[data-testid="approval-project"]').element.value).toBe('');
     expect(wrapper.get('[data-testid="approval-project"]').text()).not.toContain('Proyecto del cliente');
   });
+  // Falla si la revisión adjunta el contrato sin decir a nombre de quién está.
+  it('says who signs the contract that goes in the packet',async()=>{
+    await open({proposal:{id:3,title:'Sitio',contract_params:{client_full_name:'Ana Vega'}}});
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('El contrato está a nombre de «Ana Vega».');
+  });
+  // Falla si se aprueba con otro cliente sin saber que el contrato adjunto no cambia, o si se nombra a alguien sin saberlo.
+  test.each([
+    ['another client is chosen','approval-client',{client_full_name:'Ana Vega'},'El contrato está a nombre de «Ana Vega» y se adjunta'],
+    ['a new client is created','approval-toggle-client',undefined,'El contrato se adjunta tal como está.'],
+  ])('warns that the contract goes as it is when %s',async(_case,trigger,contract_params,expected)=>{
+    await open({proposal:{id:3,title:'Sitio',contract_params}});
+    await wrapper.get(`[data-testid="${trigger}"]`).trigger('click');
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toContain(expected);
+
+    await wrapper.get('[role="switch"]').trigger('click');
+    expect(wrapper.find('[data-testid="approval-contract-owner"]').exists()).toBe(false);
+  });
+  // Falla si el aviso nombra al del formulario cuando el contrato lo escribió una persona: ahí puede decir otro nombre.
+  test.each([
+    ['the only contract','single',{contract_source:'custom'}],
+    ['one of the two contracts','split',{service_contract_source:'custom'}],
+  ])('asks to check the file when %s has its own text',async(_case,modality,source)=>{
+    preview=createPreview({contracts:{available:true,modality,service_contract_approved:true,documents:[{id:10,title:'Contrato'}]}});
+    await open({proposal:{id:3,title:'Sitio',contract_params:{client_full_name:'Ana Vega',...source}}});
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('Hay un contrato con texto propio. Comprueba en el archivo a nombre de quién está; si no es de quien firma, corrige el texto o adjunta aquí el correcto.');
+  });
+  // Falla si el texto propio de un contrato que no va en el paquete calla a nombre de quién está el que sí va.
+  it('still says who signs when the contract with its own text is not in the packet',async()=>{
+    preview=createPreview({contracts:{available:true,modality:'split',service_contract_approved:false,documents:[{id:11,title:'Contrato de producto'}]}});
+    await open({proposal:{id:3,title:'Sitio',contract_params:{client_full_name:'Ana Vega',contract_source:'custom',service_contract_source:'custom'}}});
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('El contrato está a nombre de «Ana Vega».');
+  });
   it('stages a new client until the final confirmation',async()=>{
     await open();await wrapper.get('[data-testid="approval-toggle-client"]').trigger('click');
     await wrapper.get('[data-testid="new-client-name"]').setValue('Cliente nuevo');
