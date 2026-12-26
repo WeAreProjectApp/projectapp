@@ -1409,6 +1409,8 @@ async function _applyImportJson() {
       return;
     }
     metaApplied = true;
+    // They are stored whatever happens to the sections: General saves all its fields, and must not send the previous ones.
+    syncFormGeneral();
   }
 
   const sectionsPayload = sections.map((s) => ({
