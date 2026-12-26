@@ -117,7 +117,10 @@ def _visibility_impact(arguments):
 
 def _visibility_etags(arguments):
     proposal = _proposal(arguments)
-    return {'requirement_discovery': cat.digest([sharing.visibility(proposal), _reading(proposal)])}
+    state = sharing.visibility(proposal)
+    # Showing another phase changes this field, not what this confirmation does.
+    state.pop('client_reads_project')
+    return {'requirement_discovery': cat.digest([state, _reading(proposal)])}
 
 
 def _set_visibility(arguments):
