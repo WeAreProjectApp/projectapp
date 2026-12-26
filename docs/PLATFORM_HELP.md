@@ -85,6 +85,28 @@ La vista previa sólo presenta las tarjetas del borrador guardado; publicar es
 un comando versionado independiente. Una prueba MCP verifica que esa lectura
 no escriba en ninguna tabla, incluso si una escritura terminara revertida.
 
+## Ayuda dentro de una página
+
+Los recorridos presentan la plataforma. Para quien ya está en una página hay dos
+piezas que no tapan la pantalla:
+
+| Pieza | Para qué |
+|---|---|
+| `components/platform/PlatformGuide.vue` | Unas líneas plegables arriba de la página: qué hacer allí y en qué orden. Se abre la primera vez y recuerda, por usuario y navegador, si la cerró. |
+| `components/platform/PlatformHint.vue` | Un icono de ayuda junto a un nombre, con una o dos frases: qué es y para qué sirve. |
+
+- **Dónde están hoy.** En Levantamiento: la guía «Cómo revisar un caso» e iconos en los
+  datos de prueba, «Ver por», «Resultado esperado», «También sirven» y «También aplica
+  aquí». En Bugs: la guía «Cómo reportar un problema» y un icono en el formulario. En
+  Entregas y Solicitudes, un icono junto al título. El equipo no los ve, salvo en
+  Levantamiento, donde lee lo mismo que el cliente.
+- **Lo que dicen tiene que ser cierto allí.** La guía de Levantamiento sólo nombra las
+  categorías y los datos que ese proyecto tiene, y el reporte si la persona puede hacerlo.
+- **Con mesura.** Va donde alguien se puede perder, no en cada campo. Los textos están en
+  `locales/`, en los dos idiomas, y no en los recorridos que administra el Panel.
+- **Sin ratón.** El icono se abre con el dedo o el teclado y se cierra con Escape. Un
+  lector de pantalla recibe su explicación sin abrirlo.
+
 ## Integración con las otras funciones
 
 `usePlatformHelpSurface` coordina `chat`, `tour` y `video` dentro de la misma app.

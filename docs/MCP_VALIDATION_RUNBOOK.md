@@ -4,7 +4,7 @@
 
 ### COMERCIAL
 
-Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.13.0 y se mantienen en `proposals` 6.8.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 6.14.0 y se mantienen en `proposals` 6.9.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
 
 `get_proposal_requirement_catalog`, `manage_proposal_requirement_catalog` y `query_requirement_discovery` admiten exactamente uno de `proposal_id` o `project_id`. Las operaciones sobre el texto y las sugerencias reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
@@ -25,6 +25,27 @@ Al usar `add_project_commercial_phase`, `review_proposal_approval` o su alias `l
 Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. `row_key` distingue el mismo REQ en propuestas diferentes. Una propuesta suelta tiene `phase_id` y `phase` nulos. `stage_id` es nulo en cualquier levantamiento.
 
 `text_locked` se activa al registrar un anexo legal en el expediente de la propuesta o de su aprobación, o por un documento firmado o evidencia de firma asociados. Usa la clasificación independiente para un texto bloqueado.
+
+### DATOS DE PRUEBA Y VISTA DEL CLIENTE
+
+La migración `accounts.0099_requirement_test_data` agrega una tabla y una columna que admite vacío. No copia ni enciende nada. Al revertirla se pierden los datos guardados fuera del texto y la marca de qué propuestas ve el cliente. El texto no cambia.
+
+| OPERACIÓN | CONTRATO |
+|---|---|
+| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso y `client_preview=true` trae lo que verá el cliente. Una contraseña sólo se anuncia con `has_password`. |
+| `set_requirement_discovery_test_data` | Aplica hasta 100 cambios juntos, o ninguno. Cada cambio nombra un nivel: `general`, `category`, `category` con `subcategory`, o `req_id`. `mode` admite `add`, `update` por `id`, `remove` por `ids`, `replace` y, en un caso, `reset` para volver a los datos del texto. Usa `test_data_etag` en `if_match` y un `request_id` estable. |
+| `set_requirement_discovery_visibility` | Muestra u oculta una propuesta al cliente de su proyecto. Requiere la confirmación MCP. La previa dice cuántos casos y datos verá, y caduca si algo cambia. |
+
+- **Un dato, una vez.** Va en el nivel más alto que cobije a los casos que lo usan. Si dos niveles usan el mismo nombre, manda el más cercano al caso, y el otro sigue a la vista.
+- **El texto también puede traer datos,** con la etiqueta `Datos de prueba` o `Test data`. Los guardados para ese caso mandan sobre ellos. Lo que va sangrado bajo un dato es parte del dato, aunque se llame como un campo del caso.
+- **La contraseña** se escribe en `password`, se guarda cifrada y ninguna herramienta la devuelve. No queda en recibos, historial ni registros. Por eso esta escritura no pide confirmación.
+- **Los avisos** de `notices` nunca impiden guardar: `test_data_repeated`, con `already_in` si el dato ya tiene sitio; `test_data_saved_prevails`; `test_data_field_name`, cuando un dato del primer nivel se llama como un campo y termina la lista; y `test_data_password`.
+- **Un documento bloqueado** admite cambios en todos los niveles y conserva sus bytes y su `revision`.
+- **Al retirar un REQ** con datos guardados, `update_proposal_requirements_discovery` pide `test_data_etag` y los elimina con él.
+- **Al vincular, reasignar o fusionar** los datos se suman sin repetir los iguales. Dos valores que sólo cambian en una mayúscula o una tilde son distintos. La previa lo resume en `test_data` y `client_reads_target`, y vence si cambian.
+- **Al cambiar de proyecto o de cliente** la vista se apaga. Volver al anterior no la enciende.
+
+Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_requirement_test_data.py`. Sólo lee archivos y deja una propuesta para revisar.
 
 ### PLATAFORMA
 

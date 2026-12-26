@@ -42,6 +42,9 @@ def main():
     for key in ('DJANGO_ENV', 'DJANGO_SETTINGS_MODULE', 'REDIS_URL', 'CACHE_REDIS_URL'):
         os.environ.pop(key, None)
     os.environ['DJANGO_SETTINGS_MODULE'] = 'projectapp.settings_test'
+    # A disposable key: test passwords are stored encrypted, like in production.
+    from cryptography.fernet import Fernet
+    os.environ['PROJECT_ACCESS_CIPHER_KEY'] = Fernet.generate_key().decode()
 
     import django
     django.setup()

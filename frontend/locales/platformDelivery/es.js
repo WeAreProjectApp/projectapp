@@ -7,6 +7,7 @@ export default {
     status: { pending: 'Pendiente', sending: 'Enviando', sent: 'Enviado', failed: 'Fallido', unknown: 'Resultado desconocido', cancelled: 'Cancelado' },
   },
   reopenRound: 'Abrir nueva ronda', awaitingRound: 'El equipo abrirá una nueva ronda cuando puedas volver a probar este requerimiento.',
+  help: 'Aquí el equipo publica, por partes, lo que ya puedes probar. Pruébalo y pulsa «{action}» para decir si lo apruebas.',
   navigation: 'Entregas', title: 'Alcance y entregas', subtitle: 'Consulta lo acordado, prueba cada requerimiento y registra tus resultados.',
   project: 'Proyecto', contract: 'Contrato original', amendment: 'Otrosí', scope: 'Alcance', phase: 'Fase de ejecución', stage: 'Etapa', requirement: 'Requerimiento',
   contracts: 'Contratos', amendments: 'Modificaciones del contrato', scopes: 'Alcances', phases: 'Fases de ejecución', stages: 'Etapas', requirements: 'Requerimientos',

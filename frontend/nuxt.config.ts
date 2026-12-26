@@ -279,6 +279,10 @@ export default defineNuxtConfig({
         'apexcharts/features/legend',
         'apexcharts/features/annotations',
         'apexcharts/features/exports',
+        // Few pages use these two. When Vite finds them late it reloads every open
+        // page, also the one that a test is using.
+        'marked',
+        'vuedraggable',
       ],
     },
     $client: {

@@ -22,10 +22,10 @@ REPLACED_INCOME_NAMES = frozenset({
 })
 CATALOG_VERSIONS = {
     'operations': '4.0.0',
-    'commercial': '8.0.0', 'accounting': '5.0.0', 'accounting-ledger': '5.0.0',
+    'commercial': '8.1.0', 'accounting': '5.0.0', 'accounting-ledger': '5.0.0',
     'accounting-billing': '6.0.0', 'clients': '3.0.0',
     'blog': '2.1.1', 'documents': '8.4.0', 'communications': '5.0.0',
-    'diagnostics': '3.0.0', 'proposals': '8.0.0', 'content': '4.0.0',
+    'diagnostics': '3.0.0', 'proposals': '8.1.0', 'content': '4.0.0',
     'building-with-us': '3.1.2', 'building-on-demand': '4.1.2',
     'additional-modules': '5.0.0', 'offerings': '4.0.0', 'programs': '4.0.0',
     'projects': '7.2.0', 'data-integrity': '1.0.1',

@@ -10,7 +10,10 @@
       <!-- Header -->
       <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between" data-enter>
         <div>
-          <h1 class="text-xl font-bold text-text-default sm:text-2xl">Solicitudes de cambio</h1>
+          <div class="flex items-center gap-1">
+            <h1 class="text-xl font-bold text-text-default sm:text-2xl">Solicitudes de cambio</h1>
+            <PlatformHint v-if="!authStore.isAdmin" about="Solicitudes de cambio" :text="changesHelp" />
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
@@ -531,6 +534,7 @@ import { usePageEntrance } from '~/composables/usePageEntrance'
 import { useDialogBackdrop } from '~/composables/useDialogBackdrop'
 import { useIsMobile } from '~/composables/useIsMobile'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
+import { usePlatformFeaturesStore } from '~/stores/platform-features'
 import VoiceReportInput from '~/components/platform/VoiceReportInput.vue'
 import { usePlatformChangeRequestsStore } from '~/stores/platform-change-requests'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
@@ -545,6 +549,7 @@ import IssueContractReply from '~/components/platform/issues/IssueContractReply.
 import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
 import { formatDate } from '~/utils/formatDate'
 import ProjectShell from '~/components/platform/projects/ProjectShell.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 
 definePageMeta({
   layout: 'platform',
@@ -557,6 +562,7 @@ const route = useRoute()
 const localePath = useLocalePath()
 const { t } = useI18n()
 const authStore = usePlatformAuthStore()
+const featureStore = usePlatformFeaturesStore()
 const crStore = usePlatformChangeRequestsStore()
 const projectsStore = usePlatformProjectsStore()
 const issueStore = usePlatformIssueReportsStore()
@@ -580,6 +586,9 @@ const { isMobile } = useIsMobile()
 const projectRequirements = ref([])
 
 const projectId = computed(() => route.params.id)
+/** It sends to «Bugs» only whoever has that section. */
+const changesHelp = computed(() => ['changes', ...(featureStore.routeAllowed(`/platform/projects/${projectId.value}/bugs`) ? ['changesOrBug'] : [])]
+  .map(key => t(`platformIssues.help.${key}`)).join(' '))
 const projectName = computed(() => projectsStore.currentProject?.name || 'Proyecto')
 
 const activeFilter = ref('all')

@@ -14,6 +14,7 @@ export default async function globalSetup() {
     const routes = [
       '/es-co/platform/projects',
       `/es-co/platform/projects/${data.project.id}`,
+      `/es-co/platform/projects/${data.project.id}/requirements`,
       `/es-co/platform/projects/${data.project.id}/delivery`,
     ]
     for (const route of routes) {

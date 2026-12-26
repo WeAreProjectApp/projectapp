@@ -151,6 +151,10 @@ COMPOSED_EMAIL = object_schema({
 }, ('subject', 'recipient_emails'))
 REQUIREMENTS_DISCOVERY_FIELDS = {
     'categories_etag': {'type': 'string', 'description': 'Huella actual para editar categorías.', 'pattern': '^[0-9a-f]{64}$'},
+    'test_data_etag': {
+        'type': 'string', 'pattern': '^[0-9a-f]{64}$',
+        'description': 'Huella de read_requirement_discovery_outline. Es necesaria al retirar un REQ con datos de prueba guardados.',
+    },
     'schema_version': {
         'type': 'integer', 'enum': [1, 2],
         'description': 'Versión del esquema del levantamiento. Usa 1 o 2.',
@@ -178,7 +182,7 @@ PROPOSAL_JSON_IMPORT['properties']['sections']['properties'] = {
 
 PAYLOAD_SCHEMAS.update({
     'create_proposal_requirements_discovery': object_schema({
-        key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key != 'revision'
+        key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key not in ('revision', 'test_data_etag')
     }, ('schema_version',)),
     'update_proposal_requirements_discovery': object_schema(
         REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'revision'),

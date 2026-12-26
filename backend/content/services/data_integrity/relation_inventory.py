@@ -177,6 +177,8 @@ _decide(exempt('El identificador de origen se conserva al trasladar las etiqueta
         'accounts.RequirementAssignment.proposal')
 _decide(exempt('Cita de la revisión capturada al importar. El vínculo protege la propuesta de origen.'),
         'accounts.DiscoveryReference.proposal')
+_decide(exempt('Datos de prueba de un caso: siguen a su propuesta, sin copia de cliente ni proyecto.'),
+        'accounts.RequirementTestData.proposal')
 _decide(exempt('Hijo en cascada sin copia de cliente ni proyecto.'), '''
     content.ProposalAlert.proposal content.ProposalDocument.proposal content.ProposalProjectStage.proposal
     content.ProposalShareLink.proposal content.VideoResource.proposal
