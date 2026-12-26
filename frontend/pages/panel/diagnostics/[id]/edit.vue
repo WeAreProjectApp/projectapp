@@ -658,7 +658,7 @@ import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { clientContactFields } from '~/utils/clientContact';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
-import { toSlug } from '~/utils/slugify';
+import { randomLinkLetters, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 
@@ -771,7 +771,7 @@ watch(
 );
 
 function regenerateSlugFromName() {
-  slugDraft.value = toSlug(store.current?.client_name, { fallback: 'diagnostico' });
+  slugDraft.value = toLinkWithLetters(store.current?.client_name, randomLinkLetters(), { fallback: 'diagnostico' });
   slugError.value = '';
 }
 

@@ -6,7 +6,7 @@ from django.db import models
 
 from content.utils import (
     render_slug_pattern,
-    resolve_unique_slug,
+    resolve_slug_with_letters,
     safe_slug,
 )
 
@@ -188,5 +188,5 @@ class WebAppDiagnostic(EditorialTextModel, models.Model):
                     slug_source = self.client.user.get_full_name() or self.client.user.email
                 base = safe_slug(slug_source, 'diagnostico')
 
-            self.slug = resolve_unique_slug(base, type(self), exclude_pk=self.pk)
+            self.slug = resolve_slug_with_letters(base, type(self))
         super().save(*args, **kwargs)

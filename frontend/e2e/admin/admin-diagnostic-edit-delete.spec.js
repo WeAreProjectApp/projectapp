@@ -292,6 +292,29 @@ test.describe('Admin Diagnostic — Edit page', () => {
     await expect(page.getByRole('combobox', { name: 'Idioma', exact: true })).toHaveText('Español');
   });
 
+  // Falla si «Regenerar» escribe el nombre solo, o vuelve a ofrecer las letras del enlace que reemplaza.
+  test('regenerating the link offers the client name with other letters', {
+    tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return {
+          status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic({ slug: 'acmecorp-kdtrmwbz' })),
+        };
+      }
+      return null;
+    });
+
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    const slug = page.getByTestId('diagnostic-slug-input');
+    await expect(slug).toHaveValue('acmecorp-kdtrmwbz', { timeout: 15000 });
+    await page.getByRole('button', { name: 'Regenerar', exact: true }).click();
+
+    await expect(slug).not.toHaveValue('acmecorp-kdtrmwbz');
+    await expect(slug).toHaveValue(/^acmecorp-[bcdfghjkmnpqrstvwxz]{8}$/);
+  });
+
   // Falla si un diagnóstico que ya se abrió cambia de cliente y nadie avisa que su enlace nombra al anterior.
   test('says that a link somebody has still names the previous client', {
     tag: [...ADMIN_DIAGNOSTIC_EDIT, '@role:admin', '@outcome:success'],

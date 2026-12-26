@@ -51,12 +51,13 @@ def _hand_over(admin_client, record, client, **changes):
     return response.data['slug']
 
 
+@pytest.mark.parametrize('make', [_proposal, _diagnostic], ids=['proposal', 'diagnostic'])
 @pytest.mark.parametrize('draft', [
     {}, {'slug': 'ana-vega'}, {'slug': 'ana-vega-2'}, {'status': 'expired'},
 ], ids=['new', 'from-before-the-letters', 'numbered', 'expired-without-leaving'])
-def test_a_link_nobody_has_is_made_again_for_the_next_client(admin_client, ana, beto, draft):
-    """Fails if the next client opens a link with the name of the one the proposal was written for."""
-    assert name_in_link(_hand_over(admin_client, _proposal(ana, **draft), beto)) == 'beto-gil'
+def test_a_link_nobody_has_is_made_again_for_the_next_client(admin_client, ana, beto, make, draft):
+    """Fails if the next client opens a link with the name of the one it was written for."""
+    assert name_in_link(_hand_over(admin_client, make(ana, **draft), beto)) == 'beto-gil'
 
 
 def test_a_copy_made_for_another_client_takes_their_link(admin_client, ana, beto):
@@ -68,35 +69,45 @@ def test_a_copy_made_for_another_client_takes_their_link(admin_client, ana, beto
     assert name_in_link(_hand_over(admin_client, copied, beto)) == 'beto-gil'
 
 
-@pytest.mark.parametrize('shared', [
-    {'status': 'sent', 'sent_at': SENT_AT},
-    {'status': 'negotiating'},
-    {'status': 'expired', 'view_count': 1},
-], ids=['sent', 'taken-out-of-draft', 'opened'])
-def test_a_link_somebody_may_have_keeps_working(admin_client, ana, beto, shared):
+@pytest.mark.parametrize(('make', 'shared'), [
+    (_proposal, {'status': 'sent', 'sent_at': SENT_AT}),
+    (_proposal, {'status': 'negotiating'}),
+    (_proposal, {'status': 'expired', 'view_count': 1}),
+    (_diagnostic, {'status': 'sent', 'initial_sent_at': SENT_AT}),
+    (_diagnostic, {'status': 'negotiating'}),
+    (_diagnostic, {'status': 'expired', 'view_count': 1}),
+], ids=[
+    'proposal-sent', 'proposal-taken-out-of-draft', 'proposal-opened',
+    'diagnostic-sent', 'diagnostic-taken-out-of-draft', 'diagnostic-opened',
+])
+def test_a_link_somebody_may_have_keeps_working(admin_client, ana, beto, make, shared):
     """Fails if a change of client breaks a link that already left."""
-    proposal = _proposal(ana, **shared)
+    record = make(ana, **shared)
 
-    assert name_in_link(proposal.slug) == 'ana-vega'
-    assert _hand_over(admin_client, proposal, beto) == proposal.slug
+    assert name_in_link(record.slug) == 'ana-vega'
+    assert _hand_over(admin_client, record, beto) == record.slug
 
 
-def test_a_link_the_team_wrote_stays(admin_client, ana, beto):
+@pytest.mark.parametrize('make', [_proposal, _diagnostic], ids=['proposal', 'diagnostic'])
+def test_a_link_the_team_wrote_stays(admin_client, ana, beto, make):
     """Fails if a handle written on purpose, before or in the same save, gives way to the client name."""
-    assert _hand_over(admin_client, _proposal(ana, slug='tienda-navidad'), beto) == 'tienda-navidad'
-    assert _hand_over(admin_client, _proposal(ana), beto, slug='tienda-de-regalos') == 'tienda-de-regalos'
+    assert _hand_over(admin_client, make(ana, slug='tienda-navidad'), beto) == 'tienda-navidad'
+    assert _hand_over(admin_client, make(ana), beto, slug='tienda-de-regalos') == 'tienda-de-regalos'
 
 
-def test_the_next_link_is_made_like_any_other(admin_client, ana, beto, monkeypatch):
-    """Fails if it skips the pattern of the team, keeps the old letters, or takes the link of another proposal."""
-    ProposalDefaultConfig.objects.create(language='es', default_slug_pattern='propuesta-{client_name}')
+@pytest.mark.parametrize(('make', 'config'), [
+    (_proposal, ProposalDefaultConfig), (_diagnostic, DiagnosticDefaultConfig),
+], ids=['proposal', 'diagnostic'])
+def test_the_next_link_is_made_like_any_other(admin_client, ana, beto, monkeypatch, make, config):
+    """Fails if it skips the pattern of the team, keeps the old letters, or takes the link of another record."""
+    config.objects.update_or_create(language='es', defaults={'default_slug_pattern': 'obra-{client_name}'})
     letters = iter(['kdtrmwbz', 'pqnvxcgh', 'kdtrmwbz', 'bcdfghjk'])
     monkeypatch.setattr(utils, '_random_slug_letters', lambda: next(letters))
-    BusinessProposal.objects.create(title='Otra', client=beto, client_name='Beto Gil')
-    proposal = _proposal(ana)
+    make(beto)
+    record = make(ana)
 
-    assert proposal.slug == 'propuesta-ana-vega-pqnvxcgh'
-    assert _hand_over(admin_client, proposal, beto) == 'propuesta-beto-gil-bcdfghjk'
+    assert record.slug == 'obra-ana-vega-pqnvxcgh'
+    assert _hand_over(admin_client, record, beto) == 'obra-beto-gil-bcdfghjk'
 
 
 def test_the_json_of_another_client_changes_the_link(admin_client, ana, beto):
@@ -173,25 +184,3 @@ def test_a_client_with_the_same_name_keeps_the_link(admin_client, ana, make_clie
     namesake = make_client_profile(company='', first_name='Ana', last_name='Vega', email='ana.vega@example.com')
 
     assert _hand_over(admin_client, _proposal(ana, slug=link), namesake) == link
-
-
-@pytest.mark.parametrize(('state', 'link'), [
-    ({}, 'beto-gil'),
-    ({'status': 'sent', 'initial_sent_at': SENT_AT}, 'ana-vega'),
-    ({'status': 'negotiating'}, 'ana-vega'),
-    ({'status': 'expired', 'view_count': 1}, 'ana-vega'),
-    ({'slug': 'revision-de-navidad'}, 'revision-de-navidad'),
-], ids=['draft', 'sent', 'taken-out-of-draft', 'opened', 'written-by-the-team'])
-def test_a_diagnostic_takes_the_link_of_its_client_until_somebody_has_it(admin_client, ana, beto, state, link):
-    """Fails if the link of a diagnostic keeps the previous name, or changes after it left or was written on purpose."""
-    assert _hand_over(admin_client, _diagnostic(ana, **state), beto) == link
-
-
-def test_the_next_link_of_a_diagnostic_is_made_like_any_other(admin_client, ana, beto):
-    """Fails if it skips the pattern the team configured, or takes the link of another diagnostic."""
-    DiagnosticDefaultConfig.objects.update_or_create(
-        language='es', defaults={'default_slug_pattern': 'diagnostico-{client_name}'},
-    )
-    assert _diagnostic(beto).slug == 'diagnostico-beto-gil'
-
-    assert _hand_over(admin_client, _diagnostic(ana), beto) == 'diagnostico-beto-gil-2'

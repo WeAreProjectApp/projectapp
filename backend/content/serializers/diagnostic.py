@@ -243,9 +243,11 @@ class DiagnosticUpdateSerializer(EditorialModelSerializer):
         }
 
     def validate_slug(self, value):
-        return validate_editable_slug(
+        slug = validate_editable_slug(
             value, WebAppDiagnostic, self.instance, conflict_phrase='otro diagnóstico',
         )
+        # An emptied field writes no link, so the diagnostic keeps the one it has.
+        return slug or getattr(self.instance, 'slug', '')
 
     def validate_payment_terms(self, value):
         """With another shape the page has no percentages to show, and nobody would know."""
