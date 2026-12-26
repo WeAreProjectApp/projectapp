@@ -12,5 +12,7 @@
   4. Admin submits.
   5. API call to `POST /api/blog/admin/create/` with structured content_json.
   6. On success, admin is redirected to blog list.
+- **Branches:**
+  - [Branch A — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`

@@ -15,5 +15,6 @@
   7. On success, admin is redirected to portfolio list.
 - **Branches:**
   - [Branch A — JSON import] Admin switches to "Importar JSON" tab, pastes JSON, submits via `POST /api/portfolio/admin/create-from-json/`.
+  - [Branch B — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-create.spec.js`

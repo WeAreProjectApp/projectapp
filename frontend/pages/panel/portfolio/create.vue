@@ -185,6 +185,7 @@
 <script setup>
 import { reactive, ref } from 'vue';
 import { usePortfolioWorksStore } from '~/stores/portfolio_works';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 
@@ -193,6 +194,7 @@ const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const portfolioStore = usePortfolioWorksStore();
+const notify = usePanelNotify();
 const errorMsg = ref('');
 const mode = ref('manual');
 const publishMode = ref('draft');
@@ -298,6 +300,8 @@ async function downloadTemplate() {
       a.href = url; a.download = 'portfolio-template.json';
       document.body.appendChild(a); a.click();
       document.body.removeChild(a); URL.revokeObjectURL(url);
+    } else {
+      notify.error({ title: 'No se pudo descargar la plantilla', detail: 'Intenta de nuevo.' });
     }
   } finally { isDownloading.value = false; }
 }
