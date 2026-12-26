@@ -6093,7 +6093,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-accounting-hosting-billing` | admin | P1 | display,success,error,failure | 7 |
 | `admin-accounting-hosting-client` | admin | P1 | display,success,failure | 4 |
 | `admin-accounting-hosting-cycles` | admin | P2 | display,success,error,failure | 4 |
-| `admin-accounting-hosting-inline-edit` | admin | P3 | — | 0 |
+| `admin-accounting-hosting-inline-edit` | admin | P3 | success | 1 |
 | `admin-accounting-hosting-link` | admin | P1 | display,success,error,failure | — |
 | `admin-accounting-hosting-next-income` | admin | P2 | display,success,error,failure | 4 |
 | `admin-accounting-hostings` | admin | P2 | display,success,error | 4 |
@@ -6822,6 +6822,10 @@ Los gastos nuevos empiezan con IVA del 19%, tanto en contabilidad de empresa com
 
 IVA editable del pago por ciclo, 19% al crear y null histórico. Total incluido por defecto o base antes del impuesto; las siguientes cuentas heredan el porcentaje y muestran el desglose sin recalcular ciclos históricos.
 
+#### Pago por ciclo al editar (2026-12-25)
+
+Si cambia el valor por mes o la modalidad, el formulario calcula el pago por ciclo, dice de cuánto a cuánto pasa y deja corregirlo antes de guardar. Un valor por mes escrito en la tabla abre ese mismo formulario. Un pago escrito a mano se conserva y el calculado se ofrece al lado. Con el mismo valor y la misma modalidad, el pago guardado no se toca. Los ciclos ya registrados no cambian.
+
 ### FLOW: `admin-accounting-pocket`
 
 - **Module:** admin
@@ -7182,9 +7186,9 @@ Para una cuenta de hosting, el formulario toma las fechas y el saldo del períod
 - **Role:** superuser admin
 - **Priority:** P3
 - **Routes:** `/panel/accounting/hostings`
-- **Description:** Inline edits without opening the modal: double-click on cliente, dominio or valor/mes swaps the cell for an input (`AccountingInlineCell`; money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched so the cell falls back. The estado column is `AccountingStatusSelect` (badge-styled select, snap-back + spinner) PATCHing `is_active` directly.
+- **Description:** Inline edits without opening the modal: double-click on cliente, dominio or valor/mes swaps the cell for an input (`AccountingInlineCell`; money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched so the cell falls back. A changed valor/mes is not PATCHed alone: the edit form opens with it and with the payment per cycle it leaves, which can be corrected before saving; only those terms and what is edited there are PATCHed, never the rest of a row that may be out of date. The estado column is `AccountingStatusSelect` (badge-styled select, snap-back + spinner) PATCHing `is_active` directly.
 - **Coverage:** ✅ Covered
-- **E2E Spec:** `e2e/admin/admin-blog-publish-mode.spec.js` (mode reveal + overdue banner + hydration + publish-now payload; added 2026-07-22)
+- **E2E Spec:** `e2e/admin/admin-accounting-expenses-hostings.spec.js`
 
 ### FLOW: `admin-accounting-settings-reset-tabs`
 
@@ -7244,7 +7248,7 @@ Para una cuenta de hosting, el formulario toma las fechas y el saldo del períod
 | `admin-accounting-collection-detail` | admin | superuser | P1 | ✅ Covered | `e2e/admin/admin-accounting-collections.spec.js` |
 | `admin-accounting-collection-create` | admin | superuser | P1 | ✅ Covered | `e2e/admin/admin-accounting-collections.spec.js`, `e2e/admin/admin-accounting-incomes.spec.js` |
 | `admin-accounting-hosting-cycles` | admin | superuser | P2 | ✅ Covered | `e2e/admin/admin-accounting-hosting-billing-cycles.spec.js` |
-| `admin-accounting-hosting-inline-edit` | admin | superuser | P3 | ❌ Missing | — |
+| `admin-accounting-hosting-inline-edit` | admin | superuser | P3 | ✅ Covered | `e2e/admin/admin-accounting-expenses-hostings.spec.js` |
 | `admin-accounting-settings-reset-tabs` | admin | superuser | P3 | ❌ Missing | — |
 | `admin-accounting-list-error-retry` | admin | superuser | P3 | ✅ Covered | `e2e/admin/admin-accounting-error-retry.spec.js` |
 | `admin-accounting-empty-state-cta` | admin | superuser | P4 | ✅ Covered | `e2e/admin/admin-accounting-empty-state.spec.js` |

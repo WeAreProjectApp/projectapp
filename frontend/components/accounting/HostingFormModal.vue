@@ -9,10 +9,13 @@ import { clientCustomerSnapshot, clientFormPayload, emptyClientForm } from '~/ut
 import { useProposalClientsStore } from '~/stores/proposal_clients'
 import { suggestClient } from '~/utils/clientMatch'
 import { formatMoney } from '~/utils/formatMoney'
+import { paymentPerCycle } from '~/utils/hostingModality'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   record: { type: Object, default: null },
+  // A new monthly value typed in the table: reviewed here, with its payment, before saving.
+  monthlyValue: { type: Number, default: null },
   saving: { type: Boolean, default: false },
   // Collection-account creation supplies its existing owner; it is not an edit.
   initialContext: { type: Object, default: null },
@@ -84,10 +87,17 @@ const BILLING_FIELDS = ['client_name', 'client_email', 'client_contact_name', 'c
  */
 let clientBilling = {}
 
+/** The record as the form opened with it, to tell what changes here. */
+let opened = {}
+
+/** The payment per cycle on screen was written by hand: a new monthly value never replaces it. */
+const paymentTyped = ref(false)
+
 watch(
   () => [props.open, props.record],
   () => {
     if (!props.open) return
+    paymentTyped.value = false
     clientBilling = props.record?.client ? savedBilling() : {}
     if (props.record) {
       form.value = {
@@ -99,7 +109,7 @@ watch(
         client_contact_name: props.record.client_contact_name ?? '',
         client_identification: props.record.client_identification ?? '',
         domain_url: props.record.domain_url ?? '',
-        monthly_value: props.record.monthly_value ?? '',
+        monthly_value: props.monthlyValue ?? props.record.monthly_value ?? '',
         payment_modality: props.record.payment_modality ?? 'quarterly',
         benefit: props.record.benefit ?? '',
         valid_from: props.record.valid_from ?? '',
@@ -110,6 +120,7 @@ watch(
         is_active: props.record.is_active ?? true,
         notes: props.record.notes ?? '',
       }
+      opened = { ...form.value }
     } else {
       form.value = defaultForm()
       if (props.initialContext) {
@@ -230,6 +241,58 @@ async function createInlineClient() {
   )
 }
 
+/**
+ * Payment per cycle of the terms on screen, while they differ from the saved
+ * ones. With the saved terms there is none: the payment on record may carry an
+ * agreed discount and stays as it is.
+ */
+const suggestedPayment = computed(() => {
+  const saved = props.record
+  if (!saved) return null
+  const { monthly_value: monthly, payment_modality: modality } = form.value
+  const sameTerms = Number(monthly) === Number(saved.monthly_value) && modality === saved.payment_modality
+  return sameTerms ? null : paymentPerCycle(monthly, modality)
+})
+
+function showPayment(payment) {
+  form.value.payment_per_cycle = payment
+  // The figure is the total: what an earlier capture held no longer applies.
+  form.value.vat_capture = null
+}
+
+watch(suggestedPayment, (payment) => {
+  if (!paymentTyped.value) showPayment(payment ?? props.record?.payment_per_cycle ?? '')
+})
+
+function onPaymentTyped(payment) {
+  form.value.payment_per_cycle = payment
+  paymentTyped.value = payment !== null && payment !== ''
+}
+
+function applySuggestedPayment() {
+  paymentTyped.value = false
+  showPayment(suggestedPayment.value)
+}
+
+/** What the new terms do to the payment, told before saving; the action takes the calculated one. */
+const paymentNotice = computed(() => {
+  if (suggestedPayment.value === null) return null
+  const cop = (value) => formatMoney(value, '', { decimals: 'auto' })
+  const saved = Number(props.record.payment_per_cycle ?? 0)
+  const suggested = Number(suggestedPayment.value)
+  const shown = form.value.payment_per_cycle
+  const action = `Usar ${cop(suggested)}`
+  if (shown === null || shown === '') {
+    return { text: `Si lo dejas vacío, el pago pasa de ${cop(saved)} a ${cop(suggested)}.`, action }
+  }
+  if (Number(shown) !== suggested) {
+    const change = Number(shown) === saved ? `sigue en ${cop(saved)}` : `pasa de ${cop(saved)} a ${cop(shown)}`
+    return { text: `El pago ${change}. Con el cambio serían ${cop(suggested)}.`, action }
+  }
+  if (suggested === saved) return null
+  return { text: `El pago pasa de ${cop(saved)} a ${cop(suggested)}. Si acordaste un descuento, corrígelo antes de guardar.` }
+})
+
 function addIfFilled(payload, key, value) {
   if (value !== '' && value !== null && value !== undefined) payload[key] = value
 }
@@ -254,8 +317,19 @@ function onSubmit() {
   payload.valid_to = form.value.valid_to || null
   payload.vat_rate = form.value.vat_rate
   if (form.value.vat_capture) Object.assign(payload, form.value.vat_capture)
-  else addIfFilled(payload, 'payment_per_cycle', form.value.payment_per_cycle)
-  emit('submit', payload)
+  else addIfFilled(payload, 'payment_per_cycle', form.value.payment_per_cycle || suggestedPayment.value)
+  emit('submit', props.monthlyValue === null ? payload : withoutStaleFields(payload))
+}
+
+/**
+ * The row of the table may be out of date. Opened from there, the form saves
+ * the terms it showed and whatever was edited in it, never the rest of that row.
+ */
+function withoutStaleFields(payload) {
+  const terms = ['monthly_value', 'payment_modality', 'payment_per_cycle']
+  return Object.fromEntries(Object.entries(payload).filter(([field]) => (
+    terms.includes(field) || !(field in opened) || form.value[field] !== opened[field]
+  )))
 }
 
 const modalFormId = useId();
@@ -427,7 +501,25 @@ const modalFormId = useId();
         label="Pago por ciclo"
         hint="Si lo dejas vacío al crear, se calcula desde la modalidad"
       >
-        <VatAmountInput v-model="form.payment_per_cycle" v-model:rate="form.vat_rate" :reset-key="open" :required="false" input-test-id="hosting-form-per-cycle" @capture="form.vat_capture = $event" />
+        <VatAmountInput :model-value="form.payment_per_cycle" v-model:rate="form.vat_rate" :reset-key="open" :required="false" input-test-id="hosting-form-per-cycle" @update:model-value="onPaymentTyped" @capture="form.vat_capture = $event" />
+        <div
+          v-if="paymentNotice"
+          role="status"
+          class="mt-2 flex flex-wrap items-center gap-2 text-xs rounded-lg border border-border-default bg-surface-raised px-3 py-2"
+          data-testid="hosting-form-payment-notice"
+        >
+          <span class="text-text-default">{{ paymentNotice.text }}</span>
+          <BaseButton
+            v-if="paymentNotice.action"
+            type="button"
+            variant="secondary"
+            size="sm"
+            data-testid="hosting-form-use-suggested-payment"
+            @click="applySuggestedPayment"
+          >
+            {{ paymentNotice.action }}
+          </BaseButton>
+        </div>
       </BaseFormField>
 
       <p v-if="isEdit" class="text-xs text-text-muted">

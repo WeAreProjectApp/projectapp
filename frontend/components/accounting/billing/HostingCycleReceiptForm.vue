@@ -6,6 +6,7 @@ import { useAccountingStore } from '~/stores/accounting'
 import { normalizeApiError } from '~/stores/services/normalize_api_error'
 import { emptyReceipt, receiptPayload, requestUuid } from '~/utils/hostingReceipt'
 import { addMonths, todayISO } from '~/utils/periodDates'
+import { MODALITY_MONTHS } from '~/utils/hostingModality'
 import { formatMoney } from '~/utils/formatMoney'
 import HostingReceiptFields from './HostingReceiptFields.vue'
 import HostingPeriodSummary from './HostingPeriodSummary.vue'
@@ -28,7 +29,7 @@ const modalities = computed(() => [
   ...(['monthly', 'annual'].includes(props.record.payment_modality) ? [{ value: props.record.payment_modality, label: props.record.payment_modality_label }] : []),
 ])
 const validityTarget = computed(() => addMonths(props.record.valid_to || paidAt.value,
-  { monthly: 1, quarterly: 3, semiannual: 6, nine_month: 9, annual: 12 }[modality.value] || 1))
+  MODALITY_MONTHS[modality.value] || 1))
 const identity = computed(() => selected.value && receiptPayload(receipt.value, [selected.value]))
 const block = computed(() => {
   if (!selected.value) return t('hostingBilling.selectIncome')
