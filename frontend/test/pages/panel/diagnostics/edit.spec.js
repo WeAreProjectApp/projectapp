@@ -157,6 +157,23 @@ describe('diagnostic edit page', () => {
     wrapper.unmount();
   });
 
+  // Fails if what «Regenerar» wrote stays, and one click gives the new client a link with the name of the previous one.
+  it('shows the link made for the new client over the one that «Regenerar» wrote and nobody saved', async () => {
+    patch_request.mockResolvedValueOnce({
+      data: { ...DRAFT, client: BRISA, client_name: BRISA.name, client_email: BRISA.email, slug: 'clinica-brisa' },
+    });
+    const wrapper = await openDiagnostic();
+    await press(wrapper, 'button', 'Regenerar');
+    expect(addressOf(wrapper).element.value).toMatch(/^tienda-aurora-[a-z]{8}$/);
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('URL personalizada sin guardar');
+
+    await handTo(wrapper, BRISA);
+
+    expect(addressOf(wrapper).element.value).toBe('clinica-brisa');
+    expect(wrapper.findComponent(UnsavedChangesNotice).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   // Fails if General keeps the previous values when the sections of a JSON are refused:
   // whoever corrects the title there sends them back over what the JSON stored.
   it('shows and saves in General what a JSON stored before its sections were refused', async () => {

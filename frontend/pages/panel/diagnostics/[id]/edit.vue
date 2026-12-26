@@ -765,12 +765,14 @@ const slugSaving = ref(false);
 const slugSaved = ref(false);
 let slugSavedTimer = null;
 const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+let regeneratedSlug = null;
 
 watch(
   () => store.current?.slug,
   (value, previous) => {
     // Saving another client can make the link again: an address typed and not saved yet stays.
-    if (slugDraft.value === (previous || '')) slugDraft.value = value || '';
+    // The one that «Regenerar» wrote does not: it names the client the diagnostic had.
+    if ([previous || '', regeneratedSlug].includes(slugDraft.value)) slugDraft.value = value || '';
   },
   { immediate: true },
 );
@@ -786,7 +788,8 @@ async function regenerateSlugFromName() {
     });
     if (!confirmed) return;
   }
-  slugDraft.value = toLinkWithLetters(store.current?.client_name, randomLinkLetters(), { fallback: 'diagnostico' });
+  regeneratedSlug = toLinkWithLetters(store.current?.client_name, randomLinkLetters(), { fallback: 'diagnostico' });
+  slugDraft.value = regeneratedSlug;
   slugError.value = '';
 }
 
