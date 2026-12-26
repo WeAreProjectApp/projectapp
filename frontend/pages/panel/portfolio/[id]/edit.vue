@@ -9,11 +9,15 @@
     </div>
 
     <!-- Loading -->
-    <div v-if="portfolioStore.isLoading" class="flex justify-center py-12">
+    <div v-if="isLoading" class="flex justify-center py-12">
       <div class="w-6 h-6 border-2 border-focus-ring/30 border-t-focus-ring rounded-full animate-spin" />
     </div>
 
-    <form v-else-if="work" class="space-y-6 max-w-3xl" @submit.prevent="handleSave">
+    <div v-else-if="!work" role="alert" class="bg-danger-soft text-danger-strong rounded-xl px-6 py-4 text-sm max-w-3xl">
+      No se pudo cargar el proyecto. <NuxtLink :to="localePath('/panel/portfolio')" class="underline">Volver al listado</NuxtLink>
+    </div>
+
+    <form v-else class="space-y-6 max-w-3xl" @submit.prevent="handleSave">
       <UnsavedChangesNotice
         v-if="hasChanges"
         :title="unsavedTitle"
@@ -165,8 +169,9 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { usePortfolioWorksStore } from '~/stores/portfolio_works';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
@@ -177,7 +182,11 @@ definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const route = useRoute();
 const portfolioStore = usePortfolioWorksStore();
-const work = computed(() => portfolioStore.currentWork);
+const notify = usePanelNotify();
+// Lo que ESTA página leyó en esta visita. El currentWork del store es uno solo
+// para todo el sitio: puede ser otro trabajo, o este como estaba la última vez.
+const work = ref(null);
+const isLoading = ref(true);
 const errorMsg = ref('');
 const successMsg = ref('');
 const isUploading = ref(false);
@@ -259,21 +268,34 @@ function populateForm(w) {
   contentJsonEnRaw.value = w.content_json_en && Object.keys(w.content_json_en).length
     ? JSON.stringify(w.content_json_en, null, 2) : '{}';
   // Único punto de hidratación de la página: cubre la carga, el refresh y el
-  // repoblado que dispara el watch tras guardar o subir la portada.
+  // guardado. Subir la portada no pasa por acá: pisaría lo que falta guardar.
   commitBaseline();
 }
 
+// El aviso es de todo el panel: si la respuesta llega con esta página ya dejada,
+// hablaría de lo que se ve en la siguiente.
+let hasLeft = false;
+onBeforeUnmount(() => { hasLeft = true; });
+
 async function reloadWork() {
   const id = Number(route.params.id);
-  await portfolioStore.fetchAdminWork(id);
+  isLoading.value = true;
+  const result = await portfolioStore.fetchAdminWork(id);
+  isLoading.value = false;
+  if (result.success) {
+    work.value = result.data;
+  } else if (work.value && !hasLeft) {
+    notify.error({
+      title: 'No se pudo volver a cargar el proyecto',
+      detail: 'Lo que ves es lo último que se había cargado.',
+    });
+  }
   populateForm(work.value);
 }
 
 onMounted(reloadWork);
 // El refresh repuebla el formulario por encima: que pregunte antes.
 usePanelRefresh(guardedReload);
-
-watch(work, (w) => { if (w) populateForm(w); });
 
 async function handleSave() {
   errorMsg.value = '';
@@ -294,11 +316,10 @@ async function handleSave() {
 
   const result = await portfolioStore.updateWork(Number(route.params.id), payload);
   if (result.success) {
+    work.value = result.data;
+    populateForm(work.value);
     successMsg.value = 'Proyecto guardado correctamente.';
     setTimeout(() => { successMsg.value = ''; }, 3000);
-    // El watch sobre `work` repuebla y re-baseliniza; esto cubre el caso en que
-    // la respuesta no cambie la referencia del store.
-    commitBaseline();
     return true;
   }
   errorMsg.value = 'Error al guardar. Revisa los campos.';
@@ -312,8 +333,7 @@ async function handleCoverUpload(event) {
   isUploading.value = true;
   const result = await portfolioStore.uploadCoverImage(Number(route.params.id), file);
   isUploading.value = false;
-  if (!result.success) {
-    errorMsg.value = 'Error al subir la imagen.';
-  }
+  if (result.success) work.value = result.data;
+  else errorMsg.value = 'Error al subir la imagen.';
 }
 </script>

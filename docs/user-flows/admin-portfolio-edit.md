@@ -16,5 +16,6 @@
 - **Branches:**
   - [Branch A] Admin uploads a new cover image via `POST /api/portfolio/admin/:id/upload-cover/`.
   - [Branch B] "Ver en público" link opens the public page in a new tab.
+  - [Failure] A work that cannot be read says so and offers nothing to edit, not even the one opened before; a failed refresh says so and keeps what it had.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-edit.spec.js`
