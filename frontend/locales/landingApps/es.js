@@ -210,7 +210,7 @@ export default {
             },
             {
                 q: '¿Qué pasa si necesito cambios después de lanzar?',
-                a: 'Cada proyecto incluye una garantía de 90 días donde corregimos bugs y hacemos ajustes menores sin costo. Para funcionalidades nuevas, ofrecemos planes de mantenimiento mensual para que tu app siga creciendo.'
+                a: 'Cada proyecto incluye una garantía de 1 año: si aparece un error en lo entregado, lo corregimos sin costo. Los ajustes menores van sin costo durante los primeros 60 días. Para funcionalidades nuevas, ofrecemos planes de mantenimiento mensual para que tu app siga creciendo.'
             },
             {
                 q: '¿Necesito tener todo definido antes de contactarlos?',
