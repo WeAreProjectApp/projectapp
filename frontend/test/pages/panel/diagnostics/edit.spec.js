@@ -18,6 +18,7 @@ import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import EditPage from '~/pages/panel/diagnostics/[id]/edit.vue';
+import { usePanelRefreshStore } from '~/stores/panel_refresh';
 import { create_request, get_request, patch_request } from '~/stores/services/request_http';
 
 const AURORA = { id: 701, name: 'Tienda Aurora', email: 'aurora@example.com', phone: '', company: '', is_email_placeholder: false };
@@ -172,5 +173,40 @@ describe('diagnostic edit page', () => {
       expect.objectContaining({ title: 'Diagnóstico corregido', investment_amount: '9000000.00' }),
     );
     wrapper.unmount();
+  });
+
+  // Fails if a refresh that could not read anything passes for a good one.
+  it('keeps what it had, and says so, when a refresh fails', async () => {
+    const wrapper = await openDiagnostic();
+    get_request.mockRejectedValueOnce({ response: { status: 500, data: null } });
+
+    await usePanelRefreshStore().trigger();
+    await flushPromises();
+
+    expect(usePanelNotify().notifications.value).toEqual([
+      expect.objectContaining({
+        type: 'error', title: 'No se pudo volver a leer el diagnóstico', detail: 'La pantalla no cambió.',
+      }),
+    ]);
+    expect(titleOf(wrapper).element.value).toBe('Diagnóstico de Aurora');
+    wrapper.unmount();
+  });
+
+  // Fails if a refresh that fails after leaving the page says, over the next one, that it did not change.
+  it('says nothing about a refresh that fails after leaving the page', async () => {
+    const wrapper = await openDiagnostic();
+    let fail;
+    get_request.mockReturnValueOnce(new Promise((_resolve, reject) => {
+      fail = () => reject(new Error('Network Error'));
+    }));
+    const refresh = usePanelRefreshStore().trigger();
+    wrapper.unmount();
+
+    fail();
+    await refresh;
+    await flushPromises();
+
+    expect(get_request).toHaveBeenCalledTimes(2);
+    expect(usePanelNotify().notifications.value).toEqual([]);
   });
 });
