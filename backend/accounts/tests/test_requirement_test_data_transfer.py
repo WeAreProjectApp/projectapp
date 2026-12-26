@@ -238,16 +238,17 @@ def test_subcategory_merge_moves_its_data(c, proposal):
     assert not RequirementTestData.objects.filter(subcategory__key='bibliotecario').exists()
 
 
-# La previa de una fusión dice si el cliente ya lee el proyecto que recibe los datos.
-@pytest.mark.parametrize('shared', [False, True])
-def test_subcategory_merge_tells_who_reads_the_target(c, proposal, shared):
+# La previa de una fusión dice si el cliente ya lee los datos que va a recibir. Los de una categoría interna, nunca.
+@pytest.mark.parametrize(('shared', 'visible', 'reads'), [(False, True, False), (True, True, True), (True, False, False)])
+def test_subcategory_merge_tells_who_reads_the_target(c, proposal, shared, visible, reads):
     join(c, proposal)
     write(c.admin, proposal, add(LIBRARIAN, ACCOUNT))
+    send(c.admin, c.target, 'upsert', entries=[{'key': 'roles', 'client_visible': visible}])
     sharing.set_visibility(c.admin, {'shared': shared}, proposal)
 
     report = send(c.admin, c.target, 'merge', **{'category': 'roles', 'from': 'bibliotecario', 'into': 'lector'})
 
-    assert report['preview']['client_reads_target'] is shared
+    assert report['preview']['client_reads_target'] is reads
 
 
 def test_subcategory_merge_rejects_changed_data(c, proposal):

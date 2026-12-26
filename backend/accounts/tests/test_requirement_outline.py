@@ -179,11 +179,13 @@ def test_private_phase_stays_out(c):
 def test_private_phase_tells_that_the_project_is_read(c):
     second = library()
     phase(c.project, second, c.admin, order=2)
-    before = reading(second)['client_reads_project']
+    before = sharing.visibility(second)
     share(c.admin, c.proposal)
+    after = sharing.visibility(second)
+    hidden = sharing.set_visibility(c.admin, {'shared': False}, c.proposal)
 
-    result = reading(second)
-    assert (before, result['client_reads_project'], result['client_visibility']['shared']) == (False, True, False)
+    assert [state['client_reads_project'] for state in (before, after, hidden)] == [False, True, False]
+    assert after['shared'] is False
 
 
 # Una contraseña nunca viaja con la lectura: se pide aparte y con la cuenta propia.
@@ -377,6 +379,7 @@ def test_panel_routes_complete_the_cycle(c):
 
     assert (saved.status_code, saved['Cache-Control']) == (200, 'private, no-store')
     assert secret.json() == {'password': SECRET}
+    assert RequirementCategoryEvent.objects.latest('pk').detail == {**GENERAL, 'person': 'delivery-admin'}
     assert shown.json()['shared'] is True
     assert panel.get(routes['outline'], {'view': 'client'}).json() == api(c.client).get(discovery_url(c)).json()
 
