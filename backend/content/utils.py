@@ -2,7 +2,7 @@ import ipaddress
 import logging
 import requests
 import urllib.parse
-from datetime import date, datetime
+from datetime import date, datetime, time
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -66,6 +66,14 @@ def to_bogota_date(dt) -> date | None:
     if dj_timezone.is_naive(dt):
         dt = dj_timezone.make_aware(dt)
     return dt.astimezone(_BOGOTA_TZ).date()
+
+
+def bogota_days(first: date, last: date) -> tuple[datetime, datetime]:
+    """Return when the day *first* starts and when the day *last* ends, both in Bogotá."""
+    return (
+        datetime.combine(first, time.min, tzinfo=_BOGOTA_TZ),
+        datetime.combine(last, time.max, tzinfo=_BOGOTA_TZ),
+    )
 
 
 def add_months(base: date, months: int) -> date:
