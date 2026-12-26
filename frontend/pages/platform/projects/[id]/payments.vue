@@ -81,7 +81,7 @@
 
           <p class="text-center text-xs text-text-muted">El cliente aún no ha activado su plan de hosting.</p>
         </div>
-        <!-- A started phase in another currency: there is no plan to activate online -->
+        <!-- A started phase in another currency, or no other kind: there is no plan to activate online -->
         <div v-else-if="phaseByAgreement" class="rounded-2xl border border-border-default bg-surface p-6" data-testid="hosting-by-agreement">
           <h2 class="mb-1 text-lg font-bold text-text-default">El hosting de tu proyecto lo acordamos contigo</h2>
           <p class="text-sm text-text-muted">
@@ -778,10 +778,13 @@ const phaseRows = computed(() => {
   })
 })
 // With one of these among the phases of the plan, the server neither activates
-// it nor changes its frequency.
-const phaseByAgreement = computed(
-  () => phaseRows.value.find((r) => r.active && r.agreedCurrency) || null,
-)
+// it nor changes its frequency. When every phase is one, there is no plan to wait
+// for either, whatever their start dates.
+const phaseByAgreement = computed(() => {
+  const agreed = phaseRows.value.filter((r) => r.agreedCurrency)
+  const onlyAgreed = !sub.value && agreed.length === phaseRows.value.length
+  return agreed.find((r) => r.active) || (onlyAgreed && agreed[0]) || null
+})
 
 const hostingTotal = computed(
   () => phaseRows.value.filter((r) => r.active).reduce((sum, r) => sum + r.amount, 0),

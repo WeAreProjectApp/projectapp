@@ -31,7 +31,7 @@ const project = {
   client_id: 9002,
   client_name: 'Client E2E',
   client_email: 'client@e2e.test',
-  phases_total_amount: '1200000.00',
+  phases_total_amount: 1200000, phases_totals: [{ currency: 'COP', amount: 1200000 }],
   bugs_open_count: 1,
   changes_pending_count: 0,
   can_view_client_access: true,
