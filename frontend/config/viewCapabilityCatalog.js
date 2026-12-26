@@ -390,7 +390,7 @@ const platformCapabilities = [
         ['/platform/projects/:id/delivery', '/platform/projects/:id/requirements', '/platform/projects/:id/board', '/platform/board'],
         { icon: 'board', actors: ['client', 'team'], stage: 'Seguimiento' }),
       feature('platform-bug-follow-up', 'Reportar y seguir bugs',
-        'Permite reportar un bug general sin guías o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot.',
+        'Permite reportar un bug general sin guías, llegar desde un caso del levantamiento con su nombre ya puesto o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot.',
         'El equipo prepara respuestas con fuentes y citas verificadas, confirma su revisión humana y conserva la procedencia privada. Sin contrato el alcance queda indeterminado; el cliente puede indicar que sigue fallando sin modificar aprobaciones.',
         ['/platform/projects/:id/bugs', '/platform/bugs'],
         { icon: 'bug', actors: ['client', 'team'], stage: 'Soporte' }),

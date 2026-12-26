@@ -159,6 +159,56 @@ test.describe('on a phone', () => {
     expect(await copyButtonsBeside(accounts)).toEqual([true, true, true, true])
     await expect(accounts.locator('dd').filter({ hasText: 'Ana Lucía Vega' })).toHaveCSS('border-top-width', '1px')
   })
+
+  test('help opens with a finger inside the screen', {
+    tag: [...PLATFORM_PROJECT_REQUIREMENTS, '@role:platform-client', '@outcome:display'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the authenticated projects list is the entry point; the discovery is reached through the project menu)
+    const data = await fixture(request, testInfo, 'discovery-shared')
+    await authenticate(page, request, data)
+    await openRequirements(page, data)
+    await page.getByRole('button', { name: 'Ayuda sobre Datos de prueba de Bibliotecario' }).tap()
+    const bubble = page.getByRole('tooltip')
+    await expect(bubble).toHaveText('Sirven para los casos que están debajo. Cópialos de aquí cuando un caso los necesite.')
+    const { x, width } = await bubble.boundingBox()
+    expect([x >= 0, x + width <= PHONE.width]).toEqual([true, true])
+    await page.keyboard.press('Escape')
+    await expect(bubble).toHaveCount(0)
+  })
+})
+
+// La guía recuerda a quien la cerró.
+test('the guide stays closed for whoever closed it', {
+  tag: [...PLATFORM_PROJECT_REQUIREMENTS, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the authenticated projects list is the entry point; the discovery is reached through the project menu)
+  const data = await fixture(request, testInfo, 'discovery-shared')
+  await authenticate(page, request, data)
+  await openRequirements(page, data)
+  const guide = page.getByTestId('platform-guide-requirements')
+  await expect(guide.getByRole('listitem')).toHaveCount(5)
+  await guide.getByRole('button', { name: 'Cómo revisar un caso' }).click()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(guide.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
+  await expect(guide.getByRole('listitem')).toHaveCount(0)
+})
+
+// El reporte llega con el caso puesto y queda en la lista de «Bugs».
+test('client reports a problem with the requirement already named', {
+  tag: [...PLATFORM_PROJECT_REQUIREMENTS, '@role:platform-client', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const data = await fixture(request, testInfo, 'discovery-shared')
+  await authenticate(page, request, data)
+  await openRequirements(page, data)
+  const row = requirement(place(page, 'roles/lector'), data, 'REQ-002')
+  await row.getByRole('button', { name: /Reservar un libro prestado/ }).click()
+  await row.getByRole('link', { name: 'Reportar un problema' }).click()
+  await expect(page.getByPlaceholder('¿Qué está fallando?')).toHaveValue('REQ-002 · Reservar un libro prestado')
+  await page.getByPlaceholder('¿Qué pasa realmente?').fill('No aparece en la fila.')
+  await page.locator('form').getByRole('button', { name: 'Reportar bug', exact: true }).click()
+  await expect(page.getByPlaceholder('¿Qué está fallando?')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'REQ-002 · Reservar un libro prestado' })).toBeVisible()
+  await expect(page.getByTestId('platform-guide-reports')).toContainText('Qué contar:')
 })
 
 test('a private discovery is not offered', {

@@ -29,6 +29,27 @@ export default {
   workflow: 'Flujo',
   startsWhen: 'Empieza cuando',
   expected: 'Resultado esperado',
+  guide: {
+    title: 'Cómo revisar un caso',
+    choose: 'Elige por dónde mirar: {names}.',
+    openWithData: 'Abre un caso y usa sus datos de prueba, como la cuenta para entrar.',
+    open: 'Abre un caso y lee qué debe hacer.',
+    follow: 'Sigue los pasos del flujo, si los tiene.',
+    compare: 'Compara lo que ves con el resultado esperado.',
+    report: 'Si algo no coincide, pulsa «{action}» al final del caso.',
+  },
+  help: {
+    general: 'Sirven para cualquier caso. Míralos antes de empezar.',
+    level: 'Sirven para los casos que están debajo. Cópialos de aquí cuando un caso los necesite.',
+    groupBy: 'Son los mismos casos, ordenados de otra manera. Elige la que te ayude a encontrar el tuyo.',
+    expected: 'Es lo que debe pasar al terminar. Compáralo con lo que viste.',
+    inherited: 'Son datos de más arriba que este caso también usa. Ábrelos aquí mismo.',
+    alsoHere: 'Estos casos ya están completos en otro grupo. Basta con revisarlos una vez.',
+  },
+  report: {
+    question: '¿Algo no coincide?',
+    action: 'Reportar un problema',
+  },
   data: {
     general: 'Datos de prueba generales',
     of: 'Datos de prueba de {name}',

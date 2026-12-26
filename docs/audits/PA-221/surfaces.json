@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "sources": {
-    "frontend/config/viewCatalog.js": "7ff7ff01b7fd1658129818c4597b140cc91dbaf0a15c5c4dab5252d0a8be5730",
-    "frontend/config/viewCapabilityCatalog.js": "f28199a5a02eff791e839344ff10483ca5c3afdce018e3b97e0a0ad454d146a7"
+    "frontend/config/viewCatalog.js": "e3214bedf36b96f39bf63dae910a91be692120582cd32258749792ee6b21d27f",
+    "frontend/config/viewCapabilityCatalog.js": "3c77622e46d9e47c79a4a48252899c62204e4106e1b5baa72403fc6bd22210aa"
   },
   "surfaces": [
     {
@@ -1388,7 +1388,7 @@
         {
           "id": "platform-bug-follow-up",
           "label": "Reportar y seguir bugs",
-          "summary": "Permite reportar un bug general sin guías o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot."
+          "summary": "Permite reportar un bug general sin guías, llegar desde un caso del levantamiento con su nombre ya puesto o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot."
         }
       ]
     },
@@ -1679,7 +1679,7 @@
       "file": "frontend/pages/platform/projects/[id]/requirements.vue",
       "audience": "client",
       "view_type": "detail",
-      "description": "El cliente lee sólo las fases que el equipo decidió mostrarle: descripción, roles, flujo numerado, resultado esperado y datos de prueba. Filtra por categoría, fase o texto, abre o cierra todos los casos y comparte el enlace de uno. Copia por separado el correo y la contraseña, que llega tapada, se pide al usarla y vuelve a taparse a los 30 segundos. El equipo ve aquí exactamente lo mismo y administra el levantamiento desde la propuesta. Sin nada que mostrar, el menú no aparece.",
+      "description": "El cliente lee sólo las fases que el equipo decidió mostrarle: descripción, roles, flujo numerado, resultado esperado y datos de prueba. Filtra por categoría, fase o texto, abre o cierra todos los casos y comparte el enlace de uno. Copia por separado el correo y la contraseña, que llega tapada, se pide al usarla y vuelve a taparse a los 30 segundos. Una guía plegable explica cómo revisar un caso, hay iconos de ayuda donde hacen falta y cada caso lleva a reportar un problema con su nombre ya puesto. El equipo ve aquí exactamente lo mismo y administra el levantamiento desde la propuesta. Sin nada que mostrar, el menú no aparece.",
       "features": [
         {
           "id": "platform-project-board",
@@ -1696,12 +1696,12 @@
       "file": "frontend/pages/platform/projects/[id]/bugs.vue",
       "audience": "client",
       "view_type": "list",
-      "description": "Resuelto por equipo admite reapertura sin conformidad formal ni cambios de guías. Con IA habilitada el cliente dicta una nota de hasta 60 segundos, corrige la transcripción y revisa una propuesta estructurada que sólo llena el formulario. Muestra el cupo compartido con el chatbot. El equipo prepara respuestas con fuentes/citas y revisión humana; contexto y procedencia privados quedan fuera de la lectura cliente.",
+      "description": "Una guía plegable dice qué contar, qué adjuntar y qué pasa después. Un caso del levantamiento abre el formulario con su nombre ya puesto. Resuelto por equipo admite reapertura sin conformidad formal ni cambios de guías. Con IA habilitada el cliente dicta una nota de hasta 60 segundos, corrige la transcripción y revisa una propuesta estructurada que sólo llena el formulario. Muestra el cupo compartido con el chatbot. El equipo prepara respuestas con fuentes/citas y revisión humana; contexto y procedencia privados quedan fuera de la lectura cliente.",
       "features": [
         {
           "id": "platform-bug-follow-up",
           "label": "Reportar y seguir bugs",
-          "summary": "Permite reportar un bug general sin guías o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot."
+          "summary": "Permite reportar un bug general sin guías, llegar desde un caso del levantamiento con su nombre ya puesto o conservar la publicación original de una entrega. Con IA habilitada admite una nota de voz, transcripción corregible y propuesta revisable; sólo llena el formulario y comparte cupo con el chatbot."
         }
       ]
     },

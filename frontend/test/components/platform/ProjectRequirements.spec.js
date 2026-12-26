@@ -3,7 +3,10 @@ import ProjectRequirements from '~/components/platform/requirements/ProjectRequi
 import RequirementOutline from '~/components/requirements/outline/RequirementOutline.vue'
 import { library, outlineI18n } from '../../helpers/requirementOutline'
 
+jest.mock('~/stores/platform-auth', () => ({ usePlatformAuthStore: () => ({ user: { user_id: 7 } }) }))
+
 const api = { read: jest.fn(), reveal: jest.fn() }
+const guide = () => wrapper.get('[data-testid="platform-guide-requirements"]').findAll('li').map(line => line.text())
 let wrapper
 async function render(props = {}) {
   wrapper = mount(ProjectRequirements, { props: { api, personal: true, ...props } })
@@ -42,6 +45,28 @@ it('does not blame the network for a private discovery', async () => {
   await render()
   expect(wrapper.get('[data-testid="project-requirements-unavailable"]').text()).toContain('no está disponible')
   expect(wrapper.find('button').exists()).toBe(false)
+})
+
+// La guía sólo nombra lo que hay: sus categorías, sus datos y el botón para reportar.
+it('explains how to check a requirement', async () => {
+  await render({ reportOf: title => `/bugs?title=${title}` })
+  expect(guide()).toEqual([
+    'Elige por dónde mirar: Roles o Módulos.', 'Abre un caso y usa sus datos de prueba, como la cuenta para entrar.',
+    'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.',
+    'Si algo no coincide, pulsa «Reportar un problema» al final del caso.',
+  ])
+})
+
+it('promises nothing that is not there', async () => {
+  const [requirement] = library().requirements
+  api.read.mockResolvedValue(library({
+    count: 1, general: [], dimensions: [{ key: null, name: null, count: 1, test_data: [], subcategories: [] }],
+    requirements: [{ ...requirement, test_data: [] }],
+  }))
+  await render()
+  expect(guide()).toEqual([
+    'Abre un caso y lee qué debe hacer.', 'Sigue los pasos del flujo, si los tiene.', 'Compara lo que ves con el resultado esperado.',
+  ])
 })
 
 it('recovers from a failed request', async () => {

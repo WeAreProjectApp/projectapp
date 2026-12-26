@@ -145,6 +145,33 @@ it('shares the address of an open requirement', async () => {
   expect(links()).toHaveLength(1)
 })
 
+const hints = () => wrapper.findAll('[data-testid="platform-hint"]').map(hint => hint.attributes('aria-label').replace('Ayuda sobre ', ''))
+
+// La ayuda está sólo donde alguien se puede perder, y sólo para quien viene a probar.
+it('explains what a visitor may not know', async () => {
+  await render({ help: true })
+  const closed = hints()
+  await toggleOf(caseIn('roles/lector', '12-REQ-002')).trigger('click')
+  expect(closed).toEqual(['Datos de prueba generales', 'Ver por', 'Datos de prueba de Lector', 'También aplica aquí'])
+  expect(hints().filter(name => !closed.includes(name))).toEqual(['Resultado esperado', 'También sirven'])
+})
+
+it('leaves the team without help icons', async () => {
+  await render()
+  await toggleOf(caseIn('roles/lector', '12-REQ-002')).trigger('click')
+  expect(bodies()).toHaveLength(1)
+  expect(hints()).toEqual([])
+})
+
+// El reporte lleva el código, el título y la fase, porque un código se puede repetir entre fases.
+it('reports a problem with the requirement already named', async () => {
+  await render({ reportOf: title => `/bugs?title=${title}` })
+  await toggleOf(caseIn('roles/lector', '12-REQ-001')).trigger('click')
+  const report = wrapper.get('[data-testid="requirement-report"]')
+  expect(report.text()).toBe('Reportar un problema')
+  expect(report.attributes('to') ?? report.attributes('href')).toBe('/bugs?title=REQ-001 · Buscar un libro · Fase 1')
+})
+
 it('speaks the language of the page', async () => {
   await render({}, { language: 'en-us' })
   expect(wrapper.text()).toContain('Profiles')

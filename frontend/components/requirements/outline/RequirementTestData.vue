@@ -4,6 +4,7 @@ import { computed, ref, useId } from 'vue'
 import { ChevronDownIcon, ClipboardDocumentListIcon } from '@heroicons/vue/24/outline'
 import BaseButton from '~/components/base/BaseButton.vue'
 import BaseCollapse from '~/components/base/BaseCollapse.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 import { dataGroups, FOLD_AFTER, isPasswordName } from '~/utils/requirementOutline'
 import RequirementSecret from './RequirementSecret.vue'
 import RequirementText from './RequirementText.vue'
@@ -17,6 +18,8 @@ const props = defineProps({
   /** Data that the requirement replaces with its own. */
   overridden: { type: Array, default: () => [] },
   forceOpen: Boolean,
+  /** What these data are for, when the page explains itself. */
+  help: { type: String, default: '' },
 })
 const { t } = useI18n()
 const id = useId()
@@ -30,18 +33,21 @@ const copyable = label => (label && !isPasswordName(label) ? 'all' : 'targets')
 <template>
   <section class="min-w-0 rounded-xl border border-border-default bg-surface-raised p-3 text-sm sm:p-4" data-testid="requirement-test-data">
     <header class="flex min-w-0 flex-wrap items-center gap-2">
-      <component :is="'h' + level" class="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
-        <BaseButton v-if="foldable" unstyled type="button" class="flex w-full items-center gap-2 text-left"
-          :aria-expanded="open" :aria-controls="id" data-testid="requirement-data-toggle" @click="chosen = !open">
-          <ClipboardDocumentListIcon class="h-4 w-4 shrink-0 text-text-brand" aria-hidden="true" />
-          <span class="min-w-0">{{ title }} <span class="font-normal text-text-muted">· {{ entries.length }}</span></span>
-          <ChevronDownIcon class="ml-auto h-4 w-4 shrink-0 motion-safe:transition-transform" :class="{ 'rotate-180': open }" aria-hidden="true" />
-        </BaseButton>
-        <span v-else class="flex items-center gap-2">
-          <ClipboardDocumentListIcon class="h-4 w-4 shrink-0 text-text-brand" aria-hidden="true" />
-          <span class="min-w-0">{{ title }} <span class="font-normal text-text-muted">· {{ entries.length }}</span></span>
-        </span>
-      </component>
+      <div class="flex min-w-0 flex-1 items-center gap-1">
+        <component :is="'h' + level" class="min-w-0 font-semibold [overflow-wrap:anywhere]" :class="{ 'flex-1': foldable }">
+          <BaseButton v-if="foldable" unstyled type="button" class="flex w-full items-center gap-2 text-left"
+            :aria-expanded="open" :aria-controls="id" data-testid="requirement-data-toggle" @click="chosen = !open">
+            <ClipboardDocumentListIcon class="h-4 w-4 shrink-0 text-text-brand" aria-hidden="true" />
+            <span class="min-w-0">{{ title }} <span class="font-normal text-text-muted">· {{ entries.length }}</span></span>
+            <ChevronDownIcon class="ml-auto h-4 w-4 shrink-0 motion-safe:transition-transform" :class="{ 'rotate-180': open }" aria-hidden="true" />
+          </BaseButton>
+          <span v-else class="flex items-center gap-2">
+            <ClipboardDocumentListIcon class="h-4 w-4 shrink-0 text-text-brand" aria-hidden="true" />
+            <span class="min-w-0">{{ title }} <span class="font-normal text-text-muted">· {{ entries.length }}</span></span>
+          </span>
+        </component>
+        <PlatformHint v-if="help" :about="title" :text="help" />
+      </div>
       <slot name="actions" />
     </header>
     <slot name="note" />

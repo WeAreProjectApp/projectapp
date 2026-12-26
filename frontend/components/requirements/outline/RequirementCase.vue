@@ -5,6 +5,7 @@ import { ChevronRightIcon } from '@heroicons/vue/24/outline'
 import BaseBadge from '~/components/base/BaseBadge.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import BaseCollapse from '~/components/base/BaseCollapse.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 import { inheritedLevels, localName } from '~/utils/requirementOutline'
 import RequirementCopy from './RequirementCopy.vue'
 import RequirementTestData from './RequirementTestData.vue'
@@ -18,6 +19,10 @@ const props = defineProps({
   reveal: { type: Function, default: null },
   /** Address of this requirement, when the page can be shared. */
   link: { type: String, default: '' },
+  /** Address to report a problem with this requirement, already named. */
+  report: { type: String, default: '' },
+  /** Explain the parts where somebody can get lost. */
+  help: Boolean,
 })
 const emit = defineEmits(['toggle'])
 const { t, locale } = useI18n()
@@ -83,7 +88,10 @@ const titleOf = level => (level.node
         </section>
 
         <blockquote v-if="requirement.expected_result" class="space-y-1.5 rounded-r-xl border-l-4 border-success-strong bg-success-soft px-4 py-3" data-testid="requirement-expected">
-          <h6 class="font-semibold">{{ t('requirementOutline.expected') }}</h6>
+          <div class="flex items-center gap-1">
+            <h6 class="font-semibold">{{ t('requirementOutline.expected') }}</h6>
+            <PlatformHint v-if="help" :about="t('requirementOutline.expected')" :text="t('requirementOutline.help.expected')" />
+          </div>
           <RequirementText :source="requirement.expected_result" />
         </blockquote>
 
@@ -95,7 +103,10 @@ const titleOf = level => (level.node
         <slot name="data-note" />
 
         <section v-if="levels.length" class="space-y-2" data-testid="requirement-inherited">
-          <h6 class="font-semibold">{{ t('requirementOutline.data.inherited') }}</h6>
+          <div class="flex items-center gap-1">
+            <h6 class="font-semibold">{{ t('requirementOutline.data.inherited') }}</h6>
+            <PlatformHint v-if="help" :about="t('requirementOutline.data.inherited')" :text="t('requirementOutline.help.inherited')" />
+          </div>
           <div v-for="level in levels" :key="level.id" class="space-y-2">
             <BaseButton unstyled type="button" class="inline-flex min-h-8 items-center gap-2 text-left text-text-brand underline-offset-2 hover:underline"
               :aria-expanded="Boolean(shown[level.id])" :aria-controls="id + level.id" @click="shown[level.id] = !shown[level.id]">
@@ -108,6 +119,11 @@ const titleOf = level => (level.node
             </div>
           </div>
         </section>
+
+        <div v-if="report" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border-default pt-4">
+          <p class="text-text-muted">{{ t('requirementOutline.report.question') }}</p>
+          <BaseButton as="NuxtLink" :to="report" variant="secondary" size="sm" data-testid="requirement-report">{{ t('requirementOutline.report.action') }}</BaseButton>
+        </div>
       </div>
     </BaseCollapse>
   </article>

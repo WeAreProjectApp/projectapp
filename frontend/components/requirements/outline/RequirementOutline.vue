@@ -12,6 +12,7 @@ import BaseCollapse from '~/components/base/BaseCollapse.vue'
 import BaseEmptyState from '~/components/base/BaseEmptyState.vue'
 import BaseInput from '~/components/base/BaseInput.vue'
 import BaseSelect from '~/components/base/BaseSelect.vue'
+import PlatformHint from '~/components/platform/PlatformHint.vue'
 import { localName, placeOf, visibleDimension } from '~/utils/requirementOutline'
 import RequirementCase from './RequirementCase.vue'
 import RequirementTestData from './RequirementTestData.vue'
@@ -26,6 +27,10 @@ const props = defineProps({
   /** Requirement that a shared link asks for. */
   focus: { type: String, default: '' },
   linkOf: { type: Function, default: null },
+  /** Gives the address to report a problem with the requirement of this name. */
+  reportOf: { type: Function, default: null },
+  /** Help icons, for whoever reads it to test. The team works without them. */
+  help: Boolean,
 })
 const { t, locale } = useI18n()
 const id = useId()
@@ -54,6 +59,9 @@ const phaseOptions = computed(() => [
   ...phases.value.map(item => ({ value: String(item.proposal_id), label: `${phaseLabel(item.proposal_id)} · ${item.title}` })),
 ])
 const axis = computed(() => visibleDimension(props.outline, axisKey.value, { phase: Number(phase.value) || null, search: query.value }))
+const helpOf = key => (props.help ? t('requirementOutline.help.' + key) : '')
+/** The same code can exist in two phases, so a report says which one it is. */
+const reportFor = row => props.reportOf?.([row.id, row.title, phaseLabel(row.proposal_id)].filter(Boolean).join(' · ')) ?? ''
 const nameOf = node => (node.key ? localName(node, locale.value)
   : t(axis.value.key ? 'requirementOutline.uncategorized' : 'requirementOutline.allCases'))
 const found = computed(() => axis.value && (axis.value.shown || axis.value.dataFound || axis.value.generalFound || axis.value.nodes.length))
@@ -111,15 +119,19 @@ defineExpose({ goTo })
 <template>
   <div ref="root" class="min-w-0 space-y-6 text-text-default" data-testid="requirement-outline">
     <RequirementTestData v-if="outline.general.length" :title="t('requirementOutline.data.general')" :entries="outline.general"
-      :level="3" :reveal="reveal" :force-open="axis?.generalFound" data-testid="requirement-general-data">
+      :level="3" :reveal="reveal" :help="helpOf('general')" :force-open="axis?.generalFound" data-testid="requirement-general-data">
       <template #actions><slot name="level-actions" :target="{ general: true }" :entries="outline.general" :label="t('requirementOutline.data.generalName')" /></template>
     </RequirementTestData>
     <slot v-else name="empty-level" :target="{ general: true }" :label="t('requirementOutline.data.generalName')" />
 
     <div role="search" :aria-label="t('requirementOutline.toolbar')" class="flex min-w-0 flex-col gap-3 text-sm sm:flex-row sm:flex-wrap">
-      <label v-if="axisOptions.length" class="min-w-0 space-y-1 sm:w-52"><span class="font-medium">{{ t('requirementOutline.groupBy') }}</span>
-        <BaseSelect :model-value="axis?.key" :options="axisOptions" data-testid="requirement-group-by" @update:model-value="axisKey = $event" />
-      </label>
+      <div v-if="axisOptions.length" class="min-w-0 space-y-1 sm:w-52">
+        <div class="flex items-center gap-1">
+          <label :for="id + 'axis'" class="font-medium">{{ t('requirementOutline.groupBy') }}</label>
+          <PlatformHint v-if="help" :about="t('requirementOutline.groupBy')" :text="helpOf('groupBy')" />
+        </div>
+        <BaseSelect :id="id + 'axis'" :model-value="axis?.key" :options="axisOptions" data-testid="requirement-group-by" @update:model-value="axisKey = $event" />
+      </div>
       <label v-if="phases.length > 1" class="min-w-0 space-y-1 sm:w-52"><span class="font-medium">{{ t('requirementOutline.phase') }}</span>
         <BaseSelect v-model="phase" :options="phaseOptions" data-testid="requirement-phase" />
       </label>
@@ -142,7 +154,7 @@ defineExpose({ goTo })
         </div>
       </div>
       <RequirementTestData v-if="axis.test_data.length" :title="t('requirementOutline.data.of', { name: localName(axis, locale) })"
-        :entries="axis.test_data" :level="4" :reveal="reveal" :force-open="axis.dataFound">
+        :entries="axis.test_data" :level="4" :reveal="reveal" :help="helpOf('level')" :force-open="axis.dataFound">
         <template #actions><slot name="level-actions" :target="{ category: axis.key }" :entries="axis.test_data" :label="localName(axis, locale)" /></template>
       </RequirementTestData>
       <slot v-else-if="axis.key" name="empty-level" :target="{ category: axis.key }" :label="localName(axis, locale)" />
@@ -160,21 +172,24 @@ defineExpose({ goTo })
         <BaseCollapse :id="id + nodeId(node)" :open="nodeOpen(node)">
           <div class="min-w-0 space-y-3 pb-3 sm:pl-6">
             <RequirementTestData v-if="node.test_data.length" :title="t('requirementOutline.data.of', { name: nameOf(node) })"
-              :entries="node.test_data" :level="5" :reveal="reveal" :force-open="node.dataFound">
+              :entries="node.test_data" :level="5" :reveal="reveal" :help="helpOf('level')" :force-open="node.dataFound">
               <template #actions><slot name="level-actions" :target="{ category: axis.key, subcategory: node.key }" :entries="node.test_data" :label="nameOf(node)" /></template>
             </RequirementTestData>
             <slot v-else-if="node.key" name="empty-level" :target="{ category: axis.key, subcategory: node.key }" :label="nameOf(node)" />
             <RequirementCase v-for="row in node.requirements" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
-              :phase="phaseLabel(row.proposal_id)" :link="linkOf ? linkOf(row.key) : ''"
+              :phase="phaseLabel(row.proposal_id)" :link="linkOf ? linkOf(row.key) : ''" :report="reportFor(row)" :help="help"
               :open="Boolean(openCases[caseId(node, row)])" @toggle="openCases[caseId(node, row)] = !openCases[caseId(node, row)]">
               <template #data-actions><slot name="case-actions" :requirement="row" /></template>
               <template #empty-data><slot name="empty-case" :requirement="row" /></template>
               <template #data-note><slot name="case-note" :requirement="row" /></template>
             </RequirementCase>
             <template v-if="node.references.length">
-              <p class="pt-2 text-sm font-medium text-text-muted">{{ t('requirementOutline.alsoHere') }}</p>
+              <div class="flex items-center gap-1 pt-2">
+                <p class="text-sm font-medium text-text-muted">{{ t('requirementOutline.alsoHere') }}</p>
+                <PlatformHint v-if="help" :about="t('requirementOutline.alsoHere')" :text="helpOf('alsoHere')" />
+              </div>
               <RequirementCase v-for="row in node.references" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
-                class="border-dashed" :phase="phaseLabel(row.proposal_id)"
+                class="border-dashed" :phase="phaseLabel(row.proposal_id)" :report="reportFor(row)" :help="help"
                 :open="Boolean(openCases[caseId(node, row, true)])" @toggle="openCases[caseId(node, row, true)] = !openCases[caseId(node, row, true)]" />
             </template>
           </div>

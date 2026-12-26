@@ -29,6 +29,27 @@ export default {
   workflow: 'Workflow',
   startsWhen: 'It starts when',
   expected: 'Expected result',
+  guide: {
+    title: 'How to check a requirement',
+    choose: 'Choose how to look at them: {names}.',
+    openWithData: 'Open a requirement and use its test data, such as the account to sign in.',
+    open: 'Open a requirement and read what it should do.',
+    follow: 'Follow the steps of the workflow, if it has any.',
+    compare: 'Compare what you see with the expected result.',
+    report: 'If something does not match, press “{action}” at the end of the requirement.',
+  },
+  help: {
+    general: 'They work for any requirement. Read them before you start.',
+    level: 'They work for the requirements below. Copy them from here when one of them needs them.',
+    groupBy: 'The same requirements in another order. Choose the one that helps you find yours.',
+    expected: 'This is what should happen at the end. Compare it with what you saw.',
+    inherited: 'Data from further up that this requirement also uses. Open them right here.',
+    alsoHere: 'These requirements are already complete in another group. Checking them once is enough.',
+  },
+  report: {
+    question: 'Something does not match?',
+    action: 'Report a problem',
+  },
   data: {
     general: 'General test data',
     of: 'Test data for {name}',

@@ -38,7 +38,7 @@
         </ul>
       </details>
 
-      <RequirementOutline :key="asClient ? 'client' : 'team'" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus">
+      <RequirementOutline :key="asClient ? 'client' : 'team'" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient">
         <template v-if="!asClient" #level-actions="{ target, entries, label }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
