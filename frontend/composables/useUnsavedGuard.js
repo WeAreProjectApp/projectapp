@@ -273,6 +273,8 @@ export function useUnsavedGuard({
     guardedReload,
     guardedExport,
     discardChanges,
+    // Para que los demás avisos de la página nombren los campos igual que éste.
+    labels,
     // Sólo cuando la página no inyectó su propio requestConfirm.
     confirmState: own?.confirmState,
     handleConfirmed: own?.handleConfirmed,

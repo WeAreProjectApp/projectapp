@@ -2,7 +2,8 @@
  * E2E tests for admin portfolio work editing.
  *
  * Covers: load existing work with all fields, edit title and save,
- * SEO section shows meta fields, view-in-public link, content_json populated.
+ * SEO section shows meta fields, view-in-public link, content_json populated,
+ * a work that cannot be read.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -102,6 +103,29 @@ test.describe('Admin Portfolio Edit', () => {
     await expect(page.getByText('Proyecto guardado correctamente')).toContainText('Proyecto guardado correctamente');
   });
 
+  // Falla si el servidor rechaza un campo y la página no dice cuál.
+  test('a slug that is already taken is named, and what was typed stays', {
+    tag: [...ADMIN_PORTFOLIO_EDIT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    await setupMock(page);
+    await page.route('**/api/portfolio/admin/1/update/', (route) => route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ slug: ['Portfolio Work with this slug already exists.'] }),
+    }));
+    await page.goto('/panel/portfolio/1/edit');
+    const slug = page.locator('label:has-text("Slug")').locator('..').locator('input');
+    await expect(slug).toHaveValue('proyecto-existente');
+
+    await slug.fill('otro-proyecto');
+    await page.getByRole('button', { name: /Guardar cambios/ }).click();
+
+    await expect(page.getByText('No se pudo guardar el proyecto.')).toHaveText(
+      'No se pudo guardar el proyecto. En «slug»: Portfolio Work with this slug already exists.',
+    );
+    await expect(slug).toHaveValue('otro-proyecto');
+  });
+
   test('SEO section shows meta fields', {
     tag: [...ADMIN_PORTFOLIO_EDIT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {
@@ -137,5 +161,35 @@ test.describe('Admin Portfolio Edit', () => {
     await expect(jsonTextarea).toBeVisible();
     const value = await jsonTextarea.inputValue();
     expect(value).toContain('El Desafío');
+  });
+
+  // Fails if a work that cannot be read leaves on screen, ready to be saved, the one that was opened before.
+  test('a work that cannot be read says so and never offers the one opened before', {
+    tag: [...ADMIN_PORTFOLIO_EDIT, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const other = { ...existingWork, id: 2, title_es: 'Otro Proyecto', slug: 'otro-proyecto' };
+    const answers = {
+      'portfolio/admin/': { status: 200, body: [existingWork, other] },
+      'portfolio/admin/1/detail/': { status: 200, body: existingWork },
+      'portfolio/admin/2/detail/': { status: 500, body: { detail: 'Error interno.' } },
+    };
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      const answer = answers[apiPath];
+      return answer ? { status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) } : null;
+    });
+
+    await page.goto('/panel/portfolio');
+    await page.getByTestId('portfolio-work-row-1').getByRole('link', { name: 'Proyecto Existente' }).click();
+    const publicLink = page.getByRole('link', { name: 'Ver en público' });
+    await expect(publicLink).toHaveAttribute('href', '/portfolio-works/proyecto-existente', { timeout: 15000 });
+    await page.getByRole('link', { name: 'Volver al portafolio' }).click();
+    await page.getByTestId('portfolio-work-row-2').getByRole('link', { name: 'Otro Proyecto' }).click();
+
+    await expect(page.getByText('No se pudo cargar el proyecto.')).toBeVisible();
+    await expect(publicLink).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Guardar cambios' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Volver al listado' }).click();
+    await expect(page.getByTestId('portfolio-work-row-1')).toContainText('Proyecto Existente');
   });
 });

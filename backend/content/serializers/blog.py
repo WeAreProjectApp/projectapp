@@ -436,7 +436,7 @@ class BlogPostFromJSONSerializer(serializers.Serializer):
     sources = serializers.ListField(
         child=serializers.DictField(), required=False, default=list,
     )
-    category = serializers.CharField(max_length=50, required=False, default='')
+    category = serializers.CharField(max_length=50, required=False, default='', allow_blank=True)
     read_time_minutes = serializers.IntegerField(required=False, default=0)
     is_featured = serializers.BooleanField(required=False, default=False)
     is_published = serializers.BooleanField(required=False, default=False)
