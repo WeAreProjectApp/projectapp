@@ -1513,7 +1513,9 @@ async function confirmScorecardSend() {
 function notifySend(result, kind, resend, about) {
   const delivery = result?.data?.email_delivery;
   if (result?.success && delivery?.ok === false) {
-    notify.warning({ title: 'El correo no salió', detail: [about, delivery.detail].filter(Boolean).join(': ') });
+    // Without an answer of the mail server nobody knows whether it left.
+    const title = delivery.reason === 'unconfirmed' ? 'Envío sin confirmar' : 'El correo no salió';
+    notify.warning({ title, detail: [about, delivery.detail].filter(Boolean).join(': ') });
     return;
   }
   let sent = resend ? 'Envío inicial reenviado.' : 'Envío inicial entregado.';

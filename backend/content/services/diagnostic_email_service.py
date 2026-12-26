@@ -14,7 +14,9 @@ from django.template.loader import render_to_string
 
 from accounts.services.proposal_client_service import build_client_display_name
 from content.models import EmailLog, WebAppDiagnostic
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import (
+    UNANSWERED_ERRORS,
     DeliveryClassification,
     EmailDeliveryGateway,
     EmailMultiAlternatives,
@@ -49,6 +51,7 @@ class DiagnosticEmailService:
     @classmethod
     def _send(cls, diagnostic: WebAppDiagnostic, template_key: str,
               subject: str) -> bool:
+        """Whether the email left. Raises ``UNANSWERED_ERRORS`` when nobody can tell."""
         recipient = (diagnostic.client.user.email or '').strip()
         if _is_unsendable_client_email(recipient):
             logger.warning(
@@ -91,7 +94,8 @@ class DiagnosticEmailService:
                 to=[recipient],
             )
             email.attach_alternative(html_body, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
             ProposalEmailService._log_email(
                 template_key, recipient, subject=subject, status='sent',
                 metadata={'diagnostic_uuid': str(diagnostic.uuid)},
@@ -102,15 +106,21 @@ class DiagnosticEmailService:
                         template_key, recipient, diagnostic.uuid)
             return True
         except Exception as exc:
+            unanswered = isinstance(exc, UNANSWERED_ERRORS)
             ProposalEmailService._log_email(
                 template_key, recipient, subject=subject, status='failed',
-                error_message=str(exc)[:1000],
+                error_message=(
+                    email_diagnostic_message('email_unconfirmed') if unanswered
+                    else str(exc)[:1000]
+                ),
                 metadata={'diagnostic_uuid': str(diagnostic.uuid)},
                 client=diagnostic.client_id,
                 html_body=html_body, text_body=text_body,
             )
             logger.exception('Failed sending %s for diagnostic %s',
                              template_key, diagnostic.uuid)
+            if unanswered:
+                raise
             return False
 
     @classmethod
