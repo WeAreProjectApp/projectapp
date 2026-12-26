@@ -576,13 +576,14 @@ describe('useBlogStore', () => {
       expect(result.error).toBe('LinkedIn token expired.');
     });
 
-    it('publishToLinkedIn returns failure with fallback message on network error', async () => {
+    // Falla si, sin respuesta del servidor, el aviso no dice que el artículo puede estar publicado.
+    it('publishToLinkedIn says that it may be published on network error', async () => {
       create_request.mockRejectedValue(new Error('network'));
 
       const result = await store.publishToLinkedIn(1, 'es');
 
       expect(result.success).toBe(false);
-      expect(result.error).toBe('Unknown error');
+      expect(result.error).toContain('no sabemos si se publicó');
     });
   });
 });

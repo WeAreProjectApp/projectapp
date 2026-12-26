@@ -3,6 +3,7 @@ import logging
 import math
 from xml.sax.saxutils import escape as xml_escape
 
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -265,6 +266,7 @@ def list_admin_blog_posts(request):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def create_blog_post(request):
@@ -297,6 +299,7 @@ def retrieve_admin_blog_post(request, post_id):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['PATCH'])
 @permission_classes([IsAdminUser])
 def update_blog_post(request, post_id):
@@ -335,6 +338,7 @@ def delete_blog_post(request, post_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def create_blog_post_from_json(request):

@@ -155,6 +155,33 @@ def test_failed_linkedin_publish_is_durable_across_confirmation_replay(
 
 
 @freeze_time('2026-10-19 12:00:00')
+def test_unconfirmed_blog_publish_keeps_when_it_was_sent(api_client, content_connector):
+    """Fails if telling the assistant undoes the date: the post could be sent again at once."""
+    token = 'linkedin-blog-unconfirmed'
+    _credential(content_connector, token, 'publish_blog_to_linkedin')
+    post = BlogPost.objects.create(
+        title_es='Título', title_en='Title', slug='sin-confirmar',
+        excerpt_es='Extracto.', excerpt_en='Excerpt.',
+        linkedin_summary_en='Summary.', is_published=True, published_at=timezone.now(),
+    )
+
+    preview = _content(_call(api_client, token, 'publish_blog_to_linkedin', {'post_id': post.pk}))
+    with patch('content.views.linkedin.publish_blog_to_linkedin', return_value={
+        'success': False, 'post_id': '', 'unconfirmed': True, 'message': 'No sabemos si se publicó.',
+    }) as provider:
+        told = _content(_call(
+            api_client, token, 'confirm_action',
+            {'confirmation_id': preview['confirmation_id']},
+        ))
+
+    post.refresh_from_db()
+    assert told['error']['message'] == 'No sabemos si se publicó.'
+    assert post.linkedin_published_at == timezone.now()
+    assert post.linkedin_post_id == ''
+    provider.assert_called_once()
+
+
+@freeze_time('2026-10-19 12:00:00')
 @pytest.mark.parametrize(
     ('body', 'request_kwargs'),
     [

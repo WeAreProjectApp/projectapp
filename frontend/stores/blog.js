@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { linkedInPublishError } from './services/linkedin_publish_error';
 import { get_request, create_request, patch_request, delete_request } from './services/request_http';
 
 // The last public list asked for. While somebody types, an older answer can
@@ -396,7 +397,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error publishing to LinkedIn:', error);
-        return { success: false, error: error.response?.data?.error || 'Unknown error' };
+        return { success: false, error: linkedInPublishError(error) };
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false;
