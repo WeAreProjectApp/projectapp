@@ -94,7 +94,8 @@ class DiagnosticEmailService:
                 to=[recipient],
             )
             email.attach_alternative(html_body, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
             ProposalEmailService._log_email(
                 template_key, recipient, subject=subject, status='sent',
                 metadata={'diagnostic_uuid': str(diagnostic.uuid)},

@@ -7,15 +7,12 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from accounts.models import UserProfile
-from content.models import DiagnosticAttachment, EmailTemplateConfig, WebAppDiagnostic
+from content.models import DiagnosticAttachment, EmailLog, EmailTemplateConfig, WebAppDiagnostic
 from content.services import diagnostic_service
 
 SMTP = 'content.services.email_delivery_service.EmailMessage.send'
-UNANSWERED = [
-    TimeoutError('timed out'),
-    # What the mail library raises when the server takes too long to say that it has the message.
-    SMTPServerDisconnected('Connection unexpectedly closed: The read operation timed out'),
-]
+# What the mail library raises when the server takes too long to say that it has the message.
+UNANSWERED = SMTPServerDisconnected('Connection unexpectedly closed: The read operation timed out')
 
 # -- send actions: saved before the email leaves, given back if it does not ----
 
@@ -60,19 +57,18 @@ def test_a_final_email_that_does_not_leave_gives_back_the_negotiation(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('cut', UNANSWERED, ids=['timeout', 'disconnected'])
 @pytest.mark.parametrize(('kind', 'before'), [
     ('initial', []),
     ('final', [WebAppDiagnostic.Status.SENT, WebAppDiagnostic.Status.NEGOTIATING]),
 ], ids=['initial', 'final'])
 def test_a_send_without_an_answer_stays_as_sent_and_says_that_nobody_knows(
-    kind, before, cut, admin_client, client, diagnostic,
+    kind, before, admin_client, client, diagnostic,
 ):
     # Bug caught: the client may have the email, its link does not open, and the seller is told to send it again.
     for status in before:
         diagnostic_service.transition_status(diagnostic, status)
 
-    with patch(SMTP, side_effect=cut):
+    with patch(SMTP, side_effect=UNANSWERED):
         response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-{kind}/', {}, format='json')
 
     delivery = response.json()['email_delivery']
@@ -89,7 +85,7 @@ def test_a_resend_without_an_answer_does_not_ask_to_repeat_it(admin_client, diag
     # Bug caught: the notice says that it was not resent, and the client receives one more with every try.
     diagnostic_service.transition_status(diagnostic, WebAppDiagnostic.Status.SENT)
 
-    with patch(SMTP, side_effect=SMTPServerDisconnected('Connection unexpectedly closed')):
+    with patch(SMTP, side_effect=UNANSWERED):
         response = admin_client.post(
             f'/api/diagnostics/{diagnostic.id}/send-initial/', {'resend': True}, format='json',
         )
@@ -102,7 +98,7 @@ def test_a_resend_without_an_answer_does_not_ask_to_repeat_it(admin_client, diag
 @pytest.mark.django_db
 def test_a_send_without_an_answer_is_recorded_as_unconfirmed(admin_client, diagnostic):
     # Bug caught: the activity or the emails say later that it did not leave, and someone else sends it again.
-    with patch(SMTP, side_effect=TimeoutError('timed out')):
+    with patch(SMTP, side_effect=UNANSWERED):
         admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
 
     emails = admin_client.get(f'/api/diagnostics/{diagnostic.id}/email/history/').json()['results']
@@ -115,18 +111,23 @@ def test_a_send_without_an_answer_is_recorded_as_unconfirmed(admin_client, diagn
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('refusal', [
-    ConnectionRefusedError('refused'),
-    SMTPRecipientsRefused({'diag@example.com': (550, b'unknown')}),
-], ids=['server-down', 'address-refused'])
-def test_a_send_that_the_server_refused_goes_back_to_draft(refusal, admin_client, diagnostic):
-    # Bug caught: every error counts as a missing answer, and a diagnostic that never left stays as sent.
-    with patch(SMTP, side_effect=refusal):
+@pytest.mark.parametrize('answer', [
+    {'return_value': 0},
+    # How a long wait ends while still connecting, before the message is handed over.
+    {'side_effect': TimeoutError('timed out')},
+    {'side_effect': ConnectionRefusedError('refused')},
+    {'side_effect': SMTPRecipientsRefused({'diag@example.com': (550, b'unknown')})},
+], ids=['nothing-taken', 'no-connection', 'server-down', 'address-refused'])
+def test_a_send_that_did_not_leave_goes_back_to_draft(answer, admin_client, diagnostic):
+    # Bug caught: the panel says that it was delivered, or to ask the client for an email that never left.
+    with patch(SMTP, **answer):
         response = admin_client.post(f'/api/diagnostics/{diagnostic.id}/send-initial/', {}, format='json')
 
+    delivery = response.json()['email_delivery']
     diagnostic.refresh_from_db()
-    assert response.json()['email_delivery']['reason'] == 'send_failed'
+    assert (delivery['ok'], delivery['reason']) == (False, 'send_failed')
     assert diagnostic.status == WebAppDiagnostic.Status.DRAFT
+    assert EmailLog.objects.get().status == EmailLog.Status.FAILED
 
 
 @pytest.mark.django_db

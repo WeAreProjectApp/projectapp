@@ -28,8 +28,10 @@ from content.services.outbound_email_inventory import outbound_email_family
 logger = logging.getLogger(__name__)
 
 # The mail server did not answer: it may have taken the message before the cut,
-# so nobody can say that the email did not leave.
-UNANSWERED_ERRORS = (TimeoutError, SMTPServerDisconnected)
+# so nobody can say that the email did not leave. Once connected, smtplib turns
+# every cut and every long wait into this error. A bare TimeoutError comes only
+# from connecting, before the message is handed over: that email did not leave.
+UNANSWERED_ERRORS = (SMTPServerDisconnected,)
 
 
 class DeliveryClassification:
