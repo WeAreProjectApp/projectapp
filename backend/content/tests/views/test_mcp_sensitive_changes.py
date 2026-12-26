@@ -346,6 +346,77 @@ def test_the_import_shows_the_prices_inside_the_sections(call, data):
     assert (change['before'], change['after']) == ('40% al firmar: $400.000 COP', '100% al firmar: $1.000.000 COP')
 
 
+@pytest.fixture
+def requirements(data):
+    """The requirements of the same proposal: saving them writes the amounts of its investment again."""
+    return ProposalSection.objects.create(
+        proposal=data.proposal, section_type='functional_requirements', title='Requerimientos', order=2,
+        content_json={'intro': 'Hola', 'groups': []},
+    )
+
+
+def _write_investment(data, total, payment):
+    data.section.content_json = _investment(
+        totalInvestment=total, paymentOptions=[{'label': '40% al firmar', 'description': payment}],
+    )
+    data.section.save(update_fields=['content_json'])
+
+
+def _first_payment(data):
+    return _fresh(data.section, 'content_json')['paymentOptions'][0]['description']
+
+
+@pytest.mark.parametrize('edit, saved', [
+    ({'content_json': {'intro': 'Otra', 'groups': []}}, ('Requerimientos', 'Otra')),
+    ({'title': 'Alcance'}, ('Alcance', 'Hola')),
+], ids=['content', 'title'])
+def test_editing_the_requirements_shows_what_it_rewrites_in_the_investment(call, data, requirements, edit, saved):
+    # Bug caught: an amount rounded by hand changes in the investment while the assistant edits the requirements.
+    _write_investment(data, '$1.000.000', '$410.000 COP')
+
+    preview = call('update_proposal_section', {'section_id': requirements.pk, **edit})
+
+    changes = preview.get('impact', {}).get('changes', [])
+    assert [(row['field'], row['before'], row['after']) for row in changes] == [
+        ('Formas de pago', '40% al firmar: $410.000 COP', '40% al firmar: $400.000 COP'),
+    ]
+    assert changes[0]['target'].startswith('Inversión · ')
+    assert _first_payment(data) == '$410.000 COP'
+
+    call('confirm_action', {'confirmation_id': preview['confirmation_id']})
+
+    requirements.refresh_from_db()
+    assert _first_payment(data) == '$400.000 COP'
+    assert (requirements.title, requirements.content_json['intro']) == saved
+
+
+@pytest.mark.parametrize('total, payment', [
+    ('$1.000.000', '$400.000 COP'), ('$1,000,000', '$400,000 COP'),
+], ids=['same-text', 'other-separators'])
+def test_editing_the_requirements_runs_in_one_step_when_the_amounts_stay(call, data, requirements, total, payment):
+    # Bug caught: every edit of the requirements waits for a confirmation that has no new amount to show.
+    _write_investment(data, total, payment)
+
+    result = call('update_proposal_section', {
+        'section_id': requirements.pk, 'content_json': {'intro': 'Otra', 'groups': []},
+    })
+
+    assert 'confirmation_required' not in result, result
+    assert _fresh(requirements, 'content_json')['intro'] == 'Otra'
+    assert _first_payment(data) == '$400.000 COP'
+
+
+def test_requirements_that_are_not_valid_answer_their_error_without_a_preview(call, data, requirements):
+    # Bug caught: a rejected edit offers a confirmation for amounts that it would never rewrite.
+    _write_investment(data, '$1.000.000', '$410.000 COP')
+
+    result = call('update_proposal_section', {'section_id': requirements.pk, 'content_json': {'groups': 'ninguno'}})
+
+    assert result['error']['code']
+    assert 'confirmation_id' not in result
+    assert _first_payment(data) == '$410.000 COP'
+
+
 def test_every_guarded_tool_is_published_with_its_confirmation():
     # Bug caught: a renamed tool loses its guard, or one connector publishes it without asking.
     published = [tool for tools in TOOLS_BY_SLUG.values() for tool in tools if tool['name'] in SENSITIVE_CHANGES]

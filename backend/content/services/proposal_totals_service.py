@@ -57,13 +57,16 @@ def editable_payment_options(content):
             yield option, match
 
 
-def sync_manual_investment(
+def manual_investment_update(
     proposal, *, recalculate_totals=True, payment_percentages=None, sync_hosting_percent=False,
 ):
-    """Update only the investment values affected by the confirmed proposal edits."""
+    """The investment section and the content these edits leave in it, or ``None`` when it stays the same.
+
+    Nothing is saved here: ``sync_manual_investment`` does it, and the assistant shows it before.
+    """
     inv_section = proposal.sections.filter(section_type=ProposalSection.SectionType.INVESTMENT).first()
     if not inv_section or not isinstance(inv_section.content_json, dict) or not inv_section.content_json:
-        return
+        return None
     content = deepcopy(inv_section.content_json)
     effective = effective_total_for_proposal(proposal)
     if recalculate_totals:
@@ -91,7 +94,14 @@ def sync_manual_investment(
                 amount = int(amount)
                 option['description'] = f'${amount:,}'.replace(',', '.') + f' {proposal.currency}'
 
-    if content == inv_section.content_json:
+    return None if content == inv_section.content_json else (inv_section, content)
+
+
+def sync_manual_investment(proposal, **edits):
+    """Update only the investment values affected by the confirmed proposal edits."""
+    update = manual_investment_update(proposal, **edits)
+    if update is None:
         return
+    inv_section, content = update
     inv_section.content_json = content
     inv_section.save(update_fields=['content_json'])
