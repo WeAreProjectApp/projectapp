@@ -6317,7 +6317,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-analytics` | admin | P2 | display | 1 |
 | `admin-proposal-approval` | admin | P1 | success,error,failure,display | — |
 | `admin-proposal-attach-from-documents` | admin | P1 | success | 1 |
-| `admin-proposal-batch-actions` | admin | P2 | success,display | 1 |
+| `admin-proposal-batch-actions` | admin | P2 | success,error,display | 1 |
 | `admin-proposal-change-history` | admin | P1 | display,success,failure | — |
 | `admin-proposal-client-autocomplete` | admin | P1 | display | 1 |
 | `admin-proposal-client-no-email` | admin | P2 | success | 1 |
