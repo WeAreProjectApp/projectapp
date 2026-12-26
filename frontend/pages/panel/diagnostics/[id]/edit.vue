@@ -766,7 +766,10 @@ const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 watch(
   () => store.current?.slug,
-  (value) => { slugDraft.value = value || ''; },
+  (value, previous) => {
+    // Saving another client can make the link again: an address typed and not saved yet stays.
+    if (slugDraft.value === (previous || '')) slugDraft.value = value || '';
+  },
   { immediate: true },
 );
 
