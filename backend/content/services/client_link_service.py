@@ -2,6 +2,17 @@
 
 from django.utils.text import slugify
 
+# A link has no room for a very long name and carries only its beginning. This
+# many letters are enough to recognise it: two clients do not share them.
+NAME_START = 60
+
+
+def _names_client(slug, name):
+    """Whether a link carries the name of the client, or the beginning of a very long one."""
+    if len(name) > NAME_START:
+        return f'-{name[:NAME_START]}' in f'-{slug}'
+    return f'-{name}-' in f'-{slug}-'
+
 
 def _already_shared(record):
     """Whether somebody may have the link: it was sent, opened, or taken out of draft by hand."""
@@ -22,7 +33,7 @@ def follow_client_in_link(record, previous_client_id, previous_name):
     previous = slugify(previous_name or '')
     if record.client_id == previous_client_id or not previous:
         return
-    if f'-{previous}-' not in f'-{record.slug}-' or _already_shared(record):
+    if not _names_client(record.slug, previous) or _already_shared(record):
         return
     # Without a handle, the model writes the one of its client.
     record.slug = ''
