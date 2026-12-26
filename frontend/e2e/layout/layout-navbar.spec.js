@@ -22,7 +22,7 @@ test.describe('Navbar Navigation', () => {
   test('signing in from the site opens a page of its own', {
     tag: [...LAYOUT_NAVBAR_NAVIGATION, '@role:guest'],
   }, async ({ page }) => {
-    // Fails if the private area opens inside the public document, together with the tags it loaded.
+    // Fails if signing in stops opening a page of its own.
     await page.goto('/es-co');
     await waitForNuxtApp(page);
     await page.evaluate(() => { window.publicDocument = true; });
