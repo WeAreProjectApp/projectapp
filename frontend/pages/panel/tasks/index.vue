@@ -67,7 +67,7 @@
                   >{{ task.title }}</BaseRowLink>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0 ml-3">
-                  <span v-if="task.due_date" class="text-xs" :class="task.is_overdue ? 'text-danger-strong' : 'text-text-subtle'">{{ task.due_date }}</span>
+                  <span v-if="task.due_date" class="text-xs" :class="task.is_overdue ? 'text-danger-strong' : 'text-text-subtle'">{{ formatDate(task.due_date) }}</span>
                   <span
                     v-if="task.assignee_name"
                     class="max-w-40 truncate text-xs text-text-subtle"
@@ -185,6 +185,7 @@ import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { useDetailQueryParam } from '~/composables/useDetailQueryParam';
+import { formatDate } from '~/utils/formatDate';
 import { positionForTaskDrop } from '~/utils/taskBoardOrder';
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });

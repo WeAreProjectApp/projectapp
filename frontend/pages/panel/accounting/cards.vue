@@ -441,7 +441,7 @@ const {
     deleteErrorTitle: 'No se pudo eliminar',
     deleteTitle: 'Eliminar registro de tarjeta',
     deleteMessage: (record) =>
-      `Esto eliminará el registro de "${record.card_name}" del ${record.snapshot_date} de forma permanente. Esta acción no se puede deshacer.`,
+      `Esto eliminará el registro de "${record.card_name}" del ${formatDate(record.snapshot_date)} de forma permanente. Esta acción no se puede deshacer.`,
   },
 });
 
@@ -451,7 +451,7 @@ const columns = [
     responsive: { primary: true, compact: 'keep', portrait: 'keep', landscape: 'keep' },
   },
   {
-    key: 'snapshot_date', label: 'Fecha', sortable: true,
+    key: 'snapshot_date', label: 'Fecha', format: 'date', sortable: true,
     responsive: { compact: 'group', portrait: 'group', landscape: 'keep' },
   },
   {

@@ -84,7 +84,7 @@
           <AccountingStatCard
             label="Saldo de cierre"
             :value="money(statement.closing_balance)"
-            :sub="statement.due_date ? `Pago mínimo ${money(statement.minimum_payment)} · vence ${statement.due_date}` : ''"
+            :sub="statement.due_date ? `Pago mínimo ${money(statement.minimum_payment)} · vence ${formatDate(statement.due_date)}` : ''"
           />
           <AccountingStatCard label="Intereses y comisiones" :value="money(statement.interest_and_fees)" tone="warning" />
           <AccountingStatCard label="Pagos y abonos" :value="money(statement.payments_total)" tone="success" />
@@ -223,7 +223,7 @@
                 :saving="inlineSavingKey === `${tx.id}:transaction_date`"
                 @save="$emit('inline-save', tx, 'transaction_date', $event)"
               >
-                {{ tx.transaction_date }}
+                <span class="whitespace-nowrap">{{ formatDate(tx.transaction_date) }}</span>
               </AccountingInlineCell>
             </td>
             <td
