@@ -30,6 +30,7 @@ when writing off a partially collected record in
 ``IncomeRecordCreateUpdateSerializer.validate``: *"Reduce su monto y registra la
 diferencia como un ingreso perdido aparte"*.
 """
+from calendar import monthrange
 from decimal import ROUND_DOWN, Decimal
 
 from django.db.models import Sum
@@ -139,6 +140,67 @@ def account_pending(document, income):
          if account_charges(document, income, follow_up)),
         Decimal('0'),
     )
+
+
+def _balances_moved_out_of(income_ids):
+    """{income id: balances moved out of it}, with one query per level of splits."""
+    moved, level = {}, set(income_ids)
+    while level:
+        balances = list(
+            IncomeRecord.objects.filter(
+                source_ref__in=[f'income:{pk}:settlement' for pk in level],
+                kind=IncomeRecord.Kind.EXPECTED,
+            )
+            .select_related('settlement')
+            .annotate(paid_amount=accounting_service.paid_amount_subquery())
+        )
+        for balance in balances:
+            origin_id = int(SETTLEMENT_REF.fullmatch(balance.source_ref)[1])
+            moved.setdefault(origin_id, []).append(balance)
+        level = {balance.pk for balance in balances}
+    return moved
+
+
+def _last_agreed_day(balance):
+    """The panel agrees a month, stored as its first day: it lasts until it ends."""
+    agreed = balance.period_date
+    if agreed.day > 1:
+        return agreed
+    return agreed.replace(day=monthrange(agreed.year, agreed.month)[1])
+
+
+def waiting_for_a_later_date(documents, today):
+    """Ids of the accounts that only miss money agreed for a date still to come.
+
+    What is still due on the income itself keeps the date of the account, and
+    among several agreed dates the nearest one decides. A list of any length
+    takes the queries of a single account.
+    """
+    documents = [document for document in documents if document.income_record_id]
+    moved = _balances_moved_out_of({document.income_record_id for document in documents})
+    documents = [document for document in documents if document.income_record_id in moved]
+    incomes = IncomeRecord.objects.filter(
+        pk__in={document.income_record_id for document in documents},
+    ).annotate(paid_amount=accounting_service.paid_amount_subquery()).in_bulk()
+
+    def missing_days(balances):
+        for balance in balances:
+            if balance.total_amount > balance.paid_amount:
+                yield _last_agreed_day(balance)
+            yield from missing_days(moved.get(balance.pk, ()))
+
+    waiting = set()
+    for document in documents:
+        income = incomes[document.income_record_id]
+        if income.total_amount > income.paid_amount:
+            continue
+        nearest = min(missing_days(
+            balance for balance in moved[income.pk]
+            if account_charges(document, income, balance)
+        ), default=None)
+        if nearest is not None and nearest >= today:
+            waiting.add(document.pk)
+    return waiting
 
 
 def _linked_accounts(income, status):

@@ -4,6 +4,9 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from freezegun import freeze_time
 
 from accounts.services.billing_locks import lock_billing_rows
 from accounts.tests.billing.hosting_payment_fixtures import billing, from_incomes, payment_inputs
@@ -20,6 +23,7 @@ from content.services.hosting_periods import current_summary
 from content.services.income_settlement_operation_service import (
     reverse_settlement, settle_incomes, update_settlement,
 )
+from content.services.panel_dashboard_service import build_panel_dashboard
 
 pytestmark = pytest.mark.django_db
 
@@ -36,11 +40,11 @@ def expected_income(client, amount='1000000.00', concept='Entrega'):
     )
 
 
-def issue_account(income, *, status=ISSUED, total=None):
+def issue_account(income, *, status=ISSUED, total=None, due_date=None):
     return Document.objects.create(
         title=f'Cuenta de {income.concept}', document_type=get_collection_account_document_type(),
         commercial_status=status, income_record=income, client_user=income.client.user,
-        total=income.total_amount if total is None else Decimal(total),
+        total=income.total_amount if total is None else Decimal(total), due_date=due_date,
     )
 
 
@@ -68,6 +72,36 @@ def pay(income, user, received, *moved, **overrides):
 def move_rest(income, user, received, moved):
     """Pay part of the income and return the balance left on another date."""
     return pay(income, user, received, moved)['expected_incomes'][0]
+
+
+def move_to(income, user, received, *agreed):
+    """Pay part of the income and leave each of the other amounts on the date agreed for it."""
+    return pay(income, user, received, expected_incomes=[{
+        'income_id': income.pk, 'concept': f'Saldo {number}', 'period_date': day, 'amount': Decimal(amount),
+    } for number, (amount, day) in enumerate(agreed, start=1)])['expected_incomes']
+
+
+def waiting_account(client, user, concept):
+    """A past-due account whose rest was agreed for a date still to come."""
+    income = expected_income(client, concept=concept)
+    account = issue_account(income, due_date=date(2026, 10, 10))
+    move_to(income, user, '600000.00', ('400000.00', date(2026, 11, 20)))
+    return account
+
+
+def portal_says_overdue(api_client, user, account, day):
+    """What the portal answers that day for this account, in the list and in its detail."""
+    api_client.force_authenticate(user)
+    with freeze_time(f'{day} 12:00'):
+        rows = api_client.get('/api/accounts/collection-accounts/').data
+        detail = api_client.get(f'/api/accounts/collection-accounts/{account.pk}/').data
+    return {row['id']: row['is_overdue'] for row in rows}[account.pk], detail['is_overdue']
+
+
+def queries_to_list(api_client, url):
+    with freeze_time('2026-11-10 12:00'), CaptureQueriesContext(connection) as captured:
+        assert api_client.get(url).status_code == 200
+    return len(captured)
 
 
 def linked_payment(balance, user, amount):
@@ -104,6 +138,12 @@ def income(client_user):
 def issued_account(income):
     """The client already holds an account for the whole income."""
     return issue_account(income)
+
+
+@pytest.fixture
+def late_account(income):
+    """An account for the whole income whose own date already passed."""
+    return issue_account(income, due_date=date(2026, 10, 10))
 
 
 @pytest.fixture
@@ -503,6 +543,95 @@ def test_a_rest_left_out_of_a_later_account_still_asks_for_its_own(operator, inc
     rest.refresh_from_db()
     assert IncomeRecordSerializer(rest).data['requires_collection_account'] is True
     assert IncomeCompletionNotice.objects.filter(income=rest).count() == 1
+
+
+@pytest.mark.parametrize(('day', 'overdue'), [
+    ('2026-11-20', False), ('2026-11-21', True),
+], ids=['on-the-agreed-date', 'after-the-agreed-date'])
+def test_an_account_is_not_overdue_until_the_agreed_date_passes(
+    api_client, client_user, operator, income, late_account, day, overdue,
+):
+    """Falla si el cliente lee «Vencida» con la fecha nueva por delante, o deja de leerlo cuando pasa."""
+    move_to(income, operator, '600000.00', ('400000.00', date(2026, 11, 20)))
+
+    assert portal_says_overdue(api_client, client_user, late_account, day) == (overdue, overdue)
+
+
+@pytest.mark.parametrize(('day', 'overdue'), [
+    ('2026-11-30', False), ('2026-12-01', True),
+], ids=['within-the-month', 'after-the-month'])
+def test_a_month_agreed_in_the_panel_lasts_until_it_ends(
+    api_client, client_user, operator, income, late_account, day, overdue,
+):
+    """Falla si el mes acordado en la pantalla («noviembre») se da por vencido el día 2."""
+    move_to(income, operator, '600000.00', ('400000.00', date(2026, 11, 1)))
+
+    assert portal_says_overdue(api_client, client_user, late_account, day) == (overdue, overdue)
+
+
+def test_the_nearest_of_several_dates_decides(api_client, client_user, operator, income, late_account):
+    """Falla si una cuota que se pasó queda tapada por otra más lejana, o si cuenta después de cobrada."""
+    first, _ = move_to(income, operator, '500000.00', ('250000.00', date(2026, 11, 20)),
+                       ('250000.00', date(2026, 12, 20)))
+    missed = portal_says_overdue(api_client, client_user, late_account, '2026-11-25')
+
+    pay(first, operator, '250000.00')
+
+    assert missed == (True, True)
+    assert portal_says_overdue(api_client, client_user, late_account, '2026-11-25') == (False, False)
+
+
+def test_a_rest_moved_again_brings_its_new_date(api_client, client_user, operator, income, late_account):
+    """Falla si al pasar el resto por segunda vez sigue mandando la primera fecha."""
+    [rest] = move_to(income, operator, '600000.00', ('400000.00', date(2026, 11, 20)))
+
+    move_to(rest, operator, '100000.00', ('300000.00', date(2026, 12, 20)))
+
+    assert portal_says_overdue(api_client, client_user, late_account, '2026-11-25') == (False, False)
+
+
+@pytest.mark.parametrize('agreed', [
+    (), (('300000.00', date(2026, 12, 20)),),
+], ids=['no-other-date', 'only-a-part-has-another-date'])
+def test_what_stays_on_its_income_keeps_the_date_of_the_account(
+    api_client, client_user, operator, income, late_account, agreed,
+):
+    """Guarda: falla si un pago parcial, con plata sin otra fecha acordada, deja de leerse vencido."""
+    move_to(income, operator, '600000.00', *agreed)
+
+    assert portal_says_overdue(api_client, client_user, late_account, '2026-11-10') == (True, True)
+
+
+def test_the_panel_and_both_dashboards_say_the_same(api_client, operator, client_user):
+    """Falla si un tablero cuenta como vencida una cuenta que la lista muestra emitida."""
+    waiting = waiting_account(client_user.profile, operator, 'Entrega')
+    late = issue_account(expected_income(client_user.profile), due_date=date(2026, 10, 10))
+    api_client.force_authenticate(operator)
+
+    with freeze_time('2026-11-10 12:00'):
+        rows = api_client.get('/api/accounting/collection-accounts/').data['results']
+        board = build_panel_dashboard(include_finance=False)
+
+    alerts = {item['type']: item['count'] for item in board['attention']}
+    assert {row['id']: row['is_overdue'] for row in rows} == {waiting.pk: False, late.pk: True}
+    assert board['operations']['documents']['collection_accounts']['overdue_issued'] == 1
+    assert alerts['documents_overdue'] == 1
+
+
+@pytest.mark.parametrize('url', [
+    '/api/accounts/collection-accounts/', '/api/accounting/collection-accounts/',
+], ids=['platform', 'panel'])
+def test_more_waiting_accounts_do_not_add_queries(api_client, operator, client_user, url):
+    """Falla si saber qué espera cada cuenta suma consultas por renglón de la lista."""
+    waiting_account(client_user.profile, operator, 'Entrega 1')
+    api_client.force_authenticate(operator)
+    queries_to_list(api_client, url)  # Warms up what the first request caches.
+    with_one = queries_to_list(api_client, url)
+
+    waiting_account(client_user.profile, operator, 'Entrega 2')
+    waiting_account(client_user.profile, operator, 'Entrega 3')
+
+    assert queries_to_list(api_client, url) == with_one
 
 
 def test_a_payment_of_the_rest_locks_the_account_it_came_from(operator, income, issued_account):

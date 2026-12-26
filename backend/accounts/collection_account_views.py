@@ -32,6 +32,7 @@ from content.models import (
 from content.services.collection_account_service import (
     CollectionAccountError,
     assert_draft_for_mutation,
+    attach_later_dates,
     issue_collection_account,
     mark_collection_account_cancelled,
     mark_collection_account_paid,
@@ -84,7 +85,7 @@ def collection_account_list_create_view(request):
         if _is_platform_admin(request) and request.query_params.get('client_user_id'):
             qs = qs.filter(client_user_id=request.query_params['client_user_id'])
         serializer = CollectionAccountListSerializer if _is_platform_admin(request) else BillingAccountListSerializer
-        return Response(serializer(qs, many=True).data)
+        return Response(serializer(attach_later_dates(qs), many=True).data)
 
     if not _is_platform_admin(request):
         return Response(
@@ -152,7 +153,7 @@ def project_collection_account_list_view(request, project_id):
     if did:
         qs = qs.filter(deliverable_id=did)
     serializer = CollectionAccountListSerializer if _is_platform_admin(request) else BillingAccountListSerializer
-    return Response(serializer(qs.order_by('-created_at'), many=True).data)
+    return Response(serializer(attach_later_dates(qs.order_by('-created_at')), many=True).data)
 
 
 def _detail_queryset_for_request(request):

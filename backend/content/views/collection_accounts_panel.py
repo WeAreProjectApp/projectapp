@@ -54,6 +54,7 @@ from content.services.collection_account_preview_pdf import (
 )
 from content.services.collection_account_service import (
     CollectionAccountError,
+    attach_later_dates,
     delete_collection_account,
     get_default_issuer,
     mark_collection_account_cancelled,
@@ -75,6 +76,7 @@ def _base_qs():
         .select_related(
             'billing_context__contract', 'billing_context__amendment', 'billing_context__hosting',
             'collection_account', 'hosting_record', 'project', 'income_record', 'client_user__profile',
+            'document_type',
         )
         .prefetch_related('items', 'payment_methods')
     )
@@ -379,7 +381,7 @@ def list_collection_accounts(request):
     # ask about status, and dragging an Exists subquery through the aggregate
     # buys nothing.
     serializer = CollectionAccountPanelListSerializer(
-        _with_delivery_flag(qs), many=True,
+        attach_later_dates(_with_delivery_flag(qs)), many=True,
     )
     return Response({'results': serializer.data, 'meta': meta})
 

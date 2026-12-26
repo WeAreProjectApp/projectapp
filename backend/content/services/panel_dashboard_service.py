@@ -25,6 +25,7 @@ from content.models import (
     WebAppDiagnostic,
 )
 from content.services import accounting_service
+from content.services.collection_account_service import overdue_accounts
 from content.services.proposal_analytics_service import build_dashboard_core
 from content.utils import today_bogota
 
@@ -92,7 +93,6 @@ def _documents_summary(today):
         commercial_status=Document.CommercialStatus.ISSUED,
     ).aggregate(
         issued_count=Count('id'),
-        overdue_issued=Count('id', filter=Q(due_date__lt=today)),
         outstanding_total=Sum('total'),
     )
     return {
@@ -102,7 +102,7 @@ def _documents_summary(today):
         ),
         'collection_accounts': {
             'issued_count': collection['issued_count'] or 0,
-            'overdue_issued': collection['overdue_issued'] or 0,
+            'overdue_issued': overdue_accounts(today).count(),
             'outstanding_total': collection['outstanding_total'] or 0,
         },
     }

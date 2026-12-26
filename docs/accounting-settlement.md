@@ -52,6 +52,11 @@ retención ni un tratamiento del IVA como dinero faltante.
   falte esa parte, y ese saldo no pide otra cuenta. Una cuenta emitida después del
   traslado cobra sólo lo que quedó en su ingreso. Las que ya figuraban pagadas antes
   de esta regla no se corrigen.
+- Una cuenta no está vencida mientras lo único que le falte tenga una fecha acordada
+  que no llegó. Entre varias fechas manda la más próxima, y un mes acordado sin día
+  dura hasta que termina. Lo que sigue pendiente en su propio ingreso conserva la
+  fecha de la cuenta, y una cuenta sin fecha límite nunca vence. Lo contesta
+  `commercial_is_overdue`, y `overdue_accounts` para los tableros.
 - Corrección y reversa integrales. Si un saldo reprogramado ya tiene pagos,
   deducciones o documentos vigentes, o cambian sus condiciones, se bloquean
   y se identifica el registro que impide continuar. Asignarle después un cliente o un

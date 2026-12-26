@@ -7028,7 +7028,9 @@ pasa una parte a otra fecha, la cuenta espera ese pago, aunque se registre sobre
 el ingreso nuevo o esa parte vuelva a dividirse. Deshacer o corregir el pago que
 la completó la devuelve a Emitida. Mientras falte esa parte, «Marcar pagada»
 se niega y explica el motivo. Una cuenta emitida después de pasar la parte a
-otra fecha cobra sólo lo que quedó en su ingreso y no la espera.
+otra fecha cobra sólo lo que quedó en su ingreso y no la espera. No figura
+Vencida mientras lo único que falte tenga una fecha acordada que no llegó: entre
+varias manda la más próxima, y un mes acordado dura hasta que termina.
 
 ## Documento vinculado pendiente
 

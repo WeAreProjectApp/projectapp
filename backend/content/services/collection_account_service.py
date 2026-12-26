@@ -100,7 +100,48 @@ def is_collection_account(document):
 def commercial_is_overdue(document):
     """
     Derived overdue: issued, past due_date, not paid or cancelled.
+
+    An account that only misses money agreed for a later date is not overdue
+    until that date passes too.
     """
+    if not _is_past_due(document):
+        return False
+    waits = document.__dict__.get('waits_for_a_later_date')
+    if waits is None:
+        from content.services.accounting_settlement_service import waiting_for_a_later_date
+
+        waits = document.pk in waiting_for_a_later_date([document], today_bogota())
+    return not waits
+
+
+def attach_later_dates(documents):
+    """Let a whole list answer ``commercial_is_overdue`` with the queries of one account."""
+    from content.services.accounting_settlement_service import waiting_for_a_later_date
+
+    documents = list(documents)
+    past_due = [document for document in documents if _is_past_due(document)]
+    waiting = waiting_for_a_later_date(past_due, today_bogota())
+    for document in past_due:
+        document.waits_for_a_later_date = document.pk in waiting
+    return documents
+
+
+def overdue_accounts(today):
+    """``commercial_is_overdue`` as a queryset, for the dashboards to count and page."""
+    from content.services.accounting_settlement_service import waiting_for_a_later_date
+
+    past_due = Document.objects.filter(
+        commercial_status=Document.CommercialStatus.ISSUED, due_date__lt=today,
+    )
+    waiting = waiting_for_a_later_date(
+        past_due.filter(income_record__isnull=False)
+        .only('income_record_id', 'created_at', 'total'),
+        today,
+    )
+    return past_due.exclude(pk__in=waiting)
+
+
+def _is_past_due(document):
     if not is_collection_account(document):
         return False
     if document.commercial_status != Document.CommercialStatus.ISSUED:
