@@ -124,7 +124,7 @@ describe('useProposalStatusChange', () => {
     expect(resend).toHaveBeenCalledWith(7);
   });
 
-  // Falla si finalizar sin a quién avisar ofrece «Reenviar», que le mandaría otra vez la propuesta entera.
+  // Falla si finalizar sin a quién avisar ofrece «Reenviar»: el servidor no reenvía una finalizada, y ese botón siempre daría error.
   it('says that finishing told nobody without offering to send the proposal again', async () => {
     const detail = 'No salió el aviso al cliente porque la propuesta no tiene correo.';
     mockUpdateProposalStatus.mockResolvedValue({

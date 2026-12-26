@@ -186,7 +186,7 @@ test.describe('Admin Proposal Inline Status Change', () => {
     await expect(page.getByText('El cliente no tiene un email real configurado.').first()).toBeVisible();
   });
 
-  // Falla si finalizar sin a quién avisar se anuncia como si hubiera salido el correo, u ofrece reenviar la propuesta.
+  // Falla si finalizar sin a quién avisar se anuncia como si hubiera salido el correo, u ofrece un «Reenviar» que el servidor siempre rechaza.
   test('finishing a proposal without a client email says that nobody was told', {
     tag: ['@outcome:failure', ...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin'],
   }, async ({ page }) => {

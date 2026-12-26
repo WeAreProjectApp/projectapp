@@ -197,6 +197,60 @@ describe('ProposalEmailsTab', () => {
     expect(proposalStore.sendComposedEmail).not.toHaveBeenCalled();
   });
 
+  const recipientsOf = (wrapper) => wrapper.getComponent({ name: 'EmailRecipientFields' })
+    .props('toRecipients').map(({ email }) => email);
+
+  // Falla si, con la pestaña ya abierta, la propuesta pasa a otro cliente y el correo le sigue llegando al anterior, o lo saluda a él.
+  it.each([
+    ['beto@example.com', { success: true, data: { greeting: 'Buen día, Beto' } }, ['beto@example.com'], 'Buen día, Beto'],
+    ['', { success: false, data: {} }, [], 'Hola Beto'],
+  ])('writes to the client that the proposal has now: «%s»', async (email, defaults, recipients, greeting) => {
+    const wrapper = mountTab();
+    await flushPromises();
+    proposalStore.fetchEmailDefaults.mockResolvedValue(defaults);
+
+    await wrapper.setProps({ proposal: { ...baseProposal, client_name: 'Beto', client_email: email } });
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    expect(recipientsOf(wrapper)).toEqual(recipients);
+    expect(wrapper.get('input[placeholder="Hola Carlos"]').element.value).toBe(greeting);
+  });
+
+  // Falla si a quien alguien sumó lo sigue acompañando la dirección del cliente anterior.
+  it('changes only the address of the proposal when somebody added a recipient', async () => {
+    const wrapper = mountTab();
+    await flushPromises();
+    const fields = wrapper.getComponent({ name: 'EmailRecipientFields' });
+    fields.vm.$emit('update:toRecipients', [...fields.props('toRecipients'), { email: 'jefa@example.com' }]);
+    await wrapper.vm.$nextTick();
+
+    await wrapper.setProps({ proposal: { ...baseProposal, client_name: 'Beto', client_email: 'beto@example.com' } });
+
+    expect(recipientsOf(wrapper)).toEqual(['beto@example.com', 'jefa@example.com']);
+  });
+
+  // Falla si el cambio de cliente pisa el mensaje que alguien estaba escribiendo, o a quién eligió mandárselo.
+  it('leaves what somebody wrote when the proposal changes hands', async () => {
+    const wrapper = mountTab();
+    await flushPromises();
+    await wrapper.get('input[placeholder="correo@ejemplo.com"]').setValue('jefa@example.com');
+    await wrapper.get('input[placeholder="Hola Carlos"]').setValue('Buenas tardes');
+    await wrapper.get('input[placeholder="Asunto del correo"]').setValue('Próximos pasos');
+    await wrapper.get('textarea[placeholder="Escribe el contenido de esta sección..."]').setValue('Nos vemos el lunes.');
+
+    await wrapper.setProps({ proposal: { ...baseProposal, client_name: 'Beto', client_email: 'beto@example.com' } });
+    await flushPromises();
+    await wrapper.findAll('button').find((button) => button.text().includes('Enviar correo')).trigger('click');
+    await flushPromises();
+
+    const [, formData] = proposalStore.sendComposedEmail.mock.calls[0];
+    expect(formData.get('recipient_emails')).toBe('["jefa@example.com"]');
+    expect(formData.get('greeting')).toBe('Buenas tardes');
+    expect(formData.get('subject')).toBe('Próximos pasos');
+    expect(formData.get('sections')).toBe(JSON.stringify([{ text: 'Nos vemos el lunes.', markdown: true }]));
+  });
+
   it('renders the empty history state when there are no entries', async () => {
     const wrapper = mountTab();
     await flushPromises();
