@@ -97,6 +97,19 @@ def test_stale_preview_does_not_share(c):
     assert c.commercial.call(READ, **c.target)['client_visibility']['shared'] is False
 
 
+# Mostrar una fase no vence la previa de otra: se revisan las 2 juntas y se confirman las 2.
+def test_showing_a_phase_keeps_the_preview_of_another(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    first = c.commercial.call(SHOW, **c.target, shared=True)
+    other = c.commercial.call(SHOW, proposal_id=second.pk, shared=True)
+
+    c.commercial.confirm(first)
+
+    assert c.commercial.confirm(other)['shared'] is True
+
+
 def test_proposal_without_project_cannot_be_shared(c):
     rejected = c.commercial.call(SHOW, **c.target, shared=True, rejected=True)
 
