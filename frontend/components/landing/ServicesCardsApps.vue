@@ -45,7 +45,7 @@
 
         <!-- Privacy Policy -->
         <p class="text-xs text-text-muted leading-relaxed">
-          {{ messages?.contactForm?.privacy || 'By submitting this form, your information will be sent directly to the listed business. It will not be sold, shared, or disclosed by Chilliwack Connect.' }}
+          {{ messages?.contactForm?.privacy || 'By submitting this form, your information will be treated according to our' }}
           <a href="/privacy-policy" class="text-text-brand underline">{{ messages?.contactForm?.privacyLink || 'Privacy Policy.' }}</a>
         </p>
 

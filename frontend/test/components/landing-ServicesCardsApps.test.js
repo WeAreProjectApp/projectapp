@@ -110,4 +110,12 @@ describe('ServicesCardsApps', () => {
 
     expect(wrapper.find('input[type="text"]').exists()).toBe(true);
   });
+
+  it('gives the privacy notice of the site when the page has no text for it', () => {
+    // Bug caught: the reserve text of the form is a different notice.
+    const wrapper = mountServicesCardsApps();
+
+    expect(wrapper.get('form p').text())
+      .toBe('By submitting this form, your information will be treated according to our Privacy Policy.');
+  });
 });

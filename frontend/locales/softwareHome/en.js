@@ -108,7 +108,7 @@ export default {
         email: 'Your email address',
         message: 'What are you building? MVP, platform, app or internal software?',
         budgetLabel: 'Estimated project budget (USD)',
-        privacy: 'By submitting this form, your information will be sent directly to the listed business. It will not be sold, shared, or disclosed by Chilliwack Connect. For more details, please see our',
+        privacy: 'By submitting this form, your information will be treated according to our',
         privacyLink: 'Privacy Policy.',
         submit: 'Submit',
         sending: 'Sending...',
