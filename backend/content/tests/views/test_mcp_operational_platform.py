@@ -1593,7 +1593,7 @@ def test_legacy_header_only_tool_call_is_normalized(api_client, tasks_connector)
 
     response = api_client.post(
         f'/api/mcp/tasks/{token}/',
-        {'status': 'todo'},
+        {'board': 'standard'},
         format='json',
         HTTP_MCP_METHOD='tools/call',
         HTTP_MCP_NAME='list_tasks',
@@ -1771,7 +1771,7 @@ def test_modern_tool_call_accepts_matching_name_header(api_client, tasks_connect
         f'/api/mcp/tasks/{token}/',
         _modern_rpc('tools/call', {
             'name': 'list_tasks',
-            'arguments': {'status': 'todo'},
+            'arguments': {'board': 'standard'},
         }),
         format='json',
         HTTP_MCP_PROTOCOL_VERSION='2026-07-28',

@@ -2,6 +2,7 @@
 import uuid
 
 from accounts.models import Project, ProjectPhase
+from content.mcp.connectors import TOOLS_BY_SLUG
 from content.models import BusinessProposal
 from content.services.data_integrity import engine
 from content.services.data_integrity.scope import resolve_scope
@@ -22,8 +23,19 @@ def make_phase(project, proposal, order):
     return ProjectPhase.objects.create(project=project, business_proposal=proposal, order=order)
 
 
+def _check_suggested_call(tool):
+    """The connector publishes that tool today, and the tool takes those fields."""
+    published = {row['name']: row['input_schema']['properties'] for row in TOOLS_BY_SLUG[tool['connector']]}
+    assert tool['name'] in published, tool
+    assert set(tool['arguments']) <= set(published[tool['name']]), tool
+
+
 def scan(scope_kind='all', scope_id=None, **filters):
-    return [finding for _, finding in engine.scan(resolve_scope(scope_kind, scope_id), **filters)]
+    findings = [finding for _, finding in engine.scan(resolve_scope(scope_kind, scope_id), **filters)]
+    for finding in findings:
+        if finding.tool:
+            _check_suggested_call(finding.tool)
+    return findings
 
 
 def only(findings, rule_id):

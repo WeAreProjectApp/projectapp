@@ -290,7 +290,7 @@ def test_issued_cuenta_without_billing_context_points_to_the_association_tool(ma
 
     [finding] = findings('AC8')
 
-    assert finding.tool == {'connector': 'projects', 'name': 'associate_collection_account_context',
+    assert finding.tool == {'connector': 'accounting', 'name': 'associate_collection_account_context',
                             'arguments': {'project_id': project.pk, 'account_id': cuenta.pk}}
     assert finding.fix_kinds == ('existing_tool',)
 
