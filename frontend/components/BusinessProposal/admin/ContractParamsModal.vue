@@ -317,6 +317,7 @@ import { useId, ref, watch, computed, onBeforeUnmount } from 'vue';
 import DOMPurify from 'dompurify';
 import { CONTRACT_LOCKED_STATUSES, CONTRACT_VARIANTS, SERVICE_CONTRACT_FIELDS } from '~/stores/proposals_constants';
 import ServiceContractTermField from './ServiceContractTermField.vue';
+import { todayISO } from '~/utils/periodDates';
 import { serviceTermNumber, validServiceContractSettings } from '~/utils/serviceContractTerms';
 
 const { parseMarkdown } = useMarkdownPreview();
@@ -386,7 +387,7 @@ const form = ref({
   client_full_name: '',
   client_cedula: '',
   client_email: '',
-  contract_date: new Date().toISOString().slice(0, 10),
+  contract_date: todayISO(),
   service_initial_term: '',
   service_renewal_notice_days: '',
   service_termination_notice_days: '',
@@ -443,7 +444,7 @@ function resetForm() {
     client_full_name: existing.client_full_name || p.client_name || '',
     client_cedula: existing.client_cedula || '',
     client_email: existing.client_email || p.client_email || '',
-    contract_date: existing.contract_date || new Date().toISOString().slice(0, 10),
+    contract_date: existing.contract_date || todayISO(),
     ...Object.fromEntries(SERVICE_CONTRACT_FIELDS.map(({ key }) => [key, existing[key] || ''])),
   };
   fillServiceDefaults();

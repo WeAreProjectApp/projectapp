@@ -8,6 +8,7 @@ from django.db.models.signals import post_delete, post_save, pre_delete
 from django.dispatch import receiver
 
 from content.models.blog_post import BlogPost
+from content.models.business_proposal import BusinessProposal
 from content.models.issuer_profile import IssuerProfile
 from content.models.portfolio_works import PortfolioWork
 from content.models.document import Document
@@ -57,3 +58,10 @@ def initialize_document_workflow(sender, instance, created, raw=False, **kwargs)
 def preserve_calculator_document(sender, instance, **kwargs):
     from content.services.calculator_documents import protect_delete
     protect_delete(instance)
+
+
+@receiver(pre_delete, sender=BusinessProposal)
+def retire_what_a_deleted_proposal_leaves(sender, instance, **kwargs):
+    """Every way of deleting one passes here: the panel, a batch, the assistant and Django Admin."""
+    from content.services.project_service import retire_what_a_proposal_leaves
+    retire_what_a_proposal_leaves(instance)

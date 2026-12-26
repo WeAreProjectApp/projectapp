@@ -601,6 +601,8 @@ const props = defineProps({
   itemLinkOptions: { type: Array, default: () => [] },
   /** Render every collapsible/disclosure open (unit tests, defaults panel). */
   expandAll: { type: Boolean, default: false },
+  /** Confirmed discards so far. Without it, any refresh replaces the draft. */
+  draftRefreshCount: { type: Number, default: null },
 });
 
 const emit = defineEmits(['save']);
@@ -811,13 +813,19 @@ const missingOptionalLabels = computed(() => coverageSummary.value.missingOption
 // Every external write path replaces the section object (store updateSection /
 // applySync splice a new section; fetchProposal swaps currentProposal), so a
 // reference watch is enough — deep traversal of the whole document is not.
+let received = JSON.stringify(doc);
 watch(
-  () => [props.section.content_json, props.section.text_formats],
-  ([cj]) => {
+  () => [props.section.content_json, props.section.text_formats, props.draftRefreshCount],
+  ([cj, , refreshCount], [, , previousRefreshCount]) => {
     const merged = mergeContent(resolveEditorialContent(cj, props.section.text_formats, '/content_json'));
+    const incoming = JSON.stringify(merged);
+    // The server sent the same as before, so whatever differs here is a draft.
+    // A refresh asked by another tab keeps it; a confirmed discard does not.
+    const keepsDraft = refreshCount !== null && refreshCount === previousRefreshCount && incoming === received;
+    received = incoming;
     // A normal save round-trips identical content; skip the doc rebuild so the
     // whole editor does not re-render (and drop focus) after every save.
-    if (JSON.stringify(merged) === JSON.stringify(doc)) return;
+    if (keepsDraft || incoming === JSON.stringify(doc)) return;
     Object.assign(doc, merged);
   },
 );

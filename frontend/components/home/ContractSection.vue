@@ -8,15 +8,14 @@
         <!-- Column 1: Video with Play Reel button -->
         <div class="hidden lg:block">
           <div class="relative rounded-3xl overflow-hidden h-full min-h-[500px] bg-primary">
-            <!-- Video autoplay loop -->
+            <!-- Looping video, played only while the card is on screen -->
             <video
+              ref="cardVideo"
               :src="videoMobile"
-              autoplay
               loop
               muted
               playsinline
-              preload="auto"
-              data-no-optimize="true"
+              preload="none"
               class="absolute inset-0 w-full h-full object-cover"
             ></video>
             
@@ -135,6 +134,28 @@ const closeVideoModal = () => {
   isVideoModalOpen.value = false
 }
 
+const cardVideo = ref(null)
+let videoObserver = null
+
+// Lazy-load: the card is hidden on phones and tablets, and what is not displayed
+// never intersects, so only who gets to see the video downloads it
+const playCardVideoOnSight = () => {
+  if (!cardVideo.value) return
+
+  videoObserver = new IntersectionObserver(
+    ([entry]) => {
+      if (entry.isIntersecting) {
+        cardVideo.value?.play()?.catch(() => {})
+      } else {
+        cardVideo.value?.pause()
+      }
+    },
+    // One screen ahead, so the video has a head start.
+    { rootMargin: '0px 0px 100% 0px', threshold: 0.1 }
+  )
+  videoObserver.observe(cardVideo.value)
+}
+
 // Typewriter animation usando GSAP TextPlugin
 const typewriterText = ref(null)
 const words = ['Landing', 'Store', 'Web', 'Platform']
@@ -177,6 +198,7 @@ const typewriterAnimation = () => {
 
 onMounted(() => {
   typewriterAnimation()
+  playCardVideoOnSight()
 })
 
 onBeforeUnmount(() => {
@@ -184,6 +206,7 @@ onBeforeUnmount(() => {
     typewriterTl.kill()
     typewriterTl = null
   }
+  videoObserver?.disconnect()
 })
 </script>
 

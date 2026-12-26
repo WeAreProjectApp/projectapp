@@ -39,6 +39,21 @@ jest.mock('../../composables/useMessages', () => ({
 jest.mock('../../assets/images/home/services/contract/card-landing-design.webp', () => '/img/card.webp', { virtual: true });
 jest.mock('../../assets/videos/presentationMobile.mp4', () => '/video/mobile.mp4', { virtual: true });
 
+// jsdom has neither an observer nor video playback.
+global.IntersectionObserver = jest.fn(() => ({
+  observe: jest.fn(),
+  disconnect: jest.fn(),
+}));
+
+Object.defineProperty(HTMLVideoElement.prototype, 'play', {
+  configurable: true,
+  value: jest.fn().mockResolvedValue(undefined),
+});
+Object.defineProperty(HTMLVideoElement.prototype, 'pause', {
+  configurable: true,
+  value: jest.fn(),
+});
+
 import ContractSection from '../../components/home/ContractSection.vue';
 
 function mountContractSection(props = {}) {
@@ -76,5 +91,28 @@ describe('ContractSection', () => {
     const wrapper = mountContractSection();
 
     expect(wrapper.find('.contract-card').exists()).toBe(true);
+  });
+
+  // Falla si abrir la landing baja el video sin que se llegue a ver: en un celular la tarjeta está oculta.
+  it('downloads the video only for who gets to see the card', () => {
+    const { play, pause } = HTMLVideoElement.prototype;
+    play.mockClear();
+    pause.mockClear();
+    const wrapper = mountContractSection();
+    const video = wrapper.get('video');
+    const [report, options] = IntersectionObserver.mock.calls.at(-1);
+    const { observe } = IntersectionObserver.mock.results.at(-1).value;
+
+    expect(video.attributes('preload')).toBe('none');
+    expect(video.attributes('autoplay')).toBeUndefined();
+    expect(options.rootMargin).toBe('0px 0px 100% 0px');
+    expect(observe).toHaveBeenCalledWith(video.element);
+    expect(play).not.toHaveBeenCalled();
+
+    report([{ isIntersecting: true }]);
+    expect(play).toHaveBeenCalledTimes(1);
+
+    report([{ isIntersecting: false }]);
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 });

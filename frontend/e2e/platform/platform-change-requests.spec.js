@@ -49,8 +49,10 @@ const mockProjectRequirements = [
   { id: 501, title: 'Checkout flow', phase_title: 'Fase 1', stage_title: 'Etapa 1', source_publication_id: 101, source_requirement_version: 1 },
 ];
 
-function setupMocks(page, { user, createResponse = null }) {
+function setupMocks(page, { user, createResponse = null, respond = () => null }) {
   return mockApi(page, async ({ apiPath, method, route }) => {
+    const answer = respond({ apiPath, method, route });
+    if (answer) return { contentType: 'application/json', status: answer.status, body: JSON.stringify(answer.data) };
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
     if (apiPath === 'accounts/projects/1/issue-reports/context-options/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ requirements: mockProjectRequirements, contracts: [], documents: [] }) };
@@ -140,6 +142,74 @@ test.describe('Platform Change Requests — Client', () => {
     // On a successful submit the create form closes.
     await expect(page.getByPlaceholder('¿Qué cambio necesitas?')).not.toBeVisible();
     await expect(page.getByText('New change request', { exact: true })).toBeVisible();
+  });
+
+  test('client can still answer when the team wrote in the request meanwhile', {
+    // Bug this catches: the answer being rejected on every try, and lost by
+    // closing the request, which was the only way to bring its new version.
+    tag: [...PLATFORM_CHANGE_REQUESTS, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    const sentVersions = [];
+    let ticket = { ...mockChangeRequests[0], version: 1, comments: [] };
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath, method, route }) => {
+        if (apiPath === 'accounts/projects/1/change-requests/1/' && method === 'GET') return { status: 200, data: ticket };
+        if (apiPath !== 'accounts/projects/1/change-requests/1/comments/' || method !== 'POST') return null;
+        const body = route.request().postDataJSON();
+        sentVersions.push(body.expected_version);
+        if (body.expected_version !== ticket.version) return { status: 409, data: { detail: 'El ticket cambió. Actualiza antes de responder.' } };
+        const comment = { id: 8, user_name: 'Client E2E', content: body.content, created_at: '2025-02-02T11:00:00Z' };
+        ticket = { ...ticket, version: ticket.version + 1, comments: [...ticket.comments, comment] };
+        return { status: 201, data: comment };
+      },
+    });
+    await page.goto('/platform/projects/1/changes', { waitUntil: 'domcontentloaded' });
+    const opened = page.waitForResponse((response) => response.url().endsWith('/change-requests/1/'));
+    await page.getByRole('button', { name: 'Agregar filtro de precio' }).click();
+    await opened;
+    const answer = page.getByPlaceholder('Escribe un comentario...');
+    await answer.fill('Sólo el catálogo');
+    ticket = {
+      ...ticket, version: 2,
+      comments: [{ id: 7, user_name: 'Equipo', content: '¿En qué pantallas lo quieres?', created_at: '2025-02-02T10:00:00Z' }],
+    };
+
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+
+    await expect(page.getByText('¿En qué pantallas lo quieres?')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('El ticket cambió. Actualiza antes de responder.');
+    await expect(answer).toHaveValue('Sólo el catálogo');
+    await page.getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(page.getByText('Sólo el catálogo', { exact: true })).toBeVisible();
+    expect(sentVersions).toEqual([1, 2]);
+  });
+
+  test('a document marked in one request is not marked in the next one', {
+    // Bug this catches: a document marked for an answer that was never sent
+    // leaving with the answer to another request.
+    tag: [...PLATFORM_CHANGE_REQUESTS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      respond: ({ apiPath }) => {
+        if (apiPath === 'accounts/projects/1/issue-reports/context-options/') {
+          return { status: 200, data: { requirements: [], contracts: [], documents: [{ id: 31, title: 'Acta de entrega' }] } };
+        }
+        const ticket = mockChangeRequests.find(({ id }) => apiPath === `accounts/projects/1/change-requests/${id}/`);
+        return ticket ? { status: 200, data: { ...ticket, comments: [] } } : null;
+      },
+    });
+    await page.goto('/platform/projects/1/changes', { waitUntil: 'domcontentloaded' });
+    const evidence = page.getByRole('checkbox', { name: 'Acta de entrega' });
+    await page.getByRole('button', { name: 'Agregar filtro de precio' }).click();
+    await evidence.check();
+    await page.getByRole('button', { name: 'Cerrar detalle' }).click();
+
+    await page.getByRole('button', { name: 'Cambiar color del botón' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Cambiar color del botón' })).toBeVisible();
+    await expect(evidence).not.toBeChecked();
   });
 });
 

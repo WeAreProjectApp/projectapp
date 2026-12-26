@@ -56,16 +56,20 @@ class TestCreateRecord:
         assert any(c['field'] == 'total_amount' for c in log.changes)
         notify.assert_called_once_with(log)
 
-    def test_create_survives_notification_failure(self, superuser):
-        with patch(
-            'content.tasks.send_accounting_change_email',
-            side_effect=RuntimeError('queue down'),
+    def test_create_survives_notification_failure(self, superuser, django_capture_on_commit_callbacks):
+        with (
+            patch(
+                'content.tasks.send_accounting_change_email',
+                side_effect=RuntimeError('queue down'),
+            ) as task,
+            django_capture_on_commit_callbacks(execute=True),
         ):
             income = accounting_service.create_record(
                 EntityType.INCOME,
                 valid_serializer(income_payload()),
                 superuser,
             )
+        task.assert_called_once()
         assert IncomeRecord.objects.filter(pk=income.pk).exists()
 
 

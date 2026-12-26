@@ -15,6 +15,7 @@ const { t, locale } = useI18n()
 const inputId = useId()
 const store = usePlatformAIStore()
 const { recording, seconds, audio, audioUrl, start, stop, clear } = useVoiceRecorder()
+const root = ref(null)
 const open = ref(false), busy = ref(false), error = ref(''), transcript = ref(''), proposal = ref(null)
 const transcriptionId = ref(''), draftId = ref(''), recoverable = ref([])
 let disposed = false, timer, quotaTimer, controller, finishDelay, epoch = 0
@@ -127,6 +128,8 @@ async function apply() {
     await store.job(draftId.value)
     if (!current(token)) return
     emit('apply', { ...proposal.value })
+    // For the dialog around the form, dictated text counts as typed.
+    root.value?.dispatchEvent(new Event('input', { bubbles: true }))
     for (const id of [draftId.value, transcriptionId.value].filter(Boolean)) await store.discard(id)
     if (current(token)) { resetPreparation(); open.value = false; recoverable.value = [] }
   })
@@ -134,7 +137,7 @@ async function apply() {
 </script>
 
 <template>
-  <section v-if="store.voiceAvailable || open" class="space-y-3 rounded-xl border border-border-muted p-3" data-testid="voice-report-input">
+  <section v-if="store.voiceAvailable || open" ref="root" class="space-y-3 rounded-xl border border-border-muted p-3" data-testid="voice-report-input">
     <BaseButton v-if="!open && store.voiceAvailable" type="button" variant="secondary" data-tour="voice-report" @click="show">{{ t('platformAI.reportByVoice') }}</BaseButton>
     <PlatformAIQuotaMeter :quota="store.capabilities?.quota" />
     <template v-if="open">

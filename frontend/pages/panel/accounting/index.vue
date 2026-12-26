@@ -443,6 +443,10 @@ const partnerCards = computed(() => {
 });
 
 async function loadSummary(year) {
+  // The statistics windows describe these same records: what they kept from
+  // before this load would contradict the totals next to them.
+  store.stats = null;
+  store.statsYear = null;
   const result = await store.fetchSummary(year || store.selectedYear);
   if (!result.success) {
     notify.error({ title: 'No se pudo cargar el resumen contable', detail: result.message });
@@ -466,9 +470,6 @@ function onYearChange(value) {
   loadSummary(Number(value)).then(() => {
     syncYearQueryParam();
     loadCardSnapshots();
-    // Stats are cached per year; drop them so the modals refetch.
-    store.stats = null;
-    store.statsYear = null;
   });
 }
 
