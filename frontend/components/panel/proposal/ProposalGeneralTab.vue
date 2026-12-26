@@ -581,7 +581,7 @@ import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useTooltipTexts } from '~/composables/useTooltipTexts';
 import { contractSignerNotice } from '~/utils/contractSigner';
-import { toSlug } from '~/utils/slugify';
+import { randomLinkLetters, toLinkWithLetters } from '~/utils/slugify';
 import { getExpiryDays, expiryFromDays } from '~/utils/proposalExpiry';
 
 const projectTypeOptions = [
@@ -770,8 +770,11 @@ watch(
   { immediate: true },
 );
 
+// The same shape the server gives a new link: the name and its own random letters.
 function regenerateSlugFromName() {
-  slugDraft.value = toSlug(proposal.value?.client_name);
+  slugDraft.value = toLinkWithLetters(
+    proposal.value?.client_name, randomLinkLetters(), { fallback: 'propuesta' },
+  );
   slugError.value = '';
 }
 

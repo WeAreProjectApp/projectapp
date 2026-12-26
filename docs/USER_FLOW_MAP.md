@@ -4003,18 +4003,19 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Description:** Admin sets or regenerates the human-friendly slug for the public proposal URL. The slug replaces the UUID in the shared link (`/proposal/<slug>/`) making it feel personal to the client. Includes format validation, uniqueness check, and one-click regeneration from client name.
 - **Steps:**
   1. Admin opens a proposal and stays on the General tab.
-  2. The slug input shows the current slug (auto-generated on creation from default pattern or client name).
+  2. The slug input shows the current slug (auto-generated on creation from default pattern or client name, plus eight random letters). While nobody has it, it is made again when the proposal goes to another client. After that, it only changes when the team writes another one here.
   3. Admin types a new slug in the input field (lowercase, numbers, hyphens only).
   4. Client validates format with regex `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; red error shown for invalid format.
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
   7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
-  8. [Branch] Admin clicks "Regenerar" to reset slug from client name via `toSlug(clientName)`.
+  8. [Branch] Admin clicks "Regenerar" to propose a slug from the client name and eight new random letters via `toLinkWithLetters(clientName, randomLinkLetters())`.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.
   - [Branch B — Invalid format] Red error message blocks save.
   - [Branch C — Duplicate slug] Server 400 → "Esa URL ya está en uso" message.
-  - [Branch D — Regenerate] Slug input pre-filled with `toSlug(clientName)`; admin can still modify before saving.
+  - [Branch D — Regenerate] Slug input pre-filled with the client name and new random letters; admin can still modify before saving.
+  - [Branch E — Empty field] Saving it empty writes no slug: the proposal keeps the one it has.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-slug-edit.spec.js`
 
@@ -4333,17 +4334,17 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Role:** admin
 - **Priority:** P2
 - **Routes:** `/panel/defaults?mode=proposal` (General tab)
-- **Description:** Admin configures the default slug pattern used when new proposals are created. The pattern supports `{client_name}`, `{project_type}`, and `{year}` placeholders. A live preview below the input shows the slugified result (e.g., `{client_name}` → `/proposal/empresa-demo`). Saved to `ProposalDefaultConfig.default_slug_pattern`.
+- **Description:** Admin configures the default slug pattern used when new proposals are created. The pattern supports `{client_name}`, `{project_type}`, and `{year}` placeholders. A live preview below the input shows the slugified result with eight sample letters at the end (e.g., `{client_name}` → `/proposal/maria-lopez-kdtrmwbz`); each new proposal gets its own random ones. Saved to `ProposalDefaultConfig.default_slug_pattern`.
 - **Steps:**
   1. Admin navigates to `/panel/defaults?mode=proposal`.
   2. General tab renders. Slug pattern input shows current value (default: `{client_name}`).
-  3. Live preview below input updates reactively as admin types, showing the `toSlug()` result.
+  3. Live preview below input updates reactively as admin types, showing the `toLinkWithLetters()` result.
   4. Admin edits the pattern (e.g., `{client_name}-{year}`).
   5. Admin clicks "Guardar" → `PUT /api/proposals/defaults/` with `{ default_slug_pattern }`.
-  6. Future proposals auto-generate slugs using the new pattern.
+  6. Future proposals auto-generate slugs using the new pattern, a hyphen and eight random letters. Existing ones keep theirs.
 - **Branches:**
   - [Branch A — Valid pattern] Pattern saved; new proposals use the pattern.
-  - [Branch B — Custom text] Any free-text pattern (no placeholders) works; becomes a fixed prefix with collision suffix appended.
+  - [Branch B — Custom text] Any free-text pattern (no placeholders) works; becomes a fixed prefix followed by the random letters.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-defaults-slug-pattern.spec.js`
 

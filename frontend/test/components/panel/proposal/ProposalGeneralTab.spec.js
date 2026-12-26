@@ -205,4 +205,20 @@ describe('ProposalGeneralTab registered client details', () => {
     expect(new Set(links)).toEqual(new Set([`/proposal/${identifier}`]));
     wrapper.unmount();
   });
+
+  // Fails if «Regenerar» writes the name alone, or offers again the letters of the link it replaces.
+  it('regenerates the link with the client name and other letters', async () => {
+    const wrapper = mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz' }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+    });
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Regenerar').trigger('click');
+
+    const link = wrapper.get('[data-testid="proposal-slug-input"]').element.value;
+    expect(link).toMatch(/^ana-vega-[bcdfghjkmnpqrstvwxz]{8}$/);
+    expect(link).not.toBe('ana-vega-kdtrmwbz');
+    wrapper.unmount();
+  });
 });

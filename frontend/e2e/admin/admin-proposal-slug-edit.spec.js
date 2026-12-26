@@ -3,7 +3,7 @@
  *
  * @flow:admin-proposal-slug-edit
  * Covers: slug input visible on General tab, save calls API with new slug,
- * regenerate fills input from client name, invalid slug shows validation error,
+ * regenerate fills input from client name and random letters, invalid slug shows validation error,
  * public URL preview reflects current slug.
  */
 import { test, expect } from '../helpers/test.js';
@@ -136,9 +136,7 @@ test.describe('Admin Proposal — Slug Edit', () => {
     const regenBtn = page.getByRole('button', { name: /regenerar/i });
     await regenBtn.click();
 
-    const newVal = await slugInput.inputValue();
-    expect(newVal).toBeTruthy();
-    expect(newVal).not.toBe('viejo-slug');
-    expect(newVal).toMatch(/^[a-z0-9-]+$/);
+    // The name of the client and the eight random letters every new link ends with.
+    await expect(slugInput).toHaveValue(/^techcorp-sas-[bcdfghjkmnpqrstvwxz]{8}$/);
   });
 });

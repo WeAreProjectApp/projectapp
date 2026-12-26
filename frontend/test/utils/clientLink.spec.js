@@ -7,6 +7,7 @@ describe('clientLinkNotice', () => {
   // Falla si el cliente nuevo recibe un enlace con el nombre del anterior y el equipo no se entera.
   it.each([
     ['by itself', 'ana-vega', 'Ana Vega'],
+    ['before the random letters of a new one', 'ana-vega-kdtrmwbz', 'Ana Vega'],
     ['inside the pattern of the team, with a number', 'propuesta-ana-vega-2', 'Ana Vega'],
     ['without the dots and accents of the name', 'pena-cia-sas', 'Peña & Cía. S.A.S.'],
     ['cut, because the name is very long', ITS_LINK, LONG_NAME],
