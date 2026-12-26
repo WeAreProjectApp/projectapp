@@ -22,6 +22,7 @@ function buildFixture({
   linkedProject = confirmed,
   optionalDocuments = [],
   selectedDocumentIds = [],
+  signerName = '',
 } = {}) {
   const client = { id: 101, name: 'Cliente Atlas', email: 'atlas@example.test', phone: '+573001234567', company: 'Atlas', nit: '900123456', billing_code: 'ATLAS' };
   const project = { id: 41, name: 'Portal Atlas', client_profile_id: client.id, client_name: client.name, client: { id: 701, profile_id: client.id } };
@@ -45,6 +46,7 @@ function buildFixture({
     confirmed,
     optionalDocuments,
     selectedDocumentIds,
+    signerName,
     submissions: [],
     otherMutations: [],
   };
@@ -63,6 +65,7 @@ function preview(state) {
     contracts: {
       modality: 'single', available: true, error: null,
       documents: [{ id: 601, title: 'Contrato de producto y servicio Atlas', document_type: 'contract' }],
+      signer_name: state.signerName, has_own_text: false,
     },
     optional_documents: state.optionalDocuments,
     selected_document_ids: state.selectedDocumentIds,
@@ -394,6 +397,26 @@ test('only the checked optional annex enters the packet', {
 
   await expect(modal).toHaveCount(0);
   expect(state.submissions[0].payload.selected_document_ids).toEqual([701]);
+});
+
+test('approving from the list says whose name the contract is in', {
+  tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:display'],
+}, async ({ page }) => {
+  // Falla si aprobar desde la lista, que no trae los datos del contrato, calla que está a nombre de otra persona.
+  const state = buildFixture({ signerName: 'Carla Paz' });
+  state.clients.push({ id: 102, name: 'Cliente Boreal', email: 'boreal@example.test', phone: '', company: 'Boreal' });
+  await mockApproval(page, state);
+  await page.goto('/panel', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Propuestas', exact: true }).click();
+  await openInlineApproval(page);
+
+  const owner = page.getByTestId('approval-contract-owner');
+  await expect(owner).toHaveText('The contract is in the name of “Carla Paz”.');
+
+  await page.getByTestId('approval-client').fill('Cliente Boreal');
+  await page.getByTestId('client-autocomplete-option-102').click();
+  await expect(owner).toContainText('The contract is in the name of “Carla Paz” and goes as it is.');
+  expect(state.submissions).toEqual([]);
 });
 
 test('a revision restores only its previously selected annexes', {

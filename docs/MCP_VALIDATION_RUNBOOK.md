@@ -3207,7 +3207,9 @@ Comercial/Propuestas: `get_proposal`, `create_proposal`, `update_proposal`,
 `update_proposal_settings` y el import/export JSON conservan
 `service_contract_approved`. En split false exige producto, true producto y
 servicio; single conserva el contrato único. La previsualización de aprobación
-expone `contracts.service_contract_approved` y `required_document_types`.
+expone `contracts.service_contract_approved` y `required_document_types`, y dice
+a nombre de quién están los contratos (`signer_name`) y si alguno del paquete
+lleva texto propio (`has_own_text`).
 Guardar la decisión no reemplaza los archivos aprobados: requiere reconfirmar.
 
 Documentos: consultar `preview_proposal_document_reconciliation` con proposal_id;

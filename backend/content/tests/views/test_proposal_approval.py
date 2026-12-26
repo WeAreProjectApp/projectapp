@@ -65,6 +65,29 @@ def test_review_identifies_the_current_clients_placeholder_email(admin_client, r
     assert response.data['draft_client']['is_email_placeholder'] is True
 
 
+@pytest.mark.parametrize(('modality', 'service_contract_approved', 'sources', 'has_own_text'), [
+    ('single', False, {}, False),
+    ('single', False, {'contract_source': 'custom'}, True),
+    ('split', True, {'service_contract_source': 'custom'}, True),
+    # Neither of these two contracts goes in the packet, so their text does not count.
+    ('split', False, {'contract_source': 'custom', 'service_contract_source': 'custom'}, False),
+])
+def test_review_says_whose_name_its_contracts_are_in(
+    admin_client, reviewed_proposal, modality, service_contract_approved, sources, has_own_text,
+):
+    """Falla si aprobar desde la lista, que no trae los datos del contrato, calla a nombre de quién está."""
+    reviewed_proposal.contract_modality = modality
+    reviewed_proposal.service_contract_approved = service_contract_approved
+    reviewed_proposal.contract_params = {'client_full_name': 'Ana Vega', 'client_cedula': '1020304050', **sources}
+    reviewed_proposal.save()
+
+    response = admin_client.get(reverse('proposal-approval', args=[reviewed_proposal.pk]))
+
+    contracts = response.data['contracts']
+    assert (contracts.get('signer_name'), contracts.get('has_own_text')) == ('Ana Vega', has_own_text)
+    assert '1020304050' not in response.content.decode()
+
+
 def test_defer_accepts_without_provisioning(reviewed_proposal, admin_user):
     """Falla si posponer crea proyecto, paquete o archivos mientras acepta la propuesta."""
     result = review_proposal(reviewed_proposal.pk, {'action': 'defer'}, actor=admin_user)
