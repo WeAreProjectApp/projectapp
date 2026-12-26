@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from content.models import BusinessProposal, ClientEmailCopyRecipient, EmailLog
 from content.services.proposal_email_service import ProposalEmailService
@@ -63,6 +64,22 @@ class TestSendDiscountOfferEndpoint:
         resp = api_client.post(self._url(proposal), format='json')
 
         assert resp.status_code in (401, 403)
+
+
+class TestDiscountOfferCurrency:
+    @pytest.mark.parametrize(('currency', 'other'), [('USD', 'COP'), ('COP', 'USD')])
+    def test_both_amounts_carry_the_currency_of_the_proposal(self, currency, other, mailoutbox):
+        """Fails if either part of the offer states a price in a currency that is not the proposal's."""
+        proposal = _proposal(currency=currency, total_investment=Decimal('5000'), discount_percent=10)
+
+        ProposalEmailService.send_urgency_email(proposal, force=True)
+
+        message = mailoutbox[0]
+        html_part = ' '.join(strip_tags(message.alternatives[0].content).split())
+        for part in (html_part, message.body):
+            assert f'$ 5.000 {currency}' in part
+            assert f'$ 4.500 {currency}' in part
+            assert other not in part
 
 
 class TestClientEmailCopy:
