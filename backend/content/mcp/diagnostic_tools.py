@@ -37,6 +37,7 @@ from content.serializers.diagnostic import (
     DiagnosticUpdateSerializer,
 )
 from content.services import diagnostic_service
+from content.services.diagnostic_sections import SectionRefused, check_sections, update_sections
 from content.views.diagnostic import _admin_qs, _list_qs
 from content.views.diagnostic_template import TEMPLATES, TEMPLATES_DIR, _stat
 
@@ -143,32 +144,26 @@ def update_diagnostic_section(arguments):
     return DiagnosticSectionSerializer(section).data
 
 
-def bulk_update_diagnostic_sections(arguments):
+def _with_sections(action, arguments, **options):
     diagnostic = _get_diagnostic_or_error(arguments.get('diagnostic_id'))
-    payload = arguments.get('sections') or []
-    if not isinstance(payload, list):
+    entries = arguments.get('sections') or []
+    if not isinstance(entries, list):
         raise ToolError('sections debe ser una lista de {id, ...campos}.')
-    updated_ids = []
-    for entry in payload:
-        if not isinstance(entry, dict) or 'id' not in entry:
-            continue
-        section = DiagnosticSection.objects.filter(
-            pk=entry['id'], diagnostic_id=diagnostic.id,
-        ).first()
-        if section is None:
-            continue
-        serializer = DiagnosticSectionUpdateSerializer(section, data=entry, partial=True)
-        if serializer.is_valid():
-            serializer.save()
-            updated_ids.append(section.id)
-    if updated_ids:
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.SECTION_UPDATED,
-            description=f'{len(updated_ids)} secciones actualizadas en bloque (vía MCP).',
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
-    return _detail(diagnostic)
+    try:
+        action(diagnostic, entries, **options)
+    except SectionRefused as exc:
+        raise ToolError(f'{exc}. {exc.hint}') from exc
+    return diagnostic
+
+
+def _prepare_sections(arguments):
+    """Refuse it in the preview, before asking anyone to confirm a change that cannot be saved."""
+    _with_sections(check_sections, arguments)
+    return arguments
+
+
+def bulk_update_diagnostic_sections(arguments):
+    return _detail(_with_sections(update_sections, arguments, source=' (vía MCP)'))
 
 
 def update_diagnostic_status(arguments):
@@ -438,6 +433,7 @@ DIAGNOSTIC_TOOLS = close_root_schemas([
             'required': ['diagnostic_id'],
         },
         'handler': bulk_update_diagnostic_sections,
+        'prepare_arguments': _prepare_sections,
     },
     {
         'name': 'update_diagnostic_status',
