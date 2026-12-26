@@ -441,6 +441,8 @@ venv/bin/python <command>
 ### 24h Cooldown Rule
 - `last_automated_email_at` field on `BusinessProposal` tracks last automated email
 - All automated email tasks check this before sending
+- The row decides, in the same update that takes the turn: two tasks that read the proposal at the same time send one email
+- The turn is taken before the send and given back only when the mail server answers that it took nothing: without an answer the email may have left, and sending it twice is worse than recording it wrong
 - Manual sends (admin clicks "Send") bypass the cooldown
 
 ### Composed Email Pattern (Branded + Proposal)
