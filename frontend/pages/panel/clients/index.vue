@@ -1835,6 +1835,24 @@ function buildBlockedMessage(client) {
   return `No se puede eliminar a "${client.name}" porque tiene ${reason}. Elimina o archiva esos elementos antes de borrar el cliente.`;
 }
 
+// What the server found when it refuses, by the name the list gives to that count.
+const BLOCKING_COUNTS = {
+  client_has_proposals: 'total_proposals',
+  client_has_projects: 'projects_count',
+  client_has_diagnostics: 'diagnostics_count',
+  client_has_incomes: 'incomes_count',
+  client_has_hostings: 'hostings_count',
+};
+
+function notifyNotDeleted({ name }, { errorCode, count }) {
+  if (!errorCode?.startsWith('client_has_')) {
+    notify.error('No se pudo eliminar el cliente.');
+    return;
+  }
+  const found = BLOCKING_COUNTS[errorCode] ? { [BLOCKING_COUNTS[errorCode]]: count } : {};
+  notify.error({ title: 'No se puede eliminar', detail: buildBlockedMessage({ name, ...found }) });
+}
+
 function confirmDelete(client) {
   if (!client.is_orphan) {
     requestConfirm({
@@ -1857,6 +1875,7 @@ function confirmDelete(client) {
     onConfirm: async () => {
       const result = await clientsStore.deleteClient(client.id);
       if (!result.success) {
+        notifyNotDeleted(client, result);
         // Refresh in case the orphan flag was stale.
         await loadClients();
       }
