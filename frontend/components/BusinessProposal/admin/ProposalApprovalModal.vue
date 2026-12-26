@@ -9,7 +9,6 @@ import ClientFormFields from '~/components/clients/ClientFormFields.vue';
 import { emptyClientForm, clientFormPayload } from '~/utils/billingCode';
 import { useProposalStore } from '~/stores/proposals';
 import { useProjectStateStore } from '~/stores/project_states';
-import { CONTRACT_VARIANTS, contractVariantsFor } from '~/stores/proposals_constants';
 import { get_request } from '~/stores/services/request_http';
 import es from '~/locales/proposalApproval/es';
 import en from '~/locales/proposalApproval/en';
@@ -57,18 +56,13 @@ const anotherClient = computed(() => !linked.value && !!preview.value?.client &&
   createClient.value || (!!clientId.value && Number(clientId.value) !== Number(preview.value.client.profile_id))
 ));
 // A contract with its own text says the name somebody wrote in it, not the one in the contract data.
-const hasOwnText = computed(() => {
-  const { modality, service_contract_approved: service } = preview.value?.contracts || {};
-  return contractVariantsFor({ contract_modality: modality }).some((key) => (
-    (key !== 'service' || service !== false)
-    && props.proposal.contract_params?.[CONTRACT_VARIANTS[key].sourceKey] === 'custom'
-  ));
-});
-// The stored contract is approved as it was generated, whoever the client is.
+const hasOwnText = computed(() => preview.value?.contracts?.has_own_text === true);
+// The stored contract is approved as it was generated, whoever the client is. Its data comes with
+// the review: the lists that open this window do not have it.
 const contractOwner = computed(() => {
   if (!useContracts.value || !preview.value?.contracts?.documents?.length) return '';
   if (hasOwnText.value) return text.value.contractOwnText;
-  const signer = props.proposal.contract_params?.client_full_name;
+  const signer = preview.value.contracts.signer_name;
   if (!signer) return anotherClient.value ? text.value.contractAsIs : '';
   return (anotherClient.value ? text.value.contractOfAnother : text.value.contractOwner).replace('{name}', () => signer);
 });

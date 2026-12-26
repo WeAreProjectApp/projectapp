@@ -145,13 +145,19 @@ def preview(proposal):
         error = str(exc.detail['use_proposal_contracts'])
         if isinstance(exc.detail['use_proposal_contracts'], list):
             error = ' '.join(str(message) for message in exc.detail['use_proposal_contracts'])
+    # Whose name the contracts are in. The lists open this review without the contract data.
+    params = proposal.contract_params or {}
+    has_own_text = any(
+        contract_variants.contract_source(params, variant) == 'custom'
+        for variant in contract_variants.approved_variants(proposal)
+    )
     linked = proposal.linked_project
     summary = {'id': proposal.pk, 'status': proposal.status, 'platform_onboarding_status': proposal.platform_onboarding_status, 'platform_onboarding_completed_at': proposal.platform_onboarding_completed_at.isoformat() if proposal.platform_onboarding_completed_at else None, 'available_transitions': proposal.available_transitions, 'project_review_required': proposal.project_review_required, 'linked_project': linked}
     from content.services.proposal_shared_documents import latest_package, summary as shared_summary
     package = latest_package(proposal)
     current_hash = source_hash(proposal)
     shared = [shared_summary(binding, package=package, current_hash=current_hash) for binding in proposal.document_bindings.select_related('proposal', 'document', 'current_file', 'source_document').prefetch_related('revisions__package')]
-    return {'draft_client': draft_client, 'draft_commercial_summary': _commercial_summary(proposal), 'use_proposal_contracts': (package.manifest if package else manifest).get('use_proposal_contracts', True), 'shared_documents': shared, 'package_number': package.number if package else None, 'source_hash': current_hash, 'client': client, 'linked_project': linked, 'project_reassignment_required': bool(linked) and linked['id'] is None, 'commercial_summary': commercial_summary, 'contracts': {'modality': contract_variants.modality(proposal), 'service_contract_approved': proposal.service_contract_approved, 'required_document_types': sorted(contract_variants.approved_doc_types(proposal)), 'available': error is None, 'documents': docs, 'error': error}, 'selected_document_ids': selected_optional_ids(proposal, package), 'optional_documents': [{'id': row.pk, 'title': row.title, 'document_type': row.document_type} for row in optional_documents(proposal)], 'confirmed': bool(proposal.platform_approval_manifest), 'confirmed_files': [file_summary(row) for row in (package.files.all() if package else proposal.approval_files.all())], 'proposal': summary}
+    return {'draft_client': draft_client, 'draft_commercial_summary': _commercial_summary(proposal), 'use_proposal_contracts': (package.manifest if package else manifest).get('use_proposal_contracts', True), 'shared_documents': shared, 'package_number': package.number if package else None, 'source_hash': current_hash, 'client': client, 'linked_project': linked, 'project_reassignment_required': bool(linked) and linked['id'] is None, 'commercial_summary': commercial_summary, 'contracts': {'modality': contract_variants.modality(proposal), 'service_contract_approved': proposal.service_contract_approved, 'required_document_types': sorted(contract_variants.approved_doc_types(proposal)), 'available': error is None, 'documents': docs, 'error': error, 'signer_name': params.get('client_full_name') or '', 'has_own_text': has_own_text}, 'selected_document_ids': selected_optional_ids(proposal, package), 'optional_documents': [{'id': row.pk, 'title': row.title, 'document_type': row.document_type} for row in optional_documents(proposal)], 'confirmed': bool(proposal.platform_approval_manifest), 'confirmed_files': [file_summary(row) for row in (package.files.all() if package else proposal.approval_files.all())], 'proposal': summary}
 
 
 def _original_contracts(proposal):
