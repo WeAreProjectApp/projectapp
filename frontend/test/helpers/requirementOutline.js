@@ -52,7 +52,7 @@ export function library(extra = {}) {
       ] },
     ],
     test_data_etag: 'v1', notices: [], shared_catalog: false,
-    client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Gil' },
+    client_visibility: { shared: false, can_share: true, reason: null, client_reads_project: false, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Gil' },
     ...extra,
   }
 }

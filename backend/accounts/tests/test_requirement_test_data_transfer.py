@@ -75,7 +75,7 @@ def test_linking_keeps_every_level(c, proposal, new_project):
     assert (report['test_data']['moved'], report['test_data']['repeated']) == (3, 0)
     assert (values(result['general']), values(node(result, 'roles')['test_data'])) == ([ADDRESS['value']], ['Catálogo'])
     assert values(case(result, 'REQ-003')['test_data']) == ['Catálogo']
-    assert outline.reveal({'id': account['id']}, proposal=proposal) == {'password': SECRET}
+    assert outline.reveal({'id': account['id']}, c.admin, proposal=proposal) == {'password': SECRET}
 
 
 # Lo igual queda una vez, y la previa avisa de lo que sólo cambia en la contraseña.
@@ -236,6 +236,19 @@ def test_subcategory_merge_moves_its_data(c, proposal):
     assert (moved['moved'], moved['repeated'], moved['only_password_differs']) == (1, 1, [])
     assert values(node(reading(proposal), 'roles', 'lector')['test_data']) == [ACCOUNT['value'], 'Catálogo']
     assert not RequirementTestData.objects.filter(subcategory__key='bibliotecario').exists()
+
+
+# La previa de una fusión dice si el cliente ya lee los datos que va a recibir. Los de una categoría interna, nunca.
+@pytest.mark.parametrize(('shared', 'visible', 'reads'), [(False, True, False), (True, True, True), (True, False, False)])
+def test_subcategory_merge_tells_who_reads_the_target(c, proposal, shared, visible, reads):
+    join(c, proposal)
+    write(c.admin, proposal, add(LIBRARIAN, ACCOUNT))
+    send(c.admin, c.target, 'upsert', entries=[{'key': 'roles', 'client_visible': visible}])
+    sharing.set_visibility(c.admin, {'shared': shared}, proposal)
+
+    report = send(c.admin, c.target, 'merge', **{'category': 'roles', 'from': 'bibliotecario', 'into': 'lector'})
+
+    assert report['preview']['client_reads_target'] is reads
 
 
 def test_subcategory_merge_rejects_changed_data(c, proposal):

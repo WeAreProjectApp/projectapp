@@ -141,7 +141,7 @@ def proposal_requirements_test_data_password(request, proposal_id):
     from accounts.services import requirement_outline
 
     proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
-    return _private(requirement_outline.reveal(_object(request), proposal=proposal))
+    return _private(requirement_outline.reveal(_object(request), request.user, proposal=proposal))
 
 
 @api_view(['POST'])

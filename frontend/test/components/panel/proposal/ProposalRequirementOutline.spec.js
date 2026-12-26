@@ -63,7 +63,7 @@ it('changes nothing when the question is cancelled', async () => {
 })
 
 it('hides the discovery at once', async () => {
-  team = library({ client_visibility: access({ shared: true }) })
+  team = library({ client_visibility: access({ shared: true, client_reads_project: true }) })
   await render()
   mockPost.mockResolvedValue({ data: access() })
   await press('requirement-share')
@@ -86,6 +86,34 @@ it('explains that the proposal belongs to another client', async () => {
   expect(wrapper.get('[data-testid="requirement-client-view"]').attributes('disabled')).toBe('')
   expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe(
     'Esta propuesta es de otro cliente: el del proyecto no la ve. Los datos generales y los de una categoría son del proyecto: ésos sí puede verlos cuando se le muestre una fase suya.')
+})
+
+// Con otra fase a la vista, el cliente ya puede leer lo general y lo de cada categoría: se dice aquí y al editarlos.
+it('warns that the client already reads the data of the project', async () => {
+  team = library({ client_visibility: access({ client_reads_project: true }) })
+  await render()
+  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe(
+    'Este levantamiento sólo lo ve el equipo. Los datos generales y los de una categoría son del proyecto: el cliente ya puede verlos, porque se le muestra otra fase.')
+  await wrapper.get('button[aria-label="Editar datos de prueba de Lector"]').trigger('click')
+  expect(editor().props('live')).toBe(true)
+})
+
+// Los datos de un caso siguen a su propuesta: si no se muestra, el editor no avisa de más.
+it('keeps the data of a private requirement private', async () => {
+  team = library({ client_visibility: access({ client_reads_project: true }) })
+  await render()
+  await openFirst()
+  await press('requirement-edit-case')
+  expect(editor().props('live')).toBe(false)
+})
+
+// Lo de una categoría interna nunca le llega al cliente: ahí tampoco se avisa.
+it('does not warn about an internal category', async () => {
+  team = library({ client_visibility: access({ shared: true, client_reads_project: true }) })
+  await render()
+  await wrapper.get('[data-testid="requirement-group-by"]').setValue('modulos')
+  await wrapper.get('button[aria-label="Agregar datos de prueba a Catálogo"]').trigger('click')
+  expect(editor().props('live')).toBe(false)
 })
 
 // La vista del cliente es otra lectura del servidor y no ofrece editar.

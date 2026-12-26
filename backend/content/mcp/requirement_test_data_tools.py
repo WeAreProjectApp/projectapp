@@ -16,6 +16,8 @@ from content.mcp.requirement_category_schemas import flag, many, number, obj, st
 from content.models import BusinessProposal
 
 LIVE = 'Mientras esté visible, el cliente ve en Plataforma cada cambio en cuanto se guarda.'
+PROJECT_LIVE = ('El cliente ya ve otra fase de este proyecto: puede leer en Plataforma lo general y lo de cada categoría '
+                'que no sea interna en cuanto se guarda.')
 PROPOSAL = number('Id positivo de la propuesta que tiene el levantamiento.')
 ENTRY = obj({
     'id': string('Identificador que devuelve la consulta. Omítelo en un dato nuevo.'),
@@ -81,7 +83,12 @@ def _write(arguments):
     proposal = _proposal(arguments)
     values.pop('proposal_id')
     result = test_data.write(actor, values, proposal)
-    return {**result, 'live_notice': LIVE} if result['client_visibility']['shared'] else result
+    seen = result['client_visibility']
+    if seen['shared']:
+        return {**result, 'live_notice': LIVE}
+    if seen['client_reads_project'] and any('req_id' not in change for change in values['changes']):
+        return {**result, 'live_notice': PROJECT_LIVE}
+    return result
 
 
 def _reading(proposal):
@@ -110,7 +117,10 @@ def _visibility_impact(arguments):
 
 def _visibility_etags(arguments):
     proposal = _proposal(arguments)
-    return {'requirement_discovery': cat.digest([sharing.visibility(proposal), _reading(proposal)])}
+    state = sharing.visibility(proposal)
+    # Showing another phase changes this field, not what this confirmation does.
+    state.pop('client_reads_project')
+    return {'requirement_discovery': cat.digest([state, _reading(proposal)])}
 
 
 def _set_visibility(arguments):

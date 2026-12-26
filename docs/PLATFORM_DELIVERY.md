@@ -160,12 +160,18 @@ sólo aparece si el equipo decidió mostrarle alguna fase.
   fase y datos de prueba. No recibe prioridad, alcance, verificación, avisos,
   categorías internas ni lo escrito fuera de los casos.
 - **Es en vivo.** Mientras está encendido, cada cambio se ve en cuanto se guarda.
+  Los datos generales y los de una categoría son del proyecto: basta una fase
+  encendida para que el cliente pueda leerlos, y el panel lo avisa en las demás.
+  Clasificar un caso que ya se muestra, o hacer visible una categoría interna,
+  también abre los datos que tenga: míralos antes.
 - **Todos leen lo mismo aquí,** también el equipo. Lo privado se mira en el panel,
   cuya «Vista del cliente» usa la misma función y sirve antes de encender.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera
   sub-categoría y como referencia en las demás. Los datos de arriba se heredan.
 - **La contraseña no viaja con la página.** Se pide al verla o copiarla, con la
-  cuenta propia de la persona, y vuelve a taparse a los 30 segundos.
+  cuenta propia de la persona, y vuelve a taparse a los 30 segundos. Queda anotado
+  quién la vio, nunca cuál es: en el historial de las categorías o, si el dato es de
+  un caso, en la actividad de su propuesta.
 
 «Sin mostrar», «sin levantamiento» y «no es tuyo» responden igual: no existe.
 

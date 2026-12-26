@@ -292,10 +292,12 @@ def merge_options(catalog, actor, data):
     if not src or not dst:
         fail('Selecciona dos subcategorías activas.')
     from accounts.services import requirement_test_data as test_data
+    from accounts.services.requirement_visibility import is_readable
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
                'assignments': src.assignments.count(), 'categories_etag': etag(catalog)}
     if moving := test_data.merge_summary(src, dst):
-        preview['test_data'] = moving
+        open_to_client = axis.client_visible and catalog.project_id is not None
+        preview.update(test_data=moving, client_reads_target=open_to_client and is_readable(catalog.project))
     if data.get('confirm') is not True:
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):

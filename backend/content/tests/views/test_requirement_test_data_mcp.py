@@ -97,6 +97,19 @@ def test_stale_preview_does_not_share(c):
     assert c.commercial.call(READ, **c.target)['client_visibility']['shared'] is False
 
 
+# Mostrar una fase no vence la previa de otra: se revisan las 2 juntas y se confirman las 2.
+def test_showing_a_phase_keeps_the_preview_of_another(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    first = c.commercial.call(SHOW, **c.target, shared=True)
+    other = c.commercial.call(SHOW, proposal_id=second.pk, shared=True)
+
+    c.commercial.confirm(first)
+
+    assert c.commercial.confirm(other)['shared'] is True
+
+
 def test_proposal_without_project_cannot_be_shared(c):
     rejected = c.commercial.call(SHOW, **c.target, shared=True, rejected=True)
 
@@ -123,6 +136,20 @@ def test_write_warns_that_changes_are_live(c):
 
     assert 'live_notice' not in private
     assert 'en cuanto se guarda' in public['live_notice']
+
+
+# Con otra fase a la vista, lo general se ve aunque esta propuesta siga privada. Lo de un caso, no.
+def test_write_warns_that_the_data_of_the_project_are_live(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    share(c.admin, second)
+
+    general = write(c, add(GENERAL, {'label': 'Sala'}))
+    own = write(c, add({'req_id': 'REQ-003'}, {'label': 'Piso'}))
+
+    assert 'El cliente ya ve otra fase de este proyecto' in general['live_notice']
+    assert 'live_notice' not in own
 
 
 # Por proyecto se leen juntas las fases, y la vista del cliente trae sólo las que se le muestran.
