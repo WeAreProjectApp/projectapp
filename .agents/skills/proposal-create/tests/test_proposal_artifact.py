@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -277,6 +278,15 @@ class ProposalArtifactAuditTests(unittest.TestCase):
     def test_rejects_apply_without_literal_confirmation(self):
         with self.assertRaises(MODULE.ProposalArtifactError):
             CREATE_MODULE.require_apply_confirmation(True, "yes")
+
+    def test_recognises_the_links_of_a_client_with_and_without_letters(self):
+        pattern = CREATE_MODULE.link_pattern("ana-vega", "bcdfghjkmnpqrstvwxz", 8)
+        links = ["ana-vega", "ana-vega-kdtrmwbz", "ana-vega-ruiz", "ana-vega-kdt", "mariana-vega-kdtrmwbz"]
+
+        self.assertEqual(
+            [link for link in links if re.search(pattern, link)],
+            ["ana-vega", "ana-vega-kdtrmwbz"],
+        )
 
     def test_accepts_final_total_with_selected_calculator_module(self):
         module = self.artifact["functionalRequirements"]["additionalModules"][0]

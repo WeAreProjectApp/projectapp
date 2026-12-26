@@ -153,8 +153,9 @@ class BusinessProposalAdmin(admin.ModelAdmin):
     )
     list_filter = ('status', 'currency', 'is_active')
     search_fields = ('title', 'client_name', 'client_email')
+    # The link is written in the panel: emptied here, the client would lose the one they have.
     readonly_fields = (
-        'uuid', 'view_count', 'first_viewed_at', 'sent_at',
+        'uuid', 'slug', 'view_count', 'first_viewed_at', 'sent_at',
         'responded_at', 'revisit_alert_sent_at',
         'reminder_sent_at', 'created_at', 'updated_at',
     )

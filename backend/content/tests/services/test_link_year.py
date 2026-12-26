@@ -4,6 +4,7 @@ from freezegun import freeze_time
 
 from content.models import BusinessProposal, DiagnosticDefaultConfig, ProposalDefaultConfig
 from content.services import diagnostic_service
+from content.tests.proposal_links import name_in_link
 
 pytestmark = pytest.mark.django_db
 
@@ -18,7 +19,7 @@ def test_the_link_of_a_new_proposal_carries_its_year():
 
     proposal = BusinessProposal.objects.create(title='Obra', client_name='Ana Gil')
 
-    assert proposal.slug == 'propuesta-ana-gil-2026'
+    assert name_in_link(proposal.slug) == 'propuesta-ana-gil-2026'
 
 
 @freeze_time(LAST_NIGHT_OF_2026)
@@ -43,4 +44,4 @@ def test_a_link_rebuilt_later_keeps_the_year_of_the_proposal():
         proposal.slug = ''
         proposal.save(update_fields=['slug'])
 
-    assert proposal.slug == 'ana-gil-2026'
+    assert name_in_link(proposal.slug) == 'ana-gil-2026'

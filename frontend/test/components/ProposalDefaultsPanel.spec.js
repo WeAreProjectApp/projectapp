@@ -220,11 +220,13 @@ describe('ProposalDefaultsPanel', () => {
       expect(wrapper.find('[data-testid="defaults-slug-pattern"]').exists()).toBe(true);
     });
 
-    it('shows maria-lopez in the slug preview for the default {client_name} pattern', async () => {
+    // Fails if the preview shows a link a new proposal would not get, or if nobody says where its letters come from.
+    it('shows maria-lopez and its letters in the slug preview for the default {client_name} pattern', async () => {
       const wrapper = mountPanel();
       await flushPromises();
 
-      expect(wrapper.text()).toContain('maria-lopez');
+      expect(wrapper.text()).toContain('Vista previa: /proposal/maria-lopez-kdtrmwbz');
+      expect(wrapper.text()).toContain('Al final se agregan unas letras al azar');
     });
   });
 
@@ -1214,7 +1216,7 @@ describe('ProposalDefaultsPanel', () => {
       await wrapper.find('[data-testid="defaults-slug-pattern"]').setValue('');
       await wrapper.vm.$nextTick();
 
-      expect(wrapper.text()).toContain('maria-lopez');
+      expect(wrapper.text()).toContain('/proposal/maria-lopez-kdtrmwbz');
     });
 
     it('shows e-commerce in slug preview when pattern contains {project_type}', async () => {
@@ -1224,7 +1226,7 @@ describe('ProposalDefaultsPanel', () => {
       await wrapper.find('[data-testid="defaults-slug-pattern"]').setValue('{project_type}');
       await wrapper.vm.$nextTick();
 
-      expect(wrapper.text()).toContain('e-commerce');
+      expect(wrapper.text()).toContain('/proposal/e-commerce-kdtrmwbz');
     });
   });
 

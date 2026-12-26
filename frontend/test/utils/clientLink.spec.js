@@ -1,4 +1,4 @@
-import { clientLinkNotice } from '~/utils/clientLink';
+import { clientLinkNotice, isLinkShared } from '~/utils/clientLink';
 
 const LONG_NAME = Array(14).fill('Consorcio').join(' ');
 const ITS_LINK = `${Array(11).fill('consorcio').join('-')}-conso-2`;
@@ -7,6 +7,7 @@ describe('clientLinkNotice', () => {
   // Falla si el cliente nuevo recibe un enlace con el nombre del anterior y el equipo no se entera.
   it.each([
     ['by itself', 'ana-vega', 'Ana Vega'],
+    ['before the random letters of a new one', 'ana-vega-kdtrmwbz', 'Ana Vega'],
     ['inside the pattern of the team, with a number', 'propuesta-ana-vega-2', 'Ana Vega'],
     ['without the dots and accents of the name', 'pena-cia-sas', 'Peña & Cía. S.A.S.'],
     ['cut, because the name is very long', ITS_LINK, LONG_NAME],
@@ -34,5 +35,19 @@ describe('clientLinkNotice', () => {
   it.each([[''], [null], [undefined]])('stays quiet when there was no previous name: %p', (previousName) => {
     // quality: allow-negation-only (null is the answer of a pure function when there is nothing to say)
     expect(clientLinkNotice({ slug: 'propuesta', client_name: 'Beto Ruiz' }, previousName)).toBeNull();
+  });
+});
+
+describe('isLinkShared', () => {
+  // Falla si el panel da por libre un enlace que alguien puede tener, o avisa por el de un borrador que nadie recibió.
+  it.each([
+    ['a draft', { status: 'draft', view_count: 0 }, false],
+    ['a draft that expired', { status: 'expired', sent_at: null }, false],
+    ['a proposal that was sent and expired', { status: 'expired', sent_at: '2026-12-01T15:00:00Z' }, true],
+    ['a diagnostic that was sent and expired', { status: 'expired', initial_sent_at: '2026-12-01T15:00:00Z' }, true],
+    ['one that somebody opened', { status: 'expired', view_count: 1 }, true],
+    ['one taken out of draft by hand', { status: 'negotiating', view_count: 0 }, true],
+  ])('tells whether somebody may have the link of %s', (_label, record, shared) => {
+    expect(isLinkShared(record)).toBe(shared);
   });
 });

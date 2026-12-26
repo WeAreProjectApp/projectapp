@@ -32,6 +32,7 @@ from content.models import (
     ProposalChangeLog,
     ProposalProjectStage,
 )
+from content.tests.proposal_links import name_in_link
 
 pytestmark = pytest.mark.django_db
 
@@ -90,6 +91,13 @@ class TestCreateFakeProposalsClientFk:
         assert total_proposals == 24
         # Fewer distinct clients than proposals means reuse happened.
         assert distinct_clients < total_proposals
+
+    def test_sample_links_look_like_the_ones_of_new_proposals(self):
+        """Fails if the sample data shows a link that a new proposal would not get."""
+        _run_command(count=2)
+
+        links = BusinessProposal.objects.order_by('pk').values_list('slug', flat=True)
+        assert [name_in_link(link) for link in links] == ['maria-garcia', 'carlos-rodriguez']
 
 
 class TestCreateFakeProposalModuleInterests:

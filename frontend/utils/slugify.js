@@ -18,6 +18,22 @@ export function toSlug(value, { maxLength = 120, fallback = '' } = {}) {
   return raw || fallback;
 }
 
+// The letters the server ends a new link with (SLUG_LETTERS): no vowels, no «y», no «l».
+const LINK_LETTERS = 'bcdfghjkmnpqrstvwxz';
+const LINK_LETTERS_LENGTH = 8;
+
+/** Random letters for the end of a new link, like the ones the server draws. */
+export function randomLinkLetters() {
+  const numbers = crypto.getRandomValues(new Uint32Array(LINK_LETTERS_LENGTH));
+  return Array.from(numbers, (number) => LINK_LETTERS[number % LINK_LETTERS.length]).join('');
+}
+
+/** A link that ends in `letters`: a very long name is cut to make room for them. */
+export function toLinkWithLetters(value, letters, { maxLength = 120, fallback = '' } = {}) {
+  const name = toSlug(value, { maxLength: maxLength - letters.length - 1, fallback }).replace(/-+$/, '');
+  return `${name}-${letters}`;
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isUuid(value) {

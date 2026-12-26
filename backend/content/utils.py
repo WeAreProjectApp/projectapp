@@ -1,6 +1,7 @@
 import ipaddress
 import logging
 import requests
+import secrets
 import urllib.parse
 from datetime import date, datetime
 from functools import lru_cache
@@ -399,3 +400,33 @@ def resolve_unique_slug(base, model, exclude_pk=None, slug_field='slug'):
     while f'{stem}-{counter}' in taken:
         counter += 1
     return f'{stem}-{counter}'
+
+
+# The letters that end a new link: consonants, without «y», so that they never spell
+# a word, and without «l», which reads as a one or as a capital «i».
+SLUG_LETTERS = 'bcdfghjkmnpqrstvwxz'
+SLUG_LETTERS_LENGTH = 8
+
+
+def _random_slug_letters():
+    return ''.join(secrets.choice(SLUG_LETTERS) for _ in range(SLUG_LETTERS_LENGTH))
+
+
+def ends_in_slug_letters(slug):
+    """Whether a slug ends in a hyphen and random letters: nobody writes one like that by hand."""
+    name, _, letters = slug.rpartition('-')
+    return bool(name) and len(letters) == SLUG_LETTERS_LENGTH and set(letters) <= set(SLUG_LETTERS)
+
+
+def resolve_slug_with_letters(base, model, slug_field='slug'):
+    """Return a unique slug made of *base*, a hyphen and random letters: ``ana-vega-kdtrmwbz``.
+
+    It always fits in the column: a longer *base* is cut, never the letters. A
+    slug that is already taken gets other letters instead of a number.
+    """
+    max_length = model._meta.get_field(slug_field).max_length
+    stem = _cut_slug(base, max_length - SLUG_LETTERS_LENGTH - 1)
+    while True:
+        slug = f'{stem}-{_random_slug_letters()}'
+        if not model.objects.filter(**{slug_field: slug}).exists():
+            return slug

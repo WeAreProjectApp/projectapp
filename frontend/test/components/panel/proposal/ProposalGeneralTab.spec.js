@@ -1,9 +1,21 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import BaseInput from '~/components/base/BaseInput.vue';
 import BaseSelect from '~/components/base/BaseSelect.vue';
 import ProposalGeneralTab from '~/components/panel/proposal/ProposalGeneralTab.vue';
+
+const ConfirmModalStub = {
+  props: ['modelValue', 'title', 'message', 'confirmText', 'cancelText', 'variant'],
+  emits: ['update:modelValue', 'confirm', 'cancel'],
+  template: `
+    <div v-if="modelValue" data-testid="confirm-stub">
+      <p>{{ message }}</p>
+      <button type="button" data-testid="confirm-no" @click="$emit('cancel')">{{ cancelText }}</button>
+      <button type="button" data-testid="confirm-yes" @click="$emit('confirm')">{{ confirmText }}</button>
+    </div>
+  `,
+};
 
 function createForm(overrides = {}) {
   return reactive({
@@ -203,6 +215,52 @@ describe('ProposalGeneralTab registered client details', () => {
     const links = wrapper.findAll('a[href^="/proposal/"]').map((link) => link.attributes('href').split('?')[0]);
 
     expect(new Set(links)).toEqual(new Set([`/proposal/${identifier}`]));
+    wrapper.unmount();
+  });
+
+  // Fails if «Regenerar» writes the name alone, or offers again the letters of the link it replaces.
+  it('regenerates the link with the client name and other letters', async () => {
+    const wrapper = mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz' }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+    });
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Regenerar').trigger('click');
+
+    const link = wrapper.get('[data-testid="proposal-slug-input"]').element.value;
+    expect(link).toMatch(/^ana-vega-[bcdfghjkmnpqrstvwxz]{8}$/);
+    expect(link).not.toBe('ana-vega-kdtrmwbz');
+    wrapper.unmount();
+  });
+
+  // Fails if «Regenerar» replaces a link the client has without saying it stops opening, or does it after a «no».
+  it.each([
+    ['was sent', { status: 'sent', sent_at: '2026-12-01T15:00:00Z' }],
+    ['was opened', { status: 'expired', sent_at: null, view_count: 1 }],
+    ['was taken out of draft by hand', { status: 'negotiating', sent_at: null }],
+  ])('asks before regenerating the link of a proposal that %s', async (_label, state) => {
+    const wrapper = mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz', ...state }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+      ConfirmModal: ConfirmModalStub,
+    });
+    const regenerate = () => wrapper.findAll('button').find((button) => button.text() === 'Regenerar').trigger('click');
+    const link = wrapper.get('[data-testid="proposal-slug-input"]').element;
+
+    await regenerate();
+    expect(wrapper.get('[data-testid="confirm-stub"] p').text())
+      .toBe('Esta propuesta ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.');
+    await wrapper.get('[data-testid="confirm-no"]').trigger('click');
+    await flushPromises();
+    expect(link.value).toBe('ana-vega-kdtrmwbz');
+
+    await regenerate();
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click');
+    await flushPromises();
+    expect(link.value).toMatch(/^ana-vega-[bcdfghjkmnpqrstvwxz]{8}$/);
+    expect(link.value).not.toBe('ana-vega-kdtrmwbz');
     wrapper.unmount();
   });
 });

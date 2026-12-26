@@ -590,9 +590,11 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         return _validate_client_email_mx(value)
 
     def validate_slug(self, value):
-        return validate_editable_slug(
+        slug = validate_editable_slug(
             value, BusinessProposal, self.instance, conflict_phrase='otra propuesta',
         )
+        # An emptied field writes no link, so the proposal keeps the one it has.
+        return slug or getattr(self.instance, 'slug', '')
 
     def validate_expires_at(self, value):
         """Ensure expiration date is in the future when actually being changed.

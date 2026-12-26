@@ -11,6 +11,12 @@ function carriesName(link, name) {
   return `-${link}-`.includes(`-${written}-`);
 }
 
+/** Whether somebody may have the link of a proposal or a diagnostic. Same rule as the server. */
+export function isLinkShared(record) {
+  const sentAt = record?.sent_at || record?.initial_sent_at;
+  return Boolean(sentAt || record?.view_count || !['draft', 'expired'].includes(record?.status));
+}
+
 /**
  * Notice for a proposal or a diagnostic that went to another client while its
  * link names the one before. The server makes the link again while nobody has
