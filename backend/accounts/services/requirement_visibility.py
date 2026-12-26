@@ -38,6 +38,9 @@ def shared_phases(project):
 
 def is_readable(project):
     """Whether Platform has something to show, without loading any phase that is not shared."""
+    if not getattr(project, '_detail_shares_discovery', True):
+        # The detail of the project already asked: most of them share nothing.
+        return False
     return any(ProjectPhase.objects.filter(
         project=project, discovery_share=_recipient(project),
     ).values_list('business_proposal__requirements_discovery', flat=True))
