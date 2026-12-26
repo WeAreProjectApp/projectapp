@@ -3,7 +3,7 @@
  *
  * Covers: post render with JSON content, HTML fallback, category badge,
  * share button, sources section, 404 handling, a post that does not load,
- * going from one post to another, back navigation, CTA.
+ * going from one post to another and back, back navigation, CTA.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -165,7 +165,8 @@ test.describe('Blog Post Detail', () => {
 
   test('the article that was being read leaves the screen while the next one loads', {
     // Bug this catches: the previous article passing for the new one until it
-    // arrives, or the page saying that it failed when it is only on its way.
+    // arrives, the page saying that it failed when it is only on its way, or the
+    // wheel blinking between two articles that come one right after the other.
     tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
   }, async ({ page }) => {
     let release;
@@ -184,10 +185,36 @@ test.describe('Blog Post Detail', () => {
     await expect(page.getByText('AI Trends 2026')).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(page).toHaveTitle('Blog — Project App.');
+    // The wheel shows up, but only when the wait gets long.
+    await expect(page.getByTestId('article-loading')).toHaveCSS('animation-delay', '0.4s');
+    await expect(page.getByTestId('article-loading')).toBeVisible();
 
     release();
     await expect(page.getByText('This is HTML content.')).toBeVisible();
     await expect(page).toHaveTitle('Legacy HTML Post — Project App.');
+  });
+
+  test('going back to an article leaves the reader where they stopped', {
+    // Bug this catches: the article being asked for again, and the page still
+    // short when the browser returns to the place, so the reader ends up at the
+    // contact form.
+    tag: ['@outcome:display', ...BLOG_DETAIL, '@role:guest'],
+  }, async ({ page }) => {
+    let isSlow = false;
+    await setupMock(page, (slug) => (isSlow && slug === 'ai-trends-2026' ? new Promise(() => {}) : null));
+    // quality: allow-deep-link (both articles are reached by clicking from the listing; navbar navigation is covered by the layout spec)
+    await page.goto('/en-us/blog');
+    await page.getByRole('link', { name: 'AI Trends 2026', exact: true }).click();
+    await expect(page.getByText('Artificial intelligence is evolving rapidly.')).toBeVisible();
+    const related = page.getByRole('link', { name: 'Legacy HTML Post', exact: true });
+    await related.click();
+    await expect(page.getByText('This is HTML content.')).toBeVisible();
+
+    isSlow = true;
+    await page.goBack({ waitUntil: 'domcontentloaded' });
+
+    await expect(page).toHaveTitle('AI Trends 2026 — Project App');
+    await expect(related).toBeInViewport();
   });
 
   test('back to blog link navigates to /blog', {

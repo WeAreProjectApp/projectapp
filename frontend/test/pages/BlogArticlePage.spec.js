@@ -2,7 +2,8 @@
  * Tests for the public article page of the blog.
  *
  * Covers: an article that loads, one that does not load and its second try, one
- * that does not exist, and what is on screen in the meantime.
+ * that does not exist, what is on screen in the meantime, and going back to one
+ * that was already read.
  *
  * The page runs with the real blog store: only the HTTP call and what surrounds
  * the article are replaced. Unless a test says otherwise, the reader arrives from
@@ -34,7 +35,8 @@ const { get_request } = require('../../stores/services/request_http')
 
 enableAutoUnmount(afterEach)
 const GLOBAL_NAMES = [
-  'useAsyncData', 'useHead', 'useI18n', 'useLocaleHead', 'useLocalePath', 'useRoute', 'useRuntimeConfig',
+  '$fetch', 'useAsyncData', 'useHead', 'useI18n', 'useLocaleHead', 'useLocalePath', 'useRoute', 'useRuntimeConfig',
+  'useState',
 ]
 const originalGlobals = Object.fromEntries(GLOBAL_NAMES.map((name) => [name, global[name]]))
 
@@ -71,6 +73,7 @@ async function mountPage() {
 
 const tabTitle = () => global.useHead.mock.calls[0][0].title.value
 const structuredData = () => global.useHead.mock.calls[1][0]().script
+const timesAsked = () => get_request.mock.calls.filter(([url]) => url.startsWith('blog/requested/')).length
 
 describe('blog article page', () => {
   beforeEach(() => {
@@ -84,8 +87,19 @@ describe('blog article page', () => {
     answers = { list: loads({ results: [] }), requested: loads(REQUESTED) }
     get_request.mockImplementation((url) => answers[url.startsWith('blog/?') ? 'list' : url.split('/')[1]]())
 
-    // Mirrors Nuxt: what the server left, or what the handler gives in the browser.
-    global.useAsyncData = async (key, handler) => server || { data: ref(await handler()), error: ref(null) }
+    // Mirrors Nuxt: what the server left, or what the handler gives in the browser, where a failure
+    // is not thrown. Its own way of asking gets the same answers as the store, whichever the page uses.
+    global.useAsyncData = async (key, handler) => {
+      if (server) return server
+      try {
+        return { data: ref(await handler()), error: ref(null) }
+      } catch ({ response }) {
+        return { data: ref(null), error: ref({ statusCode: response.status }) }
+      }
+    }
+    global.$fetch = async (url) => (await get_request(url.replace('/api/', ''))).data
+    const states = {}
+    global.useState = (key, init) => { states[key] ||= ref(init()); return states[key] }
     global.useHead = jest.fn()
     global.useI18n = () => ({ locale })
     global.useLocaleHead = () => ref({ htmlAttrs: { lang: 'es-CO' }, link: [] })
@@ -117,7 +131,7 @@ describe('blog article page', () => {
 
     const wrapper = await mountPage()
 
-    expect(wrapper.get('[role="alert"] h1').text()).toBe(message)
+    expect(wrapper.get('h1').text()).toBe(message)
     expect(wrapper.get('[role="alert"] button').text()).toBe(retry)
     expect(wrapper.text()).not.toContain(READ_BEFORE.title)
     expect(tabTitle()).toBe(NEUTRAL_TITLE)
@@ -139,14 +153,39 @@ describe('blog article page', () => {
     expect(JSON.parse(structuredData()[0].innerHTML)['@graph'][0].headline).toBe('Requested')
   })
 
+  it('opens an article whose first request failed, without telling the reader', async () => {
+    // Bug caught: a single failure, as short as the server restarting, is told as an article that did not load.
+    const inTurn = [fails(502), loads(REQUESTED)]
+    answers.requested = () => inTurn.shift()()
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('h1').text()).toBe('Requested')
+    expect(timesAsked()).toBe(2)
+  })
+
+  it('asks twice at most, on its own and every time the reader tries again', async () => {
+    // Bug caught: the request that the page repeats adds up with each try, against a server that is down.
+    answers.requested = fails(500)
+    const wrapper = await mountPage()
+    expect(timesAsked()).toBe(2)
+
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+
+    expect(timesAsked()).toBe(4)
+    expect(wrapper.get('h1').text()).toBe('No pudimos cargar este artículo.')
+  })
+
   it('still says that an article does not exist, with nothing to try again', async () => {
-    // Bug caught: a wrong address offers a second try that can never work.
+    // Bug caught: a wrong address is asked for again, or offers a second try, that can never work.
     answers.requested = fails(404)
 
     const wrapper = await mountPage()
 
     expect(wrapper.get('h1').text()).toBe('Artículo no encontrado')
     expect(wrapper.findAll('button')).toHaveLength(0)
+    expect(timesAsked()).toBe(1)
   })
 
   it('waits for the article without showing the one read before', async () => {
@@ -184,6 +223,34 @@ describe('blog article page', () => {
     expect(wrapper.get('h1').text()).toBe('Requested')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(get_request.mock.calls).toEqual([['blog/?lang=es&page=1&page_size=6']])
+  })
+
+  it.each([
+    ['came with the page', () => ({ data: ref(REQUESTED), error: ref(null) })],
+    ['the browser asked for', () => null],
+  ])('shows at once, when going back, an article that %s', async (_origin, fromServer) => {
+    // Bug caught: the page waits for the server again, too short to leave the reader where they stopped.
+    server = fromServer()
+    const firstTime = await mountPage()
+    firstTime.unmount()
+    server = null
+    answers.requested = () => new Promise(() => {})
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('h1').text()).toBe('Requested')
+  })
+
+  it('asks for the article in a language in which it was not read', async () => {
+    // Bug caught: the article in Spanish shows up under the address of the English one.
+    const inSpanish = await mountPage()
+    inSpanish.unmount()
+    locale.value = 'en-us'
+    answers.requested = loads({ ...REQUESTED, title: 'Requested, in English' })
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('h1').text()).toBe('Requested, in English')
   })
 
   it('ignores the answer for an article that is no longer the one asked for', async () => {

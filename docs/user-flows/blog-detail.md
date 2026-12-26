@@ -12,6 +12,7 @@
   4. Navigation back to blog listing is available.
 - **Branches:**
   - [Branch A — Post not found] 404 page or error message displays.
-  - [Branch B — Post could not be loaded] The page says so and offers to try again. The post that was read before is never shown in its place, nor while the new one loads.
+  - [Branch B — Post could not be loaded] The page asks once more on its own; if that fails too, it says so and offers to try again. The post that was read before is never shown in its place, nor while the new one loads.
+  - [Branch C — Back to a post already read] It shows at once, without asking for it again, and the reader is left where they stopped.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/blog/blog-detail.spec.js`

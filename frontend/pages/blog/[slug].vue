@@ -19,7 +19,7 @@
     </div>
 
     <!-- Loading: as tall as the screen, so what goes under the article does not show up first -->
-    <div v-if="!post && !loadError" class="min-h-screen flex items-start justify-center py-32">
+    <div v-if="!post && !loadError" data-testid="article-loading" class="article-loading min-h-screen flex items-start justify-center py-32">
       <div class="w-8 h-8 border-2 border-esmerald/30 border-t-esmerald rounded-full animate-spin" />
     </div>
 
@@ -320,6 +320,11 @@ const blogLang = computed(() => isEnglish.value ? 'en' : 'es');
 const post = ref(null);
 const loadError = ref(''); // 'not_found', or 'unknown' when it could not be loaded
 
+// The articles read since the site was opened, in memory. Going back shows them
+// at once, as tall as they were, and so the reader is left where they stopped.
+const readArticles = useState('blog-read-articles', () => ({}));
+const articleKey = computed(() => `${blogLang.value}/${route.params.slug}`);
+
 // Fetch the post during SSR/prerender so the generated HTML carries the full
 // article + metas (crawlers and link previews never run onMounted). On the
 // server, relative /api URLs have no origin, so we hit Django directly. The
@@ -457,13 +462,23 @@ let latestRequest = 0;
 async function loadArticle() {
   latestRequest += 1;
   const request = latestRequest;
-  post.value = null;
+  const key = articleKey.value;
+  post.value = readArticles.value[key] || null;
   loadError.value = '';
-  const result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+  if (post.value) return;
+  let result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+  // The server can fail just once, as when it restarts: ask again before saying so.
+  if (result.error === 'unknown' && request === latestRequest) {
+    result = await blogStore.fetchPost(route.params.slug, blogLang.value);
+  }
   // Another article was asked for while this one was on its way.
   if (request !== latestRequest) return;
-  if (result.success) post.value = result.data;
-  else loadError.value = result.error;
+  if (result.success) {
+    readArticles.value[key] = result.data;
+    post.value = result.data;
+  } else {
+    loadError.value = result.error;
+  }
 }
 
 onBeforeMount(() => {
@@ -474,6 +489,7 @@ onBeforeMount(() => {
 onMounted(() => {
   // Not before: the first render has to match what the server left on screen.
   if (ssrError.value) loadArticle();
+  if (ssrPost.value) readArticles.value[articleKey.value] = ssrPost.value;
 
   // Runs for the article of the server and for the one that loads later.
   watch(post, (article) => {
@@ -509,3 +525,15 @@ function handleShare() {
   }
 }
 </script>
+
+<style scoped>
+/* The wheel only shows up in a wait worth noticing: when the next article comes
+   soon, going from one to another does not make the screen blink. */
+.article-loading {
+  animation: article-loading 0s 0.4s backwards;
+}
+
+@keyframes article-loading {
+  from { visibility: hidden; }
+}
+</style>
