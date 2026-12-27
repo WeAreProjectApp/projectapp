@@ -1,13 +1,13 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-case-editor-title" @update:model-value="close">
-    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @keydown.enter="keepWriting" @submit.prevent="submit(base)">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @keydown.enter="keepWriting" @invalid.capture="goToMissing" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
-        <h2 id="requirement-case-editor-title" class="text-lg font-semibold text-text-default">{{ requirement ? 'Editar ' + requirement.id : 'Nuevo caso' }}</h2>
-        <p class="text-sm text-text-muted">{{ requirement ? 'El código no cambia nunca.' : 'El código se pone solo al guardar.' }}<template v-if="placeName"> Queda en {{ placeName }}.</template></p>
+        <h2 id="requirement-case-editor-title" class="text-lg font-semibold text-text-default">{{ heading }}</h2>
+        <p class="text-sm text-text-muted">{{ about }}<template v-if="placeName"> Queda en {{ placeName }}.</template></p>
       </header>
 
       <div class="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4 text-sm text-text-default panel-portrait:px-6">
-        <BaseAlert v-if="live" variant="warning">El cliente ya ve este levantamiento. Verá estos cambios en cuanto los guardes.</BaseAlert>
+        <BaseAlert v-if="live && writesText && !replaces" variant="warning" data-testid="requirement-case-live">El cliente ya ve este caso. Verá lo nuevo en cuanto lo guardes.</BaseAlert>
         <BaseAlert v-if="conflict" ref="conflictBox" tabindex="-1" variant="warning" title="Alguien cambió este caso mientras lo editabas" data-testid="requirement-case-conflict">
           <p>Tu borrador sigue aquí. Cambió {{ conflictParts }}.</p>
           <div class="mt-2 flex flex-wrap gap-2">
@@ -17,6 +17,10 @@
         </BaseAlert>
         <p v-if="error" ref="errorLine" role="alert" tabindex="-1" class="text-danger-strong">{{ error }}</p>
 
+        <BaseFormField v-if="replaces" label="Por qué cambia" :for="id + 'why'" hint="Nota interna: sólo la ve el equipo." required required-message="Escribe por qué cambia.">
+          <BaseTextarea :id="id + 'why'" v-model="note" rows="2" maxlength="5000" required data-testid="requirement-version-note" />
+        </BaseFormField>
+        <template v-if="writesText">
         <BaseFormField label="Título" :for="id + 'title'" required>
           <BaseInput :id="id + 'title'" v-model="draft.title" maxlength="300" required placeholder="Reservar un libro prestado" data-testid="requirement-case-title" />
         </BaseFormField>
@@ -72,8 +76,14 @@
         <BaseFormField label="Resultado esperado" :for="id + 'expected'" hint="Lo que debe pasar al terminar.">
           <BaseTextarea :id="id + 'expected'" v-model="draft.expected_result" rows="3" data-testid="requirement-case-expected" />
         </BaseFormField>
+        </template>
 
-        <details class="rounded-xl border border-border-default bg-surface-raised p-4" :open="teamOpen">
+        <section v-if="replaces" class="space-y-3" data-testid="requirement-version-data">
+          <h3 class="font-semibold">Datos de este caso</h3>
+          <p class="text-text-muted">Empiezan iguales a los de la versión aprobada, que conserva los suyos.</p>
+          <RequirementDataRows :draft="data.draft.value" :row="data.row" />
+        </section>
+        <details v-else class="rounded-xl border border-border-default bg-surface-raised p-4" :open="teamOpen">
           <summary class="cursor-pointer font-semibold">Sólo para el equipo</summary>
           <div class="space-y-3 pt-3">
             <BaseFormField label="Notas internas" :for="id + 'notes'" hint="No salen en el documento ni las ve el cliente.">
@@ -90,9 +100,10 @@
       </div>
 
       <RequirementUnsavedChanges v-if="leaving" @discard="emit('close')" @stay="stay" />
+      <RequirementReach v-else-if="asked" :answer="asked" :saving="saving" :confirm-text="replaces ? 'Crear la versión nueva' : undefined" @confirm="submit(asked.etag, $event)" @stay="stay" />
       <BaseModalActions>
         <BaseButton ref="cancel" variant="ghost" @click="close">Cancelar</BaseButton>
-        <BaseButton type="submit" :loading="saving" data-testid="requirement-case-save">Guardar</BaseButton>
+        <BaseButton type="submit" :loading="saving" data-testid="requirement-case-save">{{ replaces ? 'Ver qué va a pasar' : 'Guardar' }}</BaseButton>
       </BaseModalActions>
     </form>
   </BaseModal>
@@ -108,7 +119,10 @@ import BaseInput from '~/components/base/BaseInput.vue';
 import BaseModal from '~/components/base/BaseModal.vue';
 import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import BaseTextarea from '~/components/base/BaseTextarea.vue';
+import RequirementDataRows from '~/components/panel/proposal/RequirementDataRows.vue';
+import RequirementReach from '~/components/panel/proposal/RequirementReach.vue';
 import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
+import { useRequirementDataDraft } from '~/composables/useRequirementDataDraft';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 import { keepWriting } from '~/utils/keepWriting';
 
@@ -126,7 +140,10 @@ const props = defineProps({
   placeName: { type: String, default: '' },
   /** The title that gives its module to a case in this place, if there is one above it. */
   modulePlace: { type: String, default: '' },
+  /** The client already reads this case. */
   live: Boolean,
+  /** «case» writes it whole. An approved one only admits its «team» fields, or a «version» that replaces it. */
+  mode: { type: String, default: 'case' },
   save: { type: Function, required: true },
   /** Brings this case as it is now, after somebody else changed it. */
   reload: { type: Function, required: true },
@@ -169,7 +186,21 @@ const error = ref('');
 const errorLine = ref(null);
 const conflict = ref(null);
 const conflictBox = ref(null);
-const teamOpen = Boolean(props.requirement?.internal_notes);
+const replaces = props.mode === 'version';
+const writesText = props.mode !== 'team';
+const teamOpen = !writesText || Boolean(props.requirement?.internal_notes);
+const heading = !props.requirement ? 'Nuevo caso' : { case: `Editar ${props.requirement.id}`, team: `Notas de ${props.requirement.id}`, version: `Nueva versión de ${props.requirement.id}` }[props.mode];
+const about = !props.requirement ? 'El código se pone solo al guardar.' : {
+  case: 'El código no cambia nunca.', team: 'Está aprobado: aquí sólo se cambia lo que ve el equipo.',
+  version: 'Reemplaza lo que el cliente aprobó. Lo aprobado se conserva, y el caso vuelve a revisión.',
+}[props.mode];
+/** Why it changes, and the own data that the new version starts with. */
+const note = ref('');
+const data = useRequirementDataDraft(replaces ? props.requirement.test_data : []);
+const sameData = JSON.stringify(data.payload.value);
+const dataChanged = () => JSON.stringify(data.payload.value) !== sameData;
+/** What the server says that is about to happen. Nothing is saved until somebody confirms it. */
+const asked = ref(null);
 let attempt = { body: '', id: '' };
 
 const moduleHint = computed(() => (props.modulePlace
@@ -188,15 +219,24 @@ function move(list, index, by) {
 }
 
 function close() {
-  if (different(start.value, fieldsOf(draft.value)).length) leaving.value = true;
+  if (different(start.value, fieldsOf(draft.value)).length || note.value.trim() || dataChanged()) leaving.value = true;
   else emit('close');
 }
 
 /** The notice leaves with its focus, so it goes back to the button that asked. */
 async function stay() {
   leaving.value = false;
+  asked.value = null;
   await nextTick();
   cancel.value?.$el.focus();
+}
+
+/** What is missing can be out of view, with the button right here: whoever saves goes to the first one. */
+let missing = null;
+function goToMissing({ target }) {
+  if (missing) return;
+  missing = target;
+  nextTick(() => { missing.focus(); missing = null; });
 }
 
 function takeCurrent() {
@@ -216,18 +256,27 @@ function changeFor(etag) {
   return { mode: 'update', code: props.requirement.id, if_match: etag, ...Object.fromEntries(changed.map((name) => [name, fields[name]])) };
 }
 
-async function submit(etag) {
+/** Another version travels whole: its text, its data and the note that only the team reads. */
+function versionFor(etag) {
+  const { mode, ...change } = changeFor(etag);
+  const { code, if_match, ...content } = change;
+  return { code, if_match, change_note: note.value.trim(), content, ...(dataChanged() ? { test_data: [{ mode: 'replace', entries: data.payload.value }] } : {}) };
+}
+
+async function submit(etag, confirmation = {}) {
   if (saving.value) return;
   saving.value = true;
   error.value = '';
   leaving.value = false;
-  const changes = [changeFor(etag)];
+  const payload = replaces ? versionFor(etag) : { changes: [changeFor(etag)] };
   // Retrying the same write after a lost answer must not count as another one.
-  const body = JSON.stringify(changes);
+  const body = JSON.stringify(payload);
   if (attempt.body !== body) attempt = { body, id: globalThis.crypto.randomUUID() };
   try {
-    emit('saved', await props.save({ request_id: attempt.id, changes }));
+    emit('saved', await props.save({ request_id: attempt.id, ...payload, ...confirmation }));
   } catch (failure) {
+    asked.value = failure.response?.data?.code === 'cases_confirmation_required' ? { ...failure.response.data, etag } : null;
+    if (asked.value) return;
     const { message, code } = normalizeApiError(failure, 'No se pudo guardar el caso. Vuelve a intentarlo.');
     const changed = code === 'stale_case' ? await props.reload().catch(() => null) : null;
     if (changed) conflict.value = changed;

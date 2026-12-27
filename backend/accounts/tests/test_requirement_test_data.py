@@ -226,7 +226,8 @@ def test_password_leaves_no_trace(admin_user, proposal):
     assert stored == []
     assert values == ['accounts.RequirementDatum']
     assert places_with('correo-unico') == []
-    assert set(RequirementCategoryRequest.objects.latest('pk').result) == {'added', 'updated', 'removed', 'pointed'}
+    # Counts, and which published cases it reached. Never what the data say.
+    assert set(RequirementCategoryRequest.objects.latest('pk').result) == {'added', 'updated', 'removed', 'pointed', 'delivery', 'published_cases'}
 
 
 # Sin la llave de cifrado hay un error claro y no se guarda nada a la vista.

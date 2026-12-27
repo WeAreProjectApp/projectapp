@@ -4,6 +4,7 @@ import RequirementOutline from '~/components/requirements/outline/RequirementOut
 import RequirementCaseEditor from '~/components/panel/proposal/RequirementCaseEditor.vue'
 import RequirementTestDataEditor from '~/components/panel/proposal/RequirementTestDataEditor.vue'
 import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUsedDataEditor.vue'
+import RequirementVersions from '~/components/panel/proposal/RequirementVersions.vue'
 import { datum, library, outlineI18n, requirement } from '../../../helpers/requirementOutline'
 
 const mockGet = jest.fn()
@@ -23,65 +24,118 @@ async function render(props = {}, attachTo = undefined) {
   mockGet.mockImplementation(async url => ({ data: url.includes('view=client') ? client : team }))
   wrapper = mount(ProposalRequirementOutline, {
     props: { proposalId: 12, ...props }, attachTo,
-    global: { stubs: { ConfirmModal: { name: 'ConfirmModal', props: ['modelValue', 'message'], emits: ['confirm', 'cancel'], template: '<i />' }, RequirementTestDataEditor: true, RequirementCaseEditor: true, RequirementUsedDataEditor: true } },
+    global: { stubs: { ConfirmModal: { name: 'ConfirmModal', props: ['modelValue', 'message'], emits: ['confirm', 'cancel'], template: '<i />' }, RequirementTestDataEditor: true, RequirementCaseEditor: true, RequirementUsedDataEditor: true, RequirementVersions: true, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
   })
   await flushPromises()
 }
 const press = async (testId) => { await wrapper.get(`[data-testid="${testId}"]`).trigger('click'); await flushPromises() }
-const access = extra => ({ ...library().client_visibility, ...extra })
+/** Where a case is in the deliveries, as the team reads it. */
+const place = (status, extra = {}) => ({ requirement_id: 1, stage_id: 3, stage: 'Préstamos', status, version: 1, edition: 1, answer: null, changed: null, locked: status === 'approved', ...extra })
+function delivered(...places) {
+  const outline = library()
+  outline.requirements.forEach((row, index) => { row.delivery = places[index] || null })
+  return outline
+}
+const APPROVED = place('approved', { answer: { decision: 'approved', by: 'Nora Díaz', at: '2026-12-20T15:00:00Z', message: '' } })
 const editor = () => wrapper.findComponent(RequirementTestDataEditor)
 const openFirst = () => wrapper.get('[data-testid="requirement-toggle"]').trigger('click')
 
 beforeEach(() => {
   jest.resetAllMocks()
   global.useI18n = () => outlineI18n()
+  global.useLocalePath = () => path => path
   team = library()
   client = library({ count: 2, general: [], requirements: library().requirements.slice(0, 2) })
   mockPost.mockResolvedValue({ data: {} })
 })
-afterEach(() => { wrapper.unmount(); delete global.useI18n })
+afterEach(() => { wrapper.unmount(); delete global.useI18n; delete global.useLocalePath })
 
-// Antes de mostrarlo se dice quién lo verá, cuánto y que los cambios son inmediatos.
-it('confirms what the client will read', async () => {
+// El cliente lee lo que se publica, y quien edita sabe cuánto es y dónde está.
+it.each([
+  ['without a project', library({ project: null }), 'Nada todavía: la propuesta aún no tiene proyecto.'],
+  ['before the first delivery', library(), 'Nada todavía. Lo verá cuando publiques una entrega.'],
+  ['with a draft', delivered(place('pending')), 'Nada todavía. Lo verá cuando publiques una entrega.'],
+  ['with cases published', delivered(APPROVED, place('in_review')), '2 de 3 casos, publicados en Entregas. Cada cambio en ellos le llega al guardarlo.'],
+])('says what the client reads %s', async (_name, reading, text) => {
+  team = reading
   await render()
-  await press('requirement-share')
-  const modal = wrapper.findComponent({ name: 'ConfirmModal' })
-  expect(modal.props('message')).toBe('Nora Gil verá en Plataforma 2 casos y 2 datos de prueba. También verá cada cambio en cuanto lo guardes.')
-  expect(mockPost).not.toHaveBeenCalled()
-  mockPost.mockResolvedValue({ data: access({ shared: true }) })
-  modal.vm.$emit('confirm')
-  await flushPromises()
-  expect(mockPost).toHaveBeenCalledWith(`${BASE}visibility/`, { shared: true })
-  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toContain('Nora Gil lo ve en «Biblioteca del Parque»')
+  expect(wrapper.get('[data-testid="requirement-published"]').text()).toBe(text)
 })
 
-it('changes nothing when the question is cancelled', async () => {
+it('leads to the deliveries of its project', async () => {
   await render()
-  await press('requirement-share')
-  wrapper.findComponent({ name: 'ConfirmModal' }).vm.$emit('cancel')
-  await flushPromises()
-  expect(mockPost).not.toHaveBeenCalled()
-  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe('Sólo lo ve el equipo.')
+  expect(wrapper.get('[data-testid="requirement-open-delivery"]').attributes('href')).toBe('/platform/projects/5/delivery')
 })
 
-it('hides the discovery at once', async () => {
-  team = library({ client_visibility: access({ shared: true }) })
+it.each([[place('pending'), 'Está en el borrador de la entrega «Préstamos».'], [place('in_review'), 'Está en la entrega «Préstamos».']])('says in which delivery a case is', async (at, text) => {
+  team = delivered(at)
   await render()
-  mockPost.mockResolvedValue({ data: access() })
-  await press('requirement-share')
-  expect(mockPost).toHaveBeenCalledWith(`${BASE}visibility/`, { shared: false })
-  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe('Sólo lo ve el equipo.')
+  await openFirst()
+  expect(wrapper.get('[data-testid="requirement-stage"]').text()).toBe(text)
 })
 
-it('explains why it cannot be shared yet', async () => {
-  team = library({ client_visibility: access({ can_share: false, reason: 'no_project', client: null, project: null }) })
+// Lo aprobado se ve cerrado: ni editar, ni retirar, ni cambiar sus datos. Queda la versión nueva.
+it('closes what the client approved', async () => {
+  team = delivered(APPROVED)
   await render()
-  expect(wrapper.get('[data-testid="requirement-share"]').attributes('disabled')).toBe('')
-  expect(wrapper.get('[data-testid="requirement-share-state"]').text()).toBe('Podrás mostrarlo cuando la propuesta tenga un proyecto.')
+  await openFirst()
+  expect(wrapper.get('[data-testid="requirement-locked"]').text()).toContain('Lo aprobó Nora Díaz (Dom, 20 dic 2026). No se puede cambiar')
+  expect(['requirement-withdraw', 'requirement-edit-case'].filter(id => wrapper.find(`[data-testid="${id}"]`).exists())).toEqual([])
+  expect(wrapper.get('[data-testid="requirement-edit-text"]').text()).toBe('Notas del equipo')
+})
+
+it('replaces what was approved with a new version', async () => {
+  team = delivered(APPROVED)
+  await render()
+  await openFirst()
+  await press('requirement-new-version')
+  expect(writer().props()).toMatchObject({ mode: 'version', requirement: team.requirements[0] })
+  mockPost.mockResolvedValue({ data: { req_id: 'REQ-001', version: 2 } })
+  await writer().props('save')({ request_id: 'r1', code: 'REQ-001' })
+  expect(mockPost).toHaveBeenCalledWith(`${BASE}versions/`, { request_id: 'r1', code: 'REQ-001' })
+  expect(mockNotify.success).toHaveBeenCalledWith({ title: 'REQ-001 volvió a revisión', detail: 'Es la versión 2. El cliente recibirá un aviso.' })
+})
+
+it('only the notes of the team stay open in an approved case', async () => {
+  team = delivered(APPROVED)
+  await render()
+  await openFirst()
+  await press('requirement-edit-text')
+  expect(writer().props('mode')).toBe('team')
+})
+
+it('reads every version of a case', async () => {
+  team = delivered(APPROVED)
+  await render()
+  await openFirst()
+  await press('requirement-versions-open')
+  const history = wrapper.findComponent(RequirementVersions)
+  mockGet.mockResolvedValueOnce({ data: { versions: [] } })
+  await history.props('read')('REQ-001')
+  expect(mockGet).toHaveBeenLastCalledWith(`${BASE}versions/?code=REQ-001`)
+})
+
+// Quien cambia un dato de arriba sabe cuántos casos publicados lo usan.
+it.each([
+  ['nobody reads them', [], ''], ['one case does', [place('in_review')], 'El cliente los verá al guardar: 1 caso publicado los usa.'],
+  ['several do', [APPROVED, place('in_review')], 'El cliente los verá al guardar: 2 casos publicados los usan.'],
+])('warns about the data of a group when %s', async (_name, places, text) => {
+  team = delivered(...places)
+  await render()
+  await wrapper.get('button[aria-label="Editar datos de prueba de Lector"]').trigger('click')
+  expect(editor().props('live')).toBe(text)
+})
+
+it('says that the client already reads a published case', async () => {
+  team = delivered(place('in_review'))
+  await render()
+  await openFirst()
+  await press('requirement-edit-text')
+  expect(writer().props()).toMatchObject({ live: true, mode: 'case' })
 })
 
 // La vista del cliente es otra lectura del servidor y no ofrece editar.
-it('reads as the client before sharing', async () => {
+it('reads as the client before publishing', async () => {
   await render()
   await press('requirement-client-view')
   expect(mockGet).toHaveBeenLastCalledWith(`${BASE}outline/?view=client`)
@@ -94,7 +148,7 @@ it('edits the data of a level', async () => {
   await render()
   await wrapper.get('button[aria-label="Editar datos de prueba de Lector"]').trigger('click')
   expect(editor().props()).toMatchObject({
-    target: { category: 'roles', subcategory: 'lector' }, name: 'Lector', etag: 'v1', live: false,
+    target: { category: 'roles', subcategory: 'lector' }, name: 'Lector', etag: 'v1', live: '',
     entries: team.dimensions[0].subcategories[0].test_data,
   })
 })
@@ -182,12 +236,13 @@ it('moves a requirement above its neighbour', async () => {
 
 // Retirar dice antes qué se va con el caso, y sólo entonces lo quita.
 it('says what leaves with a requirement', async () => {
+  team = delivered(place('in_review'))
   await render()
   await openFirst()
   answers({ status: 409, data: { code: 'cases_confirmation_required', preview_hash: 'h1', preview: { withdrawn: [{ req_id: 'REQ-001', test_data: 2 }] } } })
   await press('requirement-withdraw')
   const modal = wrapper.findComponent({ name: 'ConfirmModal' })
-  expect(modal.props('message')).toBe('«Buscar un libro» sale del levantamiento, con sus 2 datos de prueba. No se puede deshacer.')
+  expect(modal.props('message')).toBe('«Buscar un libro» sale del levantamiento, con sus 2 datos de prueba. El cliente deja de verlo entre lo que tiene que probar. No se puede deshacer.')
   modal.vm.$emit('confirm')
   await flushPromises()
   expect(sent()[1]).toMatchObject({ confirm: true, preview_hash: 'h1', changes: [{ mode: 'withdraw', code: 'REQ-001', if_match: 'e-REQ-001' }] })
@@ -213,14 +268,13 @@ it.each([
   expect(wrapper.find('[data-testid="requirement-toggle"][aria-expanded="true"]').exists()).toBe(false)
 })
 
-// Con la firma puesta no hay cómo cambiar un caso, y se dice por qué. Los datos siguen abiertos.
-it('closes the text of a signed discovery', async () => {
+// La firma no cierra los casos: sólo los textos que no lo son. Se dice, y se llega a la copia de lo firmado.
+it('keeps the cases of a signed discovery open', async () => {
   team = library({ text_locked: true })
   await render()
   await openFirst()
-  expect(wrapper.get('[data-testid="requirement-signed"]').text()).toContain('firmado o anexo')
-  expect(['requirement-new-case', 'requirement-new-in-node', 'requirement-case-tools'].filter(id => wrapper.find(`[data-testid="${id}"]`).exists())).toEqual([])
-  expect(wrapper.find('[data-testid="requirement-edit-case"]').exists()).toBe(true)
+  expect(wrapper.get('[data-testid="requirement-signed"]').text()).toContain('Los casos que el cliente no ha aprobado se pueden corregir.')
+  expect(['requirement-new-case', 'requirement-new-in-node', 'requirement-edit-text', 'requirement-edit-case'].map(id => wrapper.find(`[data-testid="${id}"]`).exists())).toEqual([true, true, true, true])
   await press('requirement-open-document')
   expect(wrapper.emitted('document')).toHaveLength(1)
 })
@@ -297,12 +351,4 @@ it('recovers from a failed request', async () => {
   await wrapper.get('[role="alert"] button').trigger('click')
   await flushPromises()
   expect(wrapper.findComponent(RequirementOutline).exists()).toBe(true)
-})
-
-it('reports a change of visibility that failed', async () => {
-  team = library({ client_visibility: access({ shared: true }) })
-  await render()
-  mockPost.mockRejectedValue({ response: { status: 400, data: { detail: 'No disponible.' } } })
-  await press('requirement-share')
-  expect(mockNotify.error).toHaveBeenCalledWith({ title: 'No se pudo cambiar quién ve el levantamiento.', detail: 'No disponible.' })
 })

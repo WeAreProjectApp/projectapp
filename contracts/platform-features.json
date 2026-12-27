@@ -17,7 +17,14 @@
         "platform-project-board"
       ],
       "targets": [
-        "project-delivery"
+        "project-delivery",
+        "delivery-progress",
+        "delivery-general-data",
+        "delivery-group-by",
+        "delivery-group-data",
+        "delivery-case",
+        "delivery-case-data",
+        "delivery-result"
       ],
       "api_routes": [
         "platform-approval-file-download",
@@ -40,6 +47,10 @@
         "delivery-reply-preview",
         "delivery-import-preview",
         "delivery-import-apply",
+        "delivery-prepare",
+        "delivery-leave-out",
+        "delivery-case-versions",
+        "delivery-reach",
         "delivery-publish",
         "delivery-review",
         "delivery-historical-approvals",

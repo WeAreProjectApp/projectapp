@@ -191,7 +191,7 @@ def test_littigio_workflow_over_mcp(project):
     locked = commercial.call(DISCOVERY, **locked_target, include_categories=False)
     forbidden = commercial.call('update_proposal_requirements_discovery', **locked_target,
                                 revision=locked['document']['revision'], schema_version=1,
-                                markdown=locked['document']['markdown'] + '\nFuente ficticia.', rejected=True)
+                                markdown='Fuente ficticia.\n\n' + locked['document']['markdown'], rejected=True)
     assert 'firmado' in forbidden['error']['message'].lower()
 
     loaded = commercial.call(DISCOVERY, **final, include_categories=False)

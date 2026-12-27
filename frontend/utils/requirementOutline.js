@@ -68,11 +68,11 @@ export function inheritedLevels(requirement, dimensions, general) {
   const levels = []
   for (const tag of requirement.categories) {
     const sub = axes.get(tag.category)?.subcategories.find(node => node.key === tag.subcategory)
-    if (sub?.test_data.length) levels.push({ id: `${tag.category}/${tag.subcategory}`, node: sub, entries: sub.test_data })
+    if (sub?.test_data.length) levels.push({ id: `${tag.category}/${tag.subcategory}`, node: sub, whole: false, count: sub.count, entries: sub.test_data })
   }
   for (const key of new Set(requirement.categories.map(tag => tag.category))) {
     const axis = axes.get(key)
-    if (axis?.test_data.length) levels.push({ id: key, node: axis, entries: axis.test_data })
+    if (axis?.test_data.length) levels.push({ id: key, node: axis, whole: true, count: 0, entries: axis.test_data })
   }
   if (general.length) levels.push({ id: 'general', node: null, entries: general })
   // What the requirement already shows whole is not offered again.

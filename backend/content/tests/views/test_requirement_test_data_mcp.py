@@ -5,9 +5,11 @@ from uuid import uuid4
 import pytest
 
 from accounts.models import RequirementDatum
+from accounts.services import requirement_conversion as conversion
 from accounts.services import requirement_outline as outline
 from accounts.tests.delivery_helpers import RECORDED_AT, build_delivery_context
-from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, library, node, phase, places_with, share
+from accounts.tests.requirement_conversion_helpers import old_text
+from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, deliver, library, node, phase, places_with
 from content.mcp.connectors import TOOLS_BY_SLUG
 from content.models import McpActionIntent, McpCredential
 from content.services import proposal_requirements_discovery as service
@@ -18,7 +20,7 @@ pytestmark = pytest.mark.django_db
 READ = 'read_requirement_discovery_outline'
 WRITE = 'set_requirement_discovery_test_data'
 CASES = 'set_requirement_discovery_cases'
-SHOW = 'set_requirement_discovery_visibility'
+VERSION, VERSIONS = 'create_requirement_discovery_version', 'list_requirement_discovery_versions'
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
 ACCOUNT = {'label': 'Cuenta', 'value': '`ana@example.test`', 'password': SECRET}
 
@@ -72,63 +74,20 @@ def test_password_never_returns_through_the_connector(c):
     assert not McpActionIntent.objects.exists()
 
 
-# Mostrar el levantamiento pide confirmación y dice qué verá el cliente.
-def test_sharing_is_previewed_first(c):
-    phase(c.project, c.proposal, c.admin)
-    preview = c.commercial.call(SHOW, **c.target, shared=True)
-    before = c.commercial.call(READ, **c.target)['client_visibility']['shared']
-    confirmed = c.commercial.confirm(preview)
-
-    impact = preview['impact']
-    assert (impact['requirements'], impact['test_data'], before) == (3, 6, False)
-    assert 'Cliente verá en Plataforma el levantamiento' in impact['summary']
-    assert 'Casos: 3. Datos de prueba: 6.' in impact['summary']
-    assert 'en cuanto se guarda' in impact['summary']
-    assert confirmed['shared'] is True
-
-
-# Si el contenido cambió desde la previa, la confirmación no vale.
-def test_stale_preview_does_not_share(c):
-    phase(c.project, c.proposal, c.admin)
-    preview = c.commercial.call(SHOW, **c.target, shared=True)
-    write(c, add(GENERAL, {'label': 'Sala'}))
-
-    rejected = c.commercial.call('confirm_action', confirmation_id=preview['confirmation_id'], rejected=True)
-
-    assert rejected['error']['code'] == 'STALE_VERSION'
-    assert c.commercial.call(READ, **c.target)['client_visibility']['shared'] is False
-
-
-def test_proposal_without_project_cannot_be_shared(c):
-    rejected = c.commercial.call(SHOW, **c.target, shared=True, rejected=True)
-
-    assert rejected['error']['details']['client_visibility']['reason'] == 'no_project'
-
-
-# Con el levantamiento a la vista, la respuesta recuerda que el cambio ya lo ve el cliente.
-def test_write_warns_that_changes_are_live(c):
-    private = write(c, add(GENERAL, {'label': 'Sala'}))
-    phase(c.project, c.proposal, c.admin)
-    share(c.admin, c.proposal)
-    public = write(c, add(GENERAL, {'label': 'Piso'}))
-
-    assert 'live_notice' not in private
-    assert 'en cuanto se guarda' in public['live_notice']
-
-
-# Por proyecto se leen juntas las fases, y la vista del cliente trae sólo las que se le muestran.
+# Por proyecto se leen juntas las fases, y la vista del cliente trae sólo lo publicado.
 def test_project_reading_joins_its_phases(c):
     second = library()
     phase(c.project, c.proposal, c.admin)
     phase(c.project, second, c.admin, order=2)
-    share(c.admin, second)
+    deliver(second)
 
     team = c.commercial.call(READ, project_id=c.project.pk)
     client = c.commercial.call(READ, project_id=c.project.pk, client_preview=True, detail='full')
 
-    assert [(row['order'], row['shared'], row['count']) for row in team['phases']] == [(1, False, 3), (2, True, 3)]
+    assert [(row['order'], row['count']) for row in team['phases']] == [(1, 3), (2, 3)]
     assert team['phases'][0]['test_data_etag'] == c.commercial.call(READ, **c.target)['test_data_etag']
-    assert client == outline.for_client(c.project)
+    assert client == outline.for_delivery(c.project, client=True)
+    assert [row['order'] for row in client['phases']] == [2]
 
 
 @pytest.mark.parametrize('arguments', [
@@ -200,6 +159,26 @@ def test_a_stale_case_is_not_overwritten(c):
     assert rejected['error']['code'] == 'STALE_CASE'
 
 
+# La versión anterior del sistema escribió en el mismo levantamiento. Lo sabe quien lee el documento y quien escribe encima.
+def test_assistant_hears_that_the_previous_version_wrote_here(c):
+    conversion.restore()
+    old_text(c.proposal, 'Queda en la fila.', 'Queda en la fila dos días.')
+
+    document = c.commercial.call('get_proposal_requirements_discovery', **c.target)
+    etag = case(c.commercial.call(READ, **c.target), 'REQ-001')['etag']
+    receipt = cases(c, {'mode': 'update', 'code': 'REQ-001', 'if_match': etag, 'title': 'Encontrar un libro'})
+
+    assert document['previous_version'] == ['REQ-002']
+    assert (receipt['changed'], receipt['previous_version']) == (['REQ-001'], ['REQ-001', 'REQ-002'])
+
+
+def test_a_receipt_only_speaks_of_the_previous_version_when_it_wrote(c):
+    receipt = write(c, add(GENERAL, {'label': 'Sala'}))
+
+    assert receipt['added'] == 1
+    assert 'previous_version' not in receipt
+
+
 # Lo firmado se lee igual que se firmó, y sólo el equipo llega hasta ahí.
 def test_a_signed_copy_is_read_byte_by_byte(c):
     copy = c.proposal.requirement_signed_copies.create(signed_at=RECORDED_AT, schema_version=1, markdown='Texto  \r\nfirmado', revision='a' * 64)
@@ -213,10 +192,11 @@ def test_a_signed_copy_is_read_byte_by_byte(c):
 
 
 # Un cliente no administra nada, aunque su credencial nombre estas herramientas.
-@pytest.mark.parametrize('name', [READ, WRITE, CASES, SHOW])
+@pytest.mark.parametrize('name', [READ, WRITE, CASES, VERSION, VERSIONS])
 def test_client_credential_is_rejected(c, name):
-    commercial = Connector(c.api, 'commercial', c.client, allowed_tools=[READ, WRITE, CASES, SHOW])
-    arguments = {READ: {}, WRITE: {'if_match': 'x', 'request_id': 'x', 'changes': [add(GENERAL, ACCOUNT)]}, SHOW: {'shared': False},
+    commercial = Connector(c.api, 'commercial', c.client, allowed_tools=[READ, WRITE, CASES, VERSION, VERSIONS])
+    arguments = {READ: {}, WRITE: {'if_match': 'x', 'request_id': 'x', 'changes': [add(GENERAL, ACCOUNT)]},
+                 VERSION: {'request_id': 'x', 'code': 'REQ-001', 'if_match': 'x', 'change_note': 'x'}, VERSIONS: {'code': 'REQ-001'},
                  CASES: {'request_id': 'x', 'changes': [{'mode': 'add', 'title': 'Otro'}]}}
 
     assert commercial.call(name, **c.target, **arguments[name], rejected=True)['error']['code'] == 'FORBIDDEN'
@@ -227,14 +207,15 @@ def test_client_credential_is_rejected(c, name):
 def test_tools_are_published_with_their_risk(slug):
     published = {tool['name']: (tool['risk'], bool(tool.get('requires_confirmation'))) for tool in TOOLS_BY_SLUG[slug]}
 
-    assert {name: published[name] for name in (READ, WRITE, CASES, SHOW)} == {
-        READ: ('read', False), WRITE: ('write', False), CASES: ('write', False), SHOW: ('sensitive', True)}
+    assert {name: published[name] for name in (READ, WRITE, CASES, VERSION, VERSIONS)} == {
+        READ: ('read', False), WRITE: ('write', False), CASES: ('write', False), VERSION: ('write', False), VERSIONS: ('read', False)}
+    assert 'set_requirement_discovery_visibility' not in published
 
 
 def test_former_credential_keeps_its_catalog(c):
     McpCredential.objects.all().update(catalog='pre_split')
 
-    assert not {READ, WRITE, CASES, SHOW} & {tool['name'] for tool in c.commercial.rpc('tools/list', {})['tools']}
+    assert not {READ, WRITE, CASES, VERSION, VERSIONS} & {tool['name'] for tool in c.commercial.rpc('tools/list', {})['tools']}
 
 
 # Los datos guardados mandan también en las consultas que ya existían.

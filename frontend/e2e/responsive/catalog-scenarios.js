@@ -44,6 +44,7 @@ const REDIRECT_DESTINATIONS = Object.freeze({
   '/platform/dashboard': '/platform/projects',
   '/platform/board': '/platform/projects',
   '/platform/projects/:id/board': '/platform/projects/1/delivery',
+  '/platform/projects/:id/requirements': '/platform/projects/1/delivery',
   '/platform/bugs': '/platform/projects',
   '/platform/changes': '/platform/projects',
   '/platform/deliverables': '/platform/projects',
@@ -69,6 +70,7 @@ const REDIRECT_FLOW_BY_URL = Object.freeze({
   '/platform/dashboard': 'platform-legacy-route-redirects',
   '/platform/board': 'platform-legacy-route-redirects',
   '/platform/projects/:id/board': 'platform-legacy-route-redirects',
+  '/platform/projects/:id/requirements': 'platform-legacy-route-redirects',
   '/platform/bugs': 'platform-legacy-route-redirects',
   '/platform/changes': 'platform-legacy-route-redirects',
   '/platform/deliverables': 'platform-legacy-route-redirects',
@@ -95,7 +97,6 @@ const REDIRECT_OUTCOME_BY_URL = Object.freeze({
 const PROJECT_COLLABORATION_FLOW_BY_URL = Object.freeze({
   '/panel/projects/hosting': 'admin-hosting-controls',
   '/platform/projects/:id/ideas': 'platform-project-ideas',
-  '/platform/projects/:id/requirements': 'platform-project-requirements',
   '/panel/projects/:id/ideas': 'admin-project-idea-collection',
 });
 
@@ -173,7 +174,7 @@ const rawScenarios = viewCatalogSections.flatMap((section) => section.views.map(
         ?? (view.url === '/panel/requirement-packages' ? 'admin-requirement-packages-queue' : null)
         ?? (view.url === '/platform/projects/:id/packages' ? 'platform-requirement-packages-purchase' : null)
         ?? (view.url === '/platform/projects/:id/secure-links' ? 'platform-secure-link-manage' : null)
-        ?? (view.url === '/platform/projects/:id/delivery' ? 'platform-delivery-review'
+        ?? (view.url === '/platform/projects/:id/delivery' ? 'platform-delivery-cases'
           : view.url === '/panel/platform/feature-flags' ? 'panel-platform-feature-flags'
           : view.url === '/platform/unavailable' ? 'platform-feature-availability'
           : view.url === '/panel/platform/ai' ? 'panel-platform-ai-settings' : OWNER_FLOW[owner]),

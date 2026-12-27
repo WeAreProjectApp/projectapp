@@ -325,15 +325,6 @@ function handleApplyImportJson() {
   });
 }
 
-/** What would leave the discovery with this document, in one sentence for whoever confirms it. */
-function leavingWith({ withdrawn, test_data_removed: data = [] }) {
-  const cases = withdrawn.map((row) => `${row.req_id}, «${row.title}»`);
-  const parts = [];
-  if (cases.length) parts.push(`Se retiran del levantamiento: ${cases.join('; ')}.`);
-  if (data.length) parts.push(`Se borran datos de prueba de ${[...new Set(data.map((row) => row.req_id))].join(', ')}.`);
-  return `${parts.join(' ')} No se puede deshacer.`;
-}
-
 async function applyImport(payload) {
   const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
   if (result.success) {
@@ -354,7 +345,8 @@ async function applyImport(payload) {
   if (result.code === 'cases_confirmation_required') {
     const discovery = { ...payload.sections.requirementsDiscovery, confirm: true, preview_hash: errors.preview_hash };
     requestConfirm({
-      title: 'El JSON quita cosas del levantamiento', message: leavingWith(errors.preview), variant: 'danger', confirmText: 'Quitarlas y aplicar',
+      // The server names what leaves the discovery and what the client is about to read.
+      title: 'El JSON cambia el levantamiento', message: errors.detail, variant: errors.preview.withdrawn ? 'danger' : 'warning', confirmText: 'Aplicar de todas formas',
       onConfirm: () => applyImport({ ...payload, sections: { ...payload.sections, requirementsDiscovery: discovery } }),
     });
     return;
@@ -362,7 +354,7 @@ async function applyImport(payload) {
   const discovery = errors?.sections?.requirementsDiscovery;
   notify.error({
     title: 'Error al aplicar el JSON.',
-    detail: discovery || result.code === 'stale_requirements_discovery'
+    detail: discovery || typeof errors?.detail === 'string' || result.code === 'stale_requirements_discovery'
       ? result.message
       : errors
       ? (typeof errors === 'object'

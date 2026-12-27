@@ -15,6 +15,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from accounts.deletion import CASCADES
 from accounts.models import Project
+from accounts.services import delivery_cases as deliveries
 from content.api_errors import ProposalActionError
 from content.models import AccountingChangeLog, DocumentThread, DocumentThreadItem, IncomeRecord, PocketMovement
 from content.services import accounting_service
@@ -431,4 +432,7 @@ def force_delete_project(project_id, *, actor, confirmation, impact_token, delet
                 grouped[model].append(pk)
             for model, ids in grouped.items():
                 model._base_manager.filter(pk__in=ids).delete()
+    if retained:
+        # A delivery that stays without its project keeps a text of its own, and its cases can be delivered in another one.
+        deliveries.write_by_hand(stage__phase__scope__contract__retention_context=retained)
     schedule_project_files(files)

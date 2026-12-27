@@ -145,7 +145,7 @@ test.describe('Admin Proposal Update From JSON', () => {
       if (apiPath === 'proposals/3/update-from-json/' && method === 'PUT') {
         writes.push(route.request().postDataJSON().sections.requirementsDiscovery);
         return writes.length > 1 ? answer(200, mockDraftProposal) : answer(409, {
-          code: 'cases_confirmation_required', detail: 'El documento retira casos.', preview_hash: 'h1',
+          code: 'cases_confirmation_required', detail: 'Se retiran del levantamiento: REQ-002, «Prestar un ejemplar». No se puede deshacer. Revísalo y confirma.', preview_hash: 'h1',
           preview: { withdrawn: [{ req_id: 'REQ-002', title: 'Prestar un ejemplar', test_data: 0 }], test_data_removed: [] },
         });
       }

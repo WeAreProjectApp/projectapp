@@ -1,5 +1,5 @@
 /**
- * The team writes the discovery case by case, edits its test data and decides who reads it.
+ * The team writes the discovery case by case, edits its test data and knows what the client already reads.
  *
  * @flow:admin-proposal-requirements-discovery
  */
@@ -10,7 +10,7 @@ import { buildProposal, json } from '../helpers/contract-modals.js';
 import { ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY } from '../helpers/flow-tags.js';
 import { waitForNuxtApp } from '../helpers/navigation.js';
 import { selectProposalDestination } from '../helpers/proposal-navigation.js';
-import { clientLibrary, LIBRARY_PROPOSAL, teamLibrary } from '../helpers/requirement-outline.js';
+import { clientLibrary, delivered, LIBRARY_PROPOSAL, teamLibrary } from '../helpers/requirement-outline.js';
 import { PANEL_VIEWPORTS } from '../helpers/viewports.js';
 
 const BASE = `proposals/${LIBRARY_PROPOSAL}/requirements-discovery/`;
@@ -27,7 +27,8 @@ async function openDiscovery(page, { library = teamLibrary(), write } = {}) {
     if (apiPath === `proposals/${LIBRARY_PROPOSAL}/detail/`) return json(200, proposal);
     if (apiPath === `${BASE}outline/`) return json(200, route.request().url().includes('view=client') ? clientLibrary() : state.library);
     if (apiPath === `${BASE}test-data/password/`) return json(200, { password: 'Estante*2026*' });
-    if (method === 'POST' && apiPath.startsWith(BASE)) {
+    if (apiPath === BASE && method === 'GET') return json(200, { document: { markdown: '# Biblioteca\n\n### REQ-001 — Buscar un libro\n', revision: 'r1' }, categories_etag: 'c1' });
+    if (['POST', 'PATCH'].includes(method) && apiPath.startsWith(BASE)) {
       state.sent.push({ path: apiPath.replace(BASE, ''), body: route.request().postDataJSON() });
       return write ? write(state) : json(200, {});
     }
@@ -59,7 +60,8 @@ test.describe('Proposal requirements discovery', () => {
   test('the discovery opens in reading order', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
     // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
     await openDiscovery(page);
-    await expect(page.getByTestId('requirement-share-state')).toHaveText('Sólo lo ve el equipo.');
+    await expect(page.getByTestId('requirement-published')).toHaveText('Nada todavía. Lo verá cuando publiques una entrega.');
+    await expect(page.getByRole('link', { name: 'Ir a las entregas de «Biblioteca del Parque»' })).toHaveAttribute('href', /\/platform\/projects\/5\/delivery$/);
     await expect(page.getByTestId('requirement-general-data')).toContainText('https://pruebas.example.test');
     await expect(page.getByRole('heading', { level: 4 })).toHaveText([/Lector/, /Bibliotecario/]);
     await page.getByText('Para revisar en los datos de prueba · 1').click();
@@ -182,25 +184,58 @@ test.describe('Proposal requirements discovery', () => {
     }
   });
 
-  test('a signed discovery keeps its text closed and its data open', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
+  // La firma cierra los textos que no son casos. Un caso sin aprobar se puede corregir.
+  test('a signed discovery still corrects what nobody approved', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
     // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
     await openDiscovery(page, { library: { ...teamLibrary(), text_locked: true } });
     await expect(page.getByTestId('requirement-signed')).toContainText('firmado o anexo a un contrato');
     await openCase(page, 'REQ-002');
-    await expect(page.getByRole('button', { name: /^(Nuevo caso|Editar REQ-|Retirar)/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Editar REQ-002', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Elegir los datos que usa REQ-002' })).toBeVisible();
   });
 
-  test('the client reads it only after a reviewed confirmation', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
-    const state = await openDiscovery(page, { write: () => json(200, { ...teamLibrary().client_visibility, shared: true }) });
+  test('the preview shows what the client would read without any way to edit it', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
+    // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
+    await openDiscovery(page);
     await page.getByRole('switch', { name: 'Vista del cliente' }).click();
-    await expect(page.getByRole('button', { name: /Editar datos de prueba/ })).toHaveCount(0);
-    await page.getByRole('switch', { name: 'Mostrar al cliente en Plataforma' }).click();
-    await expect(page.getByRole('dialog')).toContainText('Nora Díaz verá en Plataforma 3 casos y 5 datos de prueba.');
-    expect(state.sent).toEqual([]);
-    await page.getByRole('dialog').getByRole('button', { name: 'Mostrar', exact: true }).click();
-    await expect(page.getByTestId('requirement-share-state')).toContainText('Nora Díaz lo ve en «Biblioteca del Parque»');
-    expect(state.sent).toEqual([{ path: 'visibility/', body: { shared: true } }]);
+    await expect(page.getByRole('button', { name: /^(Editar|Nuevo caso|Agregar)/ })).toHaveCount(0);
+    await expect(page.locator('[data-node="roles/lector"]')).toContainText('Reservar un libro prestado');
+  });
+
+  // Lo aprobado sólo cambia con otra versión: su nota es del equipo, y antes de crearla se ve qué va a pasar.
+  test('an approved requirement is replaced by another version with its note', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    const detail = 'REQ-001 está aprobado. La versión 2 lo reemplaza, vuelve a «En revisión» y el cliente la verá en cuanto se cree. Revísalo y confirma.';
+    const state = await openDiscovery(page, { library: delivered(teamLibrary(), { team: true }), write: (current) => (
+      current.sent.at(-1).body.confirm ? json(200, { req_id: 'REQ-001', version: 2 }) : json(409, { code: 'cases_confirmation_required', detail, preview_hash: 'h1', preview: {} })) });
+    await expect(page.getByTestId('requirement-published')).toContainText('3 de 3 casos, publicados en Entregas.');
+    await openCase(page, 'REQ-001');
+    await expect(caseAt(page, 'REQ-001').getByTestId('requirement-locked')).toContainText('Lo aprobó Nora Díaz');
+    await expect(page.getByRole('button', { name: /^(Editar|Retirar) REQ-001$/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Nueva versión de REQ-001' }).click();
+    const editor = page.getByTestId('requirement-case-editor');
+    await editor.getByLabel('Por qué cambia').fill('La biblioteca agregó un piso.');
+    await editor.getByLabel('Resultado esperado').fill('Aparece el libro con su piso.');
+    await editor.getByTestId('requirement-case-save').click();
+    await expect(editor.getByTestId('requirement-reach')).toContainText('vuelve a «En revisión»');
+    await editor.getByRole('button', { name: 'Crear la versión nueva' }).click();
+    await expect(editor).toHaveCount(0);
+    expect(state.sent[1]).toMatchObject({ path: 'versions/', body: { code: 'REQ-001', if_match: 'e-REQ-001', confirm: true, preview_hash: 'h1',
+      change_note: 'La biblioteca agregó un piso.', content: { expected_result: 'Aparece el libro con su piso.' } } });
+  });
+
+  test('a document says what it changes before replacing the discovery', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
+    const state = await openDiscovery(page, { write: (current) => json(200, current.sent.length > 1 ? { notices: [], notes_added: [] } : { valid: true, diagnostics: [], changes: {
+      added: [{ req_id: 'REQ-004', title: 'Renovar un préstamo' }], returned: [], changed: [], withdrawn: [{ req_id: 'REQ-003', title: 'Prestar un ejemplar', approved: false }], moved: [], texts: false, signed: false } }) });
+    await page.getByTestId('proposal-discovery-document').click();
+    await page.getByRole('button', { name: 'Reemplazar con un documento' }).click();
+    const dialog = page.getByTestId('requirement-document-replace');
+    await dialog.getByRole('textbox', { name: /^Documento/ }).fill('### REQ-004 — Renovar un préstamo');
+    await dialog.getByRole('button', { name: 'Ver qué cambia' }).click();
+    await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Entran · 1', 'Se retiran · 1']);
+    expect(state.sent.map(({ path }) => path)).toEqual(['validate/']);
+    await dialog.getByRole('button', { name: 'Reemplazar', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.sent[1]).toEqual({ path: '', body: { schema_version: 1, markdown: '### REQ-004 — Renovar un préstamo', revision: 'r1', categories_etag: 'c1' } });
   });
 
   test('a conflict keeps the draft beside the current data', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'] }, async ({ page }) => {

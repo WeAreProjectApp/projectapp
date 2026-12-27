@@ -16,6 +16,6 @@
   - [Branch A — happy path] Valid JSON → 200 with refreshed proposal payload.
   - [Branch B — unknown section keys] Payload includes unrecognized keys → 200 + `warnings` listing them.
   - [Branch C — invalid `expires_at`] New value in the past → 400 from `validate_expires_at` (unless the value matches the proposal's stored `expires_at`).
-  - [Branch D — cases that leave] The `requirementsDiscovery` block drops cases or test data → 409 `cases_confirmation_required`. A second modal names them, and accepting it sends the same payload with `confirm` and `preview_hash`.
+  - [Branch D — cases that leave or that the client reads] The `requirementsDiscovery` block drops cases or test data, or changes a case that was already published → 409 `cases_confirmation_required`. A second modal shows the sentence of the server, which names them and the delivery they reach, and accepting it sends the same payload with `confirm` and `preview_hash`. A case that the client approved is refused with its code, and nothing is saved.
 - **Coverage:** ✅ Covered (happy path, the confirmation of cases that leave, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
 - **E2E Spec:** `e2e/admin/admin-proposal-update-from-json.spec.js`

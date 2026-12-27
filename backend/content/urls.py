@@ -33,7 +33,7 @@ from content.views.proposal_requirements_discovery import (
     proposal_requirements_outline,
     proposal_requirements_test_data,
     proposal_requirements_test_data_password,
-    proposal_requirements_visibility,
+    proposal_requirements_versions,
     validate_proposal_requirements_discovery,
 )
 from content.views import linktree_template as lt_templates
@@ -789,7 +789,7 @@ urlpatterns = [
     path('proposals/<int:proposal_id>/requirements-discovery/cases/', proposal_requirements_cases, name='proposal-requirements-cases'),
     path('proposals/<int:proposal_id>/requirements-discovery/test-data/', proposal_requirements_test_data, name='proposal-requirements-test-data'),
     path('proposals/<int:proposal_id>/requirements-discovery/test-data/password/', proposal_requirements_test_data_password, name='proposal-requirements-test-data-password'),
-    path('proposals/<int:proposal_id>/requirements-discovery/visibility/', proposal_requirements_visibility, name='proposal-requirements-visibility'),
+    path('proposals/<int:proposal_id>/requirements-discovery/versions/', proposal_requirements_versions, name='proposal-requirements-versions'),
     path('proposals/<int:proposal_id>/requirements-discovery/validate/', validate_proposal_requirements_discovery, name='proposal-requirements-discovery-validate'),
     path('proposals/<int:proposal_id>/update-from-json/', update_proposal_from_json, name='update-proposal-from-json'),
     path('proposals/<int:proposal_id>/update/', update_proposal, name='update-proposal'),

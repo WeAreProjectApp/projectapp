@@ -4,10 +4,11 @@ from uuid import uuid4
 
 from django.apps import apps
 
-from accounts.models import Deliverable, ProjectPhase
+from accounts.models import Deliverable, DeliveryStage, ProjectPhase, Requirement
+from accounts.services import delivery_cases as deliveries
+from accounts.services import requirement_cases as cases
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_test_data as test_data
-from accounts.services import requirement_visibility as sharing
 from accounts.tests.requirement_category_helpers import classify, labels, send, with_discovery
 from content.models import BusinessProposal
 
@@ -101,12 +102,23 @@ def write(actor, proposal, *changes, **extra):
     return test_data.write(actor, data, proposal)
 
 
+def confirmed(call, *args, **extra):
+    """Do in two steps what the server asks to confirm, and return what it said and what it did."""
+    try:
+        return None, call(*args, **extra)
+    except cases.ConfirmationRequired as asked:
+        return asked.detail, call(*args, **extra, confirm=True, preview_hash=str(asked.detail['preview_hash']))
+
+
 def add(target, *entries):
     return {**target, 'mode': 'add', 'entries': list(entries)}
 
 
-def share(actor, proposal):
-    return sharing.set_visibility(actor, {'shared': True}, proposal)
+def deliver(proposal):
+    """Put every case of a proposal in front of its client, the way a published delivery does. Some of them are unfinished."""
+    stage = deliveries.prepare(cases.phase_of(proposal).project, proposal_id=proposal.pk)['id']
+    DeliveryStage.objects.filter(pk=stage).update(editorial_status='published')
+    Requirement.objects.filter(stage=stage).update(review_status='in_review')
 
 
 def reading(proposal, **options):

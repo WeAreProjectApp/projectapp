@@ -1,4 +1,4 @@
-"""Category lines of a document and the signature that closes its text. Neither belongs to a contract digest."""
+"""Category lines of a document and the signature that closes its texts. Neither belongs to a contract digest."""
 from collections import defaultdict
 from difflib import get_close_matches
 
@@ -13,9 +13,9 @@ from content.services import proposal_requirements_grammar as grammar
 
 
 def refuse_if_signed(proposal):
-    """A signature or a legal annex closes the whole text. Data, categories and what a case points to stay open."""
+    """A signature or a legal annex closes the texts that are not cases, such as the scope. A case closes when it is approved."""
     if locked(proposal):
-        message = 'Documento firmado o anexo: su texto no se cambia. Los datos de prueba y las categorías sí.'
+        message = 'Hay un documento firmado o anexo: los textos que no son casos no se cambian. Los casos sin aprobar, sí.'
         raise ValidationError({'markdown': message, 'detail': message, 'code': 'discovery_locked'})
 
 
@@ -24,20 +24,24 @@ def locked(proposal):
 
 
 def signed_since(proposal, *, documents=Document, evidence=ContractSignatureEvidence):
-    """When the first signature or legal annex of a proposal closed its text, or None. A conversion gives its own tables."""
+    """When the first signature or legal annex of a proposal closed its texts, or None. A conversion gives its own tables."""
+    return min((signed_at for _, signed_at in signatures(proposal, documents=documents, evidence=evidence)), default=None)
+
+
+def signatures(proposal, *, documents=Document, evidence=ContractSignatureEvidence):
+    """Every signature or legal annex, as (when it was registered here, when it was signed)."""
     annex = {'document_type': ProposalDocument.DOC_TYPE_LEGAL_ANNEX}
-    dates = [
-        *proposal.proposal_documents.filter(**annex).values_list('created_at', flat=True),
-        *proposal.approval_files.filter(**annex).values_list('created_at', flat=True),
+    return [
+        *proposal.proposal_documents.filter(**annex).values_list('created_at', 'created_at'),
+        *proposal.approval_files.filter(**annex).values_list('created_at', 'created_at'),
         *documents.objects.filter(Q(source_proposal=proposal) | Q(proposal_binding__proposal=proposal),
-                                  signed_at__isnull=False).values_list('signed_at', flat=True),
+                                  signed_at__isnull=False).values_list('signed_at', 'signed_at'),
         *evidence.objects.filter(
             Q(contract__proposal_document__proposal=proposal) | Q(amendment__proposal_document__proposal=proposal)
             | Q(contract__approval_file__proposal=proposal) | Q(amendment__approval_file__proposal=proposal)
             | Q(contract__document__source_proposal=proposal) | Q(amendment__document__source_proposal=proposal)
-        ).values_list('signed_at', flat=True),
+        ).values_list('created_at', 'signed_at'),
     ]
-    return min(dates, default=None)
 
 
 def resolve(options, token, issue, aliases):

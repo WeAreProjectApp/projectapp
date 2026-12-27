@@ -18,6 +18,7 @@ from accounts.models import (
     RequirementCase as Case, RequirementCaseVersion as Version, RequirementCategoryRequest as Operation,
     RequirementDatum as Datum,
 )
+from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services.credential_cipher import decrypt_secret, encrypt_secret
@@ -99,6 +100,11 @@ def load(catalog, proposals=()):
     return levels
 
 
+def of_version(version_id):
+    """The own data of one version. The ones of an approved version stay with it."""
+    return [_entry_of(row) for row in Datum.objects.filter(case_version=version_id)]
+
+
 def public(entries):
     """Describe the data. A password is announced and never returned."""
     return [
@@ -162,8 +168,8 @@ def _entry(supplied, base):
         if type(supplied['group']) is not int or supplied['group'] < 1:
             fail('Usa un número de grupo desde 1.', 'test_data_format')
         entry['group'] = supplied['group']
-    if 'password' in supplied:
-        password = _text(supplied, 'password', MAX_PASSWORD)
+    # The same password again is not a change, although its token would be another one.
+    if 'password' in supplied and (password := _text(supplied, 'password', MAX_PASSWORD)) != _plain(entry):
         entry.pop('password_encrypted', None)
         if password:
             entry['password_encrypted'] = _encrypt(password)
@@ -222,6 +228,11 @@ def _apply(change, current):
     return result
 
 
+def arranged(change, current):
+    """The data that a level keeps after one change, with its groups together."""
+    return _ordered(_apply(change, current))
+
+
 def _target(change, items, requirements):
     """Resolve the single level that a change names, and how the history describes it."""
     if not isinstance(change, dict) or set(change) - TARGETS - {'mode', 'entries', 'ids'}:
@@ -269,20 +280,18 @@ def store(owner, entries):
         row.delete()
 
 
-def _difference(before, after):
+def difference(before, after):
+    """How many data one list adds, changes or removes from another. It counts, and never says them."""
     old, new = ({entry['id']: entry for entry in entries} for entries in (before, after))
     return {'added': len(new.keys() - old.keys()), 'removed': len(old.keys() - new.keys()),
             'updated': sum(old[pk] != new[pk] for pk in old.keys() & new.keys())}
 
 
 def state(proposal, catalog):
-    """What a writer needs afterwards: the new fingerprint, the notices and who sees it."""
-    from accounts.services.requirement_visibility import visibility
-
+    """What a writer needs afterwards: the new fingerprint and the notices."""
     levels = load(catalog, [proposal])
     return {'test_data_etag': etag(proposal, levels),
-            'notices': notices(proposal, cat.axes(catalog), levels, cases.codes(proposal)),
-            'client_visibility': visibility(proposal)}
+            'notices': notices(proposal, cat.axes(catalog), levels, cases.codes(proposal))}
 
 
 @transaction.atomic
@@ -308,7 +317,8 @@ def write(actor, data, proposal):
 def _write_levels(actor, changes, proposal, catalog, data):
     items = cat.axes(catalog)
     versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
-    totals, requirements, pointing, losing = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], []
+    closed = deliveries.approved(proposal)
+    totals, requirements, pointing, losing, upper = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], [], []
     for change in changes:
         kind, pk, detail = _target(change, items, versions)
         levels = load(catalog, [proposal])
@@ -319,26 +329,31 @@ def _write_levels(actor, changes, proposal, catalog, data):
             continue
         before = {'general': {None: levels.general}, 'category': levels.categories, 'subcategory': levels.subcategories,
                   'case': {code: entries for (_, code), entries in levels.cases.items()}}[kind].get(pk, [])
-        after = _ordered(_apply(change, before))
-        difference = _difference(before, after)
-        if not any(difference.values()) and [entry['id'] for entry in before] == [entry['id'] for entry in after]:
+        after = arranged(change, before)
+        moved = difference(before, after)
+        if not any(moved.values()) and [entry['id'] for entry in before] == [entry['id'] for entry in after]:
+            continue
+        if kind == 'case' and pk in closed:
+            requirements.append(pk)
             continue
         if kind == 'general' and not catalog.pk:
             catalog.save()
         kept = {entry['id'] for entry in after}
         losing += _in_use([entry for entry in before if kind != 'case' and entry['id'] not in kept])
         store(_owner(kind, pk, catalog=catalog, versions=versions), after)
-        totals.update({name: totals[name] + count for name, count in difference.items()})
+        totals.update({name: totals[name] + count for name, count in moved.items()})
         if kind == 'case':
             requirements.append(pk)
         else:
-            cat.event(catalog, actor, 'test_data', **detail, **difference)
-    if losing:
-        # Asked once for everything that this request removes. Refusing it undoes the whole list.
-        cases.confirm(data, {'removed': losing}, 'Hay casos que usan un dato que se va a quitar.')
+            upper.append((kind, pk))
+            cat.event(catalog, actor, 'test_data', **detail, **moved)
+    # Asked once for everything that this request does. Refusing it undoes the whole list.
+    stages = cases.settle(proposal, data, None, cases.SAME, own_data=list(dict.fromkeys(requirements)), used=losing)
+    if requirements:
+        deliveries.follow(proposal, [])
     _log(actor, proposal, requirements, 'cambió los datos de prueba de')
     _log(actor, proposal, pointing, 'cambió qué datos usa')
-    return totals
+    return {**totals, 'delivery': stages, 'published_cases': deliveries.readers(catalog, upper)}
 
 
 def _log(actor, proposal, requirements, what):
@@ -536,11 +551,26 @@ def _paired(saved, block):
     return _ordered(result), left
 
 
+def _kept(proposal, codes):
+    """The own data of these cases. The ones of a case that was withdrawn come back with it."""
+    versions = dict(Version.objects.current().filter(case__proposal=proposal, case__code__in=codes).values_list('pk', 'case__code'))
+    found = {code: [] for code in codes}
+    for row in Datum.objects.filter(case_version__in=versions):
+        found[versions[row.case_version_id]].append(_entry_of(row))
+    return found
+
+
+def changed_by(proposal, blocks):
+    """The cases whose own data a document would leave in another way."""
+    kept = _kept(proposal, list(blocks))
+    return [code for code, block in blocks.items() if _paired(kept[code], block)[0] != kept[code]]
+
+
 def missing_from(proposal, blocks):
     """Name the own data that a document would drop, so that nobody deletes them without seeing it."""
-    levels = load(cat.Catalog(), [proposal])
+    kept = _kept(proposal, list(blocks))
     return [{'req_id': code, 'label': entry['label'], 'has_password': bool(entry.get('password_encrypted'))}
-            for code, block in blocks.items() for entry in _paired(own(proposal, levels, code), block)[1]]
+            for code, block in blocks.items() for entry in _paired(kept[code], block)[1]]
 
 
 def replace_from_document(proposal, blocks, actor):

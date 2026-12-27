@@ -146,28 +146,61 @@ el equipo sigue validando que esa fuente define realmente el perfil y sus
 permisos. Las guías manuales v1 conservan compatibilidad y lo aprobado no se
 reescribe. La generación ya no propone «Cliente» como rol por defecto.
 
-## Levantamiento para el cliente
+## Entregas que salen del levantamiento
 
-En **Proyectos → Levantamiento**, el cliente lee lo que se acordó construir y los
-datos para probarlo. La ruta es `/platform/projects/<id>/requirements`. El menú
-sólo aparece si el equipo decidió mostrarle alguna fase.
+El levantamiento es la única fuente. La entrega no guarda títulos, pasos ni
+datos: los lee siempre de los casos, así que un cambio allá se ve aquí al
+guardarlo. Lo que sí guarda es el sitio de cada caso, su estado, lo que respondió
+el cliente y el texto exacto por el que respondió.
 
-- **Nada se muestra solo.** El equipo lo enciende propuesta por propuesta, en su
-  pestaña del panel o con `set_requirement_discovery_visibility`. Si el proyecto
-  cambia de cliente, o la propuesta de proyecto, se apaga y hay que decidirlo otra vez.
-- **Qué recibe:** código, título, descripción, roles, flujo, resultado esperado,
-  fase y datos de prueba. No recibe módulo, prioridad, alcance, verificación,
-  notas internas, avisos, categorías internas ni lo escrito fuera de los casos.
-- **Es en vivo.** Mientras está encendido, cada cambio se ve en cuanto se guarda.
-- **Todos leen lo mismo aquí,** también el equipo. Lo privado se mira en el panel,
-  cuya «Vista del cliente» usa la misma función y sirve antes de encender.
+| Paso | Qué pasa |
+| --- | --- |
+| **Preparar entrega** | Deja en un borrador los casos de una fase que ninguna entrega tiene. El cliente no ve nada. |
+| **Publicar para revisión** | Dice antes cuántos casos, datos y contraseñas verá. Un caso necesita descripción, pasos y resultado esperado. |
+| **Responder** | El cliente aprueba, deja observaciones o rechaza caso por caso, en su sitio. |
+| **Corregir** | El equipo cambia el caso en el levantamiento y abre otra ronda. |
+
+- **El cliente sólo ve lo publicado.** «Nada publicado» y «sin levantamiento»
+  responden igual, y otro cliente recibe «no existe». Nunca llegan notas internas,
+  módulo, prioridad, alcance, verificación ni categorías internas.
+- **Se responde por lo que se leyó.** La respuesta lleva la versión y la edición
+  del texto que estaba en la página. Si cambió mientras tanto, no se guarda
+  (`case_changed`), llega el texto nuevo y lo escrito se conserva. Si ya lo había
+  respondido en otra pestaña, o el equipo lo retiró, se le dice con sus palabras y la
+  página se pone al día.
+- **Lo aprobado no se cambia,** ni desde el panel, ni con un documento, ni por el
+  MCP. **Nueva versión** es la única salida: parte de lo aprobado, exige una nota
+  interna, vuelve a «En revisión» y avisa al cliente. Lo aprobado queda guardado y
+  él puede releerlo. La nota no sale del equipo.
+- **Quien cambia lo sabe antes.** Si el cliente ya ve el caso, o si se retira algo,
+  el primer intento no guarda: dice qué va a pasar y pide confirmarlo.
+- **Lo que el cliente ya ve no queda a medias:** no se puede quitar su descripción,
+  sus pasos ni su resultado esperado (`case_incomplete`).
+- **El resumen del proyecto le dice al cliente cuántos casos tiene por probar** y lo
+  lleva a Entregas.
+- **Un caso que vuelve a revisión** empieza con lo que el cliente dijo la última vez
+  y lo que le respondió el equipo. También lo que el equipo escribió antes de que
+  respondiera.
+- **Un caso retirado** sale de lo que hay que probar y conserva su respuesta. Si
+  vuelve, es el mismo: el cliente lo lee al guardarlo, en el estado en que estaba,
+  y por eso también se pide confirmar.
+- **Las versiones de un caso** se leen en el panel y en Entregas, sólo el equipo:
+  qué partes cambiaron, por qué, quién la escribió y quién la aprobó.
+- **Sacar del borrador** se puede con un caso o con un grupo entero, mientras el
+  cliente no lo vea. Quedan por entregar.
+- **Al borrar un proyecto,** la entrega que se conserva guarda su propio texto, su
+  estado, sus respuestas y sus categorías. En la guía quedan también cuándo empieza el
+  caso y qué puede hacer y ver cada rol. Los casos se pueden entregar en otro.
+- **El interruptor de antes ya no enseña nada.** Donde estaba encendido, el cliente
+  deja de ver lo no publicado y Entregas se lo explica.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera
-  sub-categoría y como referencia en las demás. Los datos de arriba se heredan, y
-  si el caso señala una cuenta se ve en él, con el nivel de donde viene.
+  sub-categoría y con un enlace en las demás. Un nivel sin datos no se muestra.
 - **La contraseña no viaja con la página.** Se pide al verla o copiarla, con la
   cuenta propia de la persona, y vuelve a taparse a los 30 segundos.
 
-«Sin mostrar», «sin levantamiento» y «no es tuyo» responden igual: no existe.
+Las entregas escritas a mano conservan sus guías y su página. En un proyecto que
+tiene de las dos, quedan debajo, en «Otras entregas». La ruta anterior,
+`/platform/projects/<id>/requirements`, abre el mismo caso en Entregas.
 
 ## Firmas y conformidades anteriores
 
@@ -439,12 +472,15 @@ serializers estrictos; los permisos se comprueban también en esos servicios.
 | `POST reply/preview/` | Validar texto, clasificación y citas sin enviar una respuesta. |
 | `import/preview/`, `import/apply/` | Validar el JSON y guardar borradores. |
 | `contracts/`, `amendments/`, `scopes/`, `phases/`, `stages/`, `requirements/` | Crear elementos; editar o eliminar por su ID cuando sus reglas lo permiten. |
+| `POST prepare/`, `POST leave-out/` | Dejar en un borrador los casos por entregar, o sacar de él los que no se han publicado. |
+| `GET stages/<id>/reach/` | Contar lo que verá el cliente al publicar y nombrar los casos a medias. |
+| `GET requirements/<id>/versions/` | Leer las versiones de un caso con su nota interna. Sólo el equipo. |
 | `stages/<id>/publish/`, `stages/<id>/review/` | Publicar una ronda y registrar la revisión del cliente. |
 | `stages/<id>/historical-approvals/` | Registrar conformidades externas con evidencia, como administrador. |
 | `contracts/<id>/signature-external/`, `amendments/<id>/signature-external/` | Constatar una firma externa. |
 | `documents/`, `documents/<id>/pdf/`, `messages/` | Asociaciones, descargas autenticadas y respuestas. |
 | `reviews/<id>/evidence/`, `reviews/<id>/evidence/<evidence_id>/pdf/` | Consultar y descargar el respaldo privado de una revisión autorizada. |
-| `GET discovery/` | Leer el levantamiento que el equipo muestra al cliente. |
+| `GET discovery/` | Leer los casos: el cliente, los publicados; el equipo, todos los que están en una entrega. |
 | `POST discovery/password/` | Pedir una contraseña de prueba por el `id` de su dato, con sesión propia. |
 
 La herramienta MCP `download_delivery_document_pdf` descarga el mismo PDF:

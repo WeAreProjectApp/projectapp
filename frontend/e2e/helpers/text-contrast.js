@@ -1,5 +1,8 @@
-/** Measure rendered sRGB text over its composed, solid ancestor backgrounds. */
-export async function textContrast(locator, { placeholder = false } = {}) {
+/**
+ * Measure rendered sRGB text over its composed, solid ancestor backgrounds. With `fill`, measure instead the background
+ * of a control over what surrounds it, which is what makes a button look like one.
+ */
+export async function textContrast(locator, { placeholder = false, fill = false } = {}) {
   await locator.evaluate(async (element) => {
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const animations = new Set();
@@ -10,7 +13,7 @@ export async function textContrast(locator, { placeholder = false } = {}) {
     }
     await Promise.allSettled([...animations].map((animation) => animation.finished));
   });
-  return locator.evaluate((element, usePlaceholder) => {
+  return locator.evaluate((element, { placeholder: usePlaceholder, fill: useFill }) => {
     const rgba = (value) => {
       const channels = value.match(/[\d.]+/g).map(Number);
       return [...channels.slice(0, 3), channels[3] ?? 1];
@@ -36,11 +39,12 @@ export async function textContrast(locator, { placeholder = false } = {}) {
       layers.unshift(rgba(style.backgroundColor));
       opacity *= Number(style.opacity);
     }
+    const own = useFill ? layers.pop() : null;
     const background = layers.reduce((color, layer) => composite(layer, color), [255, 255, 255, 1]);
-    const foreground = rgba(getComputedStyle(element, usePlaceholder ? '::placeholder' : null).color);
+    const foreground = own || rgba(getComputedStyle(element, usePlaceholder ? '::placeholder' : null).color);
     foreground[3] *= opacity;
     const ink = luminance(composite(foreground, background));
     const canvas = luminance(background);
     return (Math.max(ink, canvas) + 0.05) / (Math.min(ink, canvas) + 0.05);
-  }, placeholder);
+  }, { placeholder, fill });
 }

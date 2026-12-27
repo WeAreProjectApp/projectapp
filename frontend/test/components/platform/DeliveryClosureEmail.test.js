@@ -35,8 +35,8 @@ describe('Manual delivery approval email', () => {
     store.workspace = { project: { id: 7 }, version: 4, contracts: [], scopes: [], is_admin: true }
   })
   afterEach(() => { wrappers.forEach((wrapper) => wrapper.unmount()); wrappers.length = 0; delete global.useI18n; jest.clearAllMocks() })
-  async function renderEmail() {
-    const wrapper = mount(DeliveryClosureEmail, { props: { stage: createStage(), isAdmin: true }, global: { stubs: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
+  async function renderEmail(stage = createStage()) {
+    const wrapper = mount(DeliveryClosureEmail, { props: { stage, isAdmin: true }, global: { stubs: { NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } })
     wrappers.push(wrapper)
     await flushPromises()
     return wrapper
@@ -245,6 +245,26 @@ describe('Manual delivery approval email', () => {
     await wrapper.get(`[data-testid="delivery-closure-inspect-${emailId}"]`).trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-testid="delivery-closure-history"]').findAll('article').map((row) => row.get('p').text())).toEqual(['Constancia más reciente', 'Constancia anterior'])
+  })
+
+  // Detecta que una versión nueva de un caso esconda los correos ya enviados, o deje enviar otro sin que todo esté aprobado.
+  it('keeps what was sent readable when another version opens the stage again', async () => {
+    const sent = createEmail({ status: 'sent', attempts: [createAttempt('sent')] })
+    api.get.mockResolvedValueOnce({ data: createHistory({ emails: [sent] }) })
+    const wrapper = await renderEmail({ ...createStage(), status: 'in_review', closure_emails: 1, requirements: [{ id: 20, review_status: 'in_review' }] })
+    expect(wrapper.get('[data-testid="delivery-closure-unavailable"]').text()).toBe(spanish.closureEmail.reopened)
+    api.get.mockResolvedValueOnce({ data: sent })
+    await wrapper.get(`[data-testid="delivery-closure-inspect-${emailId}"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="delivery-closure-body"]').text()).toContain('La etapa Inventario quedó aprobada.')
+    expect(wrapper.findAll('[data-testid="delivery-closure-prepare"], [data-testid="delivery-closure-new"], [data-testid^="delivery-closure-resend"]')).toHaveLength(0)
+  })
+
+  // Detecta que un caso retirado del levantamiento impida la constancia de los demás.
+  it('leaves a withdrawn case out of the approval', async () => {
+    const wrapper = await renderEmail({ ...createStage(), requirements: [{ id: 20, review_status: 'approved' }, { id: 21, review_status: 'objected', case: { withdrawn: true } }] })
+    expect(wrapper.find('[data-testid="delivery-closure-unavailable"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="delivery-closure-prepare"]').exists()).toBe(true)
   })
 
   // Detecta que una copia privada inaccesible se descargue sin JWT o silencie el rechazo recibido.

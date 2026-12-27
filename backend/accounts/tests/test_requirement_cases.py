@@ -7,7 +7,7 @@ from rest_framework.exceptions import ValidationError
 from accounts.models import RequirementAssignment, RequirementCase, RequirementDatum
 from accounts.services import requirement_cases as cases
 from accounts.services.delivery_access import DeliveryConflict
-from accounts.tests.requirement_test_data_helpers import add, case, classified, library, node, reading, write as write_data
+from accounts.tests.requirement_test_data_helpers import add, case, classified, confirmed, library, node, reading, write as write_data
 from content.models import ProposalChangeLog, ProposalDocument
 from content.services.proposal_requirements_discovery import document
 
@@ -267,18 +267,18 @@ def test_a_repeated_request_returns_the_same_answer(admin_user, proposal):
 
 # ── Lo firmado ──
 
-# Con firma o anexo el texto no se toca de ninguna forma. Los datos de prueba y las categorías, sí.
-@pytest.mark.parametrize('mode', ['add', 'update', 'move', 'withdraw'])
-def test_a_signature_closes_every_case(admin_user, proposal, mode):
+# La firma no cierra los casos. Añadir o retirar uno se confirma, sabiendo que ya no será lo que se firmó.
+@pytest.mark.parametrize(('mode', 'asks'), [('add', True), ('update', False), ('move', False), ('withdraw', True)])
+def test_a_signature_leaves_the_cases_open(admin_user, proposal, mode, asks):
     ProposalDocument.objects.create(proposal=proposal, document_type='legal_annex', title='Anexo de prueba')
     before = said(proposal)
     changes = {'add': {'mode': 'add', **RENEW}, 'update': change(proposal, 'update', 'REQ-002', internal_notes='Acta'),
                'move': {'mode': 'move', 'code': 'REQ-003', 'before': 'REQ-001'}, 'withdraw': change(proposal, 'withdraw', 'REQ-002')}
 
-    with pytest.raises(ValidationError) as error:
-        write(admin_user, proposal, changes[mode])
-    assert error.value.detail['code'] == 'discovery_locked'
-    assert said(proposal) == before
+    asked, _ = confirmed(lambda **extra: write(admin_user, proposal, changes[mode], **extra))
+
+    assert bool(asked and asked['preview'].get('signed')) is asks
+    assert said(proposal) != before
 
 
 def test_a_signature_leaves_the_test_data_open(admin_user, proposal):

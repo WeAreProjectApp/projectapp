@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "sources": {
-    "frontend/config/viewCatalog.js": "e43cfa16b98f915c5d52c3223fef04333c814b01adc0b5a475ab87ef933da527",
-    "frontend/config/viewCapabilityCatalog.js": "a723a03727fbf1ea476946414550af5b96649df7ff23ea3c7c53e5fe0ddbcdbf"
+    "frontend/config/viewCatalog.js": "4c9dd1faeca1fc15187ab9bf2b479e66bff3a1d49c412dc1c7d82ee823053796",
+    "frontend/config/viewCapabilityCatalog.js": "1bd89140ecde4fe5a67c57b754822421f7a92189468394e0bbea2558cfd1b134"
   },
   "surfaces": [
     {
@@ -1658,11 +1658,11 @@
       "id": "/platform/projects/:id/delivery",
       "surface": "Plataforma",
       "module": "Plataforma de clientes",
-      "view": "Seguimiento contractual de proyecto",
+      "view": "Entregas de proyecto",
       "file": "frontend/pages/platform/projects/[id]/delivery.vue",
       "audience": "client",
       "view_type": "detail",
-      "description": "El cliente consulta por etapa o categoría, filtra entre fases y valida cada guía en su etapa. El equipo configura el catálogo, clasifica sin alterar conformidades e importa borradores con citas del levantamiento. El equipo puede seleccionar como fuente contractual los archivos conservados al confirmar la aprobación, incluidos los personalizados; esa selección queda privada y no acredita firma. Los archivos sin PDF conservan su descarga original y, al registrar la firma externa, el PDF firmado pasa a ser la copia contractual. El equipo redacta guías por los roles reales del producto cuando las fuentes los acreditan, conserva copias y verifica citas antes de aplicar borradores. El cliente responde por requerimiento y conserva sus conformidades entre rondas. Con IA habilitada puede dictar observaciones y motivos por requerimiento; revisa el texto antes de incorporarlo y decide la conformidad por separado. El cupo es compartido con el chatbot. Para una etapa totalmente aprobada, el administrador puede preparar, revisar y enviar manualmente un correo con el registro público completo de conversaciones y decisiones, autores, fechas y rondas, incluso sin adjuntos; puede agregar documentos públicos o la constancia PDF, consultar su historial privado y preparar un reenvío explícito. El administrador también consulta el historial de avisos de publicaciones, respuestas y revisiones con observaciones; sólo un fallo confirmado habilita previsualizar la copia exacta y confirmar un reintento, mientras que un resultado en curso o desconocido exige revisión humana.",
+      "description": "Cuando la entrega sale del levantamiento, el cliente lee sólo los casos publicados, ordenados por categoría y sub-categoría: descripción, quién lo hace, pasos, resultado esperado y los datos de cada nivel, una sola vez y sin mostrar los niveles que no tienen. Copia por separado el correo y la contraseña, que llega tapada, se pide al usarla y vuelve a taparse a los 30 segundos. Ve su avance, va al siguiente caso y lo responde ahí mismo: aprobar, con observaciones o rechazar, siempre con el motivo. Un recorrido guiado explica la página la primera vez y se puede repetir desde Ayuda. Cada caso lleva a reportar un problema con su nombre y su entrega ya puestos. Un cambio en el levantamiento llega aquí al guardarse, con un aviso de qué cambió; lo aprobado no se cambia y una versión nueva vuelve a revisión. El equipo prepara el borrador con los casos que faltan, ve cuánto recibirá el cliente antes de publicar, lee cada respuesta y la contesta en su caso. Debajo quedan el contrato, los documentos y los mensajes. Las entregas escritas a mano conservan su página: guías por rol, clasificación, importación de borradores con citas, revisión por requerimiento, dictado con IA y correo de cierre con su historial y sus reenvíos. El administrador también consulta los avisos y sólo reintenta un fallo confirmado después de revisar la copia exacta.",
       "features": [
         {
           "id": "platform-project-board",
@@ -1675,11 +1675,10 @@
       "id": "/platform/projects/:id/requirements",
       "surface": "Plataforma",
       "module": "Plataforma de clientes",
-      "view": "Levantamiento de proyecto",
+      "view": "Levantamiento de proyecto (redirect)",
       "file": "frontend/pages/platform/projects/[id]/requirements.vue",
       "audience": "client",
-      "view_type": "detail",
-      "description": "El cliente lee sólo las fases que el equipo decidió mostrarle: descripción, roles, flujo numerado, resultado esperado y datos de prueba. Filtra por categoría, fase o texto, abre o cierra todos los casos y comparte el enlace de uno. Copia por separado el correo y la contraseña, que llega tapada, se pide al usarla y vuelve a taparse a los 30 segundos. Una guía plegable explica cómo revisar un caso, hay iconos de ayuda donde hacen falta y cada caso lleva a reportar un problema con su nombre ya puesto y, mientras el proyecto no esté entregado, el entorno de pruebas; al volver sigue abierto. Los resultados no se marcan aquí sino en Entregas. El equipo ve aquí exactamente lo mismo y administra el levantamiento desde la propuesta. Sin nada que mostrar, el menú no aparece.",
+      "view_type": "redirect",
       "features": [
         {
           "id": "platform-project-board",

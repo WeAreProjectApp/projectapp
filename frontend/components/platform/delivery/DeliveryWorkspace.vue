@@ -27,7 +27,16 @@ import DeliveryStage from './DeliveryStage.vue'
 import DeliveryPromptWorkbench from './DeliveryPromptWorkbench.vue'
 import DeliveryPromptSources from './DeliveryPromptSources.vue'
 
-const props = defineProps({ projectId: { type: [String, Number], required: true } })
+const props = defineProps({
+  projectId: { type: [String, Number], required: true },
+  /** Beside the cases of a discovery: «rest» has the contract, documents and messages; «others», what was written by hand. */
+  part: { type: String, default: '' },
+  /** The page around already brought the workspace. */
+  loaded: Boolean,
+  /** Folded, its windows still open from the page around. What costs a request waits until it is shown. */
+  shown: { type: Boolean, default: true },
+})
+const emit = defineEmits(['say'])
 const { t } = useI18n()
 const localePath = useLocalePath()
 const route = useRoute()
@@ -74,7 +83,7 @@ const signatureErrors = reactive({})
 const entityNames = { contracts: 'contract', amendments: 'amendment', scopes: 'scope', phases: 'phase', stages: 'stage', requirements: 'requirement' }
 const modalTitle = computed(() => {
   if (dialog.value === 'author') return t(author.value.node ? 'platformDelivery.editTitle' : 'platformDelivery.createTitle', { entity: t(`platformDelivery.${entityNames[author.value.entity]}`) })
-  const keys = { import: 'importTitle', guidesPrompt: 'promptAuthoring.createGuides', replyPrompt: 'promptAuthoring.prepareReply', promptContext: 'promptSources.title', promptHistory: 'promptSources.history', review: 'reviewTitle', historical: 'historicalTitle', report: 'reportTitle', externalSignature: 'signatureTitle', sign: 'signTitle', attach: 'attachTitle' }
+  const keys = { import: 'importTitle', guidesPrompt: 'promptAuthoring.createGuides', replyPrompt: 'promptAuthoring.prepareReply', promptContext: 'promptSources.title', promptHistory: 'promptSources.history', review: 'reviewTitle', historical: 'historicalTitle', report: 'reportTitle', externalSignature: 'signatureTitle', sign: 'signTitle', attach: 'attachTitle', prepare: 'cases.stages.prepare' }
   return t(`platformDelivery.${keys[dialog.value] || 'close'}`, { title: selected.value?.node?.title || selected.value?.title || '', entity: selected.value?.node?.title || '' })
 })
 const chosenDocuments = computed(() => {
@@ -85,11 +94,18 @@ const chosenDocuments = computed(() => {
 })
 const documentOptions = computed(() => store.documentOptions.map((item) => ({ value: item.id, label: item.title })))
 const previewSummary = computed(() => typeof preview.value?.summary === 'string' ? preview.value.summary : JSON.stringify(preview.value?.summary || {}, null, 2))
-const scopesFor = (contractId) => store.scopes.filter((scope) => scope.contract_id === contractId)
+const stagesOf = (phase) => phase.stages.filter((stage) => !props.part || Boolean(stage.from_discovery) === (props.part === 'rest'))
+const phasesOf = (scope) => scope.phases.filter((phase) => props.part !== 'others' || stagesOf(phase).length)
+const scopesFor = (contractId) => store.scopes.filter((scope) => scope.contract_id === contractId && (props.part !== 'others' || phasesOf(scope).length))
+const contracts = computed(() => store.contracts.filter((contract) => props.part !== 'others' || scopesFor(contract.id).length))
 const amendmentTitle = (contract, scope) => contract.amendments?.find((item) => item.id === scope.amendment_id)?.title || ''
 const statusTone = (status) => status === 'approved' ? 'success' : status === 'rejected' ? 'danger' : status === 'objected' ? 'warning' : 'info'
 const signed = (contract) => ['portal', 'external'].includes(contract.signature_status)
-function announce(message, tone = 'success') { feedback.value = message; feedbackTone.value = tone }
+/** Below the others it can be folded, and whoever pressed is somewhere else: the page around says how it ended. */
+function announce(message, tone = 'success') {
+  if (props.part === 'rest') emit('say', { message, tone })
+  else { feedback.value = message; feedbackTone.value = tone }
+}
 function failure(result) {
   const message = result.status === 409 ? t('platformDelivery.conflict') : result.message || t('platformDelivery.actionError')
   formError.value = message
@@ -105,14 +121,14 @@ async function loadOptions() {
 }
 async function load() {
   loadFailed.value = false
-  const result = await store.fetchDelivery(props.projectId)
+  const result = props.loaded && store.workspace ? { success: true } : await store.fetchDelivery(props.projectId)
   loadFailed.value = !result.success
-  if (result.success && isAdmin.value) {
+  if (result.success && isAdmin.value && props.part !== 'others') {
     await loadOptions()
     commercialPhases.value = await projectsStore.loadPhases(props.projectId)
   }
   await nextTick()
-  scrollToStage()
+  if (!props.part) scrollToStage()
 }
 function scrollToStage() {
   if (route.query.stage) document.getElementById(`stage-${route.query.stage}`)?.scrollIntoView({ block: 'start' })
@@ -129,7 +145,34 @@ function requestRemove(value) {
   confirm.value = { ...value, kind: 'remove' }
   open('confirm')
 }
-function requestPublish(stage) { confirm.value = { kind: 'publish', node: stage }; open('confirm') }
+/** Before a client receives the cases of a discovery, the team sees how much it is. */
+async function requestPublish(stage) {
+  confirm.value = { kind: 'publish', node: stage, reach: null }
+  open('confirm')
+  if (!stage.from_discovery) return
+  const result = await store.fetchReach(stage.id)
+  if (confirm.value?.node !== stage) return
+  if (result.success) confirm.value.reach = result.data
+  else formError.value = result.message || t('platformDelivery.actionError')
+}
+/** Nobody publishes before the count arrives. If it cannot be read, that is said and the server still decides. */
+const counting = computed(() => confirm.value?.kind === 'publish' && Boolean(confirm.value.node.from_discovery) && !confirm.value.reach && !formError.value)
+const lacking = computed(() => (confirm.value?.reach?.incomplete || []).map((row) => `${row.req_id}: ${row.missing.map((part) => t(`requirementOutline.parts.${part}`)).join(', ')}`))
+const choice = reactive({ proposal_id: '', contract_id: '' })
+/** One click when there is only one phase and one contract. Otherwise it asks, and never guesses. */
+async function prepareDelivery() {
+  const waiting = store.workspace.undelivered || []
+  if (!store.contracts.length) { openAuthor({ entity: 'contracts' }); formError.value = t('platformDelivery.cases.stages.contractFirst'); return }
+  Object.assign(choice, { proposal_id: waiting.length === 1 ? waiting[0].proposal_id : '', contract_id: store.contracts.length === 1 ? store.contracts[0].id : '' })
+  if (choice.proposal_id && choice.contract_id) await sendPrepared()
+  else open('prepare')
+}
+async function sendPrepared() {
+  if (!choice.proposal_id || !choice.contract_id) { formError.value = t('platformDelivery.fieldRequired'); return }
+  const result = await store.prepareDelivery({ proposal_id: Number(choice.proposal_id), contract_id: Number(choice.contract_id) })
+  if (!result.success) { failure(result); return }
+  close(); announce(t('platformDelivery.cases.stages.prepared', { n: result.data.result.added.length }, result.data.result.added.length))
+}
 function requestUnlink(document) { confirm.value = { kind: 'unlink', node: document }; open('confirm') }
 async function confirmAction() {
   const action = confirm.value
@@ -268,16 +311,22 @@ async function signPortal() {
   if (!result.success) { failure(result); return }
   close(); announce(t('platformDelivery.signSuccess')); await load()
 }
-async function refreshVersion() { close(); await load() }
+async function refreshVersion() { close(); await store.fetchDelivery(props.projectId); await load() }
 onMounted(load)
 watch(() => props.projectId, load)
-watch(() => route.query.stage, () => nextTick(scrollToStage))
+watch(() => route.query.stage, () => nextTick(() => { if (!props.part) scrollToStage() }))
+/** What the page of the cases asks for, with the windows that already exist here. */
+defineExpose({
+  prepare: prepareDelivery, publish: requestPublish, copy: copyStage,
+  sign: (contract) => openSignature({ entity: 'contracts', node: contract }, 'sign'),
+  historical: (place) => openReview({ ...place.stage, requirements: [place] }, true),
+})
 watch(reportMessage, () => { reportHumanReviewed.value = false })
 </script>
 
 <template>
   <div class="min-w-0 space-y-6" data-testid="delivery-workspace">
-    <header class="space-y-3">
+    <header v-if="!part" class="space-y-3">
       <nav class="flex flex-wrap items-center gap-2 text-sm text-text-muted" :aria-label="t('platformDelivery.project')">
         <NuxtLink :to="localePath(`/platform/projects/${projectId}`)" class="text-text-brand underline">{{ store.workspace?.project?.name || t('platformDelivery.project') }}</NuxtLink>
         <span aria-hidden="true">/</span><span>{{ t('platformDelivery.navigation') }}</span>
@@ -289,7 +338,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
       <p class="text-sm text-text-muted">{{ t('platformDelivery.subtitle') }}</p>
     </header>
     <BaseAlert v-if="feedback" :variant="feedbackTone" role="status">{{ feedback }}</BaseAlert>
-    <BaseAlert v-if="store.hasConflict" variant="warning" role="alert">
+    <BaseAlert v-if="store.hasConflict && !part" variant="warning" role="alert">
       <p>{{ t('platformDelivery.conflict') }}</p>
       <BaseButton variant="secondary" size="sm" class="mt-3" @click="refreshVersion">{{ t('platformDelivery.refresh') }}</BaseButton>
     </BaseAlert>
@@ -299,7 +348,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
       <BaseButton variant="secondary" size="sm" class="mt-3" @click="load">{{ t('platformDelivery.retry') }}</BaseButton>
     </BaseAlert>
     <template v-else-if="store.workspace">
-      <div v-if="isAdmin" class="flex flex-wrap gap-2">
+      <div v-if="isAdmin && part !== 'others'" class="flex flex-wrap gap-2">
         <BaseButton data-testid="delivery-add-contract" @click="openAuthor({ entity: 'contracts' })">{{ t('platformDelivery.addContract') }}</BaseButton>
         <BaseButton variant="secondary" data-testid="delivery-add-scope" @click="openAuthor({ entity: 'scopes' })">{{ t('platformDelivery.addScope') }}</BaseButton>
         <BaseButton variant="secondary" data-testid="delivery-import" @click="openImport">{{ t('platformDelivery.import') }}</BaseButton>
@@ -310,19 +359,21 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
         <p>{{ t('platformDelivery.documentOptionsError') }}</p>
         <BaseButton variant="secondary" size="sm" class="mt-2" @click="loadOptions">{{ t('platformDelivery.retry') }}</BaseButton>
       </BaseAlert>
-      <RequirementExplorer :key="projectId" :scope="'delivery-' + projectId" :request="store.requirementCategories"
+      <RequirementExplorer v-if="!part" :key="projectId" :scope="'delivery-' + projectId" :request="store.requirementCategories"
         :admin="!!isAdmin" :version="store.version" @browse="browsing = $event" @review="reviewRow">
         <template #guide="{ row, search }"><DeliveryRequirementGuide :requirement="row" compact :search="search" /></template>
       </RequirementExplorer>
       <template v-if="!browsing">
-      <DeliveryDocuments :documents="store.workspace.project?.documents" :can-edit="isAdmin" @attach="openAttach({ level: 'project', node: store.workspace.project })" @download="downloadDocument" @unlink="requestUnlink" />
-      <DeliveryNoticeHistory v-if="isAdmin" :project-id="projectId" :workspace-version="store.version" />
+      <template v-if="part !== 'others'">
+        <DeliveryDocuments :documents="store.workspace.project?.documents" :can-edit="isAdmin" @attach="openAttach({ level: 'project', node: store.workspace.project })" @download="downloadDocument" @unlink="requestUnlink" />
+        <DeliveryNoticeHistory v-if="isAdmin && shown" :project-id="projectId" :workspace-version="store.version" />
+      </template>
       <div v-if="!store.contracts.length" class="rounded-xl bg-surface-raised p-6 text-center">
         <h3 class="text-base font-semibold text-text-default">{{ t('platformDelivery.empty') }}</h3>
         <p class="mt-2 text-sm text-text-muted">{{ t(isAdmin ? 'platformDelivery.emptyAdmin' : 'platformDelivery.emptyClient') }}</p>
       </div>
-      <section v-for="contract in store.contracts" :key="contract.id" class="min-w-0 space-y-5 rounded-xl border border-border-default p-4 sm:p-5" :data-testid="`delivery-contract-${contract.id}`">
-        <header class="space-y-3">
+      <section v-for="contract in contracts" :key="contract.id" class="min-w-0 space-y-5 rounded-xl border border-border-default p-4 sm:p-5" :data-testid="`delivery-contract-${contract.id}`">
+        <header v-if="part !== 'others'" class="space-y-3">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex-1"><p class="text-xs text-text-muted">{{ t('platformDelivery.contract') }} · {{ contract.key }}</p><h3 class="break-words text-lg font-semibold text-text-default">{{ contract.title }}</h3></div>
             <BaseBadge :variant="signed(contract) ? 'success' : 'warning'">{{ t(`platformDelivery.status.${contract.signature_status || 'unsigned'}`) }}</BaseBadge>
@@ -342,8 +393,8 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
             <BaseButton v-else-if="contract.document_uuid && !signed(contract)" size="sm" :data-testid="`delivery-sign-contract-${contract.id}`" @click="openSignature({ entity: 'contracts', node: contract }, 'sign')">{{ t('platformDelivery.sign') }}</BaseButton>
           </div>
         </header>
-        <DeliveryDocuments :documents="contract.documents" :can-edit="isAdmin && !signed(contract)" @attach="openAttach({ level: 'contract', node: contract })" @download="downloadDocument" @unlink="requestUnlink" />
-        <section v-if="contract.amendments?.length" class="space-y-3">
+        <DeliveryDocuments v-if="part !== 'others'" :documents="contract.documents" :can-edit="isAdmin && !signed(contract)" @attach="openAttach({ level: 'contract', node: contract })" @download="downloadDocument" @unlink="requestUnlink" />
+        <section v-if="contract.amendments?.length && part !== 'others'" class="space-y-3">
           <h4 class="text-sm font-semibold text-text-muted">{{ t('platformDelivery.amendments') }}</h4>
           <article v-for="amendment in contract.amendments" :key="amendment.id" class="space-y-3 rounded-xl border border-border-muted bg-surface-raised p-4" :data-testid="`delivery-amendment-${amendment.id}`">
             <div class="flex flex-wrap items-start justify-between gap-2"><h5 class="min-w-0 break-words text-base font-semibold text-text-default">{{ amendment.title }}</h5><BaseBadge :variant="signed(amendment) ? 'success' : 'warning'">{{ t(`platformDelivery.status.${amendment.signature_status || 'unsigned'}`) }}</BaseBadge></div>
@@ -374,7 +425,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
           </header>
           <DeliveryDocuments :documents="scope.documents" :can-edit="isAdmin" @attach="openAttach({ level: 'scope', node: scope })" @download="downloadDocument" @unlink="requestUnlink" />
           <p v-if="!scope.phases.length" class="text-sm text-text-muted">{{ t('platformDelivery.emptyScope') }}</p>
-          <section v-for="phase in scope.phases" :key="phase.id" class="min-w-0 space-y-4 rounded-xl border border-border-muted p-3 sm:p-4" :data-testid="`delivery-phase-${phase.id}`">
+          <section v-for="phase in phasesOf(scope)" :key="phase.id" class="min-w-0 space-y-4 rounded-xl border border-border-muted p-3 sm:p-4" :data-testid="`delivery-phase-${phase.id}`">
             <header class="space-y-3">
               <nav class="flex flex-wrap gap-2 text-xs text-text-muted" :aria-label="t('platformDelivery.phase')"><span>{{ scope.title }}</span><span aria-hidden="true">/</span><span>{{ phase.title }}</span></nav>
               <div class="flex flex-wrap items-start justify-between gap-2"><div class="min-w-0"><p class="text-xs text-text-muted">{{ t('platformDelivery.phase') }} · {{ phase.key }}</p><h4 class="break-words text-lg font-semibold text-text-default">{{ phase.title }}</h4></div><BaseBadge :variant="statusTone(phase.status)">{{ t(`platformDelivery.status.${phase.status || 'pending'}`) }}</BaseBadge></div>
@@ -388,7 +439,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
             </header>
             <DeliveryDocuments :documents="phase.documents" :can-edit="isAdmin && phase.status !== 'approved'" @attach="openAttach({ level: 'phase', node: phase })" @download="downloadDocument" @unlink="requestUnlink" />
             <p v-if="!phase.stages.length" class="text-sm text-text-muted">{{ t('platformDelivery.emptyPhase') }}</p>
-            <DeliveryStage v-for="stage in phase.stages" :key="stage.id" :stage="stage" :project-id="projectId" :is-admin="!!isAdmin" :busy="store.isUpdating" @author="openAuthor" @remove="requestRemove" @publish="requestPublish" @review="openReview($event)" @historical="openReview($event, true)" @report="openReport" @prepare-reply="openReplyPrompt" @prompt-context="openPromptContext" @attach="openAttach" @download="downloadDocument" @unlink="requestUnlink" @copy="copyStage" />
+            <DeliveryStage v-for="stage in stagesOf(phase)" :key="stage.id" :stage="stage" :brief="Boolean(stage.from_discovery)" :project-id="projectId" :is-admin="!!isAdmin" :busy="store.isUpdating" @author="openAuthor" @remove="requestRemove" @publish="requestPublish" @review="openReview($event)" @historical="openReview($event, true)" @report="openReport" @prepare-reply="openReplyPrompt" @prompt-context="openPromptContext" @attach="openAttach" @download="downloadDocument" @unlink="requestUnlink" @copy="copyStage" />
           </section>
         </section>
       </section>
@@ -399,10 +450,19 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
       <div class="space-y-5 p-4 sm:p-6">
         <template v-if="dialog === 'confirm'">
           <h2 class="text-lg font-semibold text-text-default">{{ t(confirm.kind === 'publish' ? 'platformDelivery.publishTitle' : 'platformDelivery.confirmRemove', { title: confirm.node.title }) }}</h2>
-          <p class="text-sm text-text-muted">{{ t(confirm.kind === 'publish' ? 'platformDelivery.publishHint' : 'platformDelivery.removeHint') }}</p>
-          <BaseAlert v-if="confirm.kind === 'publish'" variant="info">{{ t('platformDelivery.publishBlocked') }}</BaseAlert>
+          <template v-if="confirm.kind === 'publish' && confirm.node.from_discovery">
+            <p class="text-sm text-text-muted">{{ t('platformDelivery.cases.stages.publishHint') }}</p>
+            <ul v-if="confirm.reach" class="list-disc space-y-1 pl-5 text-sm text-text-default" data-testid="delivery-reach">
+              <li v-for="name in ['requirements', 'test_data', 'passwords'].filter(key => confirm.reach[key])" :key="name">{{ t(`platformDelivery.cases.stages.reach.${name}`, { n: confirm.reach[name] }, confirm.reach[name]) }}</li>
+            </ul>
+            <BaseAlert v-if="lacking.length" variant="warning" :title="t('platformDelivery.cases.stages.incomplete')"><ul class="list-disc space-y-1 pl-5"><li v-for="line in lacking" :key="line">{{ line }}</li></ul></BaseAlert>
+          </template>
+          <template v-else>
+            <p class="text-sm text-text-muted">{{ t(confirm.kind === 'publish' ? 'platformDelivery.publishHint' : 'platformDelivery.removeHint') }}</p>
+            <BaseAlert v-if="confirm.kind === 'publish'" variant="info">{{ t('platformDelivery.publishBlocked') }}</BaseAlert>
+          </template>
           <BaseAlert v-if="formError" variant="danger" role="alert">{{ formError }}</BaseAlert>
-          <BaseModalActions><BaseButton variant="ghost" @click="close">{{ t('platformDelivery.cancel') }}</BaseButton><BaseButton :variant="confirm.kind === 'publish' ? 'primary' : 'danger'" :loading="store.isUpdating" data-testid="delivery-confirm-action" @click="confirmAction">{{ t(confirm.kind === 'publish' ? 'platformDelivery.publish' : 'platformDelivery.remove') }}</BaseButton></BaseModalActions>
+          <BaseModalActions><BaseButton variant="ghost" @click="close">{{ t('platformDelivery.cancel') }}</BaseButton><BaseButton :variant="confirm.kind === 'publish' ? 'primary' : 'danger'" :loading="store.isUpdating || counting" :disabled="confirm.kind === 'publish' && lacking.length > 0" :disabled-reason="t('platformDelivery.cases.stages.incomplete')" data-testid="delivery-confirm-action" @click="confirmAction">{{ t(confirm.kind === 'publish' ? 'platformDelivery.publish' : 'platformDelivery.remove') }}</BaseButton></BaseModalActions>
         </template>
         <template v-else>
           <h2 class="text-lg font-semibold text-text-default">{{ modalTitle }}</h2>
@@ -443,6 +503,12 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
               </template>
               <BaseCheckbox v-if="isAdmin" v-model="reportInternal">{{ t('platformDelivery.internalMessage') }}</BaseCheckbox>
               <BaseModalActions><BaseButton variant="ghost" @click="close">{{ t('platformDelivery.cancel') }}</BaseButton><BaseButton type="submit" :loading="store.isUpdating" data-testid="delivery-report-submit">{{ t('platformDelivery.send') }}</BaseButton></BaseModalActions>
+            </form>
+            <form v-else-if="dialog === 'prepare'" class="space-y-5" data-testid="delivery-prepare-form" @submit.prevent="sendPrepared">
+              <p class="text-sm text-text-muted">{{ t('platformDelivery.cases.stages.prepareHint') }}</p>
+              <BaseFormField :label="t('platformDelivery.cases.stages.phase')" for="delivery-prepare-phase" required><BaseSelect id="delivery-prepare-phase" v-model="choice.proposal_id" :options="(store.workspace.undelivered || []).map((phase) => ({ value: phase.proposal_id, label: `${phase.title} · ${phase.count}` }))" :placeholder="t('platformDelivery.select')" /></BaseFormField>
+              <BaseFormField v-if="store.contracts.length > 1" :label="t('platformDelivery.contract')" for="delivery-prepare-contract" required><BaseSelect id="delivery-prepare-contract" v-model="choice.contract_id" :options="store.contracts.map((contract) => ({ value: contract.id, label: contract.title }))" :placeholder="t('platformDelivery.select')" /></BaseFormField>
+              <BaseModalActions><BaseButton variant="ghost" @click="close">{{ t('platformDelivery.cancel') }}</BaseButton><BaseButton type="submit" :loading="store.isUpdating" data-testid="delivery-prepare-confirm">{{ t('platformDelivery.cases.stages.prepare') }}</BaseButton></BaseModalActions>
             </form>
             <form v-else-if="dialog === 'attach'" class="space-y-5" @submit.prevent="attachDocument">
               <p class="text-sm text-text-muted">{{ t('platformDelivery.documentHint') }}</p>

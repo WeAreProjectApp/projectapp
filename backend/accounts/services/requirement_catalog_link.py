@@ -2,10 +2,10 @@
 from django.db import transaction
 from django.db.models import Q
 from accounts.models import Project, ProjectPhase
+from accounts.services import delivery_cases
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
-from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict, fail, require_admin
 
 
@@ -57,7 +57,7 @@ def preview(proposal, project=None, *, source=None, context=None, lock=False):
               'source_etag': cat.etag(origin), 'target_etag': cat.etag(target),
               'incoming': incoming, 'existing': existing, 'collisions': collisions, 'strategy': 'keep_target'}
     if data := test_data.link_summary(origin, target, incoming):
-        result.update(test_data=data, client_reads_target=bool(project) and sharing.is_readable(project))
+        result.update(test_data=data, client_reads_target=bool(project) and delivery_cases.is_readable(project))
     return {**result, 'preview_hash': cat.digest(result), 'requires_confirmation': True}
 
 

@@ -785,8 +785,8 @@ PROJECT_CONTRACTS = (
         read_write='order hosting_start_date',
         excluded=(
             _excluded('Contexto interno de datos conservados; no editable por MCP.', 'retention_context')
-            | _excluded('Permiso ligado al proyecto y a su cliente: sólo lo escribe '
-                        'set_requirement_discovery_visibility, con vista previa.', 'discovery_share')
+            | _excluded('Permiso anterior de lectura del levantamiento. Nadie lo lee ni lo escribe: el cliente ve lo que se publica.',
+                        'discovery_share')
         ),
     ),
     _contract(
@@ -900,7 +900,7 @@ PROJECT_COLLABORATION_CONTRACTS = (
 
 DELIVERY_CONTRACTS = (
     _contract('accounts.DeliveryNotificationEvent',
-        read_only='id project event_type audience recipients subject text_body status version error_code created_at updated_at',
+        read_only='id project event_type audience recipients subject text_body status version error_code send_after created_at updated_at',
         excluded=_excluded('Captura privada y propiedad del servidor; no admite CRUD por MCP.',
                            'actor client operation_key from_email html_body public_context retention_context')),
     _contract('accounts.DeliveryNotificationAttempt',
@@ -943,7 +943,7 @@ DELIVERY_CONTRACTS = (
     ),
     _contract(
         'accounts.Requirement',
-        read_only='id version review_status created_at updated_at',
+        read_only='id version review_status case approved_version created_at updated_at',
         read_write='key title stage description guide order context source_references',
     ),
     _contract('accounts.RequirementCatalog', read_only='id project proposal revision'),
@@ -961,8 +961,8 @@ DELIVERY_CONTRACTS = (
         'id catalog category subcategory proposal req_id entries')),
     _contract('accounts.RequirementCase', read_only='id proposal code withdrawn_at',
               read_write='position module priority scope verification internal_notes pointed_data'),
-    _contract('accounts.RequirementCaseVersion', read_only='id case number edition created_by created_at changed_at change_note',
-              read_write='title description roles workflows expected_result'),
+    _contract('accounts.RequirementCaseVersion', read_only='id case number edition created_by created_at changed_at',
+              read_write='title description roles workflows expected_result change_note'),
     _contract('accounts.RequirementDatum', read_only='id catalog category subcategory case_version position',
               read_write='group label value',
               excluded=_excluded('Contraseña cifrada: se escribe con password y ninguna herramienta la devuelve.', 'password_encrypted')),
@@ -1005,7 +1005,7 @@ DELIVERY_CONTRACTS = (
     _contract(
         'accounts.RequirementReview',
         read_only=(
-            'id publication requirement actor requirement_version '
+            'id publication requirement case_version actor requirement_version '
             'content_snapshot decision message environment is_external '
             'client_statement original_reviewer reviewed_at source_message '
             'source_snapshot evidence_document_ids created_at'

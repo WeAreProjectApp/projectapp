@@ -34,7 +34,7 @@ def digest(data):
     return sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def _projects_of(proposal_id):
+def projects_of(proposal_id):
     return set(ProjectPhase.objects.filter(
         business_proposal=proposal_id, project__isnull=False,
     ).values_list('project_id', flat=True))
@@ -46,10 +46,10 @@ def take_turn(proposal_id):
     Linking, approving and reassigning a proposal also take the project first. Two writers that took
     them in different orders would wait for each other.
     """
-    projects = _projects_of(proposal_id)
+    projects = projects_of(proposal_id)
     list(Project.objects.select_for_update().filter(pk__in=projects).order_by('pk'))
     proposal = BusinessProposal.objects.select_for_update().filter(pk=proposal_id).first()
-    if _projects_of(proposal_id) != projects:
+    if projects_of(proposal_id) != projects:
         raise DeliveryConflict('La propuesta acaba de cambiar de proyecto. Vuelve a intentarlo.')
     return proposal
 
@@ -58,7 +58,7 @@ def owner(proposal=None, project=None, *, lock=False):
     if proposal:
         if lock:
             take_turn(proposal.pk)
-        projects = _projects_of(proposal.pk)
+        projects = projects_of(proposal.pk)
         if len(projects) > 1:
             fail('La propuesta pertenece a varios proyectos. Revisa la vinculación.', 'ambiguous_project')
         if not projects:
@@ -207,8 +207,11 @@ def change_tags(catalog, actor, assignments, *, proposal=None, source='manual', 
         scope = {'case__proposal': proposal}
     else:
         allowed = set(Requirement.objects.filter(
-            pk__in=ids, stage__phase__scope__contract__project_id=catalog.project_id,
+            pk__in=ids, stage__phase__scope__contract__project_id=catalog.project_id, case__isnull=True,
         ).values_list('pk', flat=True))
+        if joined := list(Requirement.objects.filter(pk__in=ids, case__isnull=False).values_list('key', flat=True)[:5]):
+            fail(f"{', '.join(joined)}: es un caso del levantamiento. Clasifícalo allá, con set_requirement_discovery_categories.",
+                 'comes_from_discovery')
         scope = {'delivery_requirement_id__in': ids}
     if set(ids).difference(allowed):
         fail('Requerimiento ajeno al catálogo.', 'category_target')
@@ -288,6 +291,13 @@ def _entry(catalog, data):
     return True
 
 
+def _published(catalog, level):
+    """How many published cases are in a group, for whoever is about to move it. Nothing is said when no client reads it."""
+    from accounts.services.delivery_cases import readers
+    count = readers(catalog, [level])
+    return {'published_cases': count} if count else {}
+
+
 def _archive_preview(catalog, entries):
     archived = []
     for entry_data in entries:
@@ -324,7 +334,8 @@ def merge_options(catalog, actor, data):
         fail('Selecciona dos subcategorías activas.')
     from accounts.services import requirement_test_data as test_data
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
-               'assignments': in_use(subcategory=src).count(), 'categories_etag': etag(catalog)}
+               'assignments': in_use(subcategory=src).count(), 'categories_etag': etag(catalog),
+               **_published(catalog, ('subcategory', src.pk))}
     if moving := test_data.merge_summary(src, dst):
         preview['test_data'] = moving
     if data.get('confirm') is not True:

@@ -4,7 +4,7 @@ import pytest
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels
 from accounts.tests.requirement_test_data_helpers import (
-    LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
+    LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, write,
 )
 from content.models import BusinessProposal
 from content.services.proposal_requirements_discovery import document, save
@@ -163,6 +163,5 @@ def test_client_reading_has_no_notices():
     proposal = library()
     phase(c.project, proposal, c.admin)
     write(c.admin, proposal, add({'req_id': 'REQ-002'}, MAIL))
-    share(c.admin, proposal)
 
     assert 'notices' not in reading(proposal, client_preview=True)

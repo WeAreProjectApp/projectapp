@@ -24,7 +24,7 @@ export const datum = (id, label, value, extra = {}) => ({ id, group: 1, label, v
 export const requirement = (id, title, extra = {}) => ({
   key: `12-${id}`, id, proposal_id: 12, title, description: `Descripción de ${title}.`, expected_result: 'Queda listo.',
   roles: [{ name: 'Lector', actions: '- Buscar\n- Filtrar', visibility: 'Los libros' }], workflows: [], categories: [],
-  test_data: [], overridden: [], uses: [], missing: [], etag: `e-${id}`, internal_notes: '', module: '', module_place: 'MÓDULO 1 · Catálogo', priority: '', scope: '', verification: '', ...extra,
+  test_data: [], overridden: [], uses: [], delivery: null, missing: [], etag: `e-${id}`, internal_notes: '', module: '', module_place: 'MÓDULO 1 · Catálogo', priority: '', scope: '', verification: '', ...extra,
 })
 
 /** A datum of an upper level that a requirement points to, as the server sends it inside the requirement. */
@@ -60,7 +60,7 @@ export function library(extra = {}) {
       ] },
     ],
     test_data_etag: 'v1', notices: [], previous_version: [], shared_catalog: false, text_locked: false,
-    client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Gil' },
+    project: { id: 5, name: 'Biblioteca del Parque' },
     ...extra,
   }
 }

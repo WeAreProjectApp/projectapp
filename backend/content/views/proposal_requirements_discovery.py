@@ -108,6 +108,8 @@ def validate_proposal_requirements_discovery(request, proposal_id):
     available, reason = discovery.panel_availability(proposal)
     return Response({
         'proposal_id': proposal.pk, 'available_in_panel': available, 'panel_availability_reason': reason, **report,
+        # What it would add, change or withdraw. The screen says it before replacing anything.
+        'changes': discovery.changes(proposal, request.data['markdown']) if report['valid'] else None,
     })
 
 
@@ -157,13 +159,16 @@ def proposal_requirements_test_data_password(request, proposal_id):
     return _private(requirement_outline.reveal(_object(request), proposal=proposal))
 
 
-@api_view(['POST'])
+@api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
-def proposal_requirements_visibility(request, proposal_id):
-    from accounts.services import requirement_visibility
+def proposal_requirements_versions(request, proposal_id):
+    """Every version of a case with its internal note, or another one for a case that was approved."""
+    from accounts.services import requirement_versions
 
     proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
-    return _private(requirement_visibility.set_visibility(request.user, _object(request), proposal))
+    if request.method == 'GET':
+        return _private(requirement_versions.history(request.user, proposal, request.query_params.get('code')))
+    return _private(requirement_versions.create(request.user, _object(request), proposal))
 
 
 def _object(request):
