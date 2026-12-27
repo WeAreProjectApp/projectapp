@@ -12,8 +12,8 @@ import { authenticatePanel, fixture, frontendUrl } from './helpers.js'
 
 const BY_PLACE = 'MÓDULO 1 · Catálogo, por el lugar donde está'
 
-async function openDiscovery(page, request, testInfo) {
-  const data = await fixture(request, testInfo, 'discovery-private')
+async function openDiscovery(page, request, testInfo, mode = 'discovery-private') {
+  const data = await fixture(request, testInfo, mode)
   await authenticatePanel(page, data)
   await page.goto(`${frontendUrl}/es-co/panel/proposals/${data.discovery.first}/edit`, { waitUntil: 'domcontentloaded' })
   await waitForNuxtApp(page)
@@ -60,4 +60,61 @@ test('a requirement goes back to the module of its place when its own is emptied
   await expect(requirement('REQ-002').getByTestId('requirement-internal')).toContainText('MóduloReservas')
   await writeModule(page, 'REQ-002', '')
   await expect(requirement('REQ-002').getByTestId('requirement-internal')).toContainText(BY_PLACE)
+})
+
+// ── Lo que el cliente ya ve ──
+
+// El aviso llega antes de guardar, y dice a quién le llega. Seguir editando no guarda nada.
+test('a change of a delivered requirement says that the client reads it', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const requirement = await openDiscovery(page, request, testInfo, 'discovery-delivered')
+  await requirement('REQ-002').getByTestId('requirement-toggle').click()
+  await page.getByRole('button', { name: 'Editar REQ-002', exact: true }).click()
+  await editor(page).getByLabel('Resultado esperado').fill('La reserva dura tres días.')
+  await editor(page).getByTestId('requirement-case-save').click()
+  const reach = editor(page).getByTestId('requirement-reach')
+  await expect(reach).toContainText('Este cambio llega a la entrega «Catálogo y préstamos». El cliente verá lo nuevo en REQ-002, en revisión.')
+  await reach.getByRole('button', { name: 'Guardar y mostrarlo' }).click()
+  await expect(editor(page)).toHaveCount(0)
+  await expect(requirement('REQ-002').getByTestId('requirement-expected')).toContainText('La reserva dura tres días.')
+})
+
+// Lo aprobado sólo se reemplaza con otra versión y su nota, y vuelve a revisión.
+test('an approved requirement goes back to review with another version', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const requirement = await openDiscovery(page, request, testInfo, 'discovery-answered')
+  await requirement('REQ-001').getByTestId('requirement-toggle').click()
+  await expect(requirement('REQ-001').getByTestId('requirement-locked')).toContainText('Lo aprobó Nora Díaz')
+  await expect(page.getByRole('button', { name: /^(Editar|Retirar) REQ-001$/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Nueva versión de REQ-001' }).click()
+  await editor(page).getByLabel('Por qué cambia').fill('La biblioteca agregó un piso.')
+  await editor(page).getByLabel('Resultado esperado').fill('Aparece el libro con su piso, su sala y su estante.')
+  await editor(page).getByRole('button', { name: 'Ver qué va a pasar' }).click()
+  await expect(editor(page).getByTestId('requirement-reach')).toContainText('En revisión')
+  await editor(page).getByRole('button', { name: 'Crear la versión nueva' }).click()
+  await expect(editor(page)).toHaveCount(0)
+  await expect(requirement('REQ-001').getByTestId('requirement-state')).toContainText('En revisión')
+  await page.getByRole('button', { name: 'Versiones de REQ-001' }).click()
+  const versions = page.getByTestId('requirement-versions')
+  await expect(versions.getByTestId('requirement-version-2')).toContainText('Por qué cambió: La biblioteca agregó un piso.')
+  await expect(versions.getByTestId('requirement-version-1')).toContainText('La aprobó Nora Díaz')
+})
+
+// Un documento entero tampoco pasa por encima de lo aprobado: se dice cuál es, y no se guarda nada.
+test('a document that touches an approved requirement is stopped before saving', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'],
+}, async ({ page, request }, testInfo) => {
+  await openDiscovery(page, request, testInfo, 'discovery-answered')
+  await page.getByTestId('proposal-discovery-document').click()
+  await page.getByTestId('proposal-discovery-show-source').click()
+  const text = await page.getByTestId('proposal-discovery-source').textContent()
+  await page.getByRole('button', { name: 'Reemplazar con un documento' }).click()
+  const dialog = page.getByTestId('requirement-document-replace')
+  await dialog.getByRole('textbox', { name: /^Documento/ }).fill(text.replace('Buscar un libro', 'Encontrar un libro').replace('Prestar un ejemplar', 'Prestar un libro'))
+  await dialog.getByRole('button', { name: 'Ver qué cambia' }).click()
+  await expect(dialog.getByTestId('requirement-document-changes')).toContainText('El cliente ya aprobó REQ-001.')
+  await expect(dialog.getByTestId('requirement-document-changes').getByRole('listitem')).toContainText(['REQ-001 · Encontrar un libro: el título', 'REQ-003 · Prestar un libro: el título'])
+  await expect(dialog.getByTestId('requirement-document-save')).toHaveCount(0)
 })
