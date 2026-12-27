@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import RequirementDocumentReplace from '~/components/panel/proposal/RequirementDocumentReplace.vue'
 
-const NOTHING = { added: [], changed: [], withdrawn: [], moved: [], texts: false, signed: false }
+const NOTHING = { added: [], returned: [], changed: [], withdrawn: [], moved: [], texts: false, signed: false }
 const report = (changes = {}) => ({ valid: true, diagnostics: [], changes: { ...NOTHING, ...changes } })
 const row = (id, title, extra = {}) => ({ req_id: id, title, ...extra })
 let wrapper, api
@@ -27,6 +27,14 @@ it('says what the document would do before saving it', async () => {
     'REQ-004 · Renovar', 'REQ-002 · Reservar: los pasos, sus datos de prueba', 'REQ-003 · Devolver'])
   expect(find('changes').text()).toContain('los textos que no son casos')
   expect(api.saveDocument).not.toHaveBeenCalled()
+})
+
+// Uno que vuelve no es nuevo: el cliente ya lo había visto, y lo lee otra vez al guardar.
+it('tells a case that comes back from a new one, with its state', async () => {
+  render()
+  await review({ added: [row('REQ-004', 'Renovar')], returned: [row('REQ-003', 'Devolver', { parts: ['workflows'], status: 'objected' })] })
+  expect(find('changes').findAll('h3').map(title => title.text())).toEqual(['Entran · 1', 'Vuelven · 1'])
+  expect(find('changes').findAll('li')[1].text().replace(/\s+/g, ' ')).toBe('REQ-003 · Devolver: los pasosCon observaciones')
 })
 
 it('saves over the text that was on the page', async () => {

@@ -36,6 +36,22 @@ async function writeModule(page, code, module) {
   await save(page)
 }
 
+/** The document as it is saved now, the way the team copies it. */
+async function documentOf(page) {
+  await page.getByTestId('proposal-discovery-document').click()
+  await page.getByTestId('proposal-discovery-show-source').click()
+  return page.getByTestId('proposal-discovery-source').textContent()
+}
+
+/** Sends another document and stops where it says what would change. */
+async function review(page, text) {
+  await page.getByRole('button', { name: 'Reemplazar con un documento' }).click()
+  const dialog = page.getByTestId('requirement-document-replace')
+  await dialog.getByRole('textbox', { name: /^Documento/ }).fill(text)
+  await dialog.getByRole('button', { name: 'Ver qué cambia' }).click()
+  return dialog
+}
+
 test('a new requirement takes the module of the title above it', {
   tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'],
 }, async ({ page, request }, testInfo) => {
@@ -107,14 +123,30 @@ test('a document that touches an approved requirement is stopped before saving',
   tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'],
 }, async ({ page, request }, testInfo) => {
   await openDiscovery(page, request, testInfo, 'discovery-answered')
-  await page.getByTestId('proposal-discovery-document').click()
-  await page.getByTestId('proposal-discovery-show-source').click()
-  const text = await page.getByTestId('proposal-discovery-source').textContent()
-  await page.getByRole('button', { name: 'Reemplazar con un documento' }).click()
-  const dialog = page.getByTestId('requirement-document-replace')
-  await dialog.getByRole('textbox', { name: /^Documento/ }).fill(text.replace('Buscar un libro', 'Encontrar un libro').replace('Prestar un ejemplar', 'Prestar un libro'))
-  await dialog.getByRole('button', { name: 'Ver qué cambia' }).click()
+  const text = await documentOf(page)
+  const dialog = await review(page, text.replace('Buscar un libro', 'Encontrar un libro').replace('Prestar un ejemplar', 'Prestar un libro'))
   await expect(dialog.getByTestId('requirement-document-changes')).toContainText('El cliente ya aprobó REQ-001.')
   await expect(dialog.getByTestId('requirement-document-changes').getByRole('listitem')).toContainText(['REQ-001 · Encontrar un libro: el título', 'REQ-003 · Prestar un libro: el título'])
   await expect(dialog.getByTestId('requirement-document-save')).toHaveCount(0)
+})
+
+// El documento de antes todavía trae un caso que se retiró: el cliente lo leería otra vez en cuanto se guarde.
+test('a document that brings a requirement back says who is going to read it', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const requirement = await openDiscovery(page, request, testInfo, 'discovery-delivered')
+  const text = await documentOf(page)
+  await page.getByTestId('proposal-discovery-outline').click()
+  await requirement('REQ-002').getByTestId('requirement-toggle').click()
+  await page.getByRole('button', { name: 'Retirar REQ-002' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Retirar', exact: true }).click()
+  await expect(requirement('REQ-002')).toHaveCount(0)
+
+  await page.getByTestId('proposal-discovery-document').click()
+  const dialog = await review(page, text)
+  await expect(dialog.getByRole('heading', { level: 3 })).toHaveText(['Vuelven · 1'])
+  await dialog.getByTestId('requirement-document-save').click()
+  await expect(dialog.getByTestId('requirement-reach')).toContainText('Vuelve REQ-002, en revisión: el cliente lo verá al guardar.')
+  await dialog.getByTestId('requirement-reach-confirm').click()
+  await expect(dialog).toHaveCount(0)
 })

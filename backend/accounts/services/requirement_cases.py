@@ -77,6 +77,12 @@ def exists(proposal):
     return Case.objects.filter(proposal=proposal, withdrawn_at=None).exists()
 
 
+def withdrawn(proposal):
+    """The cases that left after the client had seen them, as they were. Their codes are still theirs: one that comes back is the same case."""
+    versions = Version.objects.current().filter(case__proposal=proposal, case__withdrawn_at__isnull=False).select_related('case')
+    return {version.case.code: _read(version) for version in versions}
+
+
 def codes(proposal):
     return dict(Case.objects.filter(proposal=proposal, withdrawn_at=None).values_list('code', 'pk'))
 
@@ -125,20 +131,24 @@ def write_document(proposal, parts, *, tags=None):
 
 # ── Comparing ──
 
-def compare(current, incoming):
-    """Say what changes from one discovery to another. A case is the same one when its code is the same."""
-    before = {case['code']: case for case in current['cases']}
+def compare(current, incoming, gone=None):
+    """Say what changes from one discovery to another. A case is the same one when its code is the same.
+
+    ``gone`` are the ones that ``withdrawn`` gives. Whoever sends one of them again does not add a case: it brings that one back.
+    """
+    before, gone = {case['code']: case for case in current['cases']}, gone or {}
     after = {case['code']: case for case in incoming['cases']}
-    added = [code for code in after if code not in before]
+    arriving = [code for code in after if code not in before]
     withdrawn = [code for code in before if code not in after]
     shared = [code for code in after if code in before]
     displaced = _displaced(current, incoming)
     return {
-        'added': added, 'withdrawn': withdrawn,
+        'added': [code for code in arriving if code not in gone], 'withdrawn': withdrawn,
+        'returned': {code: document.changed_parts(gone[code], after[code]) for code in arriving if code in gone},
         'changed': {code: parts for code in shared if (parts := document.changed_parts(before[code], after[code]))},
         'internal': [code for code in shared if any(before[code][name] != after[code][name] for name in (*TEAM, 'internal_notes'))],
         # The code of a case never changes: the same text with another code is one case that leaves and another that arrives.
-        'same_text': [[old, new] for old in withdrawn for new in added if not document.changed_parts(before[old], after[new])],
+        'same_text': [[old, new] for old in withdrawn for new in arriving if not document.changed_parts(before[old], after[new])],
         'moved': [code for code in shared if code in displaced],
         'texts': _sections(current) != _sections(incoming),
     }
@@ -182,7 +192,7 @@ def changes_anything(difference):
 
 
 # What a write of test data changes in the cases themselves.
-SAME = {'added': [], 'withdrawn': [], 'changed': {}, 'internal': [], 'same_text': [], 'moved': [], 'texts': False}
+SAME = {'added': [], 'withdrawn': [], 'returned': {}, 'changed': {}, 'internal': [], 'same_text': [], 'moved': [], 'texts': False}
 
 
 # ── Writing ──
@@ -291,9 +301,10 @@ def describe(difference):
     sentences = []
     if difference['added']:
         sentences.append(f"añadió {', '.join(difference['added'])}")
-    if difference['changed']:
-        sentences.append('cambió ' + '; '.join(
-            f"{code} ({', '.join(document.PARTS[name] for name in parts)})" for code, parts in difference['changed'].items()))
+    for verb, moved in (('volvió a poner', difference['returned']), ('cambió', difference['changed'])):
+        if moved:
+            sentences.append(f'{verb} ' + '; '.join(
+                f"{code} ({', '.join(document.PARTS[name] for name in parts)})" if parts else code for code, parts in moved.items()))
     if internal := [code for code in difference['internal'] if code not in difference['changed']]:
         sentences.append(f"cambió lo interno de {', '.join(internal)}")
     if difference['moved']:
@@ -490,7 +501,7 @@ def write(actor, data, proposal):
         getattr(draft, change['mode'])(change)
     incoming = draft.parts()
     difference = compare(current, incoming)
-    stages = settle(proposal, data, current, difference)
+    stages = settle(proposal, data, current, difference, incoming=incoming)
     check_reading(proposal, incoming, {*difference['added'], *difference['changed'], *difference['internal']})
     apply(proposal, current, incoming, difference, actor, catalog, source='manual')
     if draft.tags:
@@ -505,20 +516,25 @@ def write(actor, data, proposal):
     return result
 
 
-def settle(proposal, data, current, difference, *, own_data=(), leaving=(), used=()):
+def settle(proposal, data, current, difference, *, incoming=None, own_data=(), leaving=(), used=()):
     """Refuse what cannot change and ask once about what somebody has to know. Return what it does to the deliveries.
 
-    ``own_data`` are the cases whose own test data change with the same write, ``leaving`` the data that it removes
-    from them and ``used`` the upper data that it removes while some case points to them.
+    ``incoming`` is the discovery that would be saved, when its texts change. ``own_data`` are the cases whose own test
+    data change with the same write, ``leaving`` the data that it removes from them and ``used`` the upper data that it
+    removes while some case points to them.
     """
     from content.services.discovery_categories import refuse_if_signed, signed_since
     changed = {code: list(difference['changed'].get(code, ())) + (['test_data'] if code in own_data else [])
                for code in (*difference['changed'], *(code for code in own_data if code not in difference['changed']))}
-    changed = {code: parts for code, parts in changed.items() if code not in difference['added']}
+    returned = {code: [*parts, *(['test_data'] if code in own_data else [])] for code, parts in difference['returned'].items()}
+    changed = {code: parts for code, parts in changed.items() if code not in difference['added'] and code not in returned}
     deliveries.refuse_approved(proposal, {**changed, **dict.fromkeys(difference['withdrawn'])})
+    if incoming:
+        deliveries.refuse_unfinished(proposal, {
+            case['code']: case for case in incoming['cases'] if case['code'] in difference['changed'] or case['code'] in returned})
     if difference['texts']:
         refuse_if_signed(proposal)
-    stages = deliveries.impact(proposal, changed=changed, withdrawn=difference['withdrawn'], added=difference['added'])
+    stages = deliveries.impact(proposal, changed=changed, withdrawn=difference['withdrawn'], added=difference['added'], returned=returned)
     preview, message = {}, []
     if difference['withdrawn'] or leaving:
         preview.update(removal_preview(proposal, current, difference), test_data_removed=list(leaving))
@@ -529,7 +545,7 @@ def settle(proposal, data, current, difference, *, own_data=(), leaving=(), used
     if deliveries.reaches_client(stages):
         preview['delivery'] = stages
         message.append(deliveries.told(stages))
-    if (difference['added'] or difference['withdrawn']) and signed_since(proposal):
+    if (difference['added'] or returned or difference['withdrawn']) and signed_since(proposal):
         preview['signed'] = True
         message.append('El contrato ya está firmado, y el levantamiento dejará de decir lo mismo. La copia firmada no cambia.')
     if preview:
@@ -572,5 +588,5 @@ def apply(proposal, current, incoming, difference, actor, catalog, *, source='ma
     keep_signed_copy(proposal, current)
     replace(proposal, current, incoming, actor)
     record(proposal, actor, current, incoming, difference)
-    deliveries.follow(proposal, difference['added'])
+    deliveries.follow(proposal, [*difference['added'], *difference['returned']])
     return counts

@@ -27,7 +27,7 @@
           <div v-for="group in groups" :key="group.name" class="space-y-1">
             <h3 class="font-semibold">{{ group.name }} · {{ group.rows.length }}</h3>
             <ul class="list-disc space-y-1 pl-5">
-              <li v-for="row in group.rows" :key="row.req_id" class="[overflow-wrap:anywhere]"><strong>{{ row.req_id }}</strong> · {{ row.title }}<template v-if="row.parts?.length">: {{ row.parts.map((part) => PARTS[part]).join(', ') }}</template><BaseBadge v-if="row.approved" variant="success" class="ml-1">Aprobado</BaseBadge></li>
+              <li v-for="row in group.rows" :key="row.req_id" class="[overflow-wrap:anywhere]"><strong>{{ row.req_id }}</strong> · {{ row.title }}<template v-if="row.parts?.length">: {{ row.parts.map((part) => PARTS[part]).join(', ') }}</template><BaseBadge v-if="row.approved" variant="success" class="ml-1">Aprobado</BaseBadge><BaseBadge v-else-if="row.status" class="ml-1">{{ STATES[row.status] }}</BaseBadge></li>
             </ul>
           </div>
           <p v-if="changes.texts"><strong>También cambian</strong> los textos que no son casos, como la introducción o los títulos.</p>
@@ -60,6 +60,9 @@ const PARTS = {
   title: 'el título', description: 'la descripción', roles: 'quién lo hace', workflows: 'los pasos', expected_result: 'el resultado esperado', test_data: 'sus datos de prueba',
 };
 
+/** One that comes back keeps the state that the client had left it in. */
+const STATES = { in_review: 'En revisión', objected: 'Con observaciones', rejected: 'Rechazado' };
+
 const props = defineProps({
   /** { validate, saveDocument } */
   api: { type: Object, required: true },
@@ -78,7 +81,7 @@ const saving = ref(false);
 const said = ref(null);
 const exists = Boolean(props.current);
 const closed = computed(() => [...changes.value.changed, ...changes.value.withdrawn].filter((row) => row.approved).map((row) => row.req_id));
-const groups = computed(() => [['Entran', 'added'], ['Cambian', 'changed'], ['Se retiran', 'withdrawn']]
+const groups = computed(() => [['Entran', 'added'], ['Vuelven', 'returned'], ['Cambian', 'changed'], ['Se retiran', 'withdrawn']]
   .map(([name, key]) => ({ name, rows: changes.value[key] })).filter((group) => group.rows.length));
 const nothing = computed(() => !groups.value.length && !changes.value.texts && !changes.value.moved.length);
 

@@ -4,12 +4,16 @@ from uuid import uuid4
 
 import pytest
 from django.db import transaction
+from django.urls import reverse
 
 from accounts.models import Requirement, RequirementCaseVersion
 from accounts.services import requirement_cases as cases
 from accounts.tests.delivery_helpers import version
-from accounts.tests.requirement_delivery_helpers import NOTE, answer, library_project, place, prepare, published, saved
-from accounts.tests.requirement_test_data_helpers import SECRET, add, write
+from accounts.tests.requirement_delivery_helpers import (
+    NOTE, answer, change, client_reading, confirmed, library_project, place, prepare, published, saved, swap,
+)
+from accounts.tests.requirement_test_data_helpers import SECRET, add, case, write
+from content.services.proposal_requirements_discovery import document
 from content.tests.views.test_pa401_requirements_mcp import Connector
 from content.views.mcp_blog import McpEndpointThrottle
 
@@ -120,3 +124,42 @@ def test_the_reading_says_where_each_case_is(c):
 
     place_of = {row['id']: row['delivery'] for row in result['requirements']}
     assert (place_of['REQ-002']['status'], place_of['REQ-002']['locked'], place_of['REQ-001']['locked']) == ('approved', True, False)
+
+
+# ── Un documento trae de vuelta un caso retirado ──
+
+def by_screen(c, body):
+    c.api.force_authenticate(c.admin)
+    answered = c.api.patch(reverse('proposal-requirements-discovery', args=[c.proposal.pk]), body, format='json')
+    return answered.status_code, answered.data
+
+
+def by_json(c, body):
+    c.api.force_authenticate(c.admin)
+    answered = c.api.put(reverse('update-proposal-from-json', args=[c.proposal.pk]), {
+        'title': c.proposal.title, 'client_name': c.proposal.client_name,
+        'sections': {'general': {'clientName': c.proposal.client_name}, 'requirementsDiscovery': body}}, format='json')
+    return answered.status_code, answered.data
+
+
+def by_assistant(c, body):
+    result = c.commercial.rpc('tools/call', {'name': 'update_proposal_requirements_discovery', 'arguments': {'proposal_id': c.proposal.pk, **body}})
+    return (409, result['structuredContent']['error']['details']) if result['isError'] else (200, result['structuredContent'])
+
+
+# El cliente lo leería en el mismo instante: por ninguna puerta entra sin que quien lo envía lo sepa.
+@pytest.mark.parametrize('expected', ['Queda en la fila tres días.', 'Queda en la fila dos días.'], ids=['same text', 'another text'])
+@pytest.mark.parametrize('send', [by_screen, by_json, by_assistant], ids=['screen', 'json', 'assistant'])
+def test_a_published_case_comes_back_only_when_confirmed(c, send, expected):
+    published(c)
+    text = swap(document(c.proposal)['markdown'], 'Queda en la fila tres días.', expected)
+    confirmed(change, c, {'mode': 'withdraw', 'code': 'REQ-002'})
+    body = {'schema_version': 1, 'markdown': text, 'revision': document(c.proposal)['revision']}
+
+    asked, told = send(c, body)
+    unseen = [row['id'] for row in client_reading(c)['requirements']]
+    done, _ = send(c, {**body, 'confirm': True, 'preview_hash': told['preview_hash']})
+
+    assert (asked, unseen) == (409, ['REQ-001', 'REQ-003'])
+    assert 'Vuelve REQ-002, en revisión: el cliente lo verá al guardar.' in str(told['detail'])
+    assert (done, case(client_reading(c), 'REQ-002')['expected_result']) == (200, expected)

@@ -551,17 +551,26 @@ def _paired(saved, block):
     return _ordered(result), left
 
 
+def _kept(proposal, codes):
+    """The own data of these cases. The ones of a case that was withdrawn come back with it."""
+    versions = dict(Version.objects.current().filter(case__proposal=proposal, case__code__in=codes).values_list('pk', 'case__code'))
+    found = {code: [] for code in codes}
+    for row in Datum.objects.filter(case_version__in=versions):
+        found[versions[row.case_version_id]].append(_entry_of(row))
+    return found
+
+
 def changed_by(proposal, blocks):
     """The cases whose own data a document would leave in another way."""
-    levels = load(cat.Catalog(), [proposal])
-    return [code for code, block in blocks.items() if _paired(own(proposal, levels, code), block)[0] != own(proposal, levels, code)]
+    kept = _kept(proposal, list(blocks))
+    return [code for code, block in blocks.items() if _paired(kept[code], block)[0] != kept[code]]
 
 
 def missing_from(proposal, blocks):
     """Name the own data that a document would drop, so that nobody deletes them without seeing it."""
-    levels = load(cat.Catalog(), [proposal])
+    kept = _kept(proposal, list(blocks))
     return [{'req_id': code, 'label': entry['label'], 'has_password': bool(entry.get('password_encrypted'))}
-            for code, block in blocks.items() for entry in _paired(own(proposal, levels, code), block)[1]]
+            for code, block in blocks.items() for entry in _paired(kept[code], block)[1]]
 
 
 def replace_from_document(proposal, blocks, actor):

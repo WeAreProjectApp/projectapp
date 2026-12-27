@@ -225,7 +225,7 @@ test.describe('Proposal requirements discovery', () => {
 
   test('a document says what it changes before replacing the discovery', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
     const state = await openDiscovery(page, { write: (current) => json(200, current.sent.length > 1 ? { notices: [], notes_added: [] } : { valid: true, diagnostics: [], changes: {
-      added: [{ req_id: 'REQ-004', title: 'Renovar un préstamo' }], changed: [], withdrawn: [{ req_id: 'REQ-003', title: 'Prestar un ejemplar', approved: false }], moved: [], texts: false, signed: false } }) });
+      added: [{ req_id: 'REQ-004', title: 'Renovar un préstamo' }], returned: [], changed: [], withdrawn: [{ req_id: 'REQ-003', title: 'Prestar un ejemplar', approved: false }], moved: [], texts: false, signed: false } }) });
     await page.getByTestId('proposal-discovery-document').click();
     await page.getByRole('button', { name: 'Reemplazar con un documento' }).click();
     const dialog = page.getByTestId('requirement-document-replace');

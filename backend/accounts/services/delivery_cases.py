@@ -217,6 +217,11 @@ def of_proposals(proposals, *, client=False, stage=None):
     return {(row.case.proposal_id, row.case.code): found[row.pk] for row in rows}
 
 
+def states(proposal, codes):
+    """How these cases are doing in their delivery, also the ones that were withdrawn from it."""
+    return dict(Requirement.objects.filter(case__proposal=proposal, case__code__in=list(codes)).values_list('case__code', 'review_status'))
+
+
 def readers(catalog, levels):
     """How many published cases show the data of these levels: they inherit them or point to one of them."""
     published = Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=catalog.project_id)
@@ -289,19 +294,27 @@ def closed(stage):
     return bool(statuses) and all(status == APPROVED for status in statuses) and stage.publications.exists()
 
 
-def impact(proposal, *, changed=(), withdrawn=(), added=()):
-    """Say which cases of which stages somebody is about to move, before saving. ``changed`` gives the parts of each."""
-    changed, stages = dict(changed), {}
-    rows = {row.case.code: row for row in Requirement.objects.filter(
-        case__proposal=proposal, case__code__in=[*changed, *withdrawn], case__withdrawn_at=None).select_related('case', 'stage')}
+def impact(proposal, *, changed=(), withdrawn=(), added=(), returned=()):
+    """Say which cases of which stages somebody is about to move, before saving. ``changed`` and ``returned`` give the parts of each.
+
+    One that comes back has kept its place, its state and its answers, so the client reads it again as soon as it is saved.
+    """
+    changed, returned, stages = dict(changed), dict(returned), {}
+    rows = {row.case.code: row for row in Requirement.objects.filter(case__proposal=proposal).filter(
+        Q(case__code__in=[*changed, *withdrawn], case__withdrawn_at=None) | Q(case__code__in=list(returned))).select_related('case', 'stage')}
     current = versions(list(rows.values()))
+    # Its delivery may be gone, for instance with its project. Then it enters like a new one.
+    added = [*added, *(code for code in returned if code not in rows)]
 
     def note(stage, code, **detail):
         stages.setdefault(stage.pk, {'stage_id': stage.pk, 'title': stage.title, 'cases': []})['cases'].append({'req_id': code, **detail})
 
     for code, row in rows.items():
-        note(row.stage, code, title=current[row.pk].title, status=row.review_status,
-             change='changed' if code in changed else 'withdrawn', parts=list(changed.get(code, ())))
+        what = next((name for name, group in (('changed', changed), ('returned', returned)) if code in group), 'withdrawn')
+        note(row.stage, code, title=current[row.pk].title, status=row.review_status, change=what,
+             parts=list(changed.get(code) or returned.get(code) or ()))
+        if what == 'returned' and closed(row.stage):
+            stages[row.stage_id]['reopens'] = True
     if added and (stage := _destination(proposal)):
         for code in added:
             note(stage, code, title='', status=PENDING, change='added', parts=[])
@@ -320,6 +333,7 @@ def told(stages):
         seen = [case for case in stage['cases'] if case['change'] == 'changed' and case['status'] != PENDING]
         gone = [case['req_id'] for case in stage['cases'] if case['change'] == 'withdrawn']
         new = [case['req_id'] for case in stage['cases'] if case['change'] == 'added']
+        back = [f"{case['req_id']}, {STATUS[case['status']]}" for case in stage['cases'] if case['change'] == 'returned']
         text = [f"Este cambio llega a la entrega «{stage['title']}»."]
         if seen:
             text.append('El cliente verá lo nuevo en ' + _listed([f"{case['req_id']}, {STATUS[case['status']]}" for case in seen]) + '.')
@@ -327,6 +341,10 @@ def told(stages):
             text.append(f"{'Se retira' if len(gone) == 1 else 'Se retiran'} {_listed(gone)}.")
         if new:
             text.append(f"{'Entra' if len(new) == 1 else 'Entran'} {_listed(new)}, sin publicar.")
+        if back:
+            text.append(f"{'Vuelve' if len(back) == 1 else 'Vuelven'} {_listed(back)}: el cliente {'lo' if len(back) == 1 else 'los'} verá al guardar.")
+        if stage.get('reopens'):
+            text.append('La entrega está cerrada y se vuelve a abrir.')
         sentences.append(' '.join(text))
     return ' '.join(sentences)
 
@@ -490,10 +508,22 @@ def check_publishable(requirements):
     """A case needs what somebody follows to test it: its description, its steps and its expected result."""
     from accounts.services.requirement_cases import missing
     current = versions(requirements)
-    lacking = {row.key: parts for row in requirements if row.case_id and (parts := missing(content_of(current[row.pk])))}
+    _refuse_unfinished('Completa estos casos en el levantamiento antes de publicar.', {
+        row.key: parts for row in requirements if row.case_id and (parts := missing(content_of(current[row.pk])))})
+
+
+def refuse_unfinished(proposal, texts):
+    """A case that the client already reads never loses what he follows to test it. ``texts`` is what each one would say."""
+    from accounts.services.requirement_cases import missing
+    seen = {code for code, status in states(proposal, texts).items() if status != PENDING}
+    _refuse_unfinished('El cliente ya ve estos casos, y no pueden quedar a medias.', {
+        code: parts for code, text in texts.items() if code in seen and (parts := missing(text))})
+
+
+def _refuse_unfinished(reason, lacking):
     if lacking:
         listed = '; '.join(f'{code}: {_listed([document.PARTS[name] for name in parts])}' for code, parts in lacking.items())
-        error = ValidationError({'detail': f'Completa estos casos en el levantamiento antes de publicar. Les falta: {listed}.', 'code': 'case_incomplete'})
+        error = ValidationError({'detail': f'{reason} Les falta: {listed}.', 'code': 'case_incomplete'})
         error.detail['cases'] = [{'req_id': code, 'missing': parts} for code, parts in lacking.items()]
         raise error
 

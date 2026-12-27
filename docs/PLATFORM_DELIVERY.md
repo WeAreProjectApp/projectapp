@@ -172,10 +172,14 @@ el cliente y el texto exacto por el que respondió.
   él puede releerlo. La nota no sale del equipo.
 - **Quien cambia lo sabe antes.** Si el cliente ya ve el caso, o si se retira algo,
   el primer intento no guarda: dice qué va a pasar y pide confirmarlo.
+- **Lo que el cliente ya ve no queda a medias:** no se puede quitar su descripción,
+  sus pasos ni su resultado esperado (`case_incomplete`).
 - **Un caso que vuelve a revisión** empieza con lo que el cliente dijo la última vez
   y lo que le respondió el equipo. También lo que el equipo escribió antes de que
   respondiera.
-- **Un caso retirado** sale de lo que hay que probar y conserva su respuesta.
+- **Un caso retirado** sale de lo que hay que probar y conserva su respuesta. Si
+  vuelve, es el mismo: el cliente lo lee al guardarlo, en el estado en que estaba,
+  y por eso también se pide confirmar.
 - **Las versiones de un caso** se leen en el panel y en Entregas, sólo el equipo:
   qué partes cambiaron, por qué, quién la escribió y quién la aprobó.
 - **Sacar del borrador** se puede con un caso o con un grupo entero, mientras el

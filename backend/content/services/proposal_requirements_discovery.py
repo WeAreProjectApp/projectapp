@@ -176,13 +176,14 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
     text, assignments = overlay.extract(value['markdown'], config, catalog, report, proposal)
     if not report['valid']:
         raise RequirementsMarkupError(report)
-    incoming = _incoming(current, parts.read(text, config))
+    gone = cases.withdrawn(proposal)
+    incoming = _incoming(current, gone, parts.read(text, config))
     cases.check_limits(incoming)
-    difference = cases.compare(current, incoming)
+    difference = cases.compare(current, incoming, gone)
     if assignments or (difference['withdrawn'] and cat.tags(cat.axes(catalog), case__proposal=proposal, case__code__in=difference['withdrawn'])):
         cat.check(catalog, value.get('categories_etag'))
     own_data = data.changed_by(proposal, incoming['test_data'])
-    stages = cases.settle(proposal, value, current, difference, own_data=own_data,
+    stages = cases.settle(proposal, value, current, difference, incoming=incoming, own_data=own_data,
                           leaving=data.missing_from(proposal, incoming['test_data']))
     counts = cases.apply(proposal, current, incoming, difference, actor, catalog)
     # Only a case that was already here can have lost data on purpose. A new one brings its own.
@@ -200,21 +201,25 @@ def changes(proposal, markdown):
     from accounts.services import delivery_cases as deliveries
     config = guide.current_grammar()
     text, _ = overlay.extract(markdown, config, cat.catalog_for(cat.owner(proposal)), _diagnosed(markdown, config, proposal), proposal)
-    current = cases.of(proposal)
-    incoming = _incoming(current, parts.read(text, config))
-    difference, own_data = cases.compare(current, incoming), data.changed_by(proposal, incoming['test_data'])
+    current, gone = cases.of(proposal), cases.withdrawn(proposal)
+    incoming = _incoming(current, gone, parts.read(text, config))
+    difference, own_data = cases.compare(current, incoming, gone), data.changed_by(proposal, incoming['test_data'])
     closed = deliveries.approved(proposal)
     titles = {case['code']: case['title'] for case in (*current['cases'], *incoming['cases'])}
 
     def moved(code):
-        return [*difference['changed'].get(code, []), *(['test_data'] if code in own_data else [])]
+        return [*(difference['changed'].get(code) or difference['returned'].get(code) or []), *(['test_data'] if code in own_data else [])]
 
     def listed(codes):
         return [{'req_id': code, 'title': titles[code]} for code in codes]
 
-    touched = [code for code in titles if code not in difference['added'] and (moved(code) or code in difference['internal'])]
+    arriving, states = {*difference['added'], *difference['returned']}, deliveries.states(proposal, difference['returned'])
+    touched = [code for code in titles if code not in arriving and (moved(code) or code in difference['internal'])]
     return {
-        'added': listed(difference['added']), 'withdrawn': [
+        'added': listed(difference['added']),
+        # The client had seen it before it was withdrawn, and reads it again as soon as this is saved.
+        'returned': [{**row, 'parts': moved(row['req_id']), 'status': states.get(row['req_id'])} for row in listed(difference['returned'])],
+        'withdrawn': [
             {**row, 'approved': row['req_id'] in closed} for row in listed(difference['withdrawn'])],
         'changed': [{**row, 'parts': moved(row['req_id']), 'approved': row['req_id'] in closed and bool(moved(row['req_id']))}
                     for row in listed(touched)],
@@ -222,9 +227,9 @@ def changes(proposal, markdown):
     }
 
 
-def _incoming(current, received):
+def _incoming(current, gone, received):
     """Complete what a document says with what it never carries, and set apart what nobody recognizes."""
-    known = {case['code']: case for case in current['cases']}
+    known = {**gone, **{case['code']: case for case in current['cases']}}
     blocks, noted = {}, []
     for case in received['cases']:
         saved = known.get(case['code'], {}).get('internal_notes', '')
