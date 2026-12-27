@@ -31,8 +31,20 @@ conflicto requiere volver a leer y conciliar el contenido.
   `cases_confirmation_required` con `preview` y `preview_hash`. Se repite con
   `confirm: true` y esa huella.
 
-**Lo firmado o anexo no se cambia,** ni por campos ni por documento. Los datos de
-prueba y las categorías sí. `signed_copies` lista el texto exacto que regía al
+**Un cambio llega a la entrega al guardarlo.** Si toca un caso que el cliente ya
+ve, el primer intento tampoco guarda: `detail` y `preview.delivery` dicen en qué
+entrega y qué casos. La respuesta de lo guardado trae `delivery` con lo mismo.
+`validate_requirements_discovery` anticipa en `changes` qué entraría, qué
+cambiaría y qué se retiraría con un documento, sin guardar nada.
+
+**Lo que el cliente aprobó no se cambia,** ni por campos, ni por documento, ni con
+sus datos: responde `case_approved` y no se guarda nada. Para reemplazarlo usa
+`create_requirement_discovery_version`, con `change_note` obligatoria, que es
+interna. El caso vuelve a revisión y la versión aprobada se conserva.
+`list_requirement_discovery_versions` lee todas, con sus notas y respuestas.
+
+**La firma o el anexo** cierra los textos que no son casos. Los casos que nadie ha
+aprobado se pueden corregir. `signed_copies` lista el texto exacto que regía al
 firmar, y `signed_copy` con su `id` lo devuelve byte por byte.
 
 La exportación lleva el bloque opcional `requirementsDiscovery`. En una
@@ -48,14 +60,15 @@ que lo usan: general, categoría, sub-categoría o caso. El caso hereda lo de
 arriba, y puede señalar la cuenta con que se prueba: se ve en él, entera, sin
 repetirla. `read_requirement_discovery_outline` lee el levantamiento en ese orden y
 `set_requirement_discovery_test_data` cambia uno o varios niveles, también con el
-documento bloqueado, sin tocar su texto ni su revisión.
+documento bloqueado, sin tocar su texto ni su revisión. Los de general, categoría
+y sub-categoría se pueden corregir siempre; los propios de un caso aprobado, no.
 
 Un documento que llega con `**Datos de prueba:**` en un caso los convierte en los
 datos de ese caso. Una contraseña nunca va en el texto: se guarda en su campo,
 cifrada, y ninguna herramienta la devuelve.
 
-El cliente no ve el levantamiento hasta que el equipo se lo muestra, propuesta
-por propuesta, desde el panel o con `set_requirement_discovery_visibility`.
+El cliente sólo lee lo publicado en Entregas: `prepare_delivery_from_discovery`
+arma el borrador y `publish_delivery_stage` lo publica, las dos en `projects`.
 
 ### Revisión de los otros documentos
 
@@ -82,7 +95,8 @@ compromisos o comportamientos incompatibles.
 |---|---|
 | Lista, detalle, creación y duplicación | `list_proposals`, `get_proposal`, `create_proposal`, `duplicate_proposal` |
 | Levantamiento de requerimientos | `set_requirement_discovery_cases`, `get_proposal_requirements_discovery`, `create_proposal_requirements_discovery`, `update_proposal_requirements_discovery` |
-| Lectura ordenada, datos de prueba y vista del cliente | `read_requirement_discovery_outline`, `set_requirement_discovery_test_data`, `set_requirement_discovery_visibility` |
+| Lectura ordenada y datos de prueba | `read_requirement_discovery_outline`, `set_requirement_discovery_test_data` |
+| Versiones de un caso aprobado | `create_requirement_discovery_version`, `list_requirement_discovery_versions` |
 | Importación y exportación JSON | `get_proposal_template`, `export_proposal_json`, `update_proposal`, `update_proposal_from_json` |
 | Ajustes parciales de propuesta | `update_proposal_settings` |
 | Secciones y sincronización | `create_proposal_section`, `update_proposal_section`, `delete_proposal_section`, `reorder_proposal_sections`, `preview_proposal_section_sync`, `apply_proposal_section_sync` |

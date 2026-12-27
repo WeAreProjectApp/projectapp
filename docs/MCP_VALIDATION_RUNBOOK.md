@@ -4,7 +4,7 @@
 
 ### COMERCIAL
 
-Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 7.0.0 y se mantienen en `proposals` 7.0.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 8.0.0 y se mantienen en `proposals` 8.0.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
 
 `get_proposal_requirement_catalog`, `manage_proposal_requirement_catalog` y `query_requirement_discovery` admiten exactamente uno de `proposal_id` o `project_id`. Las operaciones sobre el texto y las sugerencias reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
@@ -15,6 +15,8 @@ Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propu
 | `preview_requirement_catalog_merge` | Devuelve `category_merge` con los dos ETag, huella, ejes, claves coincidentes y estrategia. Indica `project_id` para un destino existente u omítelo para uno nuevo. |
 | `get_proposal_requirements_discovery` | Devuelve `requirements`, `category_tree`, `categories_etag`, `text_locked` y `signed_copies`. El documento se escribe con los casos. Con `include_categories=false` sale sin las líneas de categorías. Con `signed_copy` devuelve el texto exacto que se firmó. |
 | `set_requirement_discovery_cases` | Crea, cambia, mueve o retira hasta 100 casos por sus campos, todos o ninguno. Usa `request_id`, y en `update` y `withdraw` el `etag` del caso en `if_match`. Retirar responde primero `saved: false` con `preview` y `preview_hash`, y se confirma con `confirm=true`. |
+| `create_requirement_discovery_version` | Reemplaza el contenido de un caso aprobado. Usa `code`, su `etag` en `if_match`, `request_id` y `change_note`, que es interna y obligatoria. `content` y `test_data` llevan sólo lo que cambia. Responde primero `saved: false` con lo que va a pasar, y se confirma con `confirm=true` y su `preview_hash`. El caso vuelve a «En revisión». |
+| `list_requirement_discovery_versions` | Lee todas las versiones de un caso: texto, datos, nota interna, quién la escribió y qué respondió el cliente. |
 | `query_requirement_discovery` | Admite los filtros de Plataforma y `client_preview` para omitir ejes internos. |
 | `suggest_requirement_discovery_categories` | Devuelve operaciones `add` sugeridas sin escribir. Resuelve nombres, alias o claves de roles y módulos. |
 | `set_requirement_discovery_categories` | Envía `if_match`, `request_id` y un lote `assignments`. Cada objeto lleva `req_id`, `mode` entre `add`, `remove` y `replace`, y `categories` con pares de claves `category` y `subcategory`. Con `complete=true` valida obligatorias. Para aplicar una sugerencia incluye `accept_suggestions=true` y `confirm=true`. |
@@ -25,15 +27,14 @@ Al usar `add_project_commercial_phase`, `review_proposal_approval` o su alias `l
 
 Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. `row_key` distingue el mismo REQ en propuestas diferentes. Una propuesta suelta tiene `phase_id` y `phase` nulos. `stage_id` es nulo en cualquier levantamiento.
 
-`text_locked` se activa al registrar un anexo legal en el expediente de la propuesta o de su aprobación, o por un documento firmado o evidencia de firma asociados. Usa la clasificación independiente para un texto bloqueado.
+`text_locked` se activa al registrar un anexo legal en el expediente de la propuesta o de su aprobación, o por un documento firmado o evidencia de firma asociados. Cierra los textos que no son casos; los casos sin aprobar se pueden corregir. Lo que cierra un caso es la aprobación del cliente: cualquier escritura que lo toque responde `case_approved` y no guarda nada.
 
-### DATOS DE PRUEBA Y VISTA DEL CLIENTE
+### DATOS DE PRUEBA Y ENTREGA
 
 | OPERACIÓN | CONTRATO |
 |---|---|
-| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. `missing` dice qué partes le faltan a uno que se guardó a medias. `module_place` es el título que le da su módulo cuando `module` va vacío. `previous_version` nombra lo que escribió la versión anterior del sistema y estos casos no tienen. Una contraseña sólo se anuncia con `has_password`. |
+| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. `missing` dice qué partes le faltan a uno que se guardó a medias. `module_place` es el título que le da su módulo cuando `module` va vacío. `previous_version` nombra lo que escribió la versión anterior del sistema y estos casos no tienen. También viene al leer el documento y en la respuesta de cada escritura, cuando hay algo. Una contraseña sólo se anuncia con `has_password`. |
 | `set_requirement_discovery_test_data` | Aplica hasta 100 cambios juntos, o ninguno. Cada cambio nombra un nivel: `general`, `category`, `category` con `subcategory`, o `req_id`. `mode` admite `add`, `update` por `id`, `remove` por `ids`, `replace` y, en un caso, `point`, con la lista completa de los datos de otros niveles que usa. Quitar un dato que un caso usa responde primero `saved: false` con sus casos, y se confirma. Usa `test_data_etag` en `if_match` y un `request_id` estable. |
-| `set_requirement_discovery_visibility` | Muestra u oculta una propuesta al cliente de su proyecto. Requiere la confirmación MCP. La previa dice cuántos casos y datos verá, y caduca si algo cambia. |
 
 - **Un dato, una vez.** Va en el nivel más alto que cobije a los casos que lo usan. Si dos niveles usan el mismo nombre, manda el más cercano al caso, y el otro sigue a la vista.
 - **Un documento también puede traer datos,** con la etiqueta `Datos de prueba` o `Test data`. Pasan a ser los de ese caso. El que coincide en nombre y valor conserva su contraseña, y lo que falte se dice antes de borrarlo. Lo que va sangrado bajo un dato es parte del dato, aunque se llame como un campo del caso.
@@ -43,7 +44,7 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 - **Un documento bloqueado** admite cambios en todos los niveles y conserva su texto y su `revision`.
 - **Al retirar un REQ,** por campos o por documento, sus datos se van con él. La confirmación dice cuántos son.
 - **Al vincular, reasignar o fusionar** los datos se suman sin repetir los iguales, y los casos siguen señalando los suyos. Dos valores que sólo cambian en una mayúscula o una tilde son distintos. La previa lo resume en `test_data` y `client_reads_target`, y vence si cambian.
-- **Al cambiar de proyecto o de cliente** la vista se apaga. Volver al anterior no la enciende.
+- **El cliente ve los datos de lo publicado,** y cada cambio al guardarlo. `published_cases` dice cuántos casos publicados los usan.
 
 **De texto a casos.** `manage.py requirement_cases check` lee cada levantamiento que todavía es un solo texto y dice qué sale de él, qué conviene revisar y qué no cuadra, con caso y renglón. No escribe ni necesita las tablas nuevas. La conversión hace la misma lectura, comprueba lo que guardó caso por caso y se detiene si falta una palabra.
 
@@ -54,6 +55,8 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 | Sólo lo que escribió la versión anterior | Pasa a los casos al terminar el siguiente `migrate`, sin perder notas, señales ni identificadores. `requirement_cases convert` hace lo mismo a mano |
 | Sólo los casos | Se quedan, y `restore` los escribe en la forma anterior |
 | Las dos | No se toca ninguna. Se nombran la propuesta y los casos |
+| La versión anterior, sobre un caso que el cliente ya aprobó | No entra. `keep --form cases` enseña lo que escribió y lo descarta. Si había que cambiarlo, se crea una versión nueva |
+| La versión anterior, con un texto que no se puede leer | No entra. `check` dice en qué renglón está el problema, y `keep --form cases` lo descarta |
 
 Un choque no detiene el despliegue ni a los demás levantamientos. Se dice en la salida de `migrate` y en el registro del servidor, y sigue a la vista en la integridad de datos (`PR10`) y en el propio levantamiento hasta que alguien elige. `requirement_cases check --texts` enseña las dos, con sus notas internas, etiquetas y datos señalados. Para dejar una en ambas:
 
@@ -62,11 +65,23 @@ Un choque no detiene el despliegue ni a los demás levantamientos. Se dice en la
 
 La huella depende de la llave del servidor: nadie puede adivinar con ella una contraseña. **Al cambiar esa llave, deja la anterior en `DJANGO_SECRET_KEY_FALLBACKS`.** Sin ella ninguna huella coincide, y todo lo editado parecería haber cambiado en las dos versiones.
 
+**Si la llave se cambia porque se filtró, no la dejes ahí:** seguiría valiendo, también para las sesiones abiertas. Cada levantamiento editado pedirá entonces una decisión, y es `--form cases`, salvo que alguien haya escrito de verdad con la versión anterior.
+
 Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_requirement_test_data.py`. Sólo lee archivos y deja una propuesta para revisar.
 
 ### PLATAFORMA
 
-`projects` 7.2.0 devuelve `categories` por requerimiento en `get_delivery_overview` y `get_delivery_requirement`. El equipo consulta también `discovery_ref` y `categories_etag`. Para asignar con `create_delivery_requirement` o `update_delivery_requirement`, envía `categories` como pares de claves, `categories_etag`, `expected_version` y `request_id`. Una `discovery_ref` incluye `proposal_id` y `req_id` de la fase comercial. Si la guía tiene un contexto de autoría, el origen también debe estar citado en ese contexto. La actualización exclusiva de categorías conserva la versión, la publicación y la aprobación.
+**Entregas desde el levantamiento.** En `projects`:
+
+| OPERACIÓN | CONTRATO |
+|---|---|
+| `prepare_delivery_from_discovery` | Deja en un borrador los casos de una fase que ninguna entrega tiene. No copia textos ni datos, y no publica. Con varias fases o contratos pide `proposal_id` o `contract_id`. |
+| `publish_delivery_stage` | La vista previa cuenta casos, datos y contraseñas que verá el cliente, y nombra en `incomplete` los que están a medias. Uno a medias detiene la publicación con `case_incomplete`. |
+| `delete_delivery_requirement` | Acepta `node_id`, o `requirement_ids` para sacar varios casos del borrador. Quedan por entregar. Lo publicado se retira en el levantamiento. |
+| `get_delivery_overview` | `from_discovery` marca las etapas que salen del levantamiento, `moves` dice qué cambió desde que se publicaron y `undelivered` cuenta los casos sin entregar. |
+| `update_delivery_requirement` | Un caso del levantamiento responde `comes_from_discovery`: su texto se cambia allá. |
+
+`projects` 7.3.0 devuelve `categories` por requerimiento en `get_delivery_overview` y `get_delivery_requirement`. El equipo consulta también `discovery_ref` y `categories_etag`. Para asignar con `create_delivery_requirement` o `update_delivery_requirement`, envía `categories` como pares de claves, `categories_etag`, `expected_version` y `request_id`. Una `discovery_ref` incluye `proposal_id` y `req_id` de la fase comercial. Si la guía tiene un contexto de autoría, el origen también debe estar citado en ese contexto. La actualización exclusiva de categorías conserva la versión, la publicación y la aprobación.
 
 Los catálogos dependientes de credencial pueden conservar un registro histórico o limitar su alcance. Para comprobar la paridad, recorre `tools/list` hasta agotar `nextCursor` y compara nombres, esquemas y anotaciones con `describe_capabilities` usando la misma credencial. El servidor de ProjectApp responde en una sola página.
 

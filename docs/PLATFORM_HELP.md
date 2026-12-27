@@ -3,7 +3,8 @@
 La plataforma ofrece una guía general y una guía del primer proyecto por cada
 usuario. Ambas se pueden saltar y repetir desde **Ayuda**, en el menú lateral
 y móvil. El recorrido de voz espera a que la persona abra un formulario que
-realmente tenga disponible esa función. Las tarjetas no graban, envían,
+realmente tenga disponible esa función, y el de Entregas, a que haya un caso por
+probar. Las tarjetas no graban, envían,
 generan contenido ni cambian el alcance del proyecto.
 
 ## Disponibilidad y estados
@@ -41,6 +42,18 @@ una tarjeta inmediatamente conserva ese paso. El inicio automático sólo marca
 el contexto después de abrir la guía. Si la navegación monta un destino más
 tarde, un cambio en los destinos visibles permite reintentarlo; las solicitudes
 concurrentes se agrupan y se descartan al desmontar el anfitrión.
+
+## El recorrido de una entrega
+
+`platform-delivery` explica Entregas la primera vez que el cliente tiene un caso por
+probar.
+
+- **Va antes que los demás en esa página,** y es el único de la visita.
+- **La página abre el siguiente caso antes de empezar,** para poder señalar sus datos,
+  sus pasos y la respuesta. Un paso sin su parte en la página se salta.
+- **Ayuda lo repite** sólo donde hay una entrega a la vista.
+- **Una sesión prestada no lo gasta:** si el equipo entra como el cliente, ni arranca
+  solo ni guarda nada.
 
 ## Administración
 
@@ -95,14 +108,14 @@ piezas que no tapan la pantalla:
 | `components/platform/PlatformGuide.vue` | Unas líneas plegables arriba de la página: qué hacer allí y en qué orden. Se abre la primera vez y recuerda, por usuario y navegador, si la cerró. |
 | `components/platform/PlatformHint.vue` | Un icono de ayuda junto a un nombre, con una o dos frases: qué es y para qué sirve. |
 
-- **Dónde están hoy.** En Levantamiento: la guía «Cómo revisar un caso» e iconos en los
-  datos de prueba, «Ver por», «Resultado esperado», «También sirven» y «También aplica
-  aquí». En Bugs: la guía «Cómo reportar un problema» y un icono en el formulario. En
-  Entregas y Solicitudes, un icono junto al título. El equipo no los ve, salvo en
-  Levantamiento, donde lee lo mismo que el cliente.
-- **Lo que dicen tiene que ser cierto allí.** La guía de Levantamiento sólo nombra las
-  categorías y los datos que ese proyecto tiene, y el reporte si la persona puede hacerlo.
-  Dice que allí no se marca nada y que los resultados se registran en Entregas.
+- **Dónde están hoy.** En Entregas: la guía «Cómo revisar un caso» e iconos en los datos
+  generales y de grupo, «Ver por», «Resultado esperado», «Datos para este caso», «También
+  te sirven», «También aplica aquí» y «¿Cómo te fue?». En Bugs: la guía «Cómo reportar un
+  problema» y un icono en el formulario. En Solicitudes y en las entregas escritas a mano,
+  un icono junto al título. El equipo no los ve.
+- **Lo que dicen tiene que ser cierto allí.** Una sección que no existe no deja su icono
+  suelto. La guía de Entregas llega abierta a quien saltó el recorrido y plegada a quien
+  lo terminó.
 - **Con mesura.** Va donde alguien se puede perder, no en cada campo. Los textos están en
   `locales/`, en los dos idiomas, y no en los recorridos que administra el Panel.
 - **Sin ratón.** El icono se abre con el dedo o el teclado y se cierra con Escape. Un
