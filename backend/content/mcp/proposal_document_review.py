@@ -26,6 +26,7 @@ _PROPOSAL_WRITE = {
     'update_proposal', 'update_proposal_from_json', 'update_proposal_settings',
     'create_proposal_section', 'reorder_proposal_sections', 'update_proposal_status',
     'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery', 'set_requirement_discovery_cases',
+    'create_requirement_discovery_version',
     'save_proposal_contract_negotiation', 'review_proposal_approval', 'reassign_proposal_project',
 }
 _COMMERCIAL_FIELDS = (

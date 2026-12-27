@@ -1,7 +1,8 @@
-"""MCP access to the ordered discovery, its test data and who reads it in Platform.
+"""MCP access to the ordered discovery and its test data.
 
-Writing data never asks for a confirmation: a confirmation would store the
-arguments, and they may carry a password. No tool returns a password either.
+Writing data never uses the common confirmation: it would store the arguments, and
+they may carry a password. The first call answers what is going to happen and the
+second one does it. No tool returns a password either.
 """
 from rest_framework.exceptions import NotFound, PermissionDenied
 
@@ -10,13 +11,18 @@ from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_test_data as test_data
-from accounts.services import requirement_visibility as sharing
+from accounts.services.requirement_conversion import unread
 from content.mcp.actor import mcp_actor
 from content.mcp.protocol import ToolError
 from content.mcp.requirement_category_schemas import flag, many, number, obj, string
 from content.models import BusinessProposal
 
-LIVE = 'Mientras esté visible, el cliente ve en Plataforma cada cambio en cuanto se guarda.'
+# Every tool that writes in a discovery says it: many times whoever edits it is another agent.
+PREVIOUS = ('Si previous_version trae algo, la versión anterior del sistema escribió ahí y estos casos no lo tienen: avisa antes de '
+            'cambiarlos.')
+FOLLOWS = ('Lo que cambies llega a Entregas al guardar. Si toca un caso que el cliente ya ve, la primera llamada no guarda y '
+           'devuelve preview con preview_hash; repítela con confirm true. Un caso aprobado no se cambia así: usa '
+           f'create_requirement_discovery_version. {PREVIOUS}')
 PROPOSAL = number('Id positivo de la propuesta que tiene el levantamiento.')
 ENTRY = obj({
     'id': string('Identificador que devuelve la consulta. Omítelo en un dato nuevo.'),
@@ -79,50 +85,27 @@ def _read(arguments):
         for row in result['requirements']:
             for field in (*outline.BODY, *outline.TEAM_TEXT):
                 row.pop(field, None)
+            if row['delivery'] and 'approved' in row['delivery']:
+                row['delivery']['approved'].pop('content', None)
     return result
 
 
-def _write(arguments):
-    actor, values = staff(), dict(arguments)
-    proposal = proposal_of(arguments)
-    values.pop('proposal_id')
-    try:
-        result = test_data.write(actor, values, proposal)
-    except cases.ConfirmationRequired as required:
-        return {**required.detail, 'saved': False}
-    return {**result, 'live_notice': LIVE} if result['client_visibility']['shared'] else result
+def asked(write):
+    """The first call says what is going to happen and saves nothing. The second one confirms exactly that.
 
-
-def _reading(proposal):
-    return outline.for_proposal(proposal, client_preview=True)
-
-
-def _visibility_impact(arguments):
-    staff()
-    proposal = proposal_of(arguments)
-    state = sharing.visibility(proposal)
-    if arguments['shared'] is not True:
-        return {'summary': 'El cliente deja de ver este levantamiento en Plataforma.', 'current': state}
-    if not state['can_share']:
-        raise ToolError('Primero carga el levantamiento y vincula la propuesta a un proyecto.', code='CONFLICT',
-                        details={'client_visibility': state})
-    reading = _reading(proposal)
-    data = len(list(outline.every_entry(reading)))
-    return {
-        'summary': f"{state['client']} verá en Plataforma el levantamiento de «{proposal.title}». "
-                   f"Casos: {reading['count']}. Datos de prueba: {data}. {LIVE}",
-        'requirements': reading['count'], 'test_data': data,
-        'categories': [axis['name'] for axis in reading['dimensions'] if axis['key']], 'current': state,
-    }
-
-
-def _visibility_etags(arguments):
-    proposal = proposal_of(arguments)
-    return {'requirement_discovery': cat.digest([sharing.visibility(proposal), _reading(proposal)])}
-
-
-def _set_visibility(arguments):
-    return sharing.set_visibility(staff(), {'shared': arguments['shared']}, proposal_of(arguments))
+    Both say whether the previous version of the system wrote in the same place: nobody has chosen yet which one stays.
+    """
+    def handler(arguments):
+        actor, values = staff(), dict(arguments)
+        proposal = proposal_of(arguments)
+        values.pop('proposal_id')
+        try:
+            result = write(actor, values, proposal)
+        except cases.ConfirmationRequired as required:
+            result = {**required.detail, 'saved': False}
+        waiting = unread(proposal, cat.catalog_for(cat.owner(proposal)))
+        return {**result, 'previous_version': waiting} if waiting else result
+    return handler
 
 
 REQUIREMENT_TEST_DATA_TOOLS = [
@@ -132,8 +115,8 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'Lee el levantamiento en orden: datos de prueba generales, categorías, sub-categorías, sus datos y sus casos. '
             'Cada caso y cada dato salen una sola vez, y uses dice qué datos de otros niveles usa cada caso. Indica qué '
             'contraseñas existen, sin mostrarlas. El etag de un caso sirve para cambiarlo, y missing dice qué le falta para '
-            'poder probarlo. Si previous_version trae algo, la versión anterior del sistema escribió ahí y estos casos no lo '
-            'tienen: avisa antes de cambiarlos.'
+            'poder probarlo. delivery dice en qué etapa está, en qué estado y qué respondió el cliente; vacío, ninguna '
+            f'entrega lo tiene todavía. Con locked true el cliente ya lo aprobó y no se cambia. {PREVIOUS}'
         ),
         'risk': 'read', 'strict_arguments': True,
         'input_schema': obj({
@@ -142,8 +125,8 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'detail': {**string('summary trae títulos, clasificación y datos. full añade el contenido de cada caso.'),
                        'enum': ['summary', 'full'], 'default': 'summary'},
             'codes': many('Sólo estos casos, por ejemplo REQ-001. Sin él, todos.', string('Código de un caso.')),
-            'client_preview': flag('Lee lo que verá el cliente: con proposal_id, como si ya se le mostrara. '
-                                   'Con project_id, lo que hoy se le muestra.'),
+            'client_preview': flag('Lee lo que verá el cliente: con proposal_id, como si todo estuviera publicado. '
+                                   'Con project_id, lo que ya se le publicó.'),
         }),
         'handler': _read,
     },
@@ -151,10 +134,11 @@ REQUIREMENT_TEST_DATA_TOOLS = [
         'name': 'set_requirement_discovery_test_data',
         'description': (
             'Crea, cambia o quita datos de prueba generales, de una categoría, de una sub-categoría o de un caso, '
-            'sin tocar el documento, aunque esté bloqueado. Escribe cada dato una sola vez, en el nivel más alto que '
-            'cobije a los casos que lo usan, y señala con point en cada caso la cuenta con que se prueba. Si quitas un dato '
-            'que un caso usa, la primera llamada no guarda y dice cuáles; repítela con confirm true y su preview_hash. '
-            'Un reintento con el mismo request_id no duplica.'
+            'sin tocar el documento. Escribe cada dato una sola vez, en el nivel más alto que cobije a los casos que lo '
+            'usan, y señala con point en cada caso la cuenta con que se prueba. Los datos propios de un caso son parte de lo '
+            f'que el cliente aprueba. {FOLLOWS} Lo mismo si quitas un dato que un caso usa. Los de otros niveles y point no '
+            'piden confirmación: published_cases dice cuántos casos publicados los usan. Un reintento con el mismo '
+            'request_id no duplica.'
         ),
         'risk': 'write', 'strict_arguments': True,
         'input_schema': obj({
@@ -166,18 +150,6 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'confirm': flag('Confirma la vista previa que devolvió la primera llamada.'),
             'preview_hash': string('Huella de esa vista previa.'),
         }, 'proposal_id', 'if_match', 'request_id', 'changes'),
-        'handler': _write,
-    },
-    {
-        'name': 'set_requirement_discovery_visibility',
-        'description': (
-            'Muestra u oculta el levantamiento de una propuesta al cliente de su proyecto en Plataforma. La vista previa '
-            'dice cuántos casos y datos verá. Mientras esté visible, ve cada cambio en cuanto se guarda.'
-        ),
-        'risk': 'sensitive', 'requires_confirmation': True, 'strict_arguments': True,
-        'input_schema': obj({
-            'proposal_id': PROPOSAL, 'shared': flag('true lo muestra y false lo oculta.'),
-        }, 'proposal_id', 'shared'),
-        'impact_builder': _visibility_impact, 'etag_resolver': _visibility_etags, 'handler': _set_visibility,
+        'handler': asked(test_data.write),
     },
 ]

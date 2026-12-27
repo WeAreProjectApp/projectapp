@@ -183,4 +183,4 @@ def test_publication_file_keeps_data_out_of_the_document(lang):
 
     assert grammar.diagnose(template, syntax, lang=lang)['valid'] is True
     assert [case['test_data'] for case in grammar.cases(template, syntax)] == [[], []]
-    assert {'set_requirement_discovery_cases', 'set_requirement_discovery_test_data'} <= set(re.findall(r'\w+', guide['prompt'][lang]))
+    assert {'set_requirement_discovery_cases', 'set_requirement_discovery_test_data', 'create_requirement_discovery_version'} <= set(re.findall(r'\w+', guide['prompt'][lang]))

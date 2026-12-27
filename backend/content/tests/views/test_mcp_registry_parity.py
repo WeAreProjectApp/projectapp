@@ -150,11 +150,12 @@ def _paged_tools(rpc, token=None):
         'preview_requirement_catalog_merge', 'suggest_requirement_discovery_categories',
         'set_requirement_discovery_categories', 'query_requirement_discovery',
         'read_requirement_discovery_outline', 'set_requirement_discovery_test_data', 'set_requirement_discovery_cases',
-        'set_requirement_discovery_visibility',
+        'create_requirement_discovery_version', 'list_requirement_discovery_versions',
     }, {'get_proposal_requirements_discovery'}),
     ('projects', {
         'get_delivery_requirement_catalog', 'manage_delivery_requirement_catalog',
         'query_delivery_requirements', 'suggest_delivery_categories', 'set_delivery_requirement_categories',
+        'prepare_delivery_from_discovery',
     }, {'get_delivery_overview', 'get_delivery_requirement', 'query_delivery_requirements'}),
 ])
 def test_requirement_category_rpc_discovery(slug, category_tools, allowed_reads, rpc, django_user_model):
