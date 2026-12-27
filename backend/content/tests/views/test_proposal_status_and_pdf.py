@@ -168,15 +168,17 @@ class TestRespondToProposalPendingReview:
         assert resp.status_code == 400
         viewed_proposal.refresh_from_db()
         assert viewed_proposal.status == 'viewed'
-        mock_email_svc.send_acceptance_confirmation.assert_not_called()
+        assert mock_email_svc.mock_calls == []
         mock_task.assert_not_called()
         assert viewed_proposal.deliverable_id is None
         assert viewed_proposal.responded_at is None
 
-    def test_client_reject_does_not_enqueue_onboarding(self, api_client, viewed_proposal):
+    def test_client_reject_does_not_enqueue_onboarding(
+        self, api_client, viewed_proposal, django_capture_on_commit_callbacks,
+    ):
         with patch('content.tasks.run_platform_onboarding') as mock_task, patch(
             'content.services.proposal_email_service.ProposalEmailService'
-        ):
+        ), django_capture_on_commit_callbacks(execute=True):
             resp = api_client.post(
                 self._url(viewed_proposal), {'action': 'rejected', 'reason': 'x'}, format='json',
             )

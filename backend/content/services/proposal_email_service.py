@@ -2,10 +2,12 @@ import logging
 import uuid
 
 from django.conf import settings
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
 from accounts.models import UserProfile
+from content.services.after_email import after_email
 from content.services.client_email_inventory import CLIENT_EMAIL_CHANNELS
 from content.services.email_delivery_service import (
     DeliveryClassification,
@@ -870,8 +872,13 @@ class ProposalEmailService:
             email.attach_alternative(html_content, 'text/html')
             EmailDeliveryGateway.send(email, template_key=template_key)
 
-            proposal.urgency_email_sent_at = timezone.now()
-            proposal.save(update_fields=['urgency_email_sent_at'])
+            try:
+                # The client has it: a date that is not saved must not ask for another send.
+                with transaction.atomic():
+                    proposal.urgency_email_sent_at = timezone.now()
+                    proposal.save(update_fields=['urgency_email_sent_at'])
+            except Exception:
+                logger.exception('Could not date the urgency email of proposal %s', proposal.uuid)
 
             cls._log_email(
                 template_key, proposal.client_email,
@@ -970,143 +977,6 @@ class ProposalEmailService:
             logger.exception(
                 'Failed to send %s notification for proposal %s',
                 action, proposal.uuid,
-            )
-            return False
-
-    @classmethod
-    def send_acceptance_confirmation(cls, proposal):
-        """
-        Send acceptance confirmation email to the client with a link
-        to view/download their proposal. Attaches a PDF of the proposal
-        when generation succeeds.
-        """
-        if _is_unsendable_client_email(proposal.client_email):
-            logger.info(
-                'Skipping client email for proposal %s — placeholder or empty client_email',
-                proposal.pk,
-            )
-            return False
-
-        if not cls._is_template_active('proposal_accepted_client'):
-            logger.info('Skipping proposal_accepted_client: template disabled')
-            return False
-
-        platform_ctx = cls._build_platform_context(proposal)
-        platform_login_url = platform_ctx['platform_login_url']
-        project_name = platform_ctx['project_name']
-        deliverable_title = platform_ctx['deliverable_title']
-
-        context = {
-            'client_name': proposal.client_name,
-            'proposal_url': proposal.public_url,
-            'title': proposal.title,
-            'total_investment': format_cop_email(proposal.total_investment),
-            'currency': proposal.currency,
-            **platform_ctx,
-        }
-
-        context.update(_build_design_context(proposal))
-        resolved = cls._resolve_content('proposal_accepted_client', context)
-        context.update(resolved)
-
-        # Bound before the try: the failure path logs from the except,
-        # and a render error must not turn into a NameError there.
-        html_content = text_content = ''
-        try:
-            html_content = render_to_string(
-                'emails/proposal_accepted_client.html', context
-            )
-            text_content = render_to_string(
-                'emails/proposal_accepted_client.txt', context
-            )
-
-            subject = resolved.get('subject', (
-                f'✅ {proposal.client_name}, tu propuesta ha sido aceptada — '
-                f'Project App'
-            ))
-
-            email = EmailMultiAlternatives(
-                subject=subject,
-                body=text_content,
-                from_email=cls._get_from_email(),
-                to=[proposal.client_email],
-            )
-            email.attach_alternative(html_content, 'text/html')
-
-            cls._attach_commercial_pdf(email, proposal)
-            safe_client = safe_slug(proposal.client_name, 'Cliente')
-
-            # Technical document PDF
-            try:
-                from content.services.technical_document_pdf import (
-                    generate_technical_document_pdf,
-                )
-
-                tech_pdf = generate_technical_document_pdf(proposal)
-                if tech_pdf:
-                    email.attach(
-                        f'Documento_tecnico_{safe_client}.pdf',
-                        tech_pdf,
-                        'application/pdf',
-                    )
-            except Exception:
-                logger.warning(
-                    'Technical PDF attachment failed for proposal %s',
-                    proposal.uuid,
-                    exc_info=True,
-                )
-
-            # Platform onboarding guide PDF
-            try:
-                from content.services.platform_onboarding_pdf import (
-                    generate_platform_onboarding_pdf,
-                )
-
-                guide_pdf = generate_platform_onboarding_pdf(
-                    client_name=proposal.client_name or '',
-                    client_email=proposal.client_email or '',
-                    project_name=project_name,
-                    deliverable_title=deliverable_title,
-                    platform_login_url=platform_login_url,
-                )
-                if guide_pdf:
-                    email.attach(
-                        f'Guia_plataforma_{safe_client}.pdf',
-                        guide_pdf,
-                        'application/pdf',
-                    )
-            except Exception:
-                logger.warning(
-                    'Platform guide PDF failed for proposal %s',
-                    proposal.uuid,
-                    exc_info=True,
-                )
-
-            EmailDeliveryGateway.send(
-                email, template_key='proposal_accepted_client',
-            )
-
-            cls._log_email(
-                'proposal_accepted_client', proposal.client_email,
-                subject=subject, proposal=proposal, status='sent',
-                html_body=html_content, text_body=text_content,
-            )
-            logger.info(
-                'Sent acceptance confirmation for proposal %s to %s',
-                proposal.uuid, proposal.client_email,
-            )
-            return True
-
-        except Exception as exc:
-            cls._log_email(
-                'proposal_accepted_client', proposal.client_email,
-                subject=locals().get('subject', ''), proposal=proposal,
-                status='failed', error_message=str(exc)[:1000],
-                html_body=html_content, text_body=text_content,
-            )
-            logger.exception(
-                'Failed to send acceptance confirmation for proposal %s',
-                proposal.uuid,
             )
             return False
 
@@ -2891,18 +2761,15 @@ class ProposalEmailService:
             cc_emails=cc_emails, recipient_email=recipient_email, text_formats=text_formats,
         )
         if sent:
-            from content.models import ProposalChangeLog
-            ProposalChangeLog.objects.create(
-                proposal=proposal,
-                change_type=ProposalChangeLog.ChangeType.EMAIL_SENT,
-                actor_type=ProposalChangeLog.ActorType.SELLER,
-                description=(
-                    f'Correo enviado a {", ".join(to_values)} '
-                    f'({to_count} destinatario(s), {cc_count} CC): {subject}'
-                ),
+            from content.services.proposal_audit import log_proposal_email
+            log_proposal_email(
+                proposal, 'email_sent',
+                f'Correo enviado a {", ".join(to_values)} '
+                f'({to_count} destinatario(s), {cc_count} CC): {subject}',
             )
-            proposal.last_activity_at = timezone.now()
-            proposal.save(update_fields=['last_activity_at'])
+            with after_email(f'last activity of proposal {proposal.pk}'):
+                proposal.last_activity_at = timezone.now()
+                proposal.save(update_fields=['last_activity_at'])
         return sent
 
     # ------------------------------------------------------------------

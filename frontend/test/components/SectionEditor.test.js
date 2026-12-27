@@ -537,7 +537,7 @@ describe('SectionEditor component', () => {
     expect(wrapper.find('[data-testid="group-paste-textarea"]').element.value).toContain('Vistas');
   });
 
-  it('syncs the hosting percent when saving the investment section', async () => {
+  it('saves the investment section with the hosting percent of the general data', async () => {
     const wrapper = mountSectionEditor({
       section: buildSection('investment', investmentJsonLegacy),
       proposalData: {
@@ -560,7 +560,9 @@ describe('SectionEditor component', () => {
     });
     await wrapper.findAll('button').find((button) => button.text().includes('Guardar Sección')).trigger('click');
 
-    expect(wrapper.emitted('syncHostingPercent')).toEqual([[45]]);
+    const [saved] = wrapper.emitted('save')[0];
+    expect(saved.hostingPercent).toBe(45);
+    expect(saved.payload.content_json.hostingPlan.hostingPercent).toBe(45);
   });
 
   it('auto-fills the investment form from proposalData when the section is empty', async () => {

@@ -309,7 +309,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'type': 'text',
                 'default': (
                     '\U0001f525 {client_name}, tu propuesta expira pronto — '
-                    '{discount_percent}% de descuento si accedes hoy'
+                    '{discount_percent}% de descuento antes de que expire'
                 ),
             },
             {
@@ -325,7 +325,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': (
                     'Tu propuesta {title} está por expirar. '
                     'Para que no pierdas esta oportunidad, te ofrecemos un '
-                    '{discount_percent}% de descuento si accedes hoy.'
+                    '{discount_percent}% de descuento si confirmas antes de que expire.'
                 ),
             },
             {
@@ -388,55 +388,6 @@ EMAIL_TEMPLATE_REGISTRY = {
         ],
         'sample_context': {
             **_client_sample(),
-        },
-    },
-
-    'proposal_accepted_client': {
-        'name': 'Confirmación de Aceptación',
-        'description': 'Se envía al cliente cuando acepta la propuesta.',
-        'category': 'client',
-        'html_template': 'emails/proposal_accepted_client.html',
-        'txt_template': 'emails/proposal_accepted_client.txt',
-        'editable_fields': [
-            {
-                'key': 'subject',
-                'label': 'Asunto del correo',
-                'type': 'text',
-                'default': '\u2705 {client_name}, tu propuesta ha sido aceptada — Project App',
-            },
-            {
-                'key': 'greeting',
-                'label': 'Saludo',
-                'type': 'text',
-                'default': '\u00a1Excelente, {client_name}! \U0001f389',
-            },
-            {
-                'key': 'body',
-                'label': 'Cuerpo del mensaje',
-                'type': 'textarea',
-                'default': (
-                    'Hemos recibido tu confirmación para la propuesta {title}. '
-                    'Estamos emocionados de comenzar este proyecto contigo. '
-                    'Encontrarás enlaces y PDFs adjuntos: propuesta comercial, detalle técnico (si aplica) '
-                    'y una guía para usar la plataforma de seguimiento.'
-                ),
-            },
-            {
-                'key': 'cta_text',
-                'label': 'Texto del botón',
-                'type': 'text',
-                'default': '\U0001f4c4 Ver mi propuesta',
-            },
-        ],
-        'available_variables': [
-            'client_name', 'title', 'total_investment', 'currency',
-            'platform_login_url', 'project_name', 'deliverable_title',
-        ],
-        'sample_context': {
-            **_client_sample(),
-            'platform_login_url': 'https://projectapp.co/platform/login',
-            'project_name': 'Proyecto demo',
-            'deliverable_title': 'Propuesta comercial',
         },
     },
 

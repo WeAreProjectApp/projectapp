@@ -1105,3 +1105,54 @@ describe('TechnicalDocumentEditor collapse behavior', () => {
     expect(wrapper.find('[data-testid="technical-req-item-links"]').exists()).toBe(true);
   });
 });
+
+describe('TechnicalDocumentEditor unsaved draft', () => {
+  /** The same section as a new object, which is how a refresh delivers it. */
+  function refreshedSection(purpose = baseSection.content_json.purpose) {
+    return { ...baseSection, content_json: { ...baseSection.content_json, purpose } };
+  }
+
+  async function mountWithDraft() {
+    const wrapper = mountTechnicalDocumentEditor({ draftRefreshCount: 0 });
+    const layer = wrapper.findAll('input').find((input) => input.element.value === 'Frontend');
+    await layer.setValue('Borrador');
+    return wrapper;
+  }
+
+  async function savedContent(wrapper) {
+    const saveBtn = wrapper.findAll('button').find((b) => b.text().includes('Guardar detalle técnico'));
+    await saveBtn.trigger('click');
+    return wrapper.emitted('save').at(-1)[0].payload.content_json;
+  }
+
+  // Falla si subir un documento en otra pestaña borra el detalle técnico sin guardar.
+  it('keeps the draft when a refresh brings the same content', async () => {
+    const wrapper = await mountWithDraft();
+
+    await wrapper.setProps({ section: refreshedSection() });
+
+    const saved = await savedContent(wrapper);
+    expect(saved.stack[0].layer).toBe('Borrador');
+  });
+
+  // Falla si descartar los cambios deja el borrador en pantalla.
+  it('drops the draft after a confirmed discard', async () => {
+    const wrapper = await mountWithDraft();
+
+    await wrapper.setProps({ section: refreshedSection(), draftRefreshCount: 1 });
+
+    const saved = await savedContent(wrapper);
+    expect(saved.stack[0].layer).toBe('Frontend');
+  });
+
+  // Falla si el editor se queda con lo viejo cuando el contenido cambió en el servidor.
+  it('takes the content that changed on the server', async () => {
+    const wrapper = await mountWithDraft();
+
+    await wrapper.setProps({ section: refreshedSection('Nuevo propósito') });
+
+    const saved = await savedContent(wrapper);
+    expect(saved.purpose).toBe('Nuevo propósito');
+    expect(saved.stack[0].layer).toBe('Frontend');
+  });
+});

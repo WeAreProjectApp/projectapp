@@ -156,15 +156,19 @@ def with_document_review(tool):
     if name not in (_CREATED_PROPOSAL | _SECTION_WRITE | _PROPOSAL_WRITE):
         return tool
 
+    # A durable tool saves its change before the email leaves, so nothing here
+    # may hold a transaction around it, nor the row lock that needs one.
+    durable = tool.get('durable_execution', False)
+
     @wraps(tool['handler'])
-    @transaction.atomic
     def reviewed(arguments):
         proposal_id = _pk(arguments.get('proposal_id'))
         if name in _SECTION_WRITE and (section_id := _pk(arguments.get('section_id'))) is not None:
             proposal_id = ProposalSection.objects.filter(pk=section_id).values_list('proposal_id', flat=True).first()
         previous = {'revisions': {}, 'components': {}}
         if proposal_id and name not in _CREATED_PROPOSAL:
-            proposal = discovery.cat.take_turn(proposal_id)
+            proposal = (BusinessProposal.objects.filter(pk=proposal_id).first() if durable
+                        else discovery.cat.take_turn(proposal_id))
             if proposal is not None:
                 previous = _snapshot(proposal)
         response = tool['handler'](arguments)
@@ -182,5 +186,5 @@ def with_document_review(tool):
     return {
         **tool,
         'description': tool['description'] + ' Cuando cambie un documento, revisa el resultado document_review.',
-        'handler': reviewed,
+        'handler': reviewed if durable else transaction.atomic(reviewed),
     }

@@ -448,6 +448,78 @@ test.describe('Admin Document State Workflow', () => {
   });
 });
 
+test.describe('Admin Document State dates', () => {
+  test.setTimeout(60_000);
+  test.use({ timezoneId: 'America/Bogota' });
+
+  test.beforeEach(async ({ page }) => {
+    // 20:30 in Bogotá, already the next day for the server.
+    await page.clock.install({ time: new Date('2026-08-21T01:30:00Z') });
+    await setAuthLocalStorage(page, {
+      token: 'e2e-token',
+      userAuth: { id: 8700, role: 'admin', is_staff: true, is_superuser: false },
+    });
+  });
+
+  test('corrects an opening on the same clock its history shows', {
+    // Bug this catches: a form that offers the UTC hour, so saving it moves the
+    // opening 5 hours and a recent one is refused for being in the future.
+    tag: [...ADMIN_DOCUMENT_STATE_WORKFLOW, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const document = makeDocument();
+    let correction = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'documents/1/state-episodes/100/opened-at/' && method === 'PATCH') {
+        correction = route.request().postDataJSON();
+        return json({ ...document.active_states[0], ...correction });
+      }
+      return baseRoutes(apiPath, document, document.active_states);
+    });
+    await openEditor(page);
+    await page.getByTestId('document-state-history-open').click();
+
+    const history = page.getByTestId('document-state-history');
+    await expect(history).toContainText('Jue, 20 ago 2026, 10:00');
+    await history.getByRole('button', { name: 'Corregir apertura' }).click();
+    const openedAt = history.getByTestId('document-state-correction-date');
+    await expect(openedAt).toHaveValue('2026-08-20T10:00');
+    await expect(openedAt).toHaveAttribute('max', '2026-08-20T20:30');
+    await openedAt.fill('2026-08-19T10:00');
+    await history.getByRole('button', { name: 'Guardar corrección' }).click();
+
+    await expect.poll(() => correction).toEqual({ opened_at: '2026-08-19T15:00:00.000Z' });
+  });
+
+  test('opens a state on an earlier date, never later than now', {
+    // Bug this catches: a limit 5 hours ahead, with dates the server refuses.
+    tag: [...ADMIN_DOCUMENT_STATE_WORKFLOW, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const document = makeDocument();
+    let openBody = null;
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'documents/1/state-episodes/' && method === 'POST') {
+        openBody = route.request().postDataJSON();
+        return json(episode(102, 11, 0), 201);
+      }
+      return baseRoutes(apiPath, document);
+    });
+    await openEditor(page);
+
+    const selector = page.getByTestId('document-state-selector');
+    await selector.getByTestId('document-state-add-select').selectOption('11');
+    await selector.getByRole('switch').click();
+    const openedAt = selector.getByLabel('Fecha y hora real de apertura');
+    await expect(openedAt).toHaveAttribute('max', '2026-08-20T20:30');
+    await openedAt.fill('2026-08-20T18:00');
+    await selector.getByTestId('document-state-add').click();
+
+    await expect.poll(() => openBody).toMatchObject({
+      state_id: 11,
+      opened_at: '2026-08-20T23:00:00.000Z',
+    });
+  });
+});
+
 test.describe('Admin Document State Filters', () => {
   test.setTimeout(60_000);
 

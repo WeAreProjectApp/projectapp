@@ -294,23 +294,37 @@ describe('ClientAutocomplete', () => {
     expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('algo');
   });
 
-  // El texto tecleado ES el nombre del cliente nuevo: restaurarlo acá borraría
-  // lo que el padre necesita para prellenar el formulario de creación.
-  it('keeps the typed name when create-new is chosen over a committed client', async () => {
-    mockStore.searchClients.mockResolvedValueOnce({ success: true, data: [] });
+  describe('when create-new is chosen over a linked client', () => {
+    async function chooseCreateNew() {
+      mockStore.searchClients.mockResolvedValueOnce({ success: true, data: [] });
+      const wrapper = mountAutocomplete({
+        modelValue: 42,
+        initialLabel: 'Cliente Actual',
+        allowCreate: true,
+      });
+      await wrapper.get('[data-testid="client-autocomplete-input"]').setValue('Cliente Nuevo');
+      await flushPromises();
+      await wrapper.get('[data-testid="client-autocomplete-create-new"]').trigger('click');
+      return wrapper;
+    }
 
-    const wrapper = mountAutocomplete({
-      modelValue: 42,
-      initialLabel: 'Cliente Actual',
-      allowCreate: true,
+    // Falla si el campo muestra un nombre y se guarda otro: hasta que exista el nuevo, el enlazado es el de antes.
+    it('sends the typed name and goes back to the client that would be saved', async () => {
+      const wrapper = await chooseCreateNew();
+
+      expect(wrapper.emitted('create-new')).toEqual([['Cliente Nuevo']]);
+      expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('Cliente Actual');
+      expect(wrapper.get('[data-testid="client-autocomplete-linked"]').text()).toContain('Cliente Actual');
     });
 
-    await wrapper.get('[data-testid="client-autocomplete-input"]').setValue('Cliente Nuevo');
-    await flushPromises();
-    await wrapper.get('[data-testid="client-autocomplete-create-new"]').trigger('click');
+    // Falla si el nombre del cliente anterior sigue en el campo cuando el formulario ya lo soltó.
+    it('shows the new name once the parent lets go of the linked client', async () => {
+      const wrapper = await chooseCreateNew();
 
-    expect(wrapper.emitted('create-new')).toEqual([['Cliente Nuevo']]);
-    expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('Cliente Nuevo');
+      await wrapper.setProps({ modelValue: null, initialLabel: 'Cliente Nuevo' });
+
+      expect(wrapper.get('[data-testid="client-autocomplete-input"]').element.value).toBe('Cliente Nuevo');
+    });
   });
 
   it('loads the initial client list on focus', async () => {

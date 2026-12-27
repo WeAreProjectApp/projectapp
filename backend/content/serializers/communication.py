@@ -12,6 +12,7 @@ from content.models import (
     CommunicationThread,
     Document,
 )
+from content.services.communication_query_service import MESSAGE_PREVIEW_LENGTH
 
 
 class CommunicationDocumentSerializer(EditorialModelSerializer):
@@ -221,11 +222,15 @@ class CommunicationThreadListSerializer(EditorialModelSerializer):
         if not messages:
             return None
         message = max(messages, key=lambda item: (item.occurred_at, item.id))
+        # The list loads only the start of each text; the detail has it whole.
+        preview = getattr(message, 'preview', None)
+        if preview is None:
+            preview = message.content[:MESSAGE_PREVIEW_LENGTH]
         return {
             'id': message.id,
             'direction': message.direction,
             'status': message.status,
-            'content': message.content[:180],
+            'content': preview,
             'occurred_at': message.occurred_at,
         }
 

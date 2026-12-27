@@ -7,7 +7,13 @@ const pending = new WeakMap()
 const epochs = new WeakMap()
 const capabilityReads = new WeakMap()
 const epoch = (store) => epochs.get(store) || 0
-const bump = (store) => { const value = epoch(store) + 1; epochs.set(store, value); return value }
+const bump = (store) => {
+  const value = epoch(store) + 1
+  epochs.set(store, value)
+  // Whatever was in flight no longer reports back, so nobody else would lower its flags.
+  store.isLoading = false; store.isSubmitting = false
+  return value
+}
 
 export const usePlatformChatbotStore = defineStore('platform-chatbot', {
   state: () => ({
@@ -33,7 +39,12 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
         if (token !== epoch(this) || read !== capabilityReads.get(this)) return null
         this.capabilities = response.data
         this.quota = this.capabilities.quota
-      } catch { if (token === epoch(this) && read === capabilityReads.get(this)) this.capabilities = null }
+      } catch (error) {
+        // Only a refusal closes the chat. A dropped connection says nothing about the permission,
+        // and closing there would hide the error and throw the dictation away.
+        const refused = [401, 403].includes(error?.response?.status)
+        if (refused && token === epoch(this) && read === capabilityReads.get(this)) this.capabilities = null
+      }
       return this.capabilities
     },
     async initialize() {
@@ -51,6 +62,12 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
       } catch { if (token === epoch(this)) this.error = true }
       finally { if (token === epoch(this)) this.isLoading = false }
     },
+    async resume() {
+      const token = epoch(this), shown = this.conversation?.id
+      await this.initialize()
+      // Reopen what was on screen, unless another one was chosen meanwhile or a question is on its way.
+      if (shown && token === epoch(this) && !this.isSubmitting) await this.openConversation(shown)
+    },
     async openConversation(id) {
       const token = bump(this)
       this.stopPolling(); this.error = false
@@ -59,9 +76,14 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
         if (token !== epoch(this)) return
         this.conversation = data.conversation; this.messages = data.messages; this.quota = data.quota; this.nextBefore = data.next_before
         this.selectedProjectId = data.conversation.project_id
-        const active = data.messages.find((row) => ['pending', 'processing'].includes(row.status))
-        if (active) this.poll(active.id)
-      } catch { if (token === epoch(this)) { this.error = true; await this.refreshCapabilities() } }
+      } catch {
+        if (token !== epoch(this)) return
+        this.error = true; await this.refreshCapabilities()
+        if (token !== epoch(this) || !this.enabled) return
+      }
+      // After a failed read too: what stays on screen may still be waiting for its answer.
+      const active = this.messages.find((row) => ['pending', 'processing'].includes(row.status))
+      if (active) this.poll(active.id)
     },
     newConversation(projectId = this.selectedProjectId) {
       bump(this)
@@ -94,7 +116,8 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
         const { data } = await usePlatformApi().post(`${base}conversations/${conversation.id}/messages/`, body, config)
         if (token !== epoch(this)) return false
         this.upsert(data)
-        if (data.status !== 'failed') this.draft = ''
+        // Asking an earlier question again must not erase the one being typed.
+        if (data.status !== 'failed' && this.draft.trim() === question) this.draft = ''
         if (['pending', 'processing'].includes(data.status)) this.poll(data.id)
         else if (data.status !== 'failed') this.lastRequest = null
         return true
@@ -108,6 +131,7 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
       const controller = new AbortController(); pending.set(this, controller)
       const conversationId = this.conversation?.id
       const began = Date.now()
+      let dropped = false
       try {
         while (!controller.signal.aborted && Date.now() - began < 150000) {
           await new Promise((resolve) => {
@@ -116,8 +140,13 @@ export const usePlatformChatbotStore = defineStore('platform-chatbot', {
             controller.signal.addEventListener('abort', done, { once: true })
           })
           if (controller.signal.aborted) return
-          const { data } = await usePlatformApi().get(`${base}conversations/${conversationId}/messages/${id}/`, { ...config, signal: controller.signal })
+          // Only a refusal ends the wait: through a dropped connection the answer is still on its way.
+          const response = await usePlatformApi().get(`${base}conversations/${conversationId}/messages/${id}/`, { ...config, signal: controller.signal })
+            .catch((error) => { if ([401, 403, 404].includes(error?.response?.status)) throw error })
           if (controller.signal.aborted || this.conversation?.id !== conversationId) return
+          if (!response) { dropped = true; this.error = true; continue }
+          if (dropped) { dropped = false; this.error = false }
+          const { data } = response
           this.upsert(data)
           if (!['pending', 'processing'].includes(data.status)) { if (data.status !== 'failed') this.lastRequest = null; return }
         }

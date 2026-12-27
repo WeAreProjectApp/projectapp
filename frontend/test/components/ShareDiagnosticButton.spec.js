@@ -109,6 +109,18 @@ describe('ShareDiagnosticButton', () => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.any(String));
     });
 
+    // Falla si el enlace que se copia desde la vista previa deja sin contar la visita del cliente.
+    it('copies a link without the preview mark', async () => {
+      window.history.replaceState({}, '', '/diagnostic/test-uuid?preview=1');
+      const wrapper = mountButton();
+      window.history.replaceState({}, '', '/');
+      await wrapper.find('[data-testid="share-diagnostic-btn"]').trigger('click');
+
+      await wrapper.findAll('button').find(b => b.text().includes('Copiar enlace')).trigger('click');
+
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('http://localhost/diagnostic/test-uuid');
+    });
+
     it('shows the copied confirmation text after the link is copied', async () => {
       const wrapper = mountButton();
       await wrapper.find('[data-testid="share-diagnostic-btn"]').trigger('click');

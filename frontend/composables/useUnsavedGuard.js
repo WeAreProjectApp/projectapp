@@ -33,6 +33,11 @@ const EXPORT_VERBS = {
     discardText: 'Previsualizar lo guardado',
     tail: 'La vista previa se arma con la última versión guardada.',
   },
+  send: {
+    saveText: 'Guardar y enviar',
+    discardText: 'Enviar lo guardado',
+    tail: 'El cliente recibe la última versión guardada.',
+  },
 };
 
 /**

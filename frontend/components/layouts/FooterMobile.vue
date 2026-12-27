@@ -7,7 +7,7 @@
             muted
             loop
             playsinline
-            preload="auto"
+            preload="none"
           >
             <source src="~/assets/videos/presentationMobile.mp4" type="video/mp4">
             <p class="sr-only">Video showcasing our web design and development services</p>
@@ -134,7 +134,7 @@ const solutions = computed(() => [
 const mainVideo = ref(null);
 let videoObserver = null;
 
-// Lazy-load: play video only when footer is visible
+// Lazy-load: the background video is downloaded only by whoever gets to the footer
 onMounted(() => {
   if (typeof window === 'undefined' || !mainVideo.value) return;
 
@@ -146,7 +146,8 @@ onMounted(() => {
         mainVideo.value?.pause();
       }
     },
-    { threshold: 0.1 }
+    // One screen ahead, so the video has a head start.
+    { rootMargin: '0px 0px 100% 0px', threshold: 0.1 }
   );
   videoObserver.observe(mainVideo.value);
 });

@@ -47,7 +47,9 @@ retención ni un tratamiento del IVA como dinero faltante.
   el aviso interno de ingreso completo pendiente de facturar se conserva.
 - Corrección y reversa integrales. Si un saldo reprogramado ya tiene pagos,
   deducciones o documentos vigentes, o cambian sus condiciones, se bloquean
-  y se identifica el registro que impide continuar.
+  y se identifica el registro que impide continuar. Asignarle después un cliente o un
+  proyecto al ingreso no es un cambio de condiciones: sus pagos los toman también, y
+  la corrección y la reversa siguen disponibles.
 
 ## Contrato operativo
 

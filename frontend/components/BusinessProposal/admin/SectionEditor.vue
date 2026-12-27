@@ -161,7 +161,7 @@ const props = defineProps({
   draftRefreshCount: { type: Number, default: null },
 });
 
-const emit = defineEmits(['save', 'syncHostingPercent', 'dirty-change']);
+const emit = defineEmits(['save', 'dirty-change']);
 // emit exposed for TechnicalDocumentEditor @save in template
 
 const sectionType = computed(() => props.section.section_type);
@@ -228,8 +228,8 @@ function onPreviewSub(payload) {
 const form = reactive(buildFormFromJson(resolveEditorialContent(props.section.content_json, props.section.text_formats, '/content_json'), props.section.section_type));
 
 watch([() => props.section, () => props.draftRefreshCount], ([s, refreshCount], [, previousRefreshCount]) => {
-  // Saving one section can refresh derived data for another. Only a proposal
-  // fetch, including a confirmed discard, resets an open section's draft.
+  // Saving one section, or uploading a document in another tab, can refresh
+  // derived data here. Only a confirmed discard resets an open section's draft.
   if (refreshCount !== null && refreshCount === previousRefreshCount && isDirty.value) return;
 
   sectionTitle.value = s.title;
@@ -332,11 +332,9 @@ function handleSave() {
         content_json: contentJson,
         ...(props.section.text_formats ? { text_formats: withoutEditorialPrefix(props.section.text_formats, '/content_json') } : {}),
       },
+      // The General tab has it too: the parent copies it there once this is saved.
+      ...(sectionType.value === 'investment' ? { hostingPercent: form.hostingPlan?.hostingPercent } : {}),
     });
-    // Sync hostingPercent back to General tab when saving the investment section
-    if (sectionType.value === 'investment' && form.hostingPlan?.hostingPercent != null) {
-      emit('syncHostingPercent', form.hostingPlan.hostingPercent);
-    }
     // Success/failure feedback is owned by the parent (collapse on success,
     // notification on error) — the save request is still in flight here.
   } finally {

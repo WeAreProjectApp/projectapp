@@ -98,6 +98,8 @@ def auto_charge_due_subscriptions():
     due = Payment.objects.select_related('subscription__project__client').filter(
         status__in=[Payment.STATUS_PENDING, Payment.STATUS_OVERDUE, Payment.STATUS_FAILED],
         is_archived=False,
+        # A payment with a recorded paid date is never charged again on its own.
+        paid_at__isnull=True,
         due_date__lte=today,
         charge_attempts__lt=MAX_CHARGE_ATTEMPTS,
         # ACTIVE for recurring cycles; PENDING covers the first charge after a
@@ -226,7 +228,8 @@ def _onboard_due_phases():
     project's active subscription. A phase joining mid-cycle is charged a
     prorated amount for the remaining days of the current billing cycle; the
     recurring billing_amount and the next-cycle pending payment are updated to
-    include the new phase from the following cycle onward.
+    include the new phase from the following cycle onward. A phase whose
+    proposal stayed with a previous client is not billed to the current one.
     """
     from datetime import date
     from decimal import Decimal
@@ -235,6 +238,7 @@ def _onboard_due_phases():
     from django.db import transaction
 
     from accounts.models import HostingSubscription, Payment, Project, ProjectHosting, ProjectPhase
+    from accounts.services.archive import OWN_CLIENT_PHASE
     from accounts.services.hosting_billing import prorated_amount, project_billing_amount
     from content.services.project_state_service import project_allows_billing
 
@@ -242,6 +246,7 @@ def _onboard_due_phases():
     due_phases = ProjectPhase.objects.filter(project__isnull=False, retention_context__isnull=True).select_related(
         'project', 'business_proposal', 'project__hosting_subscription',
     ).filter(
+        OWN_CLIENT_PHASE,
         hosting_start_date__lte=today,
         hosting_activated_at__isnull=True,
         project__hosting_subscription__status=HostingSubscription.STATUS_ACTIVE,
@@ -274,6 +279,8 @@ def _onboard_due_phases():
                     or phase.project_id != project.pk or not phase.hosting_start_date
                     or phase.hosting_start_date > today
                 ):
+                    continue
+                if _is_left_to_the_team(project, phase):
                     continue
                 months = sub.billing_months
                 cycle_end = sub.next_billing_date - relativedelta(days=1)
@@ -326,6 +333,33 @@ def _onboard_due_phases():
     if onboarded:
         logger.info('_onboard_due_phases: %s phase(s) onboarded', onboarded)
     return onboarded
+
+
+def _is_left_to_the_team(project, phase):
+    """
+    Keep a phase priced in another currency out of the subscription.
+
+    The team is told once: the phase stays due, so every daily run finds it.
+    """
+    from accounts.models import Notification
+    from accounts.services.hosting_billing import billable_online, phase_currency
+    from accounts.services.notifications import notify_project_admins
+
+    if billable_online(phase):
+        return False
+    about = {'related_object_type': 'project_phase', 'related_object_id': phase.pk}
+    if not Notification.objects.filter(project=project, **about).exists():
+        notify_project_admins(
+            project, Notification.TYPE_GENERAL,
+            f'Hosting por acordar: {project.name}',
+            message=(
+                f'La fase {phase.order} de "{project.name}" está en {phase_currency(phase)}. '
+                'El hosting se cobra en línea sólo en pesos, así que no se sumó a la suscripción: '
+                'acuerda con el cliente el valor y la forma de pago.'
+            ),
+            **about,
+        )
+    return True
 
 
 def _notify_phase_onboarded(phase, sub, prorated_payment, new_amount):
@@ -383,13 +417,12 @@ def _reverify_processing_payments():
     webhook never arrived (always the case on localhost).
     """
     from accounts.models import Payment, PaymentHistory
-    from accounts.services.payment_history import record_payment_status_change
     from accounts.services.wompi import verify_transaction
     from accounts.services.wompi_payment_binding import (
         WompiPaymentBindingError,
         validate_transaction_binding,
     )
-    from accounts.views import _handle_payment_approved
+    from accounts.views import _handle_payment_approved, _handle_payment_not_approved
 
     stuck = (
         Payment.objects.select_related('subscription__project__client')
@@ -416,12 +449,7 @@ def _reverify_processing_payments():
             _handle_payment_approved(payment, PaymentHistory.SOURCE_WOMPI_VERIFY)
             resolved += 1
         elif txn_status in ('DECLINED', 'ERROR', 'VOIDED'):
-            old_status = payment.status
-            payment.status = Payment.STATUS_FAILED
-            payment.save(update_fields=['status'])
-            record_payment_status_change(
-                payment, old_status, Payment.STATUS_FAILED, PaymentHistory.SOURCE_WOMPI_VERIFY,
-            )
+            _handle_payment_not_approved(payment, txn_status, PaymentHistory.SOURCE_WOMPI_VERIFY)
             resolved += 1
 
     if resolved:

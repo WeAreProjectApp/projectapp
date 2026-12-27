@@ -1,3 +1,4 @@
+import ipaddress
 import logging
 import requests
 import urllib.parse
@@ -28,11 +29,17 @@ def now_bogota() -> datetime:
 
 
 def get_client_ip(request):
-    """Extract client IP from request, checking X-Forwarded-For first."""
-    xff = request.META.get('HTTP_X_FORWARDED_FOR')
-    if xff:
-        return xff.split(',')[0].strip()
-    return request.META.get('REMOTE_ADDR')
+    """Return the address our web server saw, or None when there is none.
+
+    nginx reaches Django through a local socket, so REMOTE_ADDR arrives empty and
+    the address is the one it adds at the end of X-Forwarded-For. Without nginx in
+    front, as in development, it is REMOTE_ADDR.
+    """
+    hops = request.META.get('HTTP_X_FORWARDED_FOR') or request.META.get('REMOTE_ADDR') or ''
+    try:
+        return str(ipaddress.ip_address(hops.split(',')[-1].strip()))
+    except ValueError:
+        return None
 
 
 def is_staff_session(request):

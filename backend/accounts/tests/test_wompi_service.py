@@ -1,7 +1,7 @@
 """Tests for the Wompi payment gateway service.
 
 Covers: create_payment_link, verify_transaction, validate_event_signature,
-get_acceptance_token, tokenize_card, create_card_transaction.
+get_acceptance_token, get_acceptance_tokens, tokenize_card, create_card_transaction.
 """
 import datetime
 import hashlib
@@ -9,6 +9,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 from django.contrib.auth import get_user_model
 from django.test import override_settings
 
@@ -17,6 +18,7 @@ from accounts.services.wompi import (
     create_card_transaction,
     create_payment_link,
     get_acceptance_token,
+    get_acceptance_tokens,
     tokenize_card,
     validate_event_signature,
     verify_transaction,
@@ -224,31 +226,78 @@ class TestValidateEventSignature:
         assert validate_event_signature({'event': 'transaction.updated', 'data': {}}) is False
 
 
+def _merchant_answer(**tokens):
+    """What Wompi answers about the merchant, with the acceptance tokens it is given."""
+    response = MagicMock()
+    response.json.return_value = {'data': {field: {'acceptance_token': token} for field, token in tokens.items()}}
+    return response
+
+
+def _rejection(status_code):
+    """An answer Wompi gives with an error status."""
+    response = MagicMock()
+    response.raise_for_status.side_effect = requests.HTTPError(
+        'rejected', response=MagicMock(status_code=status_code),
+    )
+    return response
+
+
 class TestGetAcceptanceToken:
     @override_settings(**WOMPI_SETTINGS)
     @patch('requests.get')
-    def test_returns_acceptance_token_string(self, mock_get):
-        """Acceptance token string is extracted from presigned_acceptance data."""
-        mock_resp = MagicMock()
-        mock_resp.json.return_value = {
-            'data': {'presigned_acceptance': {'acceptance_token': 'acc-tok-xyz'}}
-        }
-        mock_resp.raise_for_status.return_value = None
-        mock_get.return_value = mock_resp
+    def test_asks_the_current_address_with_the_key_in_a_header(self, mock_get):
+        """Fails if a charge still depends on the address Wompi is switching off."""
+        mock_get.return_value = _merchant_answer(presigned_acceptance='acc-tok-xyz')
 
         token = get_acceptance_token()
 
         assert token == 'acc-tok-xyz'
+        mock_get.assert_called_once_with(
+            'https://sandbox.wompi.co/v1/merchants/info',
+            headers={'x-merchant-public-key': 'test-public-key'}, timeout=5,
+        )
+
+    @pytest.mark.parametrize('failure', [
+        requests.ConnectionError('down'), _rejection(404),
+        _merchant_answer(presigned_acceptance=''), _merchant_answer(),
+    ], ids=['no_answer', 'rejected', 'empty_token', 'no_token'])
+    @override_settings(**WOMPI_SETTINGS)
+    @patch('requests.get')
+    def test_uses_the_previous_address_when_the_current_one_fails(self, mock_get, failure, caplog):
+        """Fails if a problem with the current address stops a charge the previous one still allows."""
+        mock_get.side_effect = [failure, _merchant_answer(presigned_acceptance='acc-tok-previous')]
+
+        token = get_acceptance_token()
+
+        assert token == 'acc-tok-previous'
+        assert mock_get.call_args_list[1].args == ('https://sandbox.wompi.co/v1/merchants/test-public-key',)
+        assert 'WOMPI_MERCHANT_INFO_FALLBACK' in caplog.text
+        assert 'test-public-key' not in caplog.text
 
     @override_settings(**WOMPI_SETTINGS)
     @patch('requests.get')
-    def test_raises_on_request_exception(self, mock_get):
-        """RequestException from the merchant endpoint is propagated."""
-        import requests as req_lib
-        mock_get.side_effect = req_lib.RequestException('unavailable')
+    def test_stops_with_a_clear_reason_when_both_addresses_fail(self, mock_get, caplog):
+        """Fails if a charge goes on without its token, or nobody learns why it stopped."""
+        mock_get.side_effect = [_rejection(404), requests.Timeout('slow')]
 
-        with pytest.raises(req_lib.RequestException):
+        with pytest.raises(requests.RequestException, match='No se hizo ningún cobro'):
             get_acceptance_token()
+
+        assert 'WOMPI_MERCHANT_INFO_FAILED current=HTTP 404 previous=Timeout' in caplog.text
+
+    @override_settings(**WOMPI_SETTINGS)
+    @patch('requests.get')
+    def test_registering_a_card_needs_both_tokens(self, mock_get):
+        """Fails if a card is registered without the personal data authorization."""
+        mock_get.side_effect = [
+            _merchant_answer(presigned_acceptance='acc'),
+            _merchant_answer(presigned_acceptance='acc', presigned_personal_data_auth='personal'),
+        ]
+
+        tokens = get_acceptance_tokens()
+
+        assert tokens == {'acceptance_token': 'acc', 'accept_personal_auth': 'personal'}
+        assert mock_get.call_count == 2
 
 
 class TestTokenizeCard:

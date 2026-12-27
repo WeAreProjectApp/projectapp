@@ -12,6 +12,7 @@ from rest_framework.exceptions import NotFound
 
 from accounts.models import BugReport, ContractAmendment, Deliverable, Project, ProjectContract
 from accounts.services.appi_catalog import CONTRACT_TOPICS, GUIDES
+from accounts.services.archive import OWN_CLIENT_PROPOSAL, proposal_is_from_project_client
 from accounts.services.platform_ai import ai_capabilities
 
 
@@ -58,7 +59,7 @@ def _contract_fragments(node, topic, *, extract=True):
         raw, filename, markdown, blocks = source['raw'], source.get('filename', 'signed-contract.pdf'), '', None
     else:
         original = doc or node.proposal_document
-        if original is None:
+        if original is None or (not doc and not proposal_is_from_project_client(original.proposal, node.project)):
             return [], 'unavailable'
         file = doc.generated_file if doc else original.file
         raw, filename, markdown, blocks = None, '', '', None
@@ -198,7 +199,8 @@ def _delivery(result, actor, project_id, query, language):
     phases = [phase for scope in workspace['scopes'] for phase in scope['phases']]
     rows = [{'id': phase['id'], 'title': phase['title'], 'status': phase['status'], 'stages': [
         {'id': stage['id'], 'title': stage['title'], 'status': stage['status'], 'publication_id': stage['publication_id'],
-         'requirements': [{'id': item['id'], 'title': item['title'], 'status': item['review_status']} for item in stage['requirements']]}
+         'requirements': [{'id': item['id'], 'title': item['title'], 'status': item['review_status']}
+                          for item in stage['requirements'] if not item.get('case', {}).get('withdrawn')]}
         for stage in phase['stages']]} for phase in phases]
     result['candidates'] = [{'id': row['id'], 'title': row['title']} for row in rows]
     result['basis'] = {'phases': rows}
@@ -217,7 +219,7 @@ def _delivery(result, actor, project_id, query, language):
 
 
 def _deliverables(result, actor, query, language):
-    rows = list(Deliverable.objects.filter(project__client_id=actor.pk, project_id__in=result['project_ids'], is_archived=False)
+    rows = list(Deliverable.objects.filter(OWN_CLIENT_PROPOSAL, project__client_id=actor.pk, project_id__in=result['project_ids'], is_archived=False)
                 .exclude(category__in=Deliverable.ADMIN_ONLY_CATEGORIES).order_by('id')
                 .values('id', 'project_id', 'title', 'category', 'current_version', 'updated_at'))
     result['basis'] = {'deliverables': rows}

@@ -16,11 +16,19 @@ const suggestions = computed(() => props.store.selectedProjectId
   ? [props.copy.suggestionStatus, props.copy.suggestionHealth, props.copy.suggestionBug, props.copy.suggestionDocs]
   : [props.copy.suggestionBug, props.copy.suggestionDocs])
 const destination = (href) => typeof href === 'string' && /^\/platform\//.test(href) && !href.includes('\\') ? localePath(href) : null
-watch(() => props.store.messages.map((row) => `${row.id}:${row.status}`).join(','), async () => {
+async function showLast() {
   await nextTick()
   if (log.value) log.value.scrollTop = log.value.scrollHeight
+}
+// Only what arrives at the end moves the view: older messages have to stay on screen once loaded.
+watch(() => {
+  const last = props.store.messages.at(-1)
+  return last ? `${last.id}:${last.status}` : ''
+}, showLast)
+watch(() => props.modelValue, (isOpen) => {
+  deleting.value = false
+  if (isOpen) showLast()
 })
-watch(() => props.modelValue, () => { deleting.value = false })
 
 function send() {
   if (disabled.value || !props.store.draft.trim() || props.store.draft.length > 2000) return

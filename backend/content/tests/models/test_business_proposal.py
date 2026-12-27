@@ -114,6 +114,20 @@ class TestBusinessProposalExpiration:
         )
         assert prop.is_expired is True
 
+    @pytest.mark.parametrize(('status', 'expired'), [
+        ('draft', True), ('sent', True), ('viewed', True),
+        ('negotiating', False), ('accepted', False), ('rejected', False), ('finished', False),
+    ])
+    @freeze_time('2026-03-15 12:00:00')
+    def test_a_past_date_only_expires_a_proposal_awaiting_its_answer(self, status, expired):
+        """Fails if a client loses what was agreed because the offer had a deadline."""
+        prop = BusinessProposal(
+            status=status,
+            expires_at=datetime.datetime(2026, 3, 10, tzinfo=datetime.timezone.utc),
+        )
+
+        assert prop.is_expired is expired
+
     @freeze_time('2026-03-01 12:00:00')
     def test_is_expired_returns_false_when_before_expiry(self):
         prop = BusinessProposal.objects.create(

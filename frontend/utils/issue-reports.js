@@ -5,6 +5,22 @@ export function issueError(error, fallback) {
   return values.join(' ') || fallback
 }
 
+/** What a rejected write answers. `changed`: someone else wrote on the ticket after it was opened here. */
+export function issueRejection(error, fallback) {
+  return { success: false, message: issueError(error, fallback), changed: error.response?.status === 409 }
+}
+
+/**
+ * Bring an evaluation being written up to date with a ticket that changed. The
+ * fields nobody edited take the new values: sent as they were, they would undo
+ * what the other person did.
+ */
+export function followTicket(form, before, now) {
+  for (const field of Object.keys(now)) {
+    if (form[field] === before[field]) form[field] = now[field]
+  }
+}
+
 export function issueSourcePayload(requirement) {
   if (!requirement) return {}
   return {

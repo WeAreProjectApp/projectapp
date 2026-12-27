@@ -7,6 +7,7 @@ import pytest
 from accounts.services import proposal_client_service
 from content.models import (
     DiagnosticChangeLog,
+    McpActionIntent,
     McpConnector,
     WebAppDiagnostic,
 )
@@ -273,28 +274,66 @@ class TestDiagnosticsMcpHandlers:
         return_value=True,
     )
     def test_send_initial_transitions_and_flags_email_ok(
-        self, _mock_send, api_client, diagnostics_connector, seeded_diagnostic,  # noqa: PT019
+        self, _mock_send, api_client, diagnostics_connector, diagnostic,  # noqa: PT019
     ):
         _, token = diagnostics_connector
         response = _call_confirmed(api_client, token, 'send_initial', {
-            'diagnostic_id': seeded_diagnostic.id,
+            'diagnostic_id': diagnostic.id,
         })
         assert _payload(response)['email_ok'] is True
-        seeded_diagnostic.refresh_from_db()
-        assert seeded_diagnostic.status == 'sent'
+        diagnostic.refresh_from_db()
+        assert diagnostic.status == 'sent'
 
     @patch(
         'content.services.diagnostic_email_service.DiagnosticEmailService.send_initial_to_client',
         side_effect=Exception('SMTP down'),
     )
     def test_send_initial_flags_email_failure(
-        self, _mock_send, api_client, diagnostics_connector, seeded_diagnostic,  # noqa: PT019
+        self, _mock_send, api_client, diagnostics_connector, diagnostic,  # noqa: PT019
     ):
         _, token = diagnostics_connector
         response = _call_confirmed(api_client, token, 'send_initial', {
-            'diagnostic_id': seeded_diagnostic.id,
+            'diagnostic_id': diagnostic.id,
         })
         assert _payload(response)['email_ok'] is False
+
+    @pytest.mark.parametrize('tool', ['send_initial', 'send_final'])
+    def test_an_incomplete_diagnostic_is_refused_before_its_preview(
+        self, api_client, diagnostics_connector, diagnostic, tool,
+    ):
+        # Bug caught: the assistant emails a client a diagnostic without its price or its radiography.
+        diagnostic.investment_amount = None
+        diagnostic.radiography = {}
+        diagnostic.save(update_fields=['investment_amount', 'radiography'])
+        _, token = diagnostics_connector
+
+        response = _call(api_client, token, tool, {'diagnostic_id': diagnostic.id})
+
+        error = response.data['result']['structuredContent']['error']
+        assert error['message'] == (
+            'El diagnóstico no está listo para enviarse. '
+            'Falta completar: Inversión > $0; Radiografía completada.'
+        )
+        assert error['details'] == {'blockers': ['investment_amount', 'radiography']}
+        assert not McpActionIntent.objects.filter(tool_name=tool).exists()
+
+    def test_a_diagnostic_that_lost_its_price_after_the_preview_does_not_leave(
+        self, api_client, diagnostics_connector, diagnostic, mailoutbox,
+    ):
+        # Bug caught: only the preview checks, and what was deleted before confirming goes out anyway.
+        _, token = diagnostics_connector
+        preview = _call(api_client, token, 'send_initial', {'diagnostic_id': diagnostic.id})
+        confirmation = _payload(preview)['confirmation_id']
+        diagnostic.investment_amount = 0
+        diagnostic.save(update_fields=['investment_amount'])
+
+        response = _call(api_client, token, 'confirm_action', {'confirmation_id': confirmation})
+
+        diagnostic.refresh_from_db()
+        error = response.data['result']['structuredContent']['error']
+        assert error['details'] == {'blockers': ['investment_amount']}
+        assert diagnostic.status == 'draft'
+        assert mailoutbox == []
 
     def test_mark_in_analysis_moves_sent_to_negotiating(
         self, api_client, diagnostics_connector, a_client,

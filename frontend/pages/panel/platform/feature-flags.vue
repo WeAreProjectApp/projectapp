@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlatformFeatureAdminStore } from '~/stores/platform_feature_admin'
+import { formatDateTime } from '~/utils/formatDate'
 
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] })
 const { t, locale } = useI18n()
@@ -86,7 +87,7 @@ onMounted(() => run(() => Promise.all([store.load(), store.searchClients(), stor
     <section class="space-y-3 rounded-xl border border-border-default p-4">
       <h2 class="font-semibold">{{ t('platformFeatures.audit') }}</h2>
       <BaseButton variant="ghost" @click="run(() => store.loadEvents())">{{ t('platformFeatures.reload') }}</BaseButton>
-      <p v-for="event in store.events?.results || []" :key="event.id" class="break-words text-sm text-text-muted">{{ event.created_at }} · {{ event.scope }} · {{ event.client_id || t('platformFeatures.global') }} · {{ Object.keys(event.changes).join(', ') }}</p>
+      <p v-for="event in store.events?.results || []" :key="event.id" class="break-words text-sm text-text-muted">{{ formatDateTime(event.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ event.scope }} · {{ event.client_id || t('platformFeatures.global') }} · {{ Object.keys(event.changes).join(', ') }}</p>
       <div class="flex gap-3">
         <BaseButton v-if="store.events?.page > 1" variant="ghost" @click="run(() => store.loadEvents(store.events.page - 1))">{{ t('platformFeatures.previous') }}</BaseButton>
         <BaseButton v-if="store.events && store.events.page * 20 < store.events.count" variant="ghost" @click="run(() => store.loadEvents(store.events.page + 1))">{{ t('platformFeatures.next') }}</BaseButton>

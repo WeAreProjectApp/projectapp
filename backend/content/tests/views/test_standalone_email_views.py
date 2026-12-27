@@ -4,17 +4,20 @@ Covers: send_standalone_email, get_standalone_email_defaults, list_standalone_em
 preview_composed_email, and the _parse_standalone_email validator
 (rate-limit, email, subject, sections, attachments).
 """
+import hashlib
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.utils import timezone
 from freezegun import freeze_time
 
-from content.models import EmailLog, EmailTemplateConfig
+from content.models import Document, DocumentType, EmailLog, EmailTemplateConfig
 
 pytestmark = pytest.mark.django_db
 
@@ -537,3 +540,119 @@ class TestSendStandaloneEmailSuccess:
             )
         assert response.status_code == 200
         gen.assert_called_once_with(doc)
+
+
+# ── send_standalone_email: the documents chosen in the panel ──────────────────
+
+class TestSendStandaloneEmailDocuments:
+    """Every chosen document leaves as the panel downloads it, or no email leaves."""
+
+    @pytest.fixture
+    def delivery(self):
+        with patch(
+            'content.services.proposal_email_service.ProposalEmailService.send_standalone_branded_email',
+            return_value=(True, []),
+        ) as mock_send:
+            yield mock_send
+
+    @staticmethod
+    def _uploaded(title, content):
+        doc = Document.objects.create(title=title, content_format='pdf')
+        doc.uploaded_pdf.save('uploaded.pdf', ContentFile(content))
+        return doc
+
+    @staticmethod
+    def _send(admin_client, *document_ids):
+        return admin_client.post(
+            reverse('send-standalone-email'),
+            {
+                'recipient_email': 'client@example.com',
+                'subject': 'Con adjuntos',
+                'sections': ['Contenido'],
+                'document_ids': list(document_ids),
+            },
+            format='json',
+        )
+
+    def test_uploaded_pdf_is_attached_as_it_was_uploaded(self, admin_client, delivery):
+        """Fails if a client receives the email without the PDF the team chose."""
+        doc = self._uploaded('Manual de marca', b'%PDF-1.4 uploaded')
+
+        response = self._send(admin_client, doc.pk)
+
+        assert response.status_code == 200
+        assert response.data['document_ids'] == [doc.pk]
+        assert delivery.call_args.kwargs['attachments'] == [
+            ('Manual de marca.pdf', b'%PDF-1.4 uploaded', 'application/pdf'),
+        ]
+
+    @pytest.mark.parametrize('type_code', ['commercial_proposal', 'collection_account'])
+    def test_stored_pdf_is_attached_as_it_was_archived(self, admin_client, delivery, type_code):
+        """Fails if an archived document is left out, or rendered again with today's code."""
+        document_type, _ = DocumentType.objects.get_or_create(
+            code=type_code, defaults={'name': type_code},
+        )
+        doc = Document.objects.create(title='Versión archivada', document_type=document_type)
+        doc.generated_file.save('archived.pdf', ContentFile(b'%PDF-1.4 archived'))
+
+        response = self._send(admin_client, doc.pk)
+
+        assert response.status_code == 200
+        assert delivery.call_args.kwargs['attachments'] == [
+            ('Versión archivada.pdf', b'%PDF-1.4 archived', 'application/pdf'),
+        ]
+
+    def test_approved_revision_keeps_its_own_format(self, admin_client, delivery):
+        """Fails if an approved annex is left out, or leaves disguised as a PDF."""
+        doc = Document.objects.create(title='Anexo de marca')
+        content = b'approved image'
+        revision = SimpleNamespace(
+            file=ContentFile(content), filename='anexo-v2.png',
+            sha256=hashlib.sha256(content).hexdigest(),
+        )
+
+        with patch(
+            'content.services.document_file_service.binding_for',
+            return_value=SimpleNamespace(current_file=revision),
+        ):
+            response = self._send(admin_client, doc.pk)
+
+        assert response.status_code == 200
+        assert delivery.call_args.kwargs['attachments'] == [
+            ('Anexo de marca.png', content, 'image/png'),
+        ]
+
+    @pytest.mark.parametrize('content_format', ['markdown', 'pdf'])
+    def test_nothing_is_sent_when_a_chosen_document_has_no_file(
+        self, admin_client, delivery, content_format,
+    ):
+        """Fails if the email leaves without a document and the panel says it was sent."""
+        ready = self._uploaded('Alcance', b'%PDF-1.4 ready')
+        empty = Document.objects.create(title='Anexo vacío', content_format=content_format)
+
+        response = self._send(admin_client, ready.pk, empty.pk)
+
+        assert response.status_code == 400
+        assert 'Anexo vacío' in response.data['error']
+        delivery.assert_not_called()
+
+    def test_nothing_is_sent_when_a_chosen_document_exceeds_the_limit(self, admin_client, delivery):
+        """Fails if a document the mail server refuses reaches it and the team is told to retry."""
+        doc = self._uploaded('Catálogo completo', b'%PDF-1.4 uploaded')
+
+        with patch('content.views.standalone_email._MAX_FILE', 10):
+            response = self._send(admin_client, doc.pk)
+
+        assert response.status_code == 400
+        assert '«Catálogo completo» excede el límite de 15 MB' in response.data['error']
+        delivery.assert_not_called()
+
+    def test_nothing_is_sent_when_a_chosen_document_was_deleted(self, admin_client, delivery):
+        """Fails if a document deleted meanwhile drops out of the email in silence."""
+        ready = self._uploaded('Alcance', b'%PDF-1.4 ready')
+
+        response = self._send(admin_client, ready.pk, ready.pk + 1)
+
+        assert response.status_code == 400
+        assert 'ya no existe' in response.data['error']
+        delivery.assert_not_called()

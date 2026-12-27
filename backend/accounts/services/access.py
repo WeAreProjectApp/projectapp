@@ -1,9 +1,7 @@
 """Shared authority for panel, platform and administrative MCP access."""
-import ipaddress
 import secrets
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q, Count
@@ -13,6 +11,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from accounts.access_models import AccessEvent, AccessRateBucket, GoogleIdentity, LoginChallenge
 from accounts.models import UserProfile
+from content.utils import get_client_ip
 
 User = get_user_model()
 GENERIC_NOTICE = 'Si el correo está registrado y habilitado, recibirás un código.'
@@ -25,17 +24,6 @@ def digest(value):
 
 def normalized_email(value):
     return (value or '').strip().lower()
-
-
-def client_ip(request):
-    """Only the last hop added by an explicitly trusted proxy may supply IP."""
-    remote = request.META.get('REMOTE_ADDR', '')
-    if remote in getattr(settings, 'ACCESS_TRUSTED_PROXY_IPS', ()):
-        remote = request.META.get('HTTP_X_FORWARDED_FOR', remote).split(',')[-1].strip()
-    try:
-        return str(ipaddress.ip_address(remote))
-    except ValueError:
-        return None
 
 
 def request_device(request):
@@ -62,7 +50,7 @@ def identity_digest(user):
 def record_event(user, action, *, actor=None, method='', surface='', request=None):
     return AccessEvent.objects.create(
         user=user, actor=actor, action=action, method=method, surface=surface,
-        ip=client_ip(request) if request else None,
+        ip=get_client_ip(request) if request else None,
         device=request_device(request) if request else '',
     )
 
@@ -86,7 +74,7 @@ def reserve_request(email, ip):
 
 
 def request_code(*, email, surface, browser, request):
-    allowed = reserve_request(email, client_ip(request))
+    allowed = reserve_request(email, get_client_ip(request))
     if not allowed:
         import uuid
         return {'detail': GENERIC_NOTICE, 'challenge_id': str(uuid.uuid4()), 'expires_in': 600, 'retry_after': 60}

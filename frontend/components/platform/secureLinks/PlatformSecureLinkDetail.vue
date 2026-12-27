@@ -7,11 +7,12 @@ import BaseInput from '~/components/base/BaseInput.vue'
 import BaseFormField from '~/components/base/BaseFormField.vue'
 import BaseSelect from '~/components/base/BaseSelect.vue'
 import { usePlatformSecureLinksStore } from '~/stores/platform-secure-links'
+import { formatDateTime } from '~/utils/formatDate'
 
 const props = defineProps({ link: { type: Object, required: true } })
 const emit = defineEmits(['close', 'updated', 'replace'])
 const store = usePlatformSecureLinksStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const current = ref({ ...props.link })
 const title = ref(props.link.title)
 const events = ref([])
@@ -90,7 +91,7 @@ async function copy() {
     <BaseAlert v-if="error" variant="danger" class="mt-4" data-testid="platform-secure-detail-error">{{ t(`platformSecureLinks.errors.${error}`) }}</BaseAlert>
     <h3 class="mt-5 font-semibold text-text-default">{{ t('platformSecureLinks.history') }}</h3>
     <ul class="mt-3 space-y-2 text-sm text-text-muted" data-testid="platform-secure-history">
-      <li v-for="event in events" :key="event.id">{{ t(`platformSecureLinks.events.${event.kind}`) }} · {{ event.created_at }} · {{ t(`platformSecureLinks.actors.${event.actor_kind}`) }}</li>
+      <li v-for="event in events" :key="event.id">{{ t(`platformSecureLinks.events.${event.kind}`) }} · {{ formatDateTime(event.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }} · {{ t(`platformSecureLinks.actors.${event.actor_kind}`) }}</li>
     </ul>
     <div class="mt-3 flex flex-wrap gap-2">
       <BaseButton v-if="eventPage > 1" variant="ghost" @click="loadEvents(eventPage - 1)">{{ t('platformSecureLinks.previous') }}</BaseButton>

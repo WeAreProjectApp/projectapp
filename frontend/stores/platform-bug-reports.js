@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { issueError } from '~/utils/issue-reports'
+import { issueError, issueRejection } from '~/utils/issue-reports'
 import { buildPlatformListUrl } from '~/composables/useIncludeArchivedQuery'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 
@@ -27,6 +27,8 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
   actions: {
     async fetchBugReports(projectId, statusFilter = null, includeArchived = false) {
+      // The list of another project never stands in for this one, not even while it loads.
+      if (String(this.projectId) !== String(projectId)) this.bugReports = []
       this.isLoading = true
       this.error = ''
       this.projectId = projectId
@@ -39,15 +41,17 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
           includeArchived,
         )
         const response = await get(url)
+        if (this.projectId !== projectId) return { success: false, stale: true }
         this.bugReports = response.data
         return { success: true }
       } catch (error) {
+        if (this.projectId !== projectId) return { success: false, stale: true }
         const message = issueError(error, 'No pudimos cargar los reportes de bugs.')
         this.error = message
         return { success: false, message }
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false
+        if (this.projectId === projectId) this.isLoading = false
       }
     },
 
@@ -133,9 +137,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos evaluar el reporte de bug.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos evaluar el reporte de bug.')
+        this.error = rejection.message
+        return rejection
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false
@@ -191,8 +195,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
         }
         return result
       } catch (error) {
-        this.error = issueError(error, 'No pudimos reabrir el bug.')
-        return { success: false, message: this.error }
+        const rejection = issueRejection(error, 'No pudimos reabrir el bug.')
+        this.error = rejection.message
+        return rejection
       } finally {
         this.isUpdating = false
       }
@@ -214,9 +219,9 @@ export const usePlatformBugReportsStore = defineStore('platformBugReports', {
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos agregar el comentario.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos agregar el comentario.')
+        this.error = rejection.message
+        return rejection
       }
     },
   },

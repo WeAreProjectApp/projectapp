@@ -15,7 +15,9 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from accounts.models import Deliverable, Project, ProjectPhase, UserProfile
-from accounts.services.proposal_client_service import build_client_display_name, get_or_create_client_for_proposal, sync_snapshot
+from accounts.services.proposal_client_service import (
+    build_client_display_name, follow_client_in_greeting, get_or_create_client_for_proposal, sync_snapshot,
+)
 from content.models import BusinessProposal, ProposalApprovalFile, ProposalChangeLog, ProposalDocument
 from content.serializers.panel_projects import CreatePanelProjectSerializer
 from content.serializers.proposal_approval import ProposalApprovalSerializer
@@ -366,8 +368,10 @@ def review_proposal(proposal_id, payload, *, actor, files=()):
                 proposal.deliverable = Deliverable.objects.create(project=project, category=Deliverable.CATEGORY_DOCUMENTS, title=proposal.title[:300], uploaded_by=actor)
             elif proposal.deliverable.is_archived:
                 raise ApprovalConflict({'detail': 'El entregable vinculado está archivado.', 'code': 'archived_deliverable'})
+            previous_client = proposal.client_id, proposal.client_name
             proposal.client = profile
             sync_snapshot(proposal)
+            follow_client_in_greeting(proposal, *previous_client)
             # The accepted state is committed only after the package and folders exist.
             should_accept = data['accept_proposal'] and proposal.status != BusinessProposal.Status.ACCEPTED
             technical = proposal.sections.filter(section_type='technical_document', is_enabled=True).first()

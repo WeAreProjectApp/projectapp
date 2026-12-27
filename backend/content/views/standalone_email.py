@@ -13,6 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -147,27 +148,37 @@ def _parse_standalone_email(request):
 
     document_targets = []
     if document_ids:
-        from content.services.document_content import resolve_blocks
-        from content.services.document_pdf_service import DocumentPdfService
+        from content.services.document_file_service import (
+            DocumentFileUnavailable,
+            document_file,
+        )
         documents = Document.objects.filter(pk__in=document_ids)
+        if len(documents) != len(set(document_ids)):
+            return None, Response(
+                {'error': 'Uno de los documentos elegidos ya no existe. El correo no se envió: '
+                          'vuelve a elegir los adjuntos.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         for doc in documents:
-            if doc.is_contract_mirror:
-                # The contract window stores no text: attach the contract itself,
-                # the same draft the panel downloads.
-                from content.services.contract_mirror_service import mirror_pdf
-                pdf_bytes = mirror_pdf(doc)
-            else:
-                # `resolve_blocks` y no `content_json['blocks']`: un documento
-                # cuyo writer se saltó el parseo se descarga bien desde el panel
-                # y desaparecía del correo sin avisar. Mismo criterio que la
-                # vista de descarga (`views/document.py`).
-                if not resolve_blocks(doc):
-                    continue
-                pdf_bytes = DocumentPdfService.generate(doc)
-            if not pdf_bytes:
-                continue
-            filename = f'{doc.title or f"documento-{doc.pk}"}.pdf'
-            attachments.append((filename, pdf_bytes, 'application/pdf'))
+            name = doc.title or f'documento-{doc.pk}'
+            # All of them or no email: leaving one out would tell the team that
+            # the client received a document that never left.
+            try:
+                content, extension = document_file(doc)
+            except DocumentFileUnavailable:
+                return None, Response(
+                    {'error': f'No se pudo adjuntar «{name}». El correo no se envió: '
+                              'revisa ese documento o quítalo.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(content) > _MAX_FILE:
+                return None, Response(
+                    {'error': f'«{name}» excede el límite de 15 MB. El correo no se envió: '
+                              'quítalo o compártelo de otra forma.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            mime_type = mimetypes.guess_type(f'documento{extension}')[0] or 'application/octet-stream'
+            attachments.append((f'{name}{extension}', content, mime_type))
             attachment_sources.append({
                 'document_id': doc.pk,
                 'business_kind': (
@@ -197,6 +208,7 @@ def _parse_standalone_email(request):
     }, None
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_standalone_email(request):
@@ -520,6 +532,7 @@ def list_standalone_emails(request):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def retry_standalone_email(request, log_id):
@@ -607,6 +620,7 @@ def standalone_email_attachment(request, log_id, attachment_id):
     return response
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def resend_standalone_email(request, log_id):

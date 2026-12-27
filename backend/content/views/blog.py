@@ -3,6 +3,7 @@ import logging
 import math
 from xml.sax.saxutils import escape as xml_escape
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone as tz
@@ -165,10 +166,23 @@ logger = logging.getLogger(__name__)
 def list_blog_posts(request):
     """
     List published blog posts with pagination.
-    Accepts ?lang=es|en, ?page=1, ?page_size=6 query params.
-    Returns {results, count, page, page_size, total_pages}.
+    Accepts ?lang=es|en, ?page=1, ?page_size=6 query params. ?category=<slug>
+    and ?search=<text>, over the title and the excerpt in ?lang, narrow the list.
+    Returns {results, count, page, page_size, total_pages, categories}. The
+    categories are those of every published post, whatever the filters.
     """
-    qs = BlogPost.objects.filter(is_published=True)
+    published = BlogPost.objects.filter(is_published=True)
+    qs = published
+    category = request.query_params.get('category', '').strip()
+    if category:
+        qs = qs.filter(category=category)
+    search = request.query_params.get('search', '').strip()[:100]
+    if search:
+        lang = 'en' if request.query_params.get('lang') == 'en' else 'es'
+        qs = qs.filter(
+            Q(**{f'title_{lang}__icontains': search})
+            | Q(**{f'excerpt_{lang}__icontains': search}),
+        )
 
     try:
         page = max(1, int(request.query_params.get('page', 1)))
@@ -196,6 +210,9 @@ def list_blog_posts(request):
         'page': page,
         'page_size': page_size,
         'total_pages': total_pages,
+        'categories': list(
+            published.exclude(category='').order_by('category').values_list('category', flat=True).distinct(),
+        ),
     }, status=status.HTTP_200_OK)
 
 

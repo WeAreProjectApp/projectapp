@@ -494,3 +494,14 @@ def test_list_phases_includes_hosting_tiers_and_start_date(authed_client, projec
     assert data['hosting_start_date'] == '2026-05-01'
     assert 'hosting_tiers' in data
     assert len(data['hosting_tiers']) == 3
+
+
+def test_list_phases_gives_the_currency_and_no_plan_in_dollars(authed_client, project, business_proposal):
+    """Fails if a phase priced in dollars is offered as a hosting plan in pesos."""
+    business_proposal.currency = 'USD'
+    business_proposal.save(update_fields=['currency'])
+    add_phase(project, business_proposal)
+
+    data = authed_client.get(f'/api/accounts/projects/{project.id}/phases/').json()[0]
+
+    assert (data['hosting_currency'], data['hosting_tiers']) == ('USD', [])

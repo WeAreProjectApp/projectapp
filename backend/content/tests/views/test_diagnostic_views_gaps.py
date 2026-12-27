@@ -117,6 +117,26 @@ def test_update_diagnostic_with_client_id_reassigns_and_resyncs_snapshot(
     assert diagnostic.client_email == 'nuevo@cliente.com'
 
 
+def test_moving_a_diagnostic_to_a_client_without_email_drops_the_previous_one(
+    admin_client, diagnostic,
+):
+    """Falla si el diagnóstico de un cliente sin correo sigue mostrando el del anterior."""
+    diagnostic.client_email = 'anterior@cliente.com'
+    diagnostic.save(update_fields=['client_email'])
+    target = _client_profile(None, 'pendiente', 'cliente_9@temp.example.com')
+
+    response = admin_client.patch(
+        f'/api/diagnostics/{diagnostic.id}/update/',
+        data={'client_id': target.pk},
+        format='json',
+    )
+
+    assert response.status_code == 200
+    diagnostic.refresh_from_db()
+    assert diagnostic.client_id == target.pk
+    assert diagnostic.client_email == ''
+
+
 def test_update_diagnostic_rejects_non_client_profile_as_client_id(
     admin_client, diagnostic, admin_user,
 ):

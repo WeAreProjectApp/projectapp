@@ -431,13 +431,13 @@ def undelivered(project):
     for proposal in Case.objects.filter(proposal__project_phases__project=project, withdrawn_at=None, delivery__isnull=True).values_list('proposal_id', flat=True):
         counts[proposal] += 1
     return [{'proposal_id': phase.business_proposal_id, 'title': phase.business_proposal.title, 'count': counts[phase.business_proposal_id]}
-            for phase in cases.phases_of(project) if counts[phase.business_proposal_id]]
+            for phase in cases.phases_of(project, client=True) if counts[phase.business_proposal_id]]
 
 
 def _chosen(options, wanted, *, field, code, what):
     """The only option, or the one that somebody names. It never guesses between two."""
     if wanted is not None:
-        found = next((option for option in options if option.pk == wanted or getattr(option, 'business_proposal_id', None) == wanted), None)
+        found = next((option for option in options if getattr(option, 'business_proposal_id', option.pk) == wanted), None)
         if found is None:
             fail(f'Ese dato no es de este proyecto: {field}={wanted}.', code)
         return found
@@ -454,7 +454,7 @@ def _name(option):
 def prepare(project, *, proposal_id=None, contract_id=None):
     """Leave in one draft every case of a phase that no delivery has yet. Publishing is still a decision of the team."""
     from accounts.services import requirement_cases as cases
-    phases = cases.phases_of(project)
+    phases = cases.phases_of(project, client=True)
     if not phases:
         fail('Este proyecto no tiene un levantamiento con casos. Cárgalo primero en su propuesta.', 'discovery_required')
     left = {row['proposal_id'] for row in undelivered(project)}
@@ -511,6 +511,15 @@ def _free_key(siblings, name, number):
 
 # ── Publishing ──
 
+def _check_client(project, requirements):
+    """A draft can outlive a transfer that left its proposal with the previous client."""
+    from accounts.services.project_phases import list_phases_of_own_client
+    proposals = {row.case.proposal_id for row in requirements if row.case_id}
+    if proposals and not proposals.issubset(list_phases_of_own_client(project).values_list('business_proposal_id', flat=True)):
+        fail('El levantamiento no pertenece al cliente de este proyecto. Revisa la propuesta antes de publicar.',
+             'proposal_of_another_client')
+
+
 def reach(project, stage):
     """What a client will read once this stage is published. It counts, and never says a value."""
     from accounts.services import requirement_outline
@@ -518,6 +527,7 @@ def reach(project, stage):
     rows = list(stage.requirements.filter(IN_FORCE).select_related('case'))
     if not any(row.case_id for row in rows):
         return {'requirements': len(rows)}
+    _check_client(project, rows)
     current = versions(rows)
     entries = {entry['id']: entry for entry in requirement_outline.every_entry(
         requirement_outline.for_delivery(project, client=True, stage=stage))}
@@ -529,9 +539,10 @@ def reach(project, stage):
     }
 
 
-def check_publishable(requirements):
+def check_publishable(project, requirements):
     """A case needs what somebody follows to test it: its description, its steps and its expected result."""
     from accounts.services.requirement_cases import missing
+    _check_client(project, requirements)
     current = versions(requirements)
     _refuse_unfinished('Completa estos casos en el levantamiento antes de publicar.', {
         row.key: parts for row in requirements if row.case_id and (parts := missing(content_of(current[row.pk])))})

@@ -8,6 +8,7 @@ import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
 import { usePlatformDocumentsStore } from '~/stores/platform-documents'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback'
+import { formatDateTime } from '~/utils/formatDate'
 import BaseAlert from '~/components/base/BaseAlert.vue'
 import BaseBadge from '~/components/base/BaseBadge.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
@@ -37,7 +38,7 @@ const props = defineProps({
   shown: { type: Boolean, default: true },
 })
 const emit = defineEmits(['say'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 const route = useRoute()
 const authStore = usePlatformAuthStore()
@@ -184,6 +185,7 @@ async function confirmAction() {
 }
 function openReview(stage, historical = false) { reviewDraft.value = null; open(historical ? 'historical' : 'review', stage) }
 async function submitReview(payload) {
+  formError.value = ''
   const result = dialog.value === 'historical'
     ? await store.recordHistoricalApprovals(selected.value.id, payload)
     : await store.reviewStage(selected.value.id, payload)
@@ -480,7 +482,7 @@ watch(reportMessage, () => { reportHumanReviewed.value = false })
             <p v-if="promptContexts.length" class="text-sm text-text-muted">{{ t('platformDelivery.promptSources.historyHint') }}</p>
             <article v-for="item in promptContexts" :key="item.id" class="min-w-0 space-y-2 rounded-xl border border-border-default p-4" :data-testid="`delivery-prompt-history-${item.id}`">
               <h3 class="break-words text-sm font-semibold text-text-default">{{ store.contracts.find((contract) => contract.id === item.contract_id)?.title || t('platformDelivery.contract') }}</h3>
-              <p class="break-words text-sm text-text-muted">{{ t(item.mode === 'guides' ? 'platformDelivery.promptAuthoring.createGuides' : 'platformDelivery.promptAuthoring.prepareReply') }} · {{ item.created_at }}</p>
+              <p class="break-words text-sm text-text-muted">{{ t(item.mode === 'guides' ? 'platformDelivery.promptAuthoring.createGuides' : 'platformDelivery.promptAuthoring.prepareReply') }} · {{ formatDateTime(item.created_at, { locale: locale.startsWith('en') ? 'en' : 'es' }) }}</p>
               <p class="break-all text-xs text-text-muted">{{ item.id }}</p>
               <BaseBadge :variant="item.complete ? 'success' : 'warning'">{{ t(item.complete ? 'platformDelivery.promptSources.status.included' : 'platformDelivery.promptSources.status.partial') }}</BaseBadge>
               <div><BaseButton variant="secondary" size="sm" @click="openPromptContext(item.id)">{{ t('platformDelivery.promptSources.openSources') }}</BaseButton></div>

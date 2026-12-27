@@ -176,7 +176,7 @@ def for_delivery(project, *, client, render=test_data.public, stage=None):
     A phase without any of them is not there at all, and neither is the data that only its groups hold. Nothing
     published and nothing written look the same. ``stage`` reads what a client will find once it is published.
     """
-    phases = cases.phases_of(project)
+    phases = cases.phases_of(project, client=client)
     places = deliveries.of_proposals([phase.business_proposal for phase in phases], client=client, stage=stage)
     shown = [(phase.business_proposal, phase.order) for phase in phases
              if any(proposal == phase.business_proposal_id for proposal, _ in places)]

@@ -66,11 +66,11 @@ def phase_of(proposal):
     return proposal.project_phases.filter(project__isnull=False).select_related('project__client').first()
 
 
-def phases_of(project):
-    """Phases of a project with a discovery, in commercial order."""
-    from accounts.models import ProjectPhase
-    return list(ProjectPhase.objects.filter(discovered('business_proposal'), project=project).select_related(
-        'project', 'business_proposal').order_by('order', 'pk'))
+def phases_of(project, *, client=False):
+    """Phases with a discovery, excluding a previous client's proposals when preparing or reading a delivery."""
+    from accounts.services.project_phases import list_phases, list_phases_of_own_client
+    phases = list_phases_of_own_client(project) if client else list_phases(project)
+    return list(phases.filter(discovered('business_proposal')).select_related('project').order_by('order', 'pk'))
 
 
 def exists(proposal):
