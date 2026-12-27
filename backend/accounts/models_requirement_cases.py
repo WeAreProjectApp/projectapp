@@ -44,6 +44,15 @@ class CaseVersionQuerySet(models.QuerySet):
         """The ones that the client approved, now or before. Neither their text nor their own data change any more."""
         return self.filter(case__delivery__approved_version__gte=F('number'))
 
+    def update(self, **values):
+        # The marks also move with the own data, and the data of a closed one already refuse to change.
+        if values.keys() - {'edition', 'changed_at'}:
+            _refuse_closed(set(self.values_list('pk', flat=True)))
+        # A text moves its marks, whoever writes it.
+        if values.keys() & set(CONTENT):
+            values = {'edition': F('edition') + 1, 'changed_at': timezone.now(), **values}
+        return super().update(**values)
+
 
 class RequirementCaseVersion(models.Model):
     """What a case says. There is another one only when an approved version is replaced."""
@@ -75,9 +84,11 @@ class RequirementCaseVersion(models.Model):
 
     def save(self, *args, **kwargs):
         if not self._state.adding:
-            saved = type(self).objects.filter(pk=self.pk).values(*CONTENT).first()
-            if saved and any(saved[name] != getattr(self, name) for name in CONTENT):
+            saved = type(self).objects.filter(pk=self.pk).values(*CONTENT, 'change_note').first() or {}
+            moved = {name for name, value in saved.items() if value != getattr(self, name)}
+            if moved:
                 _refuse_closed({self.pk})
+            if moved & set(CONTENT):
                 self.edition, self.changed_at = self.edition + 1, timezone.now()
                 if kwargs.get('update_fields') is not None:
                     kwargs['update_fields'] = {*kwargs['update_fields'], 'edition', 'changed_at'}

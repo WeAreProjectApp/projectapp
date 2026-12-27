@@ -102,7 +102,18 @@ def test_the_model_is_the_last_door(c):
     with pytest.raises(ValueError):
         version_row.save()
     with pytest.raises(ValueError):
+        RequirementCaseVersion.objects.filter(pk=version_row.pk).update(title='Apartar un libro')
+    with pytest.raises(ValueError):
         version_row.data.first().delete()
+
+
+def test_a_direct_write_still_moves_the_mark(c):
+    """Fails if somebody could change a text by itself and let the client approve one that he never read."""
+    before = saved(c, 'REQ-001')
+
+    RequirementCaseVersion.objects.filter(pk=before['version']).update(title='Encontrar un libro')
+
+    assert saved(c, 'REQ-001')['edition'] == before['edition'] + 1
 
 
 def test_one_approved_case_stops_the_whole_change(c):
