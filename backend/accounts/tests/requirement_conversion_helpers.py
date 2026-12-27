@@ -38,6 +38,29 @@ def label(proposal, req_id, subcategory):
     return RequirementAssignment.objects.create(proposal=proposal, req_id=req_id, subcategory=subcategory, source='manual')
 
 
+# ── What the previous version does while it is installed again. It only knows its own form. ──
+
+def old_text(proposal, before, after):
+    proposal.refresh_from_db()
+    text = proposal.requirements_discovery['markdown']
+    assert before in text
+    BusinessProposal.objects.filter(pk=proposal.pk).update(
+        requirements_discovery={'schema_version': 1, 'markdown': text.replace(before, after)})
+    proposal.refresh_from_db()
+
+
+def old_data(*entries, **owner):
+    RequirementTestData.objects.update_or_create(**owner, defaults={'entries': list(entries)})
+
+
+def old_label(proposal, req_id, *, away=None, to=None):
+    """It deletes the row that both versions share, and the one that it creates only names the code."""
+    if away:
+        RequirementAssignment.objects.get(proposal=proposal, req_id=req_id, subcategory=away).delete()
+    if to:
+        label(proposal, req_id, to)
+
+
 def seen_before(proposal):
     """What the previous version reads: each requirement of the text, with the data that count for it."""
     proposal.refresh_from_db()

@@ -6,13 +6,15 @@ import pytest
 from django.core.management import CommandError, call_command
 from django.db import connection
 
+from accounts.management.commands.requirement_cases import GOING_BACK
 from accounts.models import (
     RequirementAssignment, RequirementCase, RequirementCaseVersion, RequirementDatum, RequirementSignedCopy, RequirementTestData,
 )
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_conversion as conversion
-from accounts.tests.requirement_conversion_helpers import entry, keep, label, old_library, revision, seen_before
+from accounts.services import requirement_forms as forms
+from accounts.tests.requirement_conversion_helpers import entry, keep, label, old_library, old_text, revision, seen_before
 from accounts.tests.requirement_test_data_helpers import LIBRARY, add, case, node, reading, roles, write
 from content.models import ProposalChangeLog, ProposalDocument
 from content.services import discovery_document as document
@@ -23,6 +25,7 @@ pytestmark = pytest.mark.django_db
 TOKEN = 'gAAAAABinvented-token'
 BOOK = {'label': 'Libro', 'value': 'LIB-0102'}
 ACCOUNTS = ['Ana Ruiz · `ana@example.test` · Lectores', 'Catálogo › Buscar', 'Leo Paz · `leo@example.test`']
+NOTHING, ONE = 'No se escribió nada.', '1 levantamientos convertidos.'
 
 
 @pytest.fixture
@@ -155,6 +158,35 @@ def test_it_reads_the_tables_again(monkeypatch, proposal):
     assert not RequirementCase.objects.exists()
 
 
+# Un renglón bajo una etiqueta que nadie recoge va a las notas del equipo, aunque diga lo mismo que el título del módulo.
+def test_a_row_below_a_label_is_not_lost():
+    proposal = old_library('## MÓDULO 1 · Lectura nocturna\n' + LIBRARY.replace(
+        '**Descripción:** El lector reserva un libro.', '**Qué puede hacer:**\n- Lectura nocturna\n**Descripción:** El lector reserva un libro.'))
+
+    conversion.convert()
+
+    assert said(proposal)['REQ-002']['internal_notes'] == '**Qué puede hacer:**\n- Lectura nocturna'
+
+
+# Con una pérdida puesta a propósito la conversión se detiene, aunque la palabra esté en el módulo, en otro caso o en un dato guardado aparte.
+def test_it_stops_when_a_word_that_is_also_elsewhere_is_lost(monkeypatch):
+    text = '## MÓDULO 1 · Lectura nocturna\n' + LIBRARY.replace('El lector reserva un libro.', 'El lector reserva una lectura nocturna.')
+    proposal, reader = old_library(text), grammar.parts
+    keep(entry('Sala', 'Lectura nocturna'), proposal=proposal, req_id='REQ-002')
+
+    def careless(markdown, config):
+        parts = reader(markdown, config)
+        parts['cases'][1]['description'] = parts['cases'][1]['description'].replace(' una lectura nocturna', '')
+        return parts
+
+    monkeypatch.setattr(grammar, 'parts', careless)
+
+    row = text.splitlines().index('**Descripción:** El lector reserva una lectura nocturna.') + 1
+    with pytest.raises(conversion.ConversionError, match=rf'3 palabras sin casa, renglones .*\b{row}\b'):
+        conversion.convert()
+    assert not RequirementCase.objects.exists()
+
+
 # De lo ya firmado queda una copia exacta, con la huella que cita el historial.
 def test_a_signed_text_keeps_its_bytes(proposal):
     ProposalDocument.objects.create(proposal=proposal, document_type='legal_annex', title='Anexo de prueba')
@@ -170,16 +202,17 @@ def test_it_runs_with_the_tables_of_a_migration(proposal):
     from django.apps import apps
     from django.db.migrations.state import ProjectState
 
-    conversion.convert(conversion.tables(ProjectState.from_apps(apps).apps))
+    conversion.convert(forms.tables(ProjectState.from_apps(apps).apps))
 
     assert list(said(proposal)) == ['REQ-001', 'REQ-002', 'REQ-003']
 
 
 # ── Sólo mirar ──
 
-def test_checking_writes_nothing_and_needs_no_new_table(capsys, proposal):
+def test_checking_writes_nothing_and_needs_no_new_table(capsys, monkeypatch, proposal):
     keep(entry(**BOOK), proposal=proposal, req_id='REQ-001')
     new = [model._meta.db_table for model in (RequirementCase, RequirementCaseVersion, RequirementDatum, RequirementSignedCopy)]
+    monkeypatch.setattr(connection.introspection, 'table_names', lambda: ['content_businessproposal', 'accounts_requirementtestdata'])
 
     def refuse(execute, sql, params, many, context):
         assert not sql.startswith(('INSERT', 'UPDATE', 'DELETE'))
@@ -191,7 +224,7 @@ def test_checking_writes_nothing_and_needs_no_new_table(capsys, proposal):
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[1:] == [
-        '  3 casos · 1 textos · 6 datos en el texto · 1 guardados aparte',
+        '  3 casos · 3 textos · 6 datos en el texto · 1 guardados aparte',
         '  REQ-001 · 6 datos del texto, ocultos por los guardados → notas internas',
         '  Cada palabra tiene su casa · se puede convertir', 'No se escribió nada.']
 
@@ -238,6 +271,14 @@ def test_checking_fails_when_something_does_not_match(capsys, proposal):
     assert 'No cuadra: REQ-002' in capsys.readouterr().out
 
 
+# Desde una terminal, Django revisa el sistema antes de cada orden, y la orden hace sólo lo que se le pidió.
+@pytest.mark.parametrize(('action', 'ending'), [('check', NOTHING), ('convert', ONE), ('restore', GOING_BACK)])
+def test_the_command_runs_from_a_terminal(capsys, proposal, action, ending):
+    call_command('requirement_cases', action, skip_checks=False)
+
+    assert [line for line in capsys.readouterr().out.splitlines() if line in (NOTHING, ONE, GOING_BACK)] == [ending]
+
+
 # ── La vuelta atrás ──
 
 # La versión anterior lee lo último que se escribió: texto, datos y clasificación.
@@ -263,7 +304,7 @@ def test_going_back_reads_the_latest(admin_user, proposal):
 def test_going_back_keeps_an_untouched_text(proposal):
     conversion.convert()
 
-    assert conversion.restore() == [(proposal, False)]
+    assert conversion.restore() == [(proposal, 'same')]
     proposal.refresh_from_db()
     assert proposal.requirements_discovery['markdown'] == LIBRARY
 
@@ -347,16 +388,15 @@ def test_going_back_by_mistake_loses_no_edit(admin_user, proposal):
     assert seen_before(proposal)['REQ-002']['title'] == 'Pedir un libro'
 
 
-# Lo que escribió la versión anterior no se pisa: antes de volver otra vez hay que convertirlo.
-def test_going_back_again_does_not_step_on_the_previous_version(proposal):
+# Lo que escribió la versión anterior no se pisa: ya es lo último, y volver otra vez lo deja como está.
+def test_going_back_again_does_not_step_on_the_previous_version(capsys, proposal):
     conversion.convert()
     conversion.restore()
-    proposal.refresh_from_db()
-    proposal.requirements_discovery['markdown'] = LIBRARY.replace('Queda en la fila.', 'Queda en la fila dos días.')
-    proposal.save(update_fields=['requirements_discovery'])
+    old_text(proposal, 'Queda en la fila.', 'Queda en la fila dos días.')
 
-    with pytest.raises(CommandError, match=f'La versión anterior cambió la propuesta {proposal.pk}'):
-        call_command('requirement_cases', 'restore')
+    call_command('requirement_cases', 'restore')
+
+    assert 'conserva lo que escribió la versión anterior' in capsys.readouterr().out
     assert seen_before(proposal)['REQ-002']['expected_result'] == 'Queda en la fila dos días.'
 
 
@@ -366,7 +406,7 @@ def test_going_back_leaves_alone_what_was_never_converted(admin_user, proposal):
     keep(entry('Sala', '1'), category=levels(proposal)[1])
     before = (seen_before(proposal), list(RequirementTestData.objects.values()))
 
-    assert conversion.restore() == []
+    assert conversion.restore() == [(proposal, 'previous')]
 
     assert (seen_before(proposal), list(RequirementTestData.objects.values())) == before
 
@@ -410,4 +450,4 @@ def test_the_written_document_reads_the_same(proposal):
 
     text = cases.write_document(proposal, discovery)
 
-    assert document.revision(grammar.parts(text, current_grammar())) == document.revision(discovery)
+    assert document.revision(document.read(text, current_grammar())) == document.revision(discovery)

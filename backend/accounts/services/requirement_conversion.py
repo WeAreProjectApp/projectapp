@@ -1,34 +1,31 @@
 """From one long text to cases, and the way back. Both prove themselves before they end.
 
-``inspect`` only reads the old form, so it also runs before the new tables exist. ``convert`` writes what
-``inspect`` saw and reads it again: if anything is missing or different, nothing is saved. ``restore``
-writes the old form with the latest of everything, for whoever has to install the previous version. Each one
-leaves a note of who has the last word since then, so none of them steps on something newer.
+``inspect`` only reads the previous form, so it also runs before the new tables exist. ``convert`` writes what
+``inspect`` saw and reads it again: if anything is missing or different, nothing is saved. ``restore`` writes the
+previous form with the latest of everything, for whoever has to install the previous version. ``catch_up`` runs at
+the end of every ``migrate``, so nobody has to remember that the previous version was in use for a while.
 
-The old form is the text of the proposal, the lists of ``RequirementTestData`` and the code that each label
-names. Nobody else reads or writes it, and it leaves with the possibility of going back.
+``requirement_forms`` says which form changed since both said the same. If only one did, it has the last word. If
+both did, nothing is written until a person says which one stays.
 """
+import logging
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
-from types import SimpleNamespace
 
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
+from accounts.services import requirement_forms as forms
+from accounts.services.requirement_forms import CONVERTED, RESTORED, facts
 from content.services import discovery_document as document
 from content.services import proposal_requirements_grammar as grammar
 
-STATE = 'requirement_cases'
-CONVERTED, RESTORED = 'converted', 'restored'
-_TABLES = {
-    'accounts': ('ContractSignatureEvidence', 'RequirementAssignment', 'RequirementCase', 'RequirementCaseVersion',
-                 'RequirementCatalog', 'RequirementCategoryEvent', 'RequirementDatum', 'RequirementSection',
-                 'RequirementSignedCopy', 'RequirementTestData'),
-    'content': ('BusinessProposal', 'Document', 'ProposalChangeLog'),
-}
-_LEVELS = ('catalog', 'category', 'subcategory')
+logger = logging.getLogger(__name__)
+PREVIOUS, CASES = 'previous', 'cases'
+TEXTS, UNREADABLE = 'los textos que no son casos', 'el texto, que no se puede leer'
+_HIDDEN = 'Datos de prueba que traía el documento y ya no se usaban:'
 _INTERNAL_LINE = re.compile(r'^\W*(?:notas? internas?|internal notes?)\b', re.IGNORECASE)
 
 
@@ -40,11 +37,13 @@ class ConversionError(Exception):
         super().__init__(f"Propuesta {reading.proposal.pk}: {'; '.join(reading.problems)}")
 
 
-class NewerOldForm(Exception):
-    """The previous version wrote after going back, and that has not become cases yet."""
+class Clash(Exception):
+    """Both forms changed since they last said the same. It names what is different, never what it says."""
 
-    def __init__(self, what):
-        super().__init__(f'La versión anterior cambió {what} después de volver. Corre primero «requirement_cases convert».')
+    def __init__(self, subject, different):
+        self.subject, self.different = subject, different
+        super().__init__(f"{subject.name}: cambió con la versión anterior y también en ésta desde la última vez que decían lo mismo. "
+                         f"No se tocó ninguna de las dos. Son distintos: {', '.join(different)}.")
 
 
 @dataclass
@@ -55,7 +54,7 @@ class Reading:
     revision: str
     markdown: str
     signed_at: object = None
-    parts: dict = field(default_factory=lambda: {'cases': [], 'sections': [], 'scaffolding': []})
+    parts: dict = field(default_factory=lambda: {'cases': [], 'sections': [], 'passages': []})
     in_text: int = 0
     saved: int = 0
     apart: list = field(default_factory=list)
@@ -63,40 +62,9 @@ class Reading:
     problems: list = field(default_factory=list)
 
 
-def tables(registry=None):
-    """The models of a migration, or the ones in use."""
-    if registry is None:
-        from django.apps import apps as registry
-    return SimpleNamespace(**{name: registry.get_model(app, name) for app, names in _TABLES.items() for name in names})
-
-
-def _text_of(proposal):
-    content = proposal.requirements_discovery or {}
-    return content.get('schema_version', grammar.SCHEMA_VERSION), content.get('markdown', '')
-
-
 def _text_revision(version, markdown):
     """The fingerprint that the history and the references already quote."""
     return sha256(f'{version}\0{markdown}'.encode()).hexdigest() if markdown else ''
-
-
-def _old_form(t, proposal):
-    """Fingerprint of what only the previous version writes: its text and its data. Both versions share the labels."""
-    return document.digest([_text_of(proposal), list(
-        t.RequirementTestData.objects.filter(proposal=proposal).order_by('req_id').values_list('req_id', 'entries'))])
-
-
-def _old_levels(t, catalog):
-    rows = t.RequirementTestData.objects.filter(_of_catalog(catalog)).order_by('catalog', 'category', 'subcategory')
-    return document.digest([list(row) for row in rows.values_list('catalog', 'category', 'subcategory', 'entries')])
-
-
-def _of_catalog(catalog):
-    return Q(catalog=catalog) | Q(category__catalog=catalog) | Q(subcategory__category__catalog=catalog)
-
-
-def _facts(entries):
-    return [(entry['group'], entry['label'], entry['value'], entry.get('password_encrypted', '')) for entry in entries]
 
 
 def _lines_with(markdown, words):
@@ -112,7 +80,7 @@ def inspect(t, proposal, config):
     from accounts.services.requirement_test_data import exposed
     from content.services.discovery_categories import signed_since
 
-    version, markdown = _text_of(proposal)
+    version, markdown = forms.text_of(proposal)
     reading = Reading(proposal, _text_revision(version, markdown), markdown,
                       signed_at=signed_since(proposal, documents=t.Document, evidence=t.ContractSignatureEvidence))
     # A case without some of its parts is unfinished, not lost: the team completes it whenever it wants.
@@ -122,10 +90,11 @@ def inspect(t, proposal, config):
         reading.problems = [f"{issue['requirement_id'] or 'el documento'}, renglón {issue['line']}: {issue['message']}" for issue in broken]
         return reading
     reading.warnings = [f"{issue['requirement_id']} · renglón {issue['line']}: {issue['message']}" for issue in issues]
-    reading.parts = grammar.parts(markdown, config)
+    reading.parts = document.read(markdown, config)
     kept = dict(t.RequirementTestData.objects.filter(proposal=proposal).values_list('req_id', 'entries'))
     for case in reading.parts['cases']:
         code, in_text = case['code'], case['test_data']
+        case['in_text'] = in_text
         reading.in_text += len(in_text)
         reading.apart += [f'{code} · renglón {line}, sin campo → notas internas' for line in case['apart']]
         if code in kept:
@@ -139,20 +108,23 @@ def inspect(t, proposal, config):
     labelled = set(t.RequirementAssignment.objects.filter(proposal=proposal).values_list('req_id', flat=True))
     orphans = (labelled | kept.keys()) - {case['code'] for case in reading.parts['cases']}
     reading.warnings += [f'{code} · tiene etiquetas o datos y ya no está en el texto: no se convierte' for code in sorted(orphans)]
-    if state_of(t, proposal) is None:
+    if forms.Discovery(t, proposal).last() is None:
         reading.warnings += _after_signing(t, reading)
     _check(reading, config)
     return reading
 
 
+def _said(entries):
+    return Counter((entry['label'], entry['value']) for entry in entries)
+
+
 def _hide(reading, case, in_text):
     """Data of the text that saved ones had replaced. Nobody used them, and they are still somebody's words."""
-    known = [(entry['label'], entry['value']) for entry in case['test_data']]
-    hidden = [entry for entry in in_text if (entry['label'], entry['value']) not in known]
+    hidden = list((_said(in_text) - _said(case['test_data'])).elements())
     if hidden:
-        rows = '\n'.join(f"- {': '.join(filter(None, (entry['label'], entry['value'])))}" for entry in hidden)
-        note = f'Datos de prueba que traía el documento y ya no se usaban:\n{rows}'
-        case['internal_notes'] = '\n\n'.join(filter(None, (case['internal_notes'], note)))
+        rows = '\n'.join(f"- {': '.join(filter(None, entry))}" for entry in hidden)
+        case['internal_notes'] = '\n\n'.join(filter(None, (case['internal_notes'], f'{_HIDDEN}\n{rows}')))
+        case['hidden'] = len(hidden)
         reading.apart.append(f"{case['code']} · {len(hidden)} datos del texto, ocultos por los guardados → notas internas")
 
 
@@ -183,11 +155,21 @@ def _last_change(t, proposal):
     return t.ProposalChangeLog.objects.filter(proposal=proposal, field_name='requirements_discovery').order_by('-pk').first()
 
 
+def _check_words(reading, cases, sections):
+    """Every word of the text has a place. What was never in it, such as data saved apart, answers for none of them."""
+    placed = []
+    for case, read in zip(cases, reading.parts['cases']):
+        data = (_said(read['in_text']) & _said(case['test_data'])).elements()
+        before, _, after = case['internal_notes'].rpartition(_HIDDEN) if read.get('hidden') else (case['internal_notes'], '', '')
+        placed.append({**case, 'internal_notes': before + after, 'test_data': [{'label': label, 'value': value} for label, value in data]})
+    if lost := document.unplaced(reading.markdown, {**reading.parts, 'cases': placed, 'sections': sections}):
+        reading.problems.append(f'{sum(lost.values())} palabras sin casa, renglones {_lines_with(reading.markdown, lost.keys())}')
+
+
 def _check(reading, config):
     """Every word has a place, every column holds its value and the document reads back the same."""
     parts, lang = reading.parts, reading.proposal.language
-    if lost := document.unplaced(reading.markdown, parts):
-        reading.problems.append(f'{sum(lost.values())} palabras sin casa, renglones {_lines_with(reading.markdown, lost.keys())}')
+    _check_words(reading, parts['cases'], parts['sections'])
     for case in parts['cases']:
         for name, limit in (('title', 300), ('module', 300), ('priority', 120)):
             if len(case[name]) > limit:
@@ -197,73 +179,149 @@ def _check(reading, config):
     if any(len(section['title']) > 500 for section in parts['sections']):
         reading.problems.append('un título pasa de 500 caracteres')
     for problem in document.unreadable(parts, config, lang=lang):
-        reading.problems.append(f"{problem['code']}: el documento se leería distinto, renglón "
+        name = document.PARTS.get(problem['part']) or document.TEAM_PARTS[problem['part']]
+        reading.problems.append(f"{problem['code']}: el documento leería distinto {name}, renglón "
                                 f"{_lines_with(reading.markdown, document.words(problem['row']).keys()) or '—'}")
 
 
 # ── Converting ──
 
-def _last_note(t, proposal):
-    return t.ProposalChangeLog.objects.filter(proposal=proposal, field_name=STATE).order_by('-pk').first()
-
-
-def state_of(t, proposal):
-    """Whether the cases or the old form have the last word for a proposal. None: it was never converted."""
-    last = _last_note(t, proposal)
-    return last and last.new_value
-
-
-def untouched(t, proposal):
-    """Whether a proposal went back and nobody wrote on it with the previous version. Its cases still have the last word."""
-    last = _last_note(t, proposal)
-    return bool(last and last.new_value == RESTORED and last.old_value == _old_form(t, proposal))
-
-
-def _last_event(t, catalog):
-    return t.RequirementCategoryEvent.objects.filter(catalog=catalog, action__in=(CONVERTED, RESTORED)).order_by('-pk').first()
-
-
-def _levels_untouched(t, catalog):
-    last = _last_event(t, catalog)
-    return bool(last and last.action == RESTORED and last.detail.get('old_form') == _old_levels(t, catalog))
-
-
-def _note(t, proposal, state, fingerprint, description):
-    t.ProposalChangeLog.objects.create(proposal=proposal, change_type='updated', actor_type='system', field_name=STATE,
-                                       old_value=fingerprint, new_value=state, description=description)
-
-
-def pending(t):
-    """The proposals whose old text has not become cases, or came back to have the last word."""
-    return [proposal for proposal in t.BusinessProposal.objects.exclude(requirements_discovery={}).order_by('pk')
-            if _text_of(proposal)[1] and state_of(t, proposal) != CONVERTED]
+def _guide(config=None):
+    """The guide in force, read once and only if something needs it: an empty database may not have it yet."""
+    def read():
+        nonlocal config
+        if config is None:
+            from content.services.proposal_requirements_guide import current_grammar
+            config = current_grammar()
+        return config
+    return read
 
 
 @transaction.atomic
 def convert(t=None, config=None):
-    """Turn every pending text into cases, all of them or none. Doing it twice changes nothing."""
-    t, done = t or tables(), []
-    for proposal in pending(t):
-        if untouched(t, proposal):
-            _join_labels(t, proposal)
-            _note(t, proposal, CONVERTED, _text_revision(*_text_of(proposal)), 'Los casos conservan la última palabra: nadie cambió el texto anterior.')
-            continue
-        if config is None:
-            # An empty database never asks for the guide, whose table may still have to change.
-            from content.services.proposal_requirements_guide import current_grammar
-            config = current_grammar()
-        reading = inspect(t, proposal, config)
-        if reading.problems:
-            raise ConversionError(reading)
-        known = t.RequirementCase.objects.filter(proposal=proposal).exists()
-        (_read_again if known else _create)(t, reading)
-        _join_labels(t, proposal)
-        if not known:
-            _prove(t, reading, config)
-        _note(t, proposal, CONVERTED, reading.revision, 'El levantamiento pasó de un solo texto a casos.')
-        done.append(reading)
-    _convert_levels(t)
-    return done
+    """Turn into cases whatever the previous version wrote, all of it or none. Doing it twice changes nothing."""
+    guide = _guide(config)
+    return [done for subject in forms.subjects(t or forms.tables()) if (done := _bring(subject, guide))]
+
+
+@transaction.atomic
+def keep(subject, side, config=None):
+    """End a clash with the decision of a person. Both forms say the same afterwards, so what loses never comes back alone."""
+    guide = _guide(config)
+    subject.lock()
+    if side == PREVIOUS:
+        return _bring(subject, guide, decided=True)
+    _send_back(subject, guide())
+    return subject
+
+
+def catch_up():
+    """Bring what the previous version wrote, one discovery at a time. Return what was converted and what was not, in words.
+
+    What clashes stays as it is on both sides and never stops the rest: a discovery that waits would be edited over a text
+    that is not the last one, and then it would clash too.
+    """
+    done, stuck, guide = [], [], _guide()
+    for subject in forms.subjects(forms.tables()):
+        try:
+            with transaction.atomic():
+                if _bring(subject, guide):
+                    done.append(subject.name)
+        except (Clash, ConversionError) as error:
+            stuck.append(str(error))
+        except Exception:  # noqa: BLE001 — a deployment never falls because of one text, and it is never silent either.
+            logger.exception('A requirement discovery could not be converted: %s %s', subject.option, subject.pk)
+            stuck.append(f'{subject.name}: no se pudo leer por un error inesperado. El registro del servidor dice cuál.')
+    return done, stuck
+
+
+def waiting(subjects, config=None):
+    """What the previous version wrote and the cases do not know yet, as (subject, whether both changed, what is different)."""
+    guide = _guide(config)
+    for subject in subjects:
+        previous, both = forms.moved(subject)
+        if previous and (unlike := different(subject, guide())):
+            yield subject, both, unlike
+
+
+def different(subject, config):
+    """Name what the two forms do not say alike."""
+    if isinstance(subject, forms.Levels):
+        now, read = subject.by_owner(CASES), subject.by_owner(PREVIOUS)
+        return [level_name(owner) for owner in sorted(now.keys() | read.keys()) if facts(now.get(owner, [])) != facts(read.get(owner, []))]
+    reading = inspect(subject.t, subject.proposal, config)
+    return [UNREADABLE] if reading.problems else _unlike(subject, reading.parts)
+
+
+def level_name(owner):
+    from accounts.models import RequirementCategory, RequirementSubcategory
+    name, pk = owner
+    if name == 'catalog_id':
+        return 'los datos generales'
+    if name == 'category_id':
+        return f'los datos de {RequirementCategory.objects.get(pk=pk).name}'
+    sub = RequirementSubcategory.objects.select_related('category').get(pk=pk)
+    return f'los datos de {sub.category.name} › {sub.name}'
+
+
+def _unlike(subject, read):
+    """The requirements that do not say the same in both forms. The notes of the team are only in one of them, and never differ."""
+    now = forms.saved(subject.t, subject.proposal)
+    before, after = ({case['code']: case for case in parts['cases']} for parts in (now, read))
+    codes = {code for code in before.keys() ^ after.keys()} | {code for code in before.keys() & after.keys() if (
+        any(before[code][name] != after[code][name] for name in (*document.CONTENT, *document.TEAM))
+        or facts(before[code]['test_data']) != facts(after[code]['test_data']))}
+    codes |= set(subject.only_previous().filter(req_id__in=after).values_list('req_id', flat=True))
+    codes |= set(subject.only_cases().values_list('case__code', flat=True))
+    texts = [[(row['level'], row['title'], row['body']) for row in parts['sections']] for parts in (now, read)]
+    return [*sorted(codes), *(['el orden de los casos'] if [c for c in before if c in after] != [c for c in after if c in before] else []),
+            *([TEXTS] if texts[0] != texts[1] else [])]
+
+
+def _bring(subject, guide, *, decided=False):
+    """Take one discovery, or the shared data of one catalog, from the form of the previous version to the cases."""
+    subject.lock()
+    previous, both = forms.moved(subject)
+    if not (previous or decided):
+        return None
+    if isinstance(subject, forms.Levels):
+        return _bring_levels(subject, clashes=both and not decided)
+    t, reading = subject.t, inspect(subject.t, subject.proposal, guide())
+    if reading.problems:
+        raise ConversionError(reading)
+    if t.RequirementCase.objects.filter(proposal=subject.proposal).exists() or t.RequirementSection.objects.filter(proposal=subject.proposal).exists():
+        if unlike := _unlike(subject, reading.parts):
+            if both and not decided:
+                raise Clash(subject, unlike)
+            _read_again(t, reading)
+            _take_labels(subject)
+            if left := _unlike(subject, reading.parts):
+                reading.problems.append(f"después de convertir siguen distintos: {', '.join(left)}")
+                raise ConversionError(reading)
+    else:
+        _create(t, reading)
+        _take_labels(subject)
+        _prove(t, reading, guide())
+    subject.note(CONVERTED, 'El levantamiento pasó de un solo texto a casos.')
+    return subject
+
+
+def _bring_levels(subject, *, clashes):
+    now, read = subject.by_owner(CASES), subject.by_owner(PREVIOUS)
+    unlike = [owner for owner in sorted(now.keys() | read.keys()) if facts(now.get(owner, [])) != facts(read.get(owner, []))]
+    if unlike and clashes:
+        raise Clash(subject, [level_name(owner) for owner in unlike])
+    for owner in unlike:
+        if now:
+            _store_again(subject.t, dict([owner]), read.get(owner, []))
+        else:
+            subject.t.RequirementDatum.objects.bulk_create(
+                subject.t.RequirementDatum(**dict([owner]), **row) for row in _rows(read[owner]))
+    kept = subject.by_owner(CASES)
+    if {owner: facts(rows) for owner, rows in kept.items()} != {owner: facts(rows) for owner, rows in read.items()}:
+        raise ValueError(f'{subject.name}: los datos de un nivel no son los mismos.')
+    subject.note(CONVERTED)
+    return subject
 
 
 def _create(t, reading):
@@ -271,7 +329,7 @@ def _create(t, reading):
     last = _last_change(t, proposal)
     when = last.created_at if last else timezone.now()
     if reading.signed_at:
-        version, markdown = _text_of(proposal)
+        version, markdown = forms.text_of(proposal)
         t.RequirementSignedCopy.objects.get_or_create(proposal=proposal, revision=reading.revision, defaults={
             'signed_at': reading.signed_at, 'schema_version': version, 'markdown': markdown})
     t.RequirementSection.objects.bulk_create(t.RequirementSection(proposal=proposal, **row) for row in parts['sections'])
@@ -289,45 +347,40 @@ def _create(t, reading):
 
 def _rows(entries):
     return [{'position': position, 'group': group, 'label': label, 'value': value, 'password_encrypted': password}
-            for position, (group, label, value, password) in enumerate(_facts(entries))]
+            for position, (group, label, value, password) in enumerate(facts(entries))]
 
 
-def _join_labels(t, proposal):
-    """The labels that the previous version wrote name a code. Give them the case it belongs to."""
-    for code, pk in t.RequirementCase.objects.filter(proposal=proposal, withdrawn_at=None).values_list('code', 'pk'):
-        t.RequirementAssignment.objects.filter(proposal=proposal, req_id=code, case=None).update(case=pk)
+def _take_labels(subject):
+    """Leave each case with the labels that the previous version sees, one row for both."""
+    subject.only_cases().delete()
+    for code, pk in subject.t.RequirementCase.objects.filter(proposal=subject.proposal, withdrawn_at=None).values_list('code', 'pk'):
+        subject.only_previous().filter(req_id=code).update(case=pk)
 
 
-def _saved(t, proposal):
-    """What the tables say of a proposal, read without any of the services."""
-    fields = ('case__code', 'case__position', *document.CONTENT, *(f'case__{name}' for name in (*document.TEAM, 'internal_notes')))
-    data = {}
-    for code, *row in t.RequirementDatum.objects.filter(case_version__case__proposal=proposal).order_by('position', 'pk').values_list(
-            'case_version__case__code', 'group', 'label', 'value', 'password_encrypted'):
-        data.setdefault(code, []).append(dict(zip(('group', 'label', 'value', 'password_encrypted'), row)))
-    cases = [{name.removeprefix('case__'): value for name, value in row.items()}
-             for row in t.RequirementCaseVersion.objects.filter(case__proposal=proposal).order_by('case__position').values(*fields)]
-    return {
-        'cases': [{**case, 'test_data': data.get(case['code'], [])} for case in cases],
-        'sections': list(t.RequirementSection.objects.filter(proposal=proposal).order_by('position').values('position', 'level', 'title', 'body')),
-        'scaffolding': [],
-    }
+def _give_labels(subject):
+    """Leave the previous version with the labels that each case has now."""
+    codes = subject.t.RequirementCase.objects.filter(proposal=subject.proposal, withdrawn_at=None).values_list('code', flat=True)
+    subject.only_previous().filter(req_id__in=list(codes)).delete()
+    for pk, code in list(subject.only_cases().values_list('pk', 'case__code')):
+        subject.t.RequirementAssignment.objects.filter(pk=pk).update(proposal=subject.proposal, req_id=code)
 
 
 def _prove(t, reading, config):
-    """Compare what was saved with the original, read by the reader that people had until now."""
-    proposal, saved = reading.proposal, {**_saved(t, reading.proposal), 'scaffolding': reading.parts['scaffolding']}
+    """Compare what was saved with what was read, and with the original read by the reader that people had until now."""
+    proposal, saved = reading.proposal, forms.saved(t, reading.proposal)
     today = grammar.cases(reading.markdown, config)
     if [case['id'] for case in today] != [case['code'] for case in saved['cases']]:
         reading.problems.append('los casos no son los mismos, o cambió su orden')
     for before, after, expected in zip(today, saved['cases'], reading.parts['cases']):
-        if any(before[name] != after[name] for name in document.CONTENT):
+        if (any(before[name] != after[name] for name in document.CONTENT)
+                or any(expected[name] != after[name] for name in (*document.TEAM, 'internal_notes'))):
             reading.problems.append(f"{after['code']}: no dice lo mismo que antes")
-        if _facts(after['test_data']) != _facts(expected['test_data']):
+        if facts(after['test_data']) != facts(expected['test_data']):
             reading.problems.append(f"{after['code']}: sus datos de prueba no son los mismos")
-    if lost := document.unplaced(reading.markdown, saved):
-        reading.problems.append(f'{sum(lost.values())} palabras sin casa, renglones {_lines_with(reading.markdown, lost.keys())}')
-    again = grammar.parts(document.write(saved, config, lang=proposal.language), config)
+    if saved['sections'] != reading.parts['sections']:
+        reading.problems.append('los textos que no son casos no son los mismos')
+    _check_words(reading, saved['cases'], saved['sections'])
+    again = document.read(document.write(saved, config, lang=proposal.language), config)
     if document.revision(again) != document.revision(saved):
         reading.problems.append('el documento que sale de los casos no se lee igual')
     codes = {case['code'] for case in saved['cases']}
@@ -338,46 +391,18 @@ def _prove(t, reading, config):
         raise ConversionError(reading)
 
 
-def _convert_levels(t):
-    """Give each shared datum its own row. A level is converted once and then only its rows count."""
-    pending = {}
-    for row in t.RequirementTestData.objects.filter(proposal=None).select_related('category', 'subcategory__category'):
-        catalog = row.catalog_id or (row.category.catalog_id if row.category_id else row.subcategory.category.catalog_id)
-        pending.setdefault(catalog, []).append(row)
-    last = {catalog: event and event.action for catalog in t.RequirementCatalog.objects.all() for event in [_last_event(t, catalog)]}
-    restored = {catalog.pk for catalog, state in last.items() if state == RESTORED}
-    for catalog, state in last.items():
-        if state == CONVERTED or catalog.pk not in pending.keys() | restored:
-            continue
-        if _levels_untouched(t, catalog):
-            t.RequirementCategoryEvent.objects.create(catalog=catalog, action=CONVERTED, detail={})
-            continue
-        owners = [({f'{name}_id': getattr(row, f'{name}_id') for name in _LEVELS if getattr(row, f'{name}_id')}, row.entries)
-                  for row in pending.get(catalog.pk, [])]
-        if catalog.pk in restored:
-            _levels_again(t, catalog, owners)
-        else:
-            t.RequirementDatum.objects.bulk_create(t.RequirementDatum(**owner, **row) for owner, entries in owners for row in _rows(entries))
-        for owner, entries in owners:
-            kept = t.RequirementDatum.objects.filter(**owner).order_by('position', 'pk').values('group', 'label', 'value', 'password_encrypted')
-            if _facts(kept) != _facts(entries):
-                raise ValueError(f'Catálogo {catalog.pk}: los datos de un nivel no son los mismos.')
-        t.RequirementCategoryEvent.objects.create(catalog=catalog, action=CONVERTED, detail={})
-
-
 # ── Going back, and forward again ──
 
 def _store_again(t, owner, entries):
     """Give each datum the row it had, by its number or because it says the same. Whoever points to it does not lose it."""
     from accounts.services.requirement_test_data import store
 
-    saved = list(t.RequirementDatum.objects.filter(**owner).order_by('position', 'pk').values(
-        'pk', 'group', 'label', 'value', 'password_encrypted'))
-    rows = dict(zip((str(row['pk']) for row in saved), _facts(saved)))
+    saved = list(t.RequirementDatum.objects.filter(**owner).order_by('position', 'pk').values('pk', *forms.DATUM))
+    rows = dict(zip((str(row['pk']) for row in saved), facts(saved)))
     entries = [{**entry, 'id': str(entry.get('id', '')).removeprefix('d')} for entry in entries]
-    free = {pk: facts for pk, facts in rows.items() if pk not in {entry['id'] for entry in entries}}
-    for entry, facts in zip(entries, _facts(entries)):
-        if entry['id'] not in rows and (same := next((pk for pk in free if free[pk] == facts), None)):
+    free = {pk: said for pk, said in rows.items() if pk not in {entry['id'] for entry in entries}}
+    for entry, says in zip(entries, facts(entries)):
+        if entry['id'] not in rows and (same := next((pk for pk in free if free[pk] == says), None)):
             entry['id'] = same
             del free[same]
     store(owner, entries)
@@ -401,20 +426,6 @@ def _read_again(t, reading):
         _store_again(t, {'case_version_id': versions[case['code']]}, case['test_data'])
 
 
-def _levels_again(t, catalog, owners):
-    kept = {tuple(owner.items()): entries for owner, entries in owners}
-    for owner in _owners(t, catalog) | kept.keys():
-        _store_again(t, dict(owner), kept.get(owner, []))
-
-
-def _owners(t, catalog):
-    """Every level of a catalog that has data, as the keys that name it."""
-    found = set()
-    for name, path in zip(_LEVELS, ('catalog', 'category__catalog', 'subcategory__category__catalog')):
-        found |= {((f'{name}_id', pk),) for pk in t.RequirementDatum.objects.filter(**{path: catalog}).values_list(f'{name}_id', flat=True)}
-    return found
-
-
 def _old_entries(rows):
     """Data the way the previous version keeps them."""
     return [{'id': f"d{row['pk']}", 'group': row['group'], 'label': row['label'], 'value': row['value'],
@@ -423,43 +434,43 @@ def _old_entries(rows):
 
 @transaction.atomic
 def restore(config=None):
-    """Write the old form with the latest of everything. The cases stay where they are, and repeating it changes nothing."""
-    from accounts.services import requirement_cases as cases
-    from content.services.proposal_requirements_guide import current_grammar
+    """Write the previous form with the latest of everything, all of it or none. The cases stay where they are.
 
-    t, config, done = tables(), config or current_grammar(), []
-    with_cases = t.BusinessProposal.objects.filter(cases.discovered())
-    for proposal in (with_cases | t.BusinessProposal.objects.exclude(requirements_discovery={})).order_by('pk'):
-        before, state = _old_form(t, proposal), state_of(t, proposal)
-        if state is None and _text_of(proposal)[1]:
-            # It never became cases, so the old form is the only one there is.
-            continue
-        if state == RESTORED and not untouched(t, proposal):
-            raise NewerOldForm(f'la propuesta {proposal.pk}')
-        written = _restore_text(proposal, cases.of(proposal), config)
-        _restore_data(t, proposal, config)
-        for label in t.RequirementAssignment.objects.filter(case__proposal=proposal, proposal=None).select_related('case'):
-            t.RequirementAssignment.objects.filter(pk=label.pk).update(proposal=proposal, req_id=label.case.code)
-        if state != RESTORED or _old_form(t, proposal) != before:
-            _note(t, proposal, RESTORED, _old_form(t, proposal), 'Se rehízo el texto del levantamiento para volver a la versión anterior.')
-        done.append((proposal, written))
-    for catalog in t.RequirementCatalog.objects.all():
-        last, before = _last_event(t, catalog), _old_levels(t, catalog)
-        if last is None and t.RequirementTestData.objects.filter(_of_catalog(catalog)).exists():
-            continue
-        again = bool(last and last.action == RESTORED)
-        if again and not _levels_untouched(t, catalog):
-            raise NewerOldForm('los datos de prueba de un nivel')
-        _restore_levels(t, catalog)
-        if not again or _old_levels(t, catalog) != before:
-            t.RequirementCategoryEvent.objects.create(catalog=catalog, action=RESTORED, detail={'old_form': _old_levels(t, catalog)})
+    Return each discovery with what happened to its text: ``written``, ``same`` or ``previous``, when the last one who
+    wrote was the previous version and its form is already the latest.
+    """
+    guide, done = _guide(config), []
+    for subject in forms.subjects(forms.tables()):
+        subject.lock()
+        previous, both = forms.moved(subject)
+        if both and (unlike := different(subject, guide())):
+            raise Clash(subject, unlike)
+        what = 'previous' if previous else 'same'
+        if not previous and forms.cases_moved(subject):
+            what = 'written' if _send_back(subject, guide()) else 'same'
+        if isinstance(subject, forms.Discovery):
+            done.append((subject.proposal, what))
     return done
+
+
+def _send_back(subject, config):
+    """Write the form of the previous version from the cases. Say whether its text changed."""
+    if isinstance(subject, forms.Levels):
+        _restore_levels(subject)
+        subject.note(RESTORED)
+        return False
+    from accounts.services import requirement_cases as cases
+    written = _restore_text(subject.proposal, cases.of(subject.proposal), config)
+    _restore_data(subject.t, subject.proposal, config)
+    _give_labels(subject)
+    subject.note(RESTORED, 'Se rehízo el texto del levantamiento para volver a la versión anterior.')
+    return written
 
 
 def _restore_text(proposal, current, config):
     """Where nothing changed, the text keeps its bytes."""
-    _, markdown = _text_of(proposal)
-    if markdown and document.revision(grammar.parts(markdown, config)) == document.revision(current):
+    _, markdown = forms.text_of(proposal)
+    if markdown and document.revision(document.read(markdown, config)) == document.revision(current):
         return False
     proposal.requirements_discovery = {
         'schema_version': grammar.SCHEMA_VERSION, 'markdown': document.write(current, config, lang=proposal.language),
@@ -470,13 +481,13 @@ def _restore_text(proposal, current, config):
 
 def _restore_data(t, proposal, config):
     """A case without data stays «saved and empty», so that the ones its old text had do not come back."""
-    _, markdown = _text_of(proposal)
+    _, markdown = forms.text_of(proposal)
     in_text = {case['id']: case['test_data'] for case in grammar.cases(markdown, config)}
     old = dict(t.RequirementTestData.objects.filter(proposal=proposal).values_list('req_id', 'entries'))
     saved = _data_by(t.RequirementDatum.objects.filter(case_version__case__proposal=proposal), 'case_version__case__code')
     for code, text in in_text.items():
         entries = saved.get(code, [])
-        if _facts(old.get(code, text)) != _facts(entries):
+        if facts(old.get(code, text)) != facts(entries):
             t.RequirementTestData.objects.update_or_create(proposal=proposal, req_id=code, defaults={'entries': entries})
     t.RequirementTestData.objects.filter(proposal=proposal).exclude(req_id__in=in_text).delete()
 
@@ -488,11 +499,12 @@ def _data_by(rows, key):
     return result
 
 
-def _restore_levels(t, catalog):
-    for name, path in zip(_LEVELS, ('catalog', 'category__catalog', 'subcategory__category__catalog')):
-        saved = _data_by(t.RequirementDatum.objects.filter(**{path: catalog}), f'{name}_id')
-        old = {getattr(row, f'{name}_id'): row for row in t.RequirementTestData.objects.filter(**{path: catalog})}
+def _restore_levels(subject):
+    t = subject.t
+    for name, path in forms.LEVELS.items():
+        saved = _data_by(t.RequirementDatum.objects.filter(**{path: subject.catalog}), f'{name}_id')
+        old = {getattr(row, f'{name}_id'): row for row in t.RequirementTestData.objects.filter(**{path: subject.catalog})}
         for pk, entries in saved.items():
-            if pk not in old or _facts(old[pk].entries) != _facts(entries):
+            if pk not in old or facts(old[pk].entries) != facts(entries):
                 t.RequirementTestData.objects.update_or_create(**{f'{name}_id': pk}, defaults={'entries': entries})
         t.RequirementTestData.objects.filter(pk__in=[row.pk for pk, row in old.items() if pk not in saved]).delete()

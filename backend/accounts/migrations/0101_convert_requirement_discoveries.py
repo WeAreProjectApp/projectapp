@@ -4,9 +4,9 @@ from django.db import migrations
 
 def convert(apps, schema_editor):
     # The same function as «requirement_cases convert», with the tables of this migration.
-    from accounts.services import requirement_conversion as conversion
+    from accounts.services import requirement_conversion as conversion, requirement_forms as forms
 
-    conversion.convert(conversion.tables(apps))
+    conversion.convert(forms.tables(apps))
 
 
 class Migration(migrations.Migration):

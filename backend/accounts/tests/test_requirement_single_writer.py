@@ -6,6 +6,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE, CONVERSION = 'accounts/services/requirement_cases.py', 'accounts/services/requirement_conversion.py'
+MARKS = 'accounts/services/requirement_forms.py'  # The part of the conversion that tells which form changed.
 MODELS = {'RequirementCase', 'RequirementCaseVersion'}
 RELATIONS = {'requirement_cases', 'case_version'}  # From a proposal and from a datum.
 WRITES = {'create', 'bulk_create', 'update', 'bulk_update', 'delete', 'get_or_create', 'update_or_create', 'save'}
@@ -73,4 +74,4 @@ def test_every_way_of_writing_a_case_is_noticed(code):
 def test_only_the_conversion_reads_the_old_form():
     readers = {name for name, tree in sources() if any(reads_the_old_form(tree))}
 
-    assert readers == {CONVERSION}
+    assert readers == {CONVERSION, MARKS}
