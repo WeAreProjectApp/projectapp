@@ -146,7 +146,17 @@ it('explains that the proposal belongs to another client', async () => {
   expect(wrapper.find('[data-testid="requirement-share"]').exists()).toBe(false)
   expect(wrapper.get('[data-testid="requirement-client-view"]').attributes('disabled')).toBe('')
   expect(wrapper.get('[data-testid="requirement-published"]').text()).toBe(
-    'Esta propuesta es de otro cliente: el del proyecto no la ve. Los datos generales y los de una categoría son del proyecto: ésos sí puede verlos cuando se le muestre una fase suya.')
+    'Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.')
+})
+
+// El servidor no deja cambiar desde aquí lo que lee el cliente del proyecto: tampoco se ofrece.
+it('offers to change only the data of each case when the proposal belongs to another client', async () => {
+  team.client_visibility.reason = 'other_client'
+  await render()
+  await openFirst()
+  expect(wrapper.find('[data-testid="requirement-edit-level"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="requirement-add-level"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="requirement-edit-case"]').exists()).toBe(true)
 })
 
 // Con otra fase a la vista, el cliente ya puede leer lo general y lo de cada categoría: se dice aquí y al editarlos.
