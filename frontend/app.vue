@@ -3,7 +3,7 @@
        JS loader in plugins/analytics.client.js -->
   <noscript v-if="isPublicRoute">
     <iframe src="https://www.googletagmanager.com/ns.html?id=GTM-564CMQCG"
-      height="0" width="0" style="display:none;visibility:hidden"></iframe>
+      height="0" width="0" class="hidden"></iframe>
   </noscript>
 
   <!-- Persistent Navbar — lives outside NuxtPage so it never disappears during transitions -->
