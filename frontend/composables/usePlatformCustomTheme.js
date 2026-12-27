@@ -55,7 +55,7 @@ const THEME_VARS = [
 const SEMANTIC_VARS = [
   '--color-primary', '--color-primary-strong', '--color-primary-soft',
   '--color-text-brand', '--color-focus-ring', '--color-accent', '--color-accent-strong',
-  '--color-on-primary', '--color-on-accent',
+  '--color-on-primary', '--color-on-accent', '--color-on-brand',
 ]
 
 export function usePlatformCustomTheme() {
@@ -109,6 +109,8 @@ export function usePlatformCustomTheme() {
         '--color-on-primary': foreground,
         '--color-on-accent': foreground,
         '--color-text-brand': brand,
+        // It is not the chosen colour but the tone of it that reads well here, so its letter is chosen for that tone.
+        '--color-on-brand': readableForeground(brand),
         '--color-focus-ring': brand,
       }
       Object.entries(semanticColors).forEach(([name, color]) => {

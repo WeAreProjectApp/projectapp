@@ -28,6 +28,7 @@ Defined in `frontend/assets/styles/theme.css` and exposed as Tailwind colors
 | `placeholder-input-placeholder`   | form control placeholder color           |
 | `ring-focus-ring`                 | focus ring                               |
 | `text-on-primary`                 | foreground (text/icon) on `bg-primary`   |
+| `text-on-brand`                   | foreground (text/icon) on `bg-text-brand`, the fill of the main button in the dark |
 | `text-on-danger`                  | foreground (text/icon) on `bg-danger-strong` |
 | `bg-success-soft / text-success-strong`, `warning-*`, `danger-*`, `info-*` | status pairs |
 
@@ -614,7 +615,7 @@ with 43 different visual treatments for "delete" alone.
 
 | Action                                              | Variant        | Reads as                                  |
 | --------------------------------------------------- | -------------- | ----------------------------------------- |
-| Primary action (Guardar, Crear, Enviar, Confirmar)   | `primary`      | filled brand green                        |
+| Primary action (Guardar, Crear, Enviar, Confirmar)   | `primary`      | filled brand green; in the dark, its light twin, because the cards already have the brand one |
 | Secondary action (Duplicar, Exportar, Filtrar)       | `secondary`    | bordered, surface background              |
 | Tertiary / Cancelar / Cerrar                         | `ghost`        | transparent, tint on hover                |
 | Destructive **confirmed** (modal footer, confirm CTA)| `danger`       | filled red                                |
@@ -658,9 +659,10 @@ Sizes: `sm` (dense — tables, chips) · `md` (default — modals, forms) · `lg
 `iconOnly` swaps the rectangular padding for square padding so the glyph stays
 centred. `link` drops padding and radius entirely — it is text, not a pill.
 
-Filled variants use the `on-primary` / `on-danger` foreground tokens, never
-`text-white`: `--color-danger-strong` flips to a light red in dark mode, so
-hardcoded white text is unreadable there.
+Filled variants use the `on-primary` / `on-danger` / `on-brand` foreground tokens,
+never `text-white`: `--color-danger-strong` flips to a light red in dark mode, so
+hardcoded white text is unreadable there. Each letter goes with its own fill: with a
+personal colour, `on-accent` is chosen for that colour and `on-brand` for its light tone.
 
 ## Border-radius scale
 

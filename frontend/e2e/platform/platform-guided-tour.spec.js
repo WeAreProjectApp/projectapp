@@ -78,7 +78,7 @@ function tour({ id, slug, context, status = '', lastStep = '', kind = 'onboardin
 }
 
 async function setupClient(page, {
-  globalTours = [], projectTours = [], helpStatus = 200, progressStatus = 200, prohibitedRequests = [], voiceAvailable = true, pages = {}, videos = [],
+  globalTours = [], projectTours = [], helpStatus = 200, progressStatus = 200, prohibitedRequests = [], voiceAvailable = true, pages = {}, videos = [], person = platformClient,
 } = {}) {
   const progress = []
   const terminal = new Set(['completed', 'skipped'])
@@ -91,9 +91,9 @@ async function setupClient(page, {
     const state = persisted.get(item.id)
     return state ? { ...item, ...state } : { ...item }
   })
-  await setPlatformAuth(page, { user: platformClient })
+  await setPlatformAuth(page, { user: person })
   await mockApi(page, async ({ apiPath, method, route }) => {
-    if (apiPath === 'accounts/me/' && method === 'GET') return json(platformClient)
+    if (apiPath === 'accounts/me/' && method === 'GET') return json(person)
     if (apiPath === 'accounts/documents/' && method === 'GET') return json({ documents: [], email: platformClient.email, email_verified: true })
     if (apiPath === 'accounts/projects/' && method === 'GET') return json([project])
     if (apiPath === `accounts/projects/${project.id}/` && method === 'GET') return json(project)
@@ -404,6 +404,24 @@ test.describe('Platform guided tour', () => {
 
     await page.getByRole('link', { name: 'Bugs', exact: true }).click()
     await expect(invitation).toBeVisible()
+  })
+
+  test('going on reads well in the dark with the colour of the client', {
+    tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the authenticated project list is the client entry point; the delivery is reached through its project)
+    // Bug caught: the letter is chosen for the colour that he picked, and painted over the light tone of it.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const contextual = tour({ id: 426, slug: 'project-overview', context: 'project', status: 'completed', target: 'project-summary', title: 'Resumen del proyecto' })
+    await setupClient(page, { projectTours: [contextual, deliveryTour(427)], pages: deliveryPages(), person: { ...platformClient, theme_color: '#7b1fa2' } })
+    await openOwnedProject(page)
+    await page.getByRole('link', { name: 'Entregas', exact: true }).click()
+    const goOn = await textContrast(page.getByTestId('platform-tour-next'))
+    await page.getByTestId('platform-tour-skip').click()
+    const nextRequirement = await textContrast(page.getByTestId('delivery-next-case'))
+
+    expect(goOn).toBeGreaterThanOrEqual(4.5)
+    expect(nextRequirement).toBeGreaterThanOrEqual(4.5)
   })
 
   test('a level without data is not explained', {
