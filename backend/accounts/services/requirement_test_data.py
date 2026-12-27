@@ -7,6 +7,7 @@ datum of any level: it is shown whole there and is still kept only once.
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
+from itertools import count
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
@@ -21,10 +22,12 @@ from accounts.models import (
 from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
+from accounts.services.archive import OWN_CLIENT_PHASE
 from accounts.services.credential_cipher import decrypt_secret, encrypt_secret
 from accounts.services.delivery_access import DeliveryConflict, fail
 from content.services import proposal_requirements_grammar as grammar
 from content.services.proposal_audit import log_proposal_change
+from content.utils import today_bogota
 
 MAX_CHANGES, MAX_ENTRIES, MAX_LABEL, MAX_VALUE, MAX_PASSWORD = 100, 40, 120, 2000, 300
 MODES = ('add', 'update', 'remove', 'replace', 'point')
@@ -318,9 +321,14 @@ def _write_levels(actor, changes, proposal, catalog, data):
     items = cat.axes(catalog)
     versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
     closed = deliveries.approved(proposal)
+    left_behind = catalog.project_id and not proposal.project_phases.filter(OWN_CLIENT_PHASE, project=catalog.project_id).exists()
     totals, requirements, pointing, losing, upper = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], [], []
     for change in changes:
         kind, pk, detail = _target(change, items, versions)
+        if left_behind and kind != 'case':
+            fail('Esta propuesta es de otro cliente. Los datos generales, de categoría y de sub-categoría los verá el cliente actual '
+                 'del proyecto: cámbialos desde una propuesta suya. Desde ésta sólo se cambian los de cada caso.',
+                 'proposal_of_another_client')
         levels = load(catalog, [proposal])
         if change['mode'] == 'point':
             if moved := _point(proposal, pk, change, items, levels):
@@ -379,9 +387,10 @@ def _point(proposal, code, change, items, levels):
     ids = change.get('ids')
     if 'entries' in change or not isinstance(ids, list) or any(not isinstance(pk, str) for pk in ids) or len(set(ids)) != len(ids):
         fail('Indica en ids los datos que usa el caso, sin repetir. Una lista vacía los quita.', 'test_data_format')
-    if set(ids) - _shown(items, levels).keys():
-        fail('Un caso sólo señala datos generales, de categoría o de sub-categoría que el cliente pueda ver.', 'test_data_unknown')
     before = set(levels.pointed.get((proposal.pk, code), []))
+    # Whoever chooses sends the whole list back. One that the case had and no client reads any more stays, and no other comes in.
+    if set(ids) - _shown(items, levels).keys() - before:
+        fail('Un caso sólo señala datos generales, de categoría o de sub-categoría que el cliente pueda ver.', 'test_data_unknown')
     Case.objects.get(proposal=proposal, code=code).pointed_data.set([int(pk) for pk in ids])
     return len(before ^ set(ids))
 
@@ -538,6 +547,43 @@ def merge_subcategory(source, target):
         Datum.objects.filter(subcategory=source).delete()
 
 
+# ── When the project goes to another client ──
+
+def shared(project):
+    """What a project keeps above its cases. The ones that a previous client left are already apart, and do not count."""
+    catalog = cat.catalog_for({'project_id': project.pk})
+    rows = Datum.objects.filter(_at_any_level(catalog)) if catalog.pk else Datum.objects.none()
+    return rows.exclude(Q(category__key__startswith=cat.APART) | Q(subcategory__category__key__startswith=cat.APART))
+
+
+def set_apart(project, actor):
+    """Keep for the team what a project has above its cases, because its client leaves and his proposals stay with him.
+
+    Nobody can tell it later: a datum does not say for whom it was written. Each level goes whole to a category that no
+    client reads, so its groups stay together and a case that points to one of its data still does.
+    """
+    catalog = cat.catalog_for({'project_id': project.pk}, lock=True)
+    axes, levels = cat.axes(catalog), load(catalog)
+    places = [('Datos generales', levels.general)]
+    for axis in axes:
+        if not axis['key'].startswith(cat.APART):
+            places.append((axis['name'], levels.categories.get(axis['id'])))
+            places += [(f"{axis['name']}: {sub['name']}", levels.subcategories.get(sub['id'])) for sub in axis['subcategories']]
+    places = [(name, entries) for name, entries in places if entries]
+    if not places:
+        return
+    keys = {axis['key'] for axis in axes}
+    number = next(number for number in count(1) if f'{cat.APART}{number}' not in keys)
+    home = catalog.categories.create(
+        key=f'{cat.APART}{number}', name=f'Cliente anterior, hasta el {today_bogota():%d/%m/%Y}', client_visible=False, archived=True,
+        order=max((axis['order'] for axis in axes), default=0) + 1)
+    for order, (name, entries) in enumerate(places, 1):
+        level = home.subcategories.create(key=f'nivel-{order}', name=name[:MAX_LABEL], order=order)
+        _receive({'subcategory': level}, [], entries)
+    cat.event(catalog, actor, 'test_data', category=home.key, added=sum(len(entries) for _, entries in places), updated=0, removed=0)
+    cat.bump(catalog)
+
+
 # ── Data that arrive inside a document ──
 
 def _paired(saved, block):
@@ -634,7 +680,7 @@ def notices(proposal, items, levels, requirements, tags=None):
     tags = cat.tags(items, case__proposal=proposal) if tags is None else tags
     nodes = {(axis['key'], sub['key']): (axis, sub) for axis in items for sub in axis['subcategories']}
     pairs = {req_id: [(tag['category'], tag['subcategory']) for tag in tags[req_id]] for req_id in requirements}
-    homes = [(name, _reusable(entries)) for axis in items for name, entries in (
+    homes = [(name, _reusable(entries)) for axis in items if not axis['key'].startswith(cat.APART) for name, entries in (
         (axis['name'], levels.categories.get(axis['id'], [])),
         *((f"{axis['name']} › {sub['name']}", levels.subcategories.get(sub['id'], [])) for sub in axis['subcategories']))]
     common, used = _reusable(levels.general), defaultdict(list)
