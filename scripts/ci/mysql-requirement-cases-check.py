@@ -16,6 +16,13 @@ DATABASE, PRINCIPAL = 'test_projectapp_requirement_cases', 'cases_fixture'
 CIPHERTEXT = 'gAAAAABciphertext-preserved'
 
 
+def disposable_key():
+    """Some of the test data are passwords. Their key is made here, for this process alone, and nothing stores it."""
+    from cryptography.fernet import Fernet
+
+    os.environ['PROJECT_ACCESS_CIPHER_KEY'] = Fernet.generate_key().decode()
+
+
 def configure_fixture():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise SystemExit('Refused: this MySQL fixture only runs in GitHub Actions')
@@ -24,6 +31,7 @@ def configure_fixture():
     if (BACKEND / '.env').exists():
         raise SystemExit('Refused: the CI checkout must not contain backend/.env')
     sys.path.insert(0, str(BACKEND))
+    disposable_key()
 
     import django
     from django.conf import settings
