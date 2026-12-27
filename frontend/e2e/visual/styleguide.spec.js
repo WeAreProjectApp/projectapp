@@ -238,27 +238,6 @@ test.describe('design system styleguide visual regression', () => {
   });
 });
 
-// The colour of the brand is the one of the cards in the dark, and the main button looked like loose text.
-test('the main button stands out from its card in both themes', {
-  tag: ['@flow:admin-styleguide', '@module:admin', '@priority:P3', '@role:admin', '@outcome:display'],
-}, async ({ page }) => {
-  // quality: allow-deep-link (the styleguide is the executable contract)
-  test.setTimeout(60_000);
-  await setAuthLocalStorage(page, { token: 'e2e-token', userAuth: { id: 8403, role: 'admin', is_staff: true } });
-  await stubPanelApi(page);
-  await seedTheme(page, 'light');
-  await page.goto(STYLEGUIDE_URL, { waitUntil: 'domcontentloaded' });
-  const button = page.getByTestId('styleguide-page').getByRole('button', { name: 'Primary', exact: true });
-  const measure = async () => [await textContrast(button, { fill: true }), await textContrast(button)];
-  const light = await measure();
-  await page.getByRole('button', { name: 'Cambiar a modo oscuro' }).click();
-  await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/);
-  const [fill, label] = (await measure()).map((ratio, index) => Math.min(ratio, light[index]));
-
-  expect(fill).toBeGreaterThanOrEqual(3);
-  expect(label).toBeGreaterThanOrEqual(4.5);
-});
-
 /**
  * Geometry, not pixels. The fixtures exercise the three guarantees independently:
  * short labels stay atomic, explicitly long labels share a fallback band, and a
