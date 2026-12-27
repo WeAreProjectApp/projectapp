@@ -61,7 +61,7 @@ def said(parts):
 
 
 def read(text, config=LIVE):
-    return grammar.parts(text, config)
+    return document.read(text, config)
 
 
 # Leer, escribir y volver a leer da lo mismo, y cada palabra del original tiene casa.
@@ -92,9 +92,17 @@ def test_parts_keep_what_people_read(text):
     ('**Módulo:** Uno\n**Módulo:** Dos\n**Descripción:** Busca.', 'Módulo: Uno'),
     ('**Descripción:** Mira:\n```\n### REQ-009 — No es un caso\n```\nFin.', '```\n### REQ-009 — No es un caso\n```'),
     ('**Qué puede ver:** Sin rol todavía\n**Descripción:** Busca.', '**Qué puede ver:** Sin rol todavía'),
+    ('**Qué puede hacer:**\n- Leer de noche\n- Pedir otro\n**Descripción:** Busca.', '**Qué puede hacer:**\n- Leer de noche\n- Pedir otro'),
+    ('**Qué puede ver:**\n\nLas salas.\n**Descripción:** Busca.', '**Qué puede ver:**\n\nLas salas.'),
+    ('**Categorías:**\nRoles › Lector\n**Descripción:** Busca.', '**Categorías:**\nRoles › Lector'),
+    ('#### Prioridad\nAlta\nHasta marzo\n**Descripción:** Busca.', '#### Prioridad\nAlta\nHasta marzo'),
+    ('**Categorías:** Roles<br>Salas\nOtra\n**Descripción:** Busca.', '**Categorías:** Roles<br>Salas\nOtra'),
+    ('**Qué puede ver:** Salas · **Prioridad:** Alta\n**Descripción:** Busca.', 'Qué puede ver: Salas'),
+    ('**Prioridad:** Alta · **Qué puede ver:** Salas\nNorte\n**Descripción:** Busca.', 'Qué puede ver: Salas\nNorte'),
     ('**Descripción:** Busca.\n**Rol:** Bibliotecario\nSólo con carné.\n**Qué puede ver:** Uno\n**Qué puede ver:** Dos',
      'Sólo con carné.\n\nUno'),
-], ids=['before the fields', 'under a short field', 'repeated field', 'code block', 'actions without role', 'under a role'])
+], ids=['before the fields', 'under a short field', 'repeated field', 'code block', 'actions without role', 'actions below their label',
+        'visibility after a blank row', 'categories below their label', 'short field as a heading', 'row with breaks', 'first in a shared row', 'last in a shared row', 'under a role'])
 def test_reader_sets_apart_what_no_field_keeps(body, notes):
     text = requirement(body)
     parts = read(text)
@@ -137,6 +145,93 @@ def test_lost_word_is_named():
     assert document.unplaced(text, parts) == {'su': 1, 'estante': 1}
 
 
+NIGHT = '''## MÓDULO 1 · Lectura nocturna
+La sala abre hasta tarde.
+
+### REQ-001 — Leer de noche
+**Qué puede hacer:**
+- Lectura nocturna
+**Descripción:** El rol lo decide la sala.
+**Rol:** Lector
+**Qué puede hacer:** Leer
+**Qué puede ver:** La sala
+**Resultado esperado:** La lectura nocturna queda anotada.
+
+### REQ-002 — Cerrar la sala
+**Módulo:** Cierre
+**Descripción:** Termina la lectura nocturna.
+**Rol:** Bibliotecario
+**Qué puede hacer:** Cerrar
+**Qué puede ver:** La sala
+**Resultado esperado:** La sala queda cerrada.
+'''
+
+
+# Cada caso responde sólo por sus renglones: que la palabra esté también en otro sitio no tapa la que falta.
+@pytest.mark.parametrize(('field', 'kept', 'lost'), [
+    ('internal_notes', '**Qué puede hacer:**', {'lectura': 1, 'nocturna': 1}),
+    ('internal_notes', '- Lectura nocturna', {'qué': 1, 'puede': 1, 'hacer': 1}),
+    ('expected_result', 'La queda anotada.', {'lectura': 1, 'nocturna': 1}),
+    ('description', 'El lo decide la sala.', {'rol': 1}),
+    ('description', 'El rol lo decide.', {'la': 1, 'sala': 1}),
+], ids=['also in the module it inherits', 'also a label', 'also in another requirement', 'also the name of a field', 'also in the texts around'])
+def test_a_lost_word_is_noticed_although_it_is_somewhere_else(field, kept, lost):
+    parts = read(NIGHT)
+    assert document.unplaced(NIGHT, parts) == {}
+
+    parts['cases'][0][field] = kept
+
+    assert document.unplaced(NIGHT, parts) == lost
+
+
+# Un módulo escrito dentro del caso sí es suyo, y perderlo se nota.
+def test_the_module_answers_only_where_it_is_written():
+    parts = read(NIGHT)
+    assert [(case['module'], case['module_place']) for case in parts['cases']] == [
+        ('', 'MÓDULO 1 · Lectura nocturna'), ('Cierre', 'MÓDULO 1 · Lectura nocturna')]
+
+    parts['cases'][1]['module'] = ''
+
+    assert document.unplaced(NIGHT, parts) == {'cierre': 1}
+
+
+# Escribir en el caso el mismo módulo del título no es otro módulo: se toma del lugar, y ninguna palabra queda sin casa.
+def test_the_module_of_the_title_is_not_kept_twice():
+    text = NIGHT.replace('**Módulo:** Cierre', '**Módulo:** Lectura nocturna')
+    parts = read(text)
+
+    assert [case['module'] for case in parts['cases']] == ['', '']
+    assert document.unplaced(text, parts) == {}
+    assert document.revision(parts) == document.revision(read(NIGHT.replace('**Módulo:** Cierre\n', '')))
+
+
+# Cada caso conserva el módulo que contaba en el documento, por su lugar o escrito en él.
+@pytest.mark.parametrize(('text', 'modules'), [
+    (NIGHT, ['Lectura nocturna', 'Cierre']),
+    (NIGHT.replace('### REQ-002', '## Module 2 - Closing ##\n\n### REQ-002').replace('**Módulo:** Cierre\n', ''), ['Lectura nocturna', 'Closing']),
+    (NIGHT.replace('Termina la lectura nocturna.', 'Termina.\n#### Módulo 7: Apertura') + '\n### REQ-003 — Abrir\n' + ROLE,
+     ['Lectura nocturna', 'Cierre', 'Apertura']),
+], ids=['title above', 'other ways of writing it', 'title inside a requirement'])
+def test_a_requirement_keeps_the_module_that_counted(text, modules):
+    parts = read(text)
+
+    assert [grammar.module(case) for case in parts['cases']] == modules
+    assert [grammar.module(case) for case in read(document.write(parts, LIVE))['cases']] == modules
+    assert document.unreadable(parts, LIVE) == []
+    assert document.unplaced(text, parts) == {}
+
+
+# Un caso entero que falte, o un texto de alrededor, tampoco pasa callado.
+def test_a_whole_part_that_is_missing_is_noticed():
+    parts = read(NIGHT)
+
+    missing_case = document.unplaced(NIGHT, {**parts, 'cases': parts['cases'][:1]})
+    missing_text = document.unplaced(NIGHT, {**parts, 'sections': []})
+
+    assert missing_case['bibliotecario'] == 1
+    assert missing_text['tarde'] == 1
+
+
 # La huella depende de lo que se dice y del orden, no de cómo se escribe.
 def test_revision_follows_what_is_said():
     plain = read(requirement('**Descripción:** Busca un libro.'))
@@ -160,7 +255,15 @@ def test_text_read_as_something_else_is_named(name, value, row):
     parts = read(requirement('**Descripción:** Busca un libro.'))
     parts['cases'][0][name] = value
 
-    assert document.unreadable(parts, LIVE) == [{'code': 'REQ-001', 'row': row}]
+    assert document.unreadable(parts, LIVE) == [{'code': 'REQ-001', 'part': name, 'row': row}]
+
+
+# Si nada se pierde y aun así se leería distinto, se nombra esa parte y no el título.
+def test_a_part_that_changes_without_losing_a_row_is_named():
+    parts = read(requirement('**Descripción:** Busca un libro.'))
+    parts['cases'][0]['workflows'] = [{'trigger': '', 'note': '', 'steps': []}]
+
+    assert document.unreadable(parts, LIVE) == [{'code': 'REQ-001', 'part': 'workflows', 'row': ''}]
 
 
 # Listas, tablas y párrafos escritos por campos vuelven iguales.

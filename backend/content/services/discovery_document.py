@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from hashlib import sha256
+from itertools import zip_longest
 from textwrap import dedent
 
 from content.services import proposal_requirements_grammar as grammar
@@ -66,11 +67,45 @@ def ordered(parts):
 
 
 def _texts(case):
-    yield from (case[name] for name in ('description', 'expected_result', 'scope', 'verification'))
+    """Every text of a requirement, in the order in which a document has them."""
+    yield from (case[name] for name in ('scope', 'verification', 'description'))
     for role in case['roles']:
         yield from (role['actions'], role['visibility'])
     for flow in case['workflows']:
         yield from (flow['trigger'], flow['note'], *flow['steps'])
+    yield case['expected_result']
+
+
+def read(markdown, config):
+    """The parts of a document. A requirement keeps a module only when it is not the one of its place."""
+    return placed(grammar.parts(markdown, config))
+
+
+def places(parts):
+    """The title that gives its module to each requirement: the last one above it, as a reader of the document finds it.
+
+    ``None`` has the one that is open at the end, where a new requirement goes.
+    """
+    found, place = {}, ''
+    for row in ordered(parts):
+        if 'code' in row:
+            found[row['code']] = place
+            titles = [line for text in _texts(row) for line in text.split('\n')]
+        else:
+            titles = [f"{'#' * row['level']} {row['title']}"] if row['level'] else []
+        for title in titles:
+            place = grammar.place_of(title) or place
+    return {**found, None: place}
+
+
+def placed(parts):
+    """Name the place of each requirement and drop the module that says the same: it takes it from there."""
+    found = places(parts)
+    for case in parts['cases']:
+        case['module_place'] = found[case['code']]
+        if case['module'] == grammar.module_of(case['module_place']):
+            case['module'] = ''
+    return parts
 
 
 def _level(parts, config):
@@ -135,7 +170,11 @@ class _Writer:
 
 
 def write(parts, config, *, lang='es', tags=None):
-    """Write the whole discovery as one document. It never carries test data nor internal notes."""
+    """Write the whole discovery as one document. It never carries test data nor internal notes.
+
+    A requirement says its module only when it is not the one of the title above it.
+    """
+    parts = placed({**parts, 'cases': [dict(case) for case in parts['cases']]})
     writer, mark, blocks = _Writer(config, lang), '#' * _level(parts, config), []
     for row in ordered(parts):
         if 'code' in row:
@@ -166,26 +205,25 @@ def changed_parts(before, after):
 
 
 def unreadable(parts, config, *, lang='es'):
-    """Return the requirements whose text would be read as something else, with the row that causes it."""
-    again = {case['code']: case for case in grammar.parts(write(parts, config, lang=lang), config)['cases']}
+    """Return the requirements that would be read as something else, with the part that changes and the row that causes it."""
+    again = {case['code']: case for case in read(write(parts, config, lang=lang), config)['cases']}
     problems = []
     for case in parts['cases']:
-        read = again.get(case['code'])
-        if read is None or any(read[name] != case[name] for name in (*CONTENT, *TEAM)):
-            problems.append({'code': case['code'], 'row': _culprit(case, read or {})})
+        found = again.get(case['code'])
+        if found is None or any(found[name] != case[name] for name in (*CONTENT, *TEAM)):
+            problems.append({'code': case['code'], **_culprit(case, found or {})})
     return problems
 
 
-def _culprit(case, read):
-    """The first row that a field had and lost when it was read again."""
-    for name in (*CONTENT, *TEAM):
-        if read.get(name) == case[name]:
-            continue
-        kept = Counter(row.strip() for row in rows_of(read.get(name, '')))
+def _culprit(case, found):
+    """The part that lost something when it was read again and its first lost row, or the first part that only gained."""
+    changed = [name for name in (*CONTENT, *TEAM) if found.get(name) != case[name]]
+    for name in changed:
+        kept = Counter(row.strip() for row in rows_of(found.get(name, '')))
         for row in rows_of(case[name]):
             if row.strip() and not kept[row.strip()]:
-                return row.strip()[:200]
-    return case['title'][:200]
+                return {'part': name, 'row': row.strip()[:200]}
+    return {'part': changed[0], 'row': ''}
 
 
 def rows_of(value):
@@ -199,11 +237,24 @@ def words(text):
 
 
 def unplaced(markdown, parts):
-    """Words of a document without a home in its parts, apart from its labels and its step numbers."""
-    kept = Counter()
-    for case in parts['cases']:
-        kept += words('\n'.join(rows_of([case[name] for name in ('code', *CONTENT, *TEAM, 'internal_notes')])))
-        kept += words('\n'.join(f"{entry['label']} {entry['value']}" for entry in case['test_data']))
-    for section in parts['sections']:
-        kept += words(f"{section['title']}\n{section['body']}")
-    return words(markdown) - words('\n'.join(parts['scaffolding'])) - kept
+    """Words of a document without a home in its parts, apart from its labels and its step numbers.
+
+    Each requirement answers for its own rows and nothing else, so a word that is also in another place never
+    hides the one that is missing. Every row belongs to one requirement or to the texts around them.
+    """
+    rest, lost = dict(enumerate(markdown.splitlines(), 1)), Counter()
+    for passage, case in zip_longest(parts['passages'], parts['cases']):
+        written = '\n'.join(rest.pop(number) for number in passage['rows']) if passage else ''
+        lost += words(written) - words('\n'.join(passage['scaffolding'] if passage else ())) - _home(case, passage)
+    around = words('\n'.join(f"{section['title']}\n{section['body']}" for section in parts['sections']))
+    return lost + (words('\n'.join(rest.values())) - around)
+
+
+def _home(case, passage):
+    """The words that a requirement keeps from its own rows. The module of its place is written somewhere else."""
+    if not (case and passage):
+        return Counter()
+    names = [name for name in ('code', *CONTENT, *TEAM, 'internal_notes') if name != 'module']
+    module = passage['module'] if passage['module'] == grammar.module(case) else ''
+    data = [f"{entry['label']} {entry['value']}" for entry in case['test_data']]
+    return words('\n'.join(rows_of([*(case[name] for name in names), module, *data])))
