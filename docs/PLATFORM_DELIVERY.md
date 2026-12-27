@@ -176,6 +176,8 @@ el cliente y el texto exacto por el que respondió.
   el primer intento no guarda: dice qué va a pasar y pide confirmarlo.
 - **Lo que el cliente ya ve no queda a medias:** no se puede quitar su descripción,
   sus pasos ni su resultado esperado (`case_incomplete`).
+- **El resumen del proyecto le dice al cliente cuántos casos tiene por probar** y lo
+  lleva a Entregas.
 - **Un caso que vuelve a revisión** empieza con lo que el cliente dijo la última vez
   y lo que le respondió el equipo. También lo que el equipo escribió antes de que
   respondiera.

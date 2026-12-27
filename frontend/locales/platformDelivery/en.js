@@ -108,6 +108,8 @@ export default {
   cases: {
     intro: 'Each requirement is something we agreed on that is ready to test.',
     introTeam: 'Requirements come from the discovery. Here they are published, tested and answered.',
+    summary: 'You have no requirements to test. | You have 1 requirement to test. | You have {n} requirements to test.',
+    summaryGo: 'Go to Deliveries',
     nothing: 'There is nothing to test yet',
     nothingHint: 'We will email you when the team publishes the first delivery.',
     unavailable: 'That requirement is not available. The team may not have published it yet.',

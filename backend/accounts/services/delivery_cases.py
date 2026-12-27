@@ -240,6 +240,11 @@ def states(proposal, codes):
     return dict(Requirement.objects.filter(case__proposal=proposal, case__code__in=list(codes)).values_list('case__code', 'review_status'))
 
 
+def waiting(project_id):
+    """How many requirements the client can test and has not answered, from a discovery or written by hand."""
+    return Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=project_id, review_status='in_review').count()
+
+
 def readers(catalog, levels):
     """How many published cases show the data of these levels: they inherit them or point to one of them."""
     published = Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=catalog.project_id)

@@ -80,6 +80,20 @@ async function teamWrites(request, data, code, change) {
   expect((await write({ confirm: true, preview_hash: (await asked.json()).preview_hash })).ok()).toBeTruthy()
 }
 
+// El resumen es lo primero que ve: desde ahí tiene que saber que le toca algo.
+test('the summary of the project says what waits and takes her there', {
+  tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the authenticated projects list is the entry point; the delivery is reached through the summary)
+  const data = await fixture(request, testInfo, 'discovery-answered')
+  await authenticate(page, request, data)
+  await openProject(page, data)
+  const waiting = page.getByTestId('project-cases-to-test')
+  await expect(waiting).toContainText('Tienes 2 casos por probar.')
+  await waiting.getByRole('link', { name: 'Ir a Entregas' }).click()
+  await expect(progress(page)).toHaveText('1 aprobado · 2 por probar · 1 lo corrige el equipo')
+})
+
 // Cada caso se lee igual: qué es, quién lo hace, los pasos, el resultado esperado y con qué probarlo.
 test('client opens the next requirement and reads how to test it', {
   tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],

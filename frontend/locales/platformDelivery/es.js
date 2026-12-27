@@ -108,6 +108,8 @@ export default {
   cases: {
     intro: 'Cada caso es algo que acordamos y ya puedes probar.',
     introTeam: 'Los casos salen del levantamiento. Aquí se publican, se prueban y se responden.',
+    summary: 'No tienes casos por probar. | Tienes 1 caso por probar. | Tienes {n} casos por probar.',
+    summaryGo: 'Ir a Entregas',
     nothing: 'Todavía no hay nada para probar',
     nothingHint: 'Te avisaremos por correo cuando el equipo publique la primera entrega.',
     unavailable: 'Ese caso no está disponible. Puede que el equipo todavía no lo haya publicado.',

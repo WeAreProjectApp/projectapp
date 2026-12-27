@@ -8183,7 +8183,7 @@ La edición compartida y sus errores se registran en `admin-program-contract-edi
 - **Rol:** platform-client
 - **E2E:** `frontend/e2e/platform/platform-guided-tour.spec.js`
 
-Orientación general por usuario, descarte persistente, finalización y repetición desde Ayuda. Se omiten destinos sin disponibilidad o sin control visible. Al cambiar de tamaño conserva el paso y selecciona el enlace visible de escritorio o del cajón móvil. El anclaje se conserva en mediciones posteriores sobre el destino visible, tras asentarse la distribución y la tarjeta. La tarjeta queda junto al control al concluir la transición del resaltado.
+Orientación general por usuario, descarte persistente, finalización y repetición desde Ayuda. Como sale sola, siempre hay salida: «Saltar», Escape o tocar alrededor de la tarjeta. En celular, repetirla cierra el menú, y al terminar queda la página. Se omiten destinos sin disponibilidad o sin control visible. Al cambiar de tamaño conserva el paso y selecciona el enlace visible de escritorio o del cajón móvil. El anclaje se conserva en mediciones posteriores sobre el destino visible, tras asentarse la distribución y la tarjeta. La tarjeta queda junto al control al concluir la transición del resaltado.
 
 | Resultado | Interacción y evidencia |
 |---|---|
@@ -9542,8 +9542,8 @@ el anexo comercial separado, rechazo de datos incompletos y de adjuntos obsoleto
 - **Ruta:** `/panel/proposals/:id/edit` → Propuesta → Levantamiento de requerimientos
 - **Recorrido:** abrir «Por categorías»; crear un caso arriba o dentro de un grupo; editar sus partes; subirlo, bajarlo o retirarlo; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; elegir los datos de otros niveles que usa un caso; leer los avisos; comprobar la vista del cliente; crear una versión nueva de un caso aprobado y leer las anteriores; pasar a «Clasificar» o a «Documento», donde está la copia firmada y se puede reemplazar todo con un documento.
 - **Display:** la misma lectura ordenada de Plataforma, con cuántos casos ve el cliente y el enlace a sus entregas, los avisos y un botón donde aún no hay datos. Un caso a medias dice qué partes le faltan. Un caso sin módulo propio enseña el del título que tiene encima. Si la versión anterior y ésta cambiaron el mismo levantamiento, se dice qué casos esperan una decisión. Un caso aprobado dice quién lo aprobó y cuándo, y sólo ofrece una versión nueva. Con firma o anexo, los casos sin aprobar se pueden corregir, los textos que no son casos no, y se llega a lo firmado.
-- **Success:** un caso nuevo nace en su grupo y se abre; al editar sólo viaja lo que cambió; retirar uno dice antes cuántos datos se van con él. Los datos se guardan en su nivel, también con el documento bloqueado, y un caso enseña los que usa sin copiarlos; elegirlos sólo se ofrece si hay datos en otro nivel. Un cambio en lo que el cliente ya ve dice antes a qué entrega llega y se confirma. La versión nueva lleva su nota interna, que el cliente no ve, y vuelve a revisión. Un documento dice qué entra, qué cambia y qué se retira antes de reemplazar.
-- **Error:** si otra persona guardó antes el mismo caso o los datos, el borrador se conserva y se dice qué cambió; cancelar con cambios sin guardar lo pregunta junto al botón; quitar un dato que otros casos usan pide confirmación con sus códigos; un documento que toca lo aprobado no se puede guardar y nombra el caso.
+- **Success:** un caso nuevo nace en su grupo y se abre; al editar sólo viaja lo que cambió; retirar uno dice antes cuántos datos se van con él. Los datos se guardan en su nivel, también con el documento bloqueado, y un caso enseña los que usa sin copiarlos; elegirlos sólo se ofrece si hay datos en otro nivel. Un cambio en lo que el cliente ya ve dice antes a qué entrega llega y se confirma. La versión nueva lleva su nota interna, que el cliente no ve, y vuelve a revisión. Un documento dice qué entra, qué vuelve, qué cambia y qué se retira antes de reemplazar.
+- **Error:** si otra persona guardó antes el mismo caso o los datos, el borrador se conserva y se dice qué cambió; cancelar con cambios sin guardar lo pregunta junto al botón; quitar un dato que otros casos usan pide confirmación con sus códigos; una versión nueva sin su nota lleva hasta ella; un documento que toca lo aprobado no se puede guardar y nombra el caso.
 - **Failure:** un fallo de red conserva el borrador y repite el mismo intento sin duplicar.
 - **Límites:** 40 datos por nivel. La contraseña se escribe, nunca vuelve en la lectura y no queda en el historial.
 - **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js` y, contra la API real, `frontend/e2e/delivery/requirement-cases.spec.js`.
@@ -9806,12 +9806,12 @@ el marcador `draft-unvalidated`, todavía no acredita una ejecución en vivo.
 - **Roles:** platform-client
 - **Priority:** P1
 - **Route:** `/platform/projects/:id/delivery`
-- **Interaction:** entrar desde «Entregas», leer el avance y la guía breve, ir al siguiente caso, seguir sus pasos con los datos que trae, responderlo ahí mismo y pasar al siguiente. También buscar, compartir el enlace de un caso y reportar un problema con él.
+- **Interaction:** entrar desde «Entregas», o desde la línea del resumen del proyecto que dice cuántos casos esperan, leer el avance y la guía breve, ir al siguiente caso, seguir sus pasos con los datos que trae, responderlo ahí mismo y pasar al siguiente. También buscar, compartir el enlace de un caso y reportar un problema con él.
 - **Display:** sólo lo publicado. Abierto queda el grupo del siguiente caso; cada caso dice cómo va y a quién le toca. Un caso se lee siempre igual: título, descripción, quién lo hace, pasos, resultado esperado, sus datos y los que también le sirven, con su nivel. Un nivel sin datos no se muestra. Un caso de dos grupos está completo en uno, y en el otro hay un enlace que lleva a él. Si el equipo cambió el texto o creó una versión nueva, se dice qué cambió y se puede leer, aparte y en gris, lo que se había aprobado. Un caso que vuelve a revisión empieza con lo que el cliente dijo la última vez y lo que le respondió el equipo.
 - **Success:** aprobar, dejar observaciones o rechazar guarda sólo ese caso, mueve el avance y lleva el foco al resultado. La contraseña se copia tapada, se ve con el ojo y se tapa sola. Al volver de reportar, el caso sigue abierto con lo que se había escrito. Lo escrito a mano se responde como antes, en «Otras entregas».
-- **Error:** sin motivo no se guarda una observación ni un rechazo; si el equipo cambió el caso mientras se leía, llega el texto nuevo, se pide elegir otra vez y las palabras se conservan; sin nada publicado se dice que habrá un aviso; otro cliente recibe «no existe»; una sesión prestada no destapa contraseñas.
+- **Error:** sin motivo no se guarda una observación ni un rechazo; si el equipo cambió el caso mientras se leía, llega el texto nuevo, se pide elegir otra vez y las palabras se conservan; si ya lo había respondido en otra pestaña, o el equipo lo retiró, se dice y la página se pone al día; un enlace a un caso sin publicar lleva hasta el aviso; sin nada publicado se dice que habrá un aviso; otro cliente recibe «no existe»; una sesión prestada no destapa contraseñas.
 - **Failure:** si el servidor falla se dice y se puede reintentar; si no se puede copiar, el botón lo dice.
-- **Coverage:** `frontend/e2e/delivery/delivery-cases.spec.js`, con API y JWT reales sobre una base temporal, y los cinco anchos en `frontend/e2e/responsive/clients.spec.js`.
+- **Coverage:** `frontend/e2e/delivery/delivery-cases.spec.js`, con API y JWT reales sobre una base temporal, `frontend/e2e/delivery/delivery-touch.webkit.spec.js`, con el dedo y en el navegador de un iPhone, y los cinco anchos en `frontend/e2e/responsive/clients.spec.js`.
 
 ### Platform: enviar una constancia de etapa aprobada
 
@@ -9944,9 +9944,9 @@ Las pruebas automatizadas se ejecutan sólo en CI. La pausa de QA manual y servi
 - **Módulo:** platform
 - **Prioridad:** P1
 - **Rol:** platform-client
-- **E2E:** `frontend/e2e/platform/platform-guided-tour.spec.js`
+- **E2E:** `frontend/e2e/platform/platform-guided-tour.spec.js` y, con el dedo y en el navegador de un iPhone, `frontend/e2e/delivery/delivery-touch.webkit.spec.js`
 
-Guía de la primera visita a una entrega que sale del levantamiento, paso a paso: el avance, los datos generales, cómo agrupar, los datos del grupo, un caso, con qué probarlo y cómo responder. La página abre antes el siguiente caso, para que haya qué señalar. Va primero que las demás guías y es la única de esa visita.
+Guía de la primera visita a una entrega que sale del levantamiento, paso a paso: el avance, los datos generales, cómo agrupar, los datos del grupo, un caso, con qué probarlo y cómo responder. La página abre antes el siguiente caso, para que haya qué señalar. Va primero que las demás guías y es la única de esa visita. La invitación al video, que taparía el botón del siguiente caso, espera a que el cliente cambie de página.
 
 | Resultado | Interacción y evidencia |
 |---|---|
@@ -10003,6 +10003,7 @@ Guía de la primera visita a una entrega que sale del levantamiento, paso a paso
 - **Rol:** administrador o cliente autorizado.
 - **Ruta:** `/platform/projects/:id`.
 - **Interacción:** abrir un espacio por ID. Un administrador puede volver a su ficha comercial del Panel en otra pestaña.
+- **Vista del cliente:** si hay casos por probar, el resumen lo dice arriba y lleva a Entregas.
 - **Error:** 403 o 404 muestra una explicación sin datos ni navegación interna del proyecto; un error recuperable ofrece reintentar. Una sesión sin autenticación se dirige al inicio de sesión.
 - **Validación:** automatizada exclusivamente en CI; acceso real por roles en Chrome coordinado con dev-qa.
 

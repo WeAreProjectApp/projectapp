@@ -346,6 +346,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
                                'phases_total_amount': 'platform.delivery',
                                'hosting_tiers': 'platform.hosting',
                                'has_subscription': 'platform.hosting',
+                               'cases_to_test_count': 'platform.delivery',
                                'can_view_client_access': 'platform.project_access'}.items():
                 if field in data and not values[key]:
                     data[field] = False if field in ('has_subscription', 'can_view_client_access') else None
@@ -445,13 +446,24 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
 class ProjectDetailSerializer(ProjectListSerializer):
     can_view_client_access = serializers.SerializerMethodField()
+    cases_to_test_count = serializers.SerializerMethodField()
+
+    def _is_its_client(self, obj):
+        request = self.context.get('request')
+        return request is not None and request.user.pk == obj.client_id
 
     def get_can_view_client_access(self, obj):
-        request = self.context.get('request')
-        if request is None or request.user.pk != obj.client_id:
+        if not self._is_its_client(obj):
             return False
         from accounts.services.project_client_access import can_view_client_access
         return can_view_client_access(obj)
+
+    def get_cases_to_test_count(self, obj):
+        """What waits for the client in «Entregas». Nobody else tests it."""
+        if not self._is_its_client(obj):
+            return None
+        from accounts.services.delivery_cases import waiting
+        return waiting(obj.pk)
 
     _ADMIN_ONLY_FIELDS = (
         'payment_milestones',
@@ -469,6 +481,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
     class Meta(ProjectListSerializer.Meta):
         fields = ProjectListSerializer.Meta.fields + [
             'payment_milestones', 'hosting_tiers', 'has_subscription', 'can_view_client_access',
+            'cases_to_test_count',
             'production_url', 'staging_url', 'repository_url',
             'has_admin_password',
         ]

@@ -6,10 +6,12 @@ import pytest
 from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.test import APIClient
 
-from accounts.models import DeliveryOperation, RequirementReview
+from accounts.models import ClientPlatformFeatureSettings, DeliveryOperation, RequirementReview
 from accounts.services import delivery_workflow as delivery
 from accounts.services.delivery_access import DeliveryConflict
+from accounts.services.tokens import get_tokens_for_user
 from accounts.tests.delivery_helpers import version
 from accounts.tests.requirement_delivery_helpers import (
     answer, change, client_reading, confirmed, library_project, new_version, place, published, rewrite, yesterday,
@@ -225,3 +227,27 @@ def test_an_answer_about_the_first_version_does_not_approve_the_second(c):
         outside(c, timezone.now() - timedelta(hours=1))
 
     assert refused.value.detail['code'] == 'case_changed_after_approval'
+
+
+# ── El resumen del proyecto ──
+
+def waiting(c, user):
+    """What the summary of the project tells this person that is waiting for him."""
+    api = APIClient()
+    api.credentials(HTTP_AUTHORIZATION=f'Bearer {get_tokens_for_user(user)["access"]}')
+    return api.get(f'/api/accounts/projects/{c.project.pk}/').json()['cases_to_test_count']
+
+
+def test_the_summary_says_how_many_cases_wait(c):
+    answer(c)
+    confirmed(change, c, {'mode': 'withdraw', 'code': 'REQ-003'}, {'mode': 'add', 'title': 'Renovar un préstamo'})
+
+    assert waiting(c, c.client) == 1
+
+
+# El equipo no prueba, y a quien no tiene Entregas no se le habla de ellas.
+def test_the_summary_only_speaks_to_whoever_can_test(c):
+    team = waiting(c, c.admin)
+    ClientPlatformFeatureSettings.objects.create(user=c.client, values={'platform.delivery': False})
+
+    assert (team, waiting(c, c.client)) == (None, None)
