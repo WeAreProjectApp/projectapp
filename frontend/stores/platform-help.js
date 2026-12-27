@@ -6,6 +6,7 @@ import { isBorrowedPlatformSession } from '~/services/projectCollaborationSessio
 const base = '/api/platform/help/'
 const terminal = new Set(['completed', 'skipped'])
 const pendingKey = (id) => `platform-help-pending:${id}`
+let latestRead = null
 
 function pending(id) {
   try { return JSON.parse(localStorage.getItem(pendingKey(id)) || '{}') } catch { return {} }
@@ -27,6 +28,13 @@ export const usePlatformHelpStore = defineStore('platform-help', {
       this.userId = null
     },
     async fetchHelp(projectId) {
+      const read = this.readHelp(projectId)
+      latestRead = read
+      const loaded = await read
+      // Somebody asked again meanwhile, for instance because the window came back: that answer serves both.
+      return read === latestRead ? loaded : latestRead
+    },
+    async readHelp(projectId) {
       const auth = usePlatformAuthStore()
       if (!auth.isClient || !auth.user?.user_id) { this.reset(); return false }
       const request = ++this.request

@@ -345,7 +345,7 @@ describe('usePlatformGuidedTour', () => {
 
     beforeEach(async () => {
       globalThis.__platformDriverFactory = jest.requireActual('driver.js').driver
-      store.tours = [tourFixture([step('welcome'), step('welcome')])]
+      store.tours = [tourFixture(['Uno', 'Dos', 'Tres'].map((title) => ({ ...step('welcome'), title_es: title })))]
       window.matchMedia = jest.fn().mockReturnValue({ matches: true })
       mountHarness()
       await tour.start(17)
@@ -366,6 +366,48 @@ describe('usePlatformGuidedTour', () => {
       // Fails if somebody can stay inside a guide that opened by itself.
       leave()
       await flushPromises()
+
+      expect(card('popover')).toBeNull()
+      expect(store.acknowledge).toHaveBeenLastCalledWith(expect.objectContaining({ id: 17 }), 'skipped', 'welcome', null, true)
+    })
+
+    it('goes on one step for a quick double press', async () => {
+      // Fails if the second press, answered before the first one, skips a step that nobody read.
+      let answer
+      store.fetchHelp.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+      card('next').click()
+      card('next').click()
+      await flushPromises()
+      answer(true)
+      await flushPromises()
+
+      expect(card('popover').textContent).toContain('Dos')
+    })
+
+    it.each([['around the card', around], ['on the button that leaves', () => card('skip')]])(
+      'a touch %s right after going on was meant for the card that moved', async (_name, where) => {
+        // Fails if the second half of a double touch closes the guide, or if nothing closes it afterwards.
+        const press = async () => { where().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); await flushPromises(); return card('popover') !== null }
+        const now = jest.spyOn(performance, 'now').mockReturnValue(1000)
+        card('next').click()
+        await flushPromises()
+        const atOnce = await press()
+        now.mockReturnValue(1600)
+        const later = await press()
+        now.mockRestore()
+
+        expect([atOnce, later]).toEqual([true, false])
+      })
+
+    it('lets somebody leave while the next step takes long to come', async () => {
+      // Fails if a slow connection keeps the client inside the guide until the server answers.
+      const now = jest.spyOn(performance, 'now').mockReturnValue(1000)
+      store.fetchHelp.mockReturnValue(new Promise(() => {}))
+      card('next').click()
+      now.mockReturnValue(1600)
+      card('skip').click()
+      await flushPromises()
+      now.mockRestore()
 
       expect(card('popover')).toBeNull()
       expect(store.acknowledge).toHaveBeenLastCalledWith(expect.objectContaining({ id: 17 }), 'skipped', 'welcome', null, true)

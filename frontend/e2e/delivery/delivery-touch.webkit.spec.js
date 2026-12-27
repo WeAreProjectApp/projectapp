@@ -52,6 +52,22 @@ test('the guide goes on with a finger and leaves her answering the requirement',
   await expect(first.getByTestId('delivery-answer-result')).toContainText('Listo, quedó aprobado.')
 })
 
+// Un dedo rápido toca dos veces: el segundo toque cae donde estaba el globo, que ya se movió.
+test('a quick double touch goes on one step and leaves the guide open', {
+  tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  const { guide } = await firstVisit(page, request, testInfo)
+  const { x, y, width, height } = await page.getByTestId('platform-tour-next').boundingBox()
+  await page.touchscreen.tap(x + width / 2, y + height / 2)
+  await page.touchscreen.tap(x + width / 2, y + height / 2)
+
+  await expect(page.getByTestId('platform-tour-popover')).toContainText('Paso delivery-case')
+  // It is still open, and only one step further: the next one is the last.
+  await page.getByTestId('platform-tour-next').tap()
+  await expect(page.getByTestId('platform-tour-popover')).toContainText('Paso delivery-result')
+  await expect.poll(() => guide.status).toBe('in_progress')
+})
+
 test('a touch around the guide leaves it for good', {
   tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:success'],
 }, async ({ page, request }, testInfo) => {
