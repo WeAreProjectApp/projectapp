@@ -855,6 +855,72 @@ test.describe('Admin Document Edit', () => {
     await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
   });
 
+  test('renaming a document keeps the content somebody else wrote meanwhile', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Bug this catches: saving one field sends back the rest as it was when the page
+    // opened, over what a teammate or a connector saved in between.
+    const contentByOther = '# Contrato\n\nCláusula que escribió otra persona.';
+    let stored = { ...mockDocument };
+    await mockApi(page, async ({ route, apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+        stored = { ...stored, ...route.request().postDataJSON() };
+      }
+      if (['documents/1/detail/', 'documents/1/update/'].includes(apiPath)) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(stored) };
+      }
+      return null;
+    });
+    await page.goto('/panel/documents/1/edit');
+    const titleInput = page.getByRole('textbox', { name: /^Título$/i });
+    await expect(titleInput).toHaveValue('Contrato de Servicios');
+    stored = { ...stored, content_markdown: contentByOther };
+
+    await titleInput.fill('Contrato renovado');
+    await page.getByTestId('doc-save').click();
+
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    expect(stored).toEqual({ ...mockDocument, title: 'Contrato renovado', content_markdown: contentByOther });
+    const editor = page.locator('#edit-markdown-source').locator('..');
+    await editor.getByRole('tab', { name: /^(Fuente|Source)$/ }).click();
+    await expect(editor.getByTestId('rich-text-source-input')).toHaveValue(contentByOther);
+  });
+
+  test('what is typed while the document saves stays pending', {
+    tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Bug this catches: the page takes for saved the text typed after sending, and it
+    // is lost on leaving without a warning.
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authCheck;
+      if (apiPath === 'documents/1/detail/') return { status: 200, contentType: 'application/json', body: JSON.stringify(mockDocument) };
+      if (apiPath === 'documents/1/update/' && method === 'PATCH') {
+        await held;
+        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...mockDocument, title: 'Contrato renovado' }) };
+      }
+      return null;
+    });
+    await page.goto('/panel/documents/1/edit');
+    const titleInput = page.getByRole('textbox', { name: /^Título$/i });
+    await titleInput.fill('Contrato renovado');
+    const requestPromise = page.waitForRequest(
+      (request) => request.url().includes('/api/documents/1/update/')
+        && request.method() === 'PATCH',
+    );
+    await page.getByTestId('doc-save').click();
+    await requestPromise;
+
+    await titleInput.fill('Contrato renovado y firmado');
+    answer();
+
+    await expect(page.getByText('Documento guardado', { exact: true })).toBeVisible();
+    await expect(titleInput).toHaveValue('Contrato renovado y firmado');
+    await expect(page.getByTestId('doc-unsaved-notice')).toContainText('Título sin guardar');
+  });
+
   test('picking another folder in the picker saves its id', {
     tag: [...ADMIN_DOCUMENT_EDIT, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

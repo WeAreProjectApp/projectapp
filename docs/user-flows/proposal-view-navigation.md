@@ -17,6 +17,6 @@
 - **Branches:**
   - [Branch A — Index navigation] User jumps to any section via ProposalIndex.
   - [Branch B — Sequential navigation] User steps through each section one by one.
-  - [Branch C — Mobile swipe] Touch swipe left/right triggers navigation.
+  - [Branch C — Mobile swipe] Touch swipe left/right triggers navigation, except when it drags a table wider than the screen or zooms with two fingers.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-view-navigation.spec.js`

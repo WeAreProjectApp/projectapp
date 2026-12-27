@@ -2,9 +2,9 @@
  * ProjectChangeClientModal: the guided cascade for changing a project's
  * owner.
  *
- * Pins the agreed rules: the mode is chosen EVERY time (confirm stays
+ * Pins the agreed rules: the reason is chosen EVERY time (confirm stays
  * disabled until move/detach is picked — no preselection), the preview's
- * blocked and issued buckets are named before anything runs, client-history
+ * proposals, blocked and issued buckets are named before anything runs, client-history
  * blockers prevent applying, the payload carries the impact hash plus the
  * staleness ids the preview returned, and a 409
  * reloads the preview and drops the chosen mode instead of guessing.
@@ -17,6 +17,11 @@ jest.mock('../../stores/services/request_http', () => ({
   get_request: jest.fn(),
   create_request: jest.fn(),
   patch_request: jest.fn(),
+}));
+
+const mockNotifySuccess = jest.fn();
+jest.mock('../../composables/usePanelNotify', () => ({
+  usePanelNotify: () => ({ success: mockNotifySuccess }),
 }));
 
 const { get_request, create_request } = require('../../stores/services/request_http');
@@ -131,13 +136,25 @@ async function openAndPickClient(wrapper) {
 const confirmButton = (wrapper) =>
   wrapper.find('[data-testid="project-change-client-confirm"]');
 
-async function pickMode(wrapper, label) {
-  await wrapper
-    .find('[data-testid="project-change-client-mode"]')
-    .findAll('button')
-    .find((button) => button.text() === label)
-    .trigger('click');
+const reasons = (wrapper) =>
+  wrapper.get('[data-testid="project-change-client-mode"]');
+
+async function pickReason(wrapper, label) {
+  await reasons(wrapper)
+    .findAll('label')
+    .find((option) => option.text().includes(label))
+    .get('input')
+    .setValue();
   await flushPromises();
+}
+
+// changeClient refetches the projects listing after applying.
+function answerWith(preview) {
+  get_request.mockImplementation((url) => (
+    url.startsWith('projects/?')
+      ? Promise.resolve({ data: { results: [], meta: {} } })
+      : Promise.resolve(preview)
+  ));
 }
 
 describe('ProjectChangeClientModal', () => {
@@ -187,6 +204,78 @@ describe('ProjectChangeClientModal', () => {
     expect(wrapper.emitted('changed')).toBeUndefined();
   });
 
+  it('names the proposal and what each reason does with it, choosing neither', async () => {
+    get_request.mockResolvedValue({
+      data: { ...PREVIEW.data, proposals: [{ id: 12, title: 'Sitio web de Vastago' }] },
+    });
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    expect(wrapper.get('[data-testid="project-change-client-proposals"]').text())
+      .toContain('Sitio web de Vastago');
+    expect(reasons(wrapper).text())
+      .toContain('Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.');
+    expect(reasons(wrapper).text())
+      .toContain('Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.');
+    expect(reasons(wrapper).findAll('input').map((input) => input.element.checked))
+      .toEqual([false, false]);
+    expect(confirmButton(wrapper).attributes('disabled')).toBe('');
+  });
+
+  it('leaves the proposal and resource lines out when the project has none', async () => {
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    expect(wrapper.get('[data-testid="project-change-client-preview"]').text()).toContain('Fase 1');
+    expect(wrapper.find('[data-testid="project-change-client-proposals"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="project-change-client-resources"]').exists()).toBe(false);
+  });
+
+  it.each([
+    [
+      'by type and count',
+      { count: 4, files: [{ label: 'Contrato', count: 2 }, { label: 'Diseños', count: 1 }] },
+      ['Contrato: 2 archivos', 'Diseños: 1 archivo'],
+    ],
+    ['as empty when nothing was uploaded', { count: 4, files: [] }, ['Sin archivos.']],
+  ])('names the files of the project %s', async (_label, resources, lines) => {
+    get_request.mockResolvedValue({ data: { ...PREVIEW.data, resources } });
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    const section = wrapper.get('[data-testid="project-change-client-resources"]');
+    expect(section.get('p').text()).toContain('Recursos del proyecto (4)');
+    expect(section.findAll('li').map((line) => line.text())).toEqual(lines);
+  });
+
+  it('counts the archived resources after passing the project to someone else', async () => {
+    create_request.mockResolvedValue({
+      data: {
+        project: { id: 1 },
+        moved: { hostings: 0, incomes: 0, draft_accounts: 0, proposals: 0 },
+        detached: { hostings: 0, incomes: 1, draft_accounts: 0 },
+        detached_communications: 0,
+        archived_resources: 4,
+        skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
+      },
+    });
+    answerWith(PREVIEW);
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+    await pickReason(wrapper, 'El proyecto pasa a otro cliente');
+    await confirmButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(mockNotifySuccess).toHaveBeenCalledWith({
+      title: '"Vastago" ahora es de Juanito',
+      detail: '1 desvinculados · 4 recursos archivados',
+    });
+  });
+
   it.each([
     ['the current preview', PREVIEW, { expected_impact_hash: PREVIEW.data.impact_hash }],
     ['a preview without a hash', { data: { ...PREVIEW.data, impact_hash: undefined } }, {}],
@@ -194,23 +283,18 @@ describe('ProjectChangeClientModal', () => {
     create_request.mockResolvedValue({
       data: {
         project: { id: 1 },
-        moved: { hostings: 0, incomes: 1, draft_accounts: 0 },
+        moved: { hostings: 0, incomes: 1, draft_accounts: 0, proposals: 1 },
         detached: { hostings: 0, incomes: 0, draft_accounts: 0 },
         detached_communications: 1,
         skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
       },
     });
-    // changeClient refetches the projects listing after applying.
-    get_request.mockImplementation((url) => (
-      url.startsWith('projects/?')
-        ? Promise.resolve({ data: { results: [], meta: {} } })
-        : Promise.resolve(preview)
-    ));
+    answerWith(preview);
     const wrapper = mountModal();
 
     await openAndPickClient(wrapper);
     expect(confirmButton(wrapper).attributes('disabled')).toBe('');
-    await pickMode(wrapper, 'Mover al nuevo cliente');
+    await pickReason(wrapper, 'El cliente estaba mal puesto');
     expect(confirmButton(wrapper).attributes('disabled')).toBeUndefined();
     await confirmButton(wrapper).trigger('click');
     await flushPromises();
@@ -222,6 +306,10 @@ describe('ProjectChangeClientModal', () => {
       income_ids: [8],
       communication_thread_ids: [44],
       ...impactPayload,
+    });
+    expect(mockNotifySuccess).toHaveBeenCalledWith({
+      title: '"Vastago" ahora es de Juanito',
+      detail: '2 movidos al nuevo cliente · 1 comunicaciones preservadas',
     });
     expect(wrapper.emitted('changed')).toHaveLength(1);
   });
@@ -240,10 +328,11 @@ describe('ProjectChangeClientModal', () => {
     const wrapper = mountModal();
 
     await openAndPickClient(wrapper);
-    await pickMode(wrapper, 'Desvincular del proyecto');
+    await pickReason(wrapper, 'El proyecto pasa a otro cliente');
     await confirmButton(wrapper).trigger('click');
     await flushPromises();
 
+    expect(create_request.mock.calls[0][1].mode).toBe('detach');
     expect(wrapper.find('[data-testid="project-change-client-error"]').text())
       .toContain('cambiaron mientras confirmabas');
     // Two preview loads: the pick and the reload after the conflict.

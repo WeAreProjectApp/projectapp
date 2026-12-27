@@ -112,9 +112,13 @@ describe('VoiceReportInput', () => {
     await wrapper.get('[data-testid="voice-proposal-description"]').setValue('El formulario falla tras confirmar la acción.')
 
     expect(wrapper.emitted('apply')).toBeUndefined()
+    // Falla si un clic fuera de la ventana borra un texto dictado, por no contarlo como escrito.
+    const typed = jest.fn()
+    wrapper.element.parentElement.addEventListener('input', typed)
     await buttonNamed(wrapper, 'Revisé el texto: usar en el formulario').trigger('click')
     await flushPromises()
 
+    expect(typed).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('apply')[0][0]).toEqual({
       title: 'No guarda', description: 'El formulario falla tras confirmar la acción.', expected_behavior: 'Debe guardar.',
       actual_behavior: 'No muestra confirmación.', steps_to_reproduce: ['Abrir formulario'], missing_details: [],

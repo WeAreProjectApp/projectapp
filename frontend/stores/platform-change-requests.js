@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { issueError } from '~/utils/issue-reports'
+import { issueError, issueRejection } from '~/utils/issue-reports'
 import { buildPlatformListUrl } from '~/composables/useIncludeArchivedQuery'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 
@@ -27,6 +27,8 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
 
   actions: {
     async fetchChangeRequests(projectId, statusFilter = null, includeArchived = false) {
+      // The list of another project never stands in for this one, not even while it loads.
+      if (String(this.projectId) !== String(projectId)) this.changeRequests = []
       this.isLoading = true
       this.error = ''
       this.projectId = projectId
@@ -39,15 +41,17 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
           includeArchived,
         )
         const response = await get(url)
+        if (this.projectId !== projectId) return { success: false, stale: true }
         this.changeRequests = response.data
         return { success: true }
       } catch (error) {
+        if (this.projectId !== projectId) return { success: false, stale: true }
         const message = issueError(error, 'No pudimos cargar las solicitudes de cambio.')
         this.error = message
         return { success: false, message }
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false
+        if (this.projectId === projectId) this.isLoading = false
       }
     },
 
@@ -133,9 +137,9 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos evaluar la solicitud de cambio.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos evaluar la solicitud de cambio.')
+        this.error = rejection.message
+        return rejection
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false
@@ -194,9 +198,9 @@ export const usePlatformChangeRequestsStore = defineStore('platformChangeRequest
 
         return { success: true, data: response.data }
       } catch (error) {
-        const message = issueError(error, 'No pudimos agregar el comentario.')
-        this.error = message
-        return { success: false, message }
+        const rejection = issueRejection(error, 'No pudimos agregar el comentario.')
+        this.error = rejection.message
+        return rejection
       }
     },
 

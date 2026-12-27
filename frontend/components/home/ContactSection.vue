@@ -75,8 +75,9 @@
             :disabled="submitLocked"
             class="w-full lg:w-auto px-8 lg:px-12 py-4 lg:py-5 text-lg sm:text-xl lg:text-3xl font-medium bg-primary text-bone rounded-full hover:bg-primary-strong transition-colors duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span v-if="!submitLocked">{{ messages?.form?.submit || 'Send message' }}</span>
-            <span v-else>{{ messages?.form?.sending || 'Sending...' }}</span>
+            <span v-if="hasSubmitted">{{ $t('contact.form.received') }}</span>
+            <span v-else-if="isSubmitting">{{ messages?.form?.sending || 'Sending...' }}</span>
+            <span v-else>{{ messages?.form?.submit || 'Send message' }}</span>
           </button>
         </div>
 

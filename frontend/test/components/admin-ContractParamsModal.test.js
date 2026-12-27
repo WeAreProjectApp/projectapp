@@ -1,5 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import ServiceContractTermField from '../../components/BusinessProposal/admin/ServiceContractTermField.vue';
+import { withBogotaClock } from '../shared/bogota-clock';
 
 enableAutoUnmount(afterEach);
 
@@ -512,5 +513,22 @@ describe('ContractParamsModal — contratos separados', () => {
     const submitButton = wrapper.findAll('button').find((button) => button.attributes('type') === 'submit');
 
     expect(submitButton.text()).toBe(label);
+  });
+});
+
+describe('ContractParamsModal — fecha del contrato', () => {
+  // Fails if a contract prepared after 19:00 in Bogotá, when it is already
+  // tomorrow in UTC, is dated one day late.
+  it('dates a new contract with the day it is in Bogotá', async () => {
+    proposalStore.fetchCompanySettings.mockReset().mockResolvedValue({ success: true, data: {} });
+
+    const wrapper = await withBogotaClock('2026-12-23T01:30:00Z', async () => {
+      const modal = mountContractParamsModal({ visible: false });
+      await modal.setProps({ visible: true });
+      await flushPromises();
+      return modal;
+    });
+
+    expect(wrapper.get('input[id$="-contract_date"]').element.value).toBe('2026-12-22');
   });
 });

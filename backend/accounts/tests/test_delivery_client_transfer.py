@@ -35,6 +35,8 @@ def context():
         result.document.signed_by = None
         result.document.signature_name = ''
         result.document.save(update_fields=['signed_at', 'signed_by', 'signature_name'])
+        result.contract.client_visible = False
+        result.contract.save(update_fields=['client_visible'])
         yield result
 
 

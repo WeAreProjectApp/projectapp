@@ -18,13 +18,10 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({ ...props.modelValue });
-
-watch(() => props.modelValue, (next) => Object.assign(form, next), { deep: true });
-watch(form, (next) => emit('update:modelValue', { ...next }), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({ ...value }));
 </script>

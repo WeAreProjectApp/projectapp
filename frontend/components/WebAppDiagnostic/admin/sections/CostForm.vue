@@ -46,25 +46,15 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({
-  ...props.modelValue,
-  paymentDescription: [...(props.modelValue.paymentDescription || [])],
-});
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.paymentDescription = [...(next.paymentDescription || [])];
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', {
-  ...next,
-  paymentDescription: [...next.paymentDescription],
-}), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  paymentDescription: [...(value.paymentDescription || [])],
+}));
 
 function addItem() { form.paymentDescription.push({ label: '', detail: '' }); }
 </script>

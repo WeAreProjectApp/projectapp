@@ -37,19 +37,15 @@
 </template>
 
 <script setup>
-import { reactive, watch } from 'vue';
+import { useDiagnosticSectionForm } from '~/composables/useDiagnosticSectionForm';
 
 const props = defineProps({ modelValue: { type: Object, required: true } });
 const emit = defineEmits(['update:modelValue']);
 
-const form = reactive({ ...props.modelValue, blocks: [...(props.modelValue.blocks || [])] });
-
-watch(() => props.modelValue, (next) => {
-  Object.assign(form, next);
-  form.blocks = [...(next.blocks || [])];
-}, { deep: true });
-
-watch(form, (next) => emit('update:modelValue', { ...next, blocks: [...next.blocks] }), { deep: true });
+const form = useDiagnosticSectionForm(props, emit, (value) => ({
+  ...value,
+  blocks: [...(value.blocks || [])],
+}));
 
 function addBlock() { form.blocks.push({ title: '', paragraphsText: '', example: '' }); }
 </script>

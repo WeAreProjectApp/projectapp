@@ -138,9 +138,8 @@
             }"
             type="submit"
             class="px-6 py-3 rounded-xl text-sm md:text-base md:px-8 md:py-3"
-            aria-label="Send message to our web development team"
           >
-            {{ submitLocked ? $t('contact.form.submitting') : globalMessages.send_button }}
+            {{ hasSubmitted ? $t('contact.form.received') : isSubmitting ? $t('contact.form.submitting') : globalMessages.send_button }}
             <span class="sr-only">Submit your contact information and message to our web design team</span>
           </button>
         </div>

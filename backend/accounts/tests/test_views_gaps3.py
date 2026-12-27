@@ -129,7 +129,7 @@ def deliverable_with_expired_bp(project, admin_user):
         title='Expired Proposal',
         client_name='Test Client',
         total_investment=Decimal('5000000'),
-        status='accepted',
+        status='expired',
         expires_at=timezone.now() - datetime.timedelta(days=10),
         deliverable=d,
     )
@@ -174,6 +174,24 @@ class TestDeliverableCommercialProposalPdfView:
         resp = api_client.get(url, **admin_headers)
 
         assert resp.status_code == 410
+
+    @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=b'%PDF-commercial')
+    def test_accepted_proposal_keeps_its_pdf_after_its_deadline(
+        self, mock_pdf, api_client, admin_headers, project, deliverable_with_bp,
+    ):
+        """Fails if the proposal a client accepted stops downloading when its offer date passes."""
+        proposal = deliverable_with_bp._test_bp
+        proposal.expires_at = timezone.now() - datetime.timedelta(days=10)
+        proposal.save(update_fields=['expires_at'])
+
+        resp = api_client.get(
+            f'/api/accounts/projects/{project.id}/deliverables/'
+            f'{deliverable_with_bp.id}/download/commercial-proposal-pdf/',
+            **admin_headers,
+        )
+
+        assert resp.status_code == 200
+        assert resp.content == b'%PDF-commercial'
 
 
 # ===========================================================================

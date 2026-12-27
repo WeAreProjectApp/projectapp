@@ -42,5 +42,10 @@ watch(() => props.income, async income => {
       <p v-else-if="!record" role="status">{{ t('hostingBilling.loading') }}</p>
       <HostingCycleReceiptForm v-else :record="record" :fixed-income-id="income.id" @changed="emit('changed')" />
     </div>
+    <template #footer>
+      <BaseModalActions>
+        <BaseButton variant="secondary" @click="emit('close')">{{ t('hostingBilling.close') }}</BaseButton>
+      </BaseModalActions>
+    </template>
   </BaseModal>
 </template>

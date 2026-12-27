@@ -714,8 +714,8 @@ def _base(node):
 def overview(project_id, actor):
     project = project_for_actor(project_id, actor)
     admin = is_admin(actor)
-    contracts = list(ProjectContract.objects.filter(project=project).select_related('project__client', 'document', 'proposal_document', 'approval_file').prefetch_related('signature_evidence'))
-    amendments = list(ContractAmendment.objects.filter(contract__project=project).select_related('contract__project__client', 'document', 'proposal_document', 'approval_file').prefetch_related('signature_evidence'))
+    contracts = list(ProjectContract.objects.filter(project=project).select_related('project__client', 'document', 'proposal_document__proposal__client', 'approval_file__proposal__client').prefetch_related('signature_evidence'))
+    amendments = list(ContractAmendment.objects.filter(contract__project=project).select_related('contract__project__client', 'document', 'proposal_document__proposal__client', 'approval_file__proposal__client').prefetch_related('signature_evidence'))
     scopes = list(DeliveryScope.objects.filter(contract__project=project))
     phases = list(DeliveryPhase.objects.filter(scope__contract__project=project))
     stages = list(DeliveryStage.objects.filter(phase__scope__contract__project=project))
@@ -752,7 +752,9 @@ def overview(project_id, actor):
             'evidence_documents': [evidence_data(item, project.pk) for item in review.document_evidence.all()],
             **({'source_snapshot': review.source_snapshot, 'content_snapshot': review.content_snapshot} if admin else {}),
         })
-    from accounts.services.delivery_documents import DeliveryDocumentIndex, list_documents, visible_message_documents
+    from accounts.services.delivery_documents import (
+        DeliveryDocumentIndex, contract_source_is_from_client, list_documents, visible_message_documents,
+    )
     document_index = DeliveryDocumentIndex(project, actor, publications=publications, reviews=reviews)
     links = list_documents(project.pk, actor, index=document_index)['documents']
     documents = defaultdict(list)
@@ -805,6 +807,9 @@ def overview(project_id, actor):
                  'method': evidence.method, 'source_sha256': evidence.source_sha256, 'source_snapshot': evidence.source_snapshot}
                 for evidence in node.signature_evidence.all()
             ]
+        elif not node.signature_evidence.all() and not contract_source_is_from_client(node, project):
+            # The download is refused, so the screen must not offer it or its signature.
+            result.update({'document_uuid': None, 'pdf_url': None, 'source_download_url': None})
         return add_attachments(result, 'contract' if kind == 'contracts' else 'amendment', node.pk)
 
     amendment_map = defaultdict(list)

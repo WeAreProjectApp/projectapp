@@ -279,7 +279,7 @@ describe('FooterDesktop', () => {
     const wrapper = mountFooterDesktop();
     const observerInstance =
       IntersectionObserver.mock.results[IntersectionObserver.mock.results.length - 1].value;
-    expect(observerInstance.observed.has(wrapper.get('video[preload="auto"]').element)).toBe(true);
+    expect(observerInstance.observed.has(wrapper.get('video[preload="none"]').element)).toBe(true);
 
     wrapper.unmount();
 
@@ -295,6 +295,22 @@ describe('FooterDesktop', () => {
     await emailLink.trigger('click');
 
     expect(wrapper.get('[data-testid="footer-email-dialog"]').attributes('role')).toBe('dialog');
+  });
+
+  // Falla si visitar una página baja el video del pie sin acercarse a él.
+  it('downloads the background video one screen before the footer', () => {
+    const { play } = HTMLVideoElement.prototype;
+    play.mockClear();
+    const wrapper = mountFooterDesktop();
+    const [report, options] = IntersectionObserver.mock.calls.at(-1);
+
+    expect(wrapper.get('video').attributes('preload')).toBe('none');
+    expect(options.rootMargin).toBe('0px 0px 100% 0px');
+    expect(play).not.toHaveBeenCalled();
+
+    report([{ isIntersecting: true }]);
+
+    expect(play).toHaveBeenCalledTimes(1);
   });
 
   it('renders the Waiter legal strip in its overlay variant', () => {
