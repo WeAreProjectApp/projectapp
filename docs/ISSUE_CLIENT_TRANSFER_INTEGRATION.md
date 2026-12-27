@@ -23,6 +23,11 @@ con `detail['code'] == 'issue_client_transfer_history'` y mensaje en español.
 P2 puede convertirlo en error del formulario y repetir el guard bajo lock antes
 del save; el formulario ProjectAdmin y su recheck pertenecen a P2.
 
+Django Admin guarda el dueño nuevo y no resuelve, como el panel, qué pasa con lo del
+cliente actual. Por eso suma un freno propio (`validate_project_admin_client_transfer`):
+el cliente de un proyecto con fases, recursos sin archivar, mensajes o ingresos se cambia
+en el panel. La conversación vacía con la que nace cada proyecto no cuenta.
+
 ## Evaluación compartida y vista previa (2026-10-09)
 
 `accounts/services/project_client_transfer.py` concentra la evaluación en
@@ -34,7 +39,8 @@ excepciones, estados HTTP y mensajes, y añaden `blockers` y `blocker_counts` al
 detalle del rechazo. El guard de tickets sigue usando `DeliveryConflict` y 409.
 
 Cada blocker identifica `code`, `message`, `resource_type`, `resource_id` y
-`resolution: create_new_project`. Los conteos son exactos; las listas de
+`resolution`: `create_new_project`, o `hide_from_client` cuando alcanza con que el
+equipo deje de mostrar algo. Los conteos son exactos; las listas de
 entregas y tickets se limitan a 100 filas por tipo de recurso. La huella incluye
 también los IDs que no caben en esas listas.
 
@@ -42,8 +48,78 @@ La historia financiera incluye cualquier `HostingSubscription`, `ProjectHosting`
 o `HostingRecord`, sin filtrar por estado, y cuentas fuera de borrador o con
 `CollectionAccountContext`. Cancelar una suscripción o anular sus cobros no
 elimina este bloqueo. Las entregas incluyen publicaciones, fuentes congeladas,
-firmas y mensajes públicos; los tickets incluyen todos los bugs y solicitudes,
-también archivados.
+firmas, mensajes públicos y los archivos confirmados al aprobar una propuesta;
+los tickets incluyen todos los bugs y solicitudes, también archivados.
+
+También frena lo que el cliente actual ya ve sin haber firmado: un contrato con
+`client_visible` (`shown_contract`) y un documento asociado al nivel del proyecto
+(`shown_document`). El equipo lo resuelve ocultando el contrato o quitando el
+documento. Un borrador que el cliente no ve no congela el proyecto.
+
+Reunir dos fichas de un mismo cliente, o deshacerlo, no se frena por los archivos
+confirmados ni por lo ya mostrado: la propuesta y los documentos se mueven junto
+con el proyecto.
+
+## Qué ve cada cliente después del cambio (2026-12-23)
+
+La propuesta y los documentos siguen a su cliente, no al proyecto. Cada lectura
+compara al cliente en el momento de mostrar y de entregar:
+
+| Qué | Regla | Dónde |
+| --- | --- | --- |
+| Entrega con propuesta, y la de cada módulo de su detalle técnico | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, modelo de datos, adjuntos y descargas. | `accounts/services/archive.py` |
+| Los demás recursos: lo que subieron el equipo o el cliente, y los módulos | Cuando el proyecto pasa a otro cliente quedan archivados con todos sus archivos, y sólo los abre el equipo. | `_archive_resources` |
+| Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
+| Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
+| Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
+| Valor del proyecto, título y precios de hosting de una fase | Una fase cuya propuesta es de otro cliente no cuenta: ni en la lista, ni en el detalle, ni en Hosting. | `OWN_CLIENT_PHASE` |
+| Cobro del hosting | Sólo se cobran las fases que el cliente ve, tanto al activar un plan como en la tarea diaria. Si no queda ninguna, el precio lo acuerda el equipo y lo fija al registrar el primer pago. | `list_phases_of_own_client` |
+
+El equipo sigue viendo todo. Una propuesta sin cliente vinculado cuenta como del
+proyecto: crear un proyecto desde una propuesta no completa ese campo. Crear un
+proyecto con la propuesta de otro cliente se rechaza
+(`proposal_of_another_client`), porque el suyo no podría verla.
+
+## La propuesta al cambiar de cliente (2026-12-23)
+
+La ventana pregunta por qué cambia de cliente, sin ninguna respuesta marcada de
+antes. La respuesta decide el modo:
+
+| Respuesta en la ventana | Modo | Qué pasa con la propuesta del cliente actual |
+| --- | --- | --- |
+| El cliente estaba mal puesto | `move` | Pasa al nuevo cliente con el proyecto. Se actualizan su nombre, su teléfono y su correo de contacto; si el nuevo cliente todavía no tiene correo, queda vacío. |
+| El proyecto pasa a otro cliente | `detach` | Se queda con el cliente actual, y el nuevo no la ve. Si no tenía cliente vinculado, se le escribe el actual. |
+
+Cuenta toda propuesta unida al proyecto por su entregable, por una fase o por un
+módulo de su detalle técnico. La de un tercero no se toca en ningún modo. Cada
+cambio queda en la historia de la propuesta. Una propuesta aprobada, con sus archivos
+confirmados, no llega hasta acá: frena los 2 modos, su cliente conserva el proyecto y el
+motivo dice las 2 salidas. Son fusionar las fichas, si es la misma persona, o crear un
+proyecto nuevo y volver a aprobar, si son 2.
+
+## Los recursos al cambiar de cliente (2026-12-23)
+
+Con `move` los recursos siguen en el proyecto. Con `detach` se archiva todo recurso
+que no lleva una propuesta, también los módulos del detalle técnico y los que no
+tienen archivo. El que lleva la propuesta se queda con ella y no se archiva.
+
+- El archivado va en la misma transacción: si uno falla, no cambia nada.
+- La vista previa dice cuántos recursos hay y cuántos archivos de cada tipo. La
+  huella incluye cada recurso, versión, adjunto y archivo del cliente: si aparece
+  uno más, hay que revisar de nuevo.
+- La bitácora del proyecto guarda quién hizo el cambio, cuándo y qué recursos archivó.
+  Esa lista sirve para restaurarlos uno por uno con `restore_project_resource`. Un
+  recurso sin propuesta que se restaura lo ve el cliente que el proyecto tenga entonces.
+- La propuesta es lo único que dice de quién son su recurso y la copia de sus precios de
+  hosting que guarda el proyecto. Si se borra una que quedó con el cliente anterior, su
+  recurso se archiva y esa copia se quita, en la misma transacción y con su renglón en la
+  bitácora (`retire_what_a_proposal_leaves`). Vale para todas las formas de borrarla. Si la
+  propuesta es del cliente del proyecto, no se toca nada.
+
+## La vista previa
+
+El asistente recibe la misma pregunta en la vista previa (`mode_question`), que tiene
+que leer porque el cambio exige su huella. Sin `mode` no se prepara nada.
 
 `content.services.project_service.change_client_preview` y la herramienta
 `preview_project_client_change` devuelven:
@@ -51,7 +127,9 @@ también archivados.
 | Campo | Significado |
 | --- | --- |
 | `can_apply`, `blockers`, `blocker_counts` | Permiso efectivo y motivos de los mismos guards que ejecuta el cambio. |
-| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados o conservados. |
+| `proposals` | Las propuestas que el cambio mueve o deja con su cliente, según el modo. |
+| `resources` | Los recursos que el cambio deja en el proyecto o archiva, según el modo: cuántos son y cuántos archivos hay de cada tipo. |
+| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados, archivados o conservados. |
 | `financial_history` | Suscripciones con pagos y sus estados/vencimientos, hosting y cuentas con sus contextos. |
 | `impact_hash` | Huella del dueño actual, destino, conjuntos ligados completos, historia financiera, bloqueos y planes de ambos modos. No depende del modo elegido. |
 
@@ -75,9 +153,9 @@ El endpoint del Panel acepta el hash y lo recalcula bajo lock del proyecto;
 conserva la compatibilidad con las listas de IDs anteriores y responde 409
 `records_changed` si cambió el impacto. Proyecto terminal, mismo cliente y
 cliente inexistente siguen siendo errores 400. El modal muestra los motivos de
-un preview bloqueado, orienta a crear un proyecto nuevo, oculta Mover/Desvincular
-y deshabilita Confirmar sin enviar POST. El camino permitido exige elegir modo
-y envía `expected_impact_hash` junto con las listas anteriores.
+un preview bloqueado, orienta a crear un proyecto nuevo, oculta las 2 respuestas
+y deshabilita Confirmar sin enviar POST. El camino permitido exige elegir por qué
+cambia de cliente y envía `expected_impact_hash` junto con las listas anteriores.
 
 ## Integración y evidencia
 

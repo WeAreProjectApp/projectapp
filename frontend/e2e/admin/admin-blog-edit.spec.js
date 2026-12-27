@@ -140,6 +140,32 @@ test.describe('Admin Blog Edit', () => {
     expect(value).toContain('Intro ES');
   });
 
+  test('does not save the article while its JSON content cannot be read', {
+    tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:error'],
+  }, async ({ page }) => {
+    // Bug caught: an extra comma in the JSON replaces the published article with an empty one.
+    const saved = [];
+    page.on('request', (request) => {
+      if (request.method() === 'PATCH') saved.push(request.postDataJSON().content_json_es);
+    });
+    await setupMock(page);
+    await page.goto('/panel/blog/1/edit');
+    const jsonTextarea = page.getByRole('group', { name: 'Español' }).getByPlaceholder('"intro"');
+    await expect(jsonTextarea).toHaveValue(/Intro ES/);
+
+    await jsonTextarea.fill('{ "intro": "Intro nueva", }');
+    await page.getByRole('button', { name: /Guardar Cambios/ }).click();
+
+    await expect(page.getByText('El contenido JSON (ES) tiene un error de escritura')).toBeVisible();
+    expect(saved).toEqual([]);
+
+    await jsonTextarea.fill('{ "intro": "Intro nueva" }');
+    await page.getByRole('button', { name: /Guardar Cambios/ }).click();
+
+    await expect(page.getByText('Post actualizado correctamente')).toBeVisible();
+    expect(saved).toEqual([{ intro: 'Intro nueva' }]);
+  });
+
   test('shows sources from existing post', {
     tag: [...ADMIN_BLOG_EDIT, '@role:admin', '@outcome:display'],
   }, async ({ page }) => {

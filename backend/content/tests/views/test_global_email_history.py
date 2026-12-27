@@ -798,6 +798,58 @@ def test_failed_snapshot_retry_keeps_a_linked_failed_history_attempt(admin_clien
     assert retry.error_message == 'No se pudo completar el envío de correo.'
 
 
+def test_snapshot_that_left_in_a_later_retry_is_not_sent_again(admin_client):
+    """Falla si un segundo clic en la fila fallida manda 2 veces el mismo correo."""
+    log = make_snapshot_log()
+    log.status = EmailLog.Status.FAILED
+    log.save(update_fields=['status'])
+    delivered = EmailLog.objects.create(
+        template_key=log.template_key, recipient=log.recipient, subject=log.subject,
+        status=EmailLog.Status.SENT, retry_of=log,
+    )
+
+    response = admin_client.post(reverse(
+        'retry-standalone-email', kwargs={'log_id': log.pk},
+    ), {}, format='json')
+
+    assert response.status_code == 409
+    assert 'ya salió' in response.data['detail']
+    assert response.data['id'] == delivered.pk
+    assert mail.outbox == []
+
+
+def _account(status):
+    return Document.objects.create(title='Cuenta de cobro', commercial_status=status).pk
+
+
+def _deleted_account():
+    pk = _account('cancelled')
+    Document.objects.filter(pk=pk).delete()
+    return pk
+
+
+@pytest.mark.parametrize(('make_account', 'reason'), [
+    (lambda: _account('cancelled'), 'anulada'),
+    (_deleted_account, 'ya no existe'),
+    (lambda: _account('paid'), 'ya está pagada'),
+], ids=['cancelled', 'deleted', 'paid'])
+def test_exact_copy_of_an_outdated_account_is_not_sent_again(admin_client, make_account, reason):
+    """Falla si el historial le vuelve a pedir a un cliente un pago que ya no corresponde."""
+    log = make_snapshot_log()
+    log.template_key = 'collection_account_sent'
+    log.metadata = {'document_id': make_account()}
+    log.status = EmailLog.Status.FAILED
+    log.save(update_fields=['template_key', 'metadata', 'status'])
+
+    response = admin_client.post(reverse(
+        'retry-standalone-email', kwargs={'log_id': log.pk},
+    ), {}, format='json')
+
+    assert response.status_code == 409
+    assert reason in response.data['detail']
+    assert mail.outbox == []
+
+
 def test_superuser_rebuilds_payment_confirmation_from_saved_facts(super_client):
     """Falla si un reintento legado consulta el destinatario o saldo actuales."""
     original = make_failed_payment_confirmation_logs(1)[0]

@@ -159,6 +159,7 @@ payload permite fijarlos directamente.
 | Registro manual de pago | Conserva cancelación o pausa manual, sin avanzar su próxima fecha ni reactivarla. |
 | `_charge_payment_with_source` | Relee y bloquea proyecto, suscripción, ProjectHosting y pago antes de Wompi; un trabajo encolado con estado obsoleto, cobro archivado o suscripción no cobrable se rechaza sin llamar al proveedor. |
 | `_onboard_due_phases` | Relee bajo lock el proyecto, la suscripción y la fase antes de activar hosting o crear un prorrateo; exige suscripción activa y proyecto habilitado para facturar. |
+| Fase con la propuesta en otra moneda | El hosting se cobra en línea sólo en COP. Activar con una fase ya empezada que no es en COP, o cambiar el plan de una suscripción que ya la incluye, responde HTTP 400 `hosting_currency_not_online` sin escribir nada. `_onboard_due_phases` no la suma y avisa una sola vez al equipo, que acuerda ese hosting con el cliente. |
 | PATCH de `/api/accounts/projects/<id>/subscription/` con `status` | HTTP 400 `subscription_lifecycle_required`; el cambio debe usar el servicio de ciclo de vida. |
 
 **Trade-off vigente:** `_charge_payment_with_source` mantiene la transacción y

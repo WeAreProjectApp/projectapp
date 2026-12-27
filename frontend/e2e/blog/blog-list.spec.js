@@ -47,16 +47,28 @@ const mockPosts = [
   },
 ];
 
-function setupMock(page) {
-  return mockApi(page, async ({ _route, apiPath }) => {
-    if (apiPath.startsWith('blog/')) {
-      return {
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(mockPosts),
-      };
-    }
-    return null;
+/** Answers like the server: it narrows the list first and pages it afterwards. */
+function setupMock(page, posts = mockPosts) {
+  return mockApi(page, async ({ route, apiPath }) => {
+    if (!apiPath.startsWith('blog/')) return null;
+    const params = new URL(route.request().url()).searchParams;
+    const search = (params.get('search') || '').toLowerCase();
+    const category = params.get('category') || '';
+    const found = posts.filter((post) => (!category || post.category === category)
+      && `${post.title} ${post.excerpt}`.toLowerCase().includes(search));
+    const [current, size] = [Number(params.get('page')) || 1, Number(params.get('page_size')) || 6];
+    return {
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        results: found.slice((current - 1) * size, current * size),
+        count: found.length,
+        page: current,
+        page_size: size,
+        total_pages: Math.max(1, Math.ceil(found.length / size)),
+        categories: [...new Set(posts.map((post) => post.category))].sort(),
+      }),
+    };
   });
 }
 
@@ -106,6 +118,36 @@ test.describe('Blog Listing', () => {
 
     await expect(grid.getByText('Design Systems Guide')).toBeVisible();
     await expect(grid.getByText('Custom Software for SMBs')).not.toBeVisible();
+  });
+
+  test('finds articles that are not on the open page', {
+    // Bug this catches: the search and the categories looking only at the six
+    // articles of the page, and never at the featured one.
+    tag: ['@outcome:display', ...BLOG_LIST, '@role:guest'],
+  }, async ({ page }) => {
+    const filler = [4, 5, 6].map((id) => ({ ...mockPosts[2], id, title: `Older article ${id}`, slug: `older-${id}` }));
+    const last = {
+      ...mockPosts[2], id: 7, title: 'Getting paid on time', slug: 'getting-paid', excerpt: 'Invoicing tips.', category: 'guides',
+    };
+    await setupMock(page, [...mockPosts, ...filler, last]);
+    // quality: allow-deep-link (this test isolates the search of the blog listing; navbar navigation is covered by the layout spec)
+    await page.goto('/en-us/blog');
+    const grid = page.locator('.hidden.sm\\:grid');
+    const search = page.getByPlaceholder('Search articles...');
+    await expect(grid.getByText('Older article 6')).toBeVisible();
+    await expect(grid.getByText(last.title)).toHaveCount(0);
+
+    await search.fill('invoicing');
+    await expect(grid.getByText(last.title)).toBeVisible();
+    await expect(grid.getByText('Older article 6')).toHaveCount(0);
+
+    await search.fill('');
+    await expect(grid.getByText('Older article 6')).toBeVisible();
+    await page.getByRole('button', { name: 'Guides', exact: true }).click();
+    await expect(grid.getByText(last.title)).toBeVisible();
+
+    await page.getByRole('button', { name: 'AI', exact: true }).click();
+    await expect(grid.getByText('AI Trends 2026')).toBeVisible();
   });
 
   test('clears filters when clicking clear button', {

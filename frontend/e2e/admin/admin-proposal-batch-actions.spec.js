@@ -156,6 +156,35 @@ test.describe('Batch Actions on Proposals', () => {
     await expect(page.getByTestId('batch-action-bar')).not.toBeVisible({ timeout: 5000 });
   });
 
+  // Catches: a refused bulk delete that ends in silence, with the team unable
+  // to tell which proposal to leave out of the selection.
+  test('a refused bulk delete names the proposal in use and keeps the selection', {
+    tag: ['@outcome:error', ...ADMIN_PROPOSAL_BATCH_ACTIONS, '@role:admin'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, route }) => {
+      const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === 'proposals/' && route.request().method() === 'GET') return json(mockProposals);
+      if (apiPath === 'proposals/dashboard/') return json({ total: 3, by_status: {}, conversion_rate: 0, avg_close_days: 0 });
+      if (apiPath === 'proposals/alerts/') return json([]);
+      if (apiPath === 'proposals/bulk-action/') {
+        return json({ error: 'No se eliminó ninguna propuesta. En uso: «Proposal Beta».', code: 'proposals_in_use' }, 409);
+      }
+      return null;
+    });
+    await page.goto('/panel/proposals');
+    await page.getByTestId('proposal-select-1').check();
+    await page.getByTestId('proposal-select-2').check();
+
+    const batchBar = page.getByTestId('batch-action-bar');
+    await batchBar.getByRole('button', { name: /Acciones/ }).click();
+    await batchBar.getByRole('menuitem', { name: /Eliminar/ }).click();
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('En uso: «Proposal Beta».')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('2 seleccionados')).toBeVisible();
+  });
+
   test('deleting one selected proposal drops it from the bar and keeps the rest', {
     tag: ['@outcome:success', ...ADMIN_PROPOSAL_BATCH_ACTIONS, '@role:admin'],
   }, async ({ page }) => {

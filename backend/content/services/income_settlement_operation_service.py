@@ -404,6 +404,16 @@ def _lock_operation(settlement_id, extra_ids=()):
     return operation
 
 
+def _took_the_owner_of_its_income(record, expected, parents):
+    """A client or a project assigned after the payment reaches its records without changing any amount."""
+    current = _financial_snapshot(record)
+    changed = {name for name, value in current.items() if value != expected.get(name)}
+    return changed <= {'client_id', 'project_id'} and any(
+        record.client_id == parent.client_id and record.project_id in (None, parent.project_id)
+        for parent in parents
+    )
+
+
 def _assert_reversible(operation, revision=None):
     if operation.status != 'active':
         raise ValueError('Esta liquidación ya fue revertida.')
@@ -415,9 +425,10 @@ def _assert_reversible(operation, revision=None):
     expenses = list(operation.expenses.select_for_update().order_by('pk'))
     if {str(row.pk) for row in incomes} != set(expected_incomes) or {str(row.pk) for row in expenses} != set(expected_expenses):
         raise SettlementConflict('Faltan registros de esta liquidación. Revisa su historial antes de corregirla.')
+    parents = list(IncomeRecord.objects.filter(pk__in=operation.effects['parent_ids']))
     for record in [*incomes, *expenses]:
         expected = expected_expenses[str(record.pk)] if isinstance(record, ExpenseRecord) else expected_incomes[str(record.pk)]
-        if _financial_snapshot(record) != expected:
+        if _financial_snapshot(record) != expected and not _took_the_owner_of_its_income(record, expected, parents):
             raise SettlementConflict(f'El registro "{record.concept}" cambió después de liquidar; impide revertir el conjunto.')
     for income in incomes:
         if income.kind == 'expected' and (
@@ -427,7 +438,7 @@ def _assert_reversible(operation, revision=None):
             raise ValueError(f'El saldo reprogramado "{income.concept}" tiene pagos, deducciones o documentos vigentes; impide revertir la liquidación.')
         if income.kind == 'expected' and income.settlement_operations.filter(status='active').exclude(pk=operation.pk).exists():
             raise ValueError(f'El saldo reprogramado "{income.concept}" participa en otra liquidación activa; impide revertir la original.')
-    for parent in IncomeRecord.objects.filter(pk__in=operation.effects['parent_ids']):
+    for parent in parents:
         before = operation.effects['parents_before'][str(parent.pk)]
         after = operation.effects['parents_after'][str(parent.pk)]
         current = _financial_snapshot(parent)

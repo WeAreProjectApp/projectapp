@@ -371,6 +371,18 @@ describe('useUnsavedGuard — guarded export (descargar / previsualizar)', () =>
     expect(calls[0].secondaryText).toBe('Previsualizar lo guardado');
   });
 
+  // Falla si enviar al cliente no avisa que sale lo guardado y no lo que está en pantalla.
+  it('warns that the client receives the stored version before sending it', async () => {
+    const { api, form, calls } = setup({ outcome: 'cancel' });
+    api.commit();
+    form.client = 2;
+
+    await expect(api.guardedExport('send')).resolves.toBe(false);
+
+    expect(calls[0].message).toBe('Sin guardar: cliente. El cliente recibe la última versión guardada.');
+    expect(calls[0].confirmText).toBe('Enviar lo guardado');
+  });
+
   it('offers only the stored version when the page cannot save', async () => {
     const save = jest.fn().mockResolvedValue(true);
     const { api, form, calls } = setup({

@@ -199,10 +199,14 @@ export function useAccountingCrudPage({
    * `successTitle` and `successDetail` may be `(result) => string` when the
    * copy depends on what came back — a bulk action reporting how many rows
    * the server actually wrote, for instance.
+   *
+   * `onSuccess` is where a form closes: it runs before `onAfterMutation`
+   * reloads the list, and until it does a second click on the form's button
+   * would save the same thing again.
    */
   async function runMutation(
     action,
-    { successTitle, successDetail, errorTitle, flashId } = {},
+    { successTitle, successDetail, errorTitle, flashId, onSuccess } = {},
   ) {
     const result = await action();
     if (result.success) {
@@ -211,6 +215,7 @@ export function useAccountingCrudPage({
         detail: resolveCopy(successDetail, result),
       });
       markMutated(flashId ?? result.data?.id);
+      if (onSuccess) onSuccess();
       if (onAfterMutation) await onAfterMutation();
     } else if (!(suppressFieldErrorNotification && result.fieldErrors)) {
       notify.error({ title: errorTitle, detail: result.message || '' });
@@ -232,7 +237,9 @@ export function useAccountingCrudPage({
     const editing = editingRecord.value;
     // Read before the mutation: closeModal() clears the seed on success.
     const seeded = !editing && !!seedRecord.value;
-    const result = await runMutation(
+    // Pages that react to what came back (e.g. offering a follow-up on the
+    // created row) need the result; existing callers ignore it.
+    return runMutation(
       () => (editing
         ? store.updateRecord(entity, editing.id, payload)
         : store.createRecord(entity, payload)),
@@ -240,12 +247,9 @@ export function useAccountingCrudPage({
         successTitle: saveSuccessTitle(editing, seeded),
         errorTitle: saveErrorTitle(editing),
         flashId: editing?.id,
+        onSuccess: closeModal,
       },
     );
-    if (result.success) closeModal();
-    // Pages that react to what came back (e.g. offering a follow-up on the
-    // created row) need the result; existing callers ignore it.
-    return result;
   }
 
   // -----------------------------------------------------------------

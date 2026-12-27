@@ -20,6 +20,16 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
+# Each acceptance token a charge can need, and where Wompi puts it in the merchant's data.
+ACCEPTANCE_FIELDS = {
+    'acceptance_token': 'presigned_acceptance',
+    'accept_personal_auth': 'presigned_personal_data_auth',
+}
+# Two addresses can be tried in a row while the client waits.
+ACCEPTANCE_TIMEOUT_SECONDS = 5
+# No answer, a rejection, or an answer that is not what the documentation shows.
+ACCEPTANCE_ERRORS = (requests.RequestException, ValueError, AttributeError)
+
 
 def _get_headers():
     return {
@@ -136,18 +146,56 @@ def validate_event_signature(event):
     return hmac.compare_digest(expected.lower(), str(received).lower())
 
 
+class WompiUnavailableError(requests.RequestException):
+    """Wompi gave no acceptance token, so nothing could be charged. Its text reaches the client."""
+
+
+def _request_acceptance_tokens(url, headers, names):
+    resp = requests.get(url, headers=headers, timeout=ACCEPTANCE_TIMEOUT_SECONDS)
+    resp.raise_for_status()
+    data = resp.json().get('data') or {}
+    tokens = {name: (data.get(ACCEPTANCE_FIELDS[name]) or {}).get('acceptance_token') for name in names}
+    if not all(tokens.values()):
+        raise ValueError('The answer has no acceptance token')
+    return tokens
+
+
+def _failure_reason(exc):
+    """What failed, without the text of the exception: it carries the address with the merchant's key."""
+    response = getattr(exc, 'response', None)
+    return type(exc).__name__ if response is None else f'HTTP {response.status_code}'
+
+
+def _fetch_acceptance_tokens(*names):
+    """
+    Ask Wompi for the merchant's acceptance tokens, at its current address first.
+
+    GET /merchants/<public key> is the previous one. Wompi announced its end for
+    2026-10-31, so it may stop answering any day: it stays only as a second try
+    while the current one proves itself. An answer without the token is a failure.
+    Docs: https://docs.wompi.co/docs/colombia/tokens-de-aceptacion/
+    """
+    merchants = f'{settings.WOMPI_API_URL}/merchants'
+    try:
+        return _request_acceptance_tokens(
+            f'{merchants}/info', {'x-merchant-public-key': settings.WOMPI_PUBLIC_KEY}, names,
+        )
+    except ACCEPTANCE_ERRORS as exc:
+        reason = _failure_reason(exc)
+    try:
+        tokens = _request_acceptance_tokens(f'{merchants}/{settings.WOMPI_PUBLIC_KEY}', {}, names)
+    except ACCEPTANCE_ERRORS as exc:
+        logger.error('WOMPI_MERCHANT_INFO_FAILED current=%s previous=%s', reason, _failure_reason(exc))
+        raise WompiUnavailableError(
+            'Wompi no responde en este momento. No se hizo ningún cobro. Intenta de nuevo en unos minutos.',
+        ) from None
+    logger.warning('WOMPI_MERCHANT_INFO_FALLBACK current=%s', reason)
+    return tokens
+
+
 def get_acceptance_token():
     """Fetch the merchant acceptance token required for transactions."""
-    url = f'{settings.WOMPI_API_URL}/merchants/{settings.WOMPI_PUBLIC_KEY}'
-    try:
-        resp = requests.get(url, timeout=10)
-        resp.raise_for_status()
-        data = resp.json().get('data', {})
-        presigned = data.get('presigned_acceptance', {})
-        return presigned.get('acceptance_token', '')
-    except requests.RequestException as e:
-        logger.error('Wompi API error fetching acceptance token: %s', e)
-        raise
+    return _fetch_acceptance_tokens('acceptance_token')['acceptance_token']
 
 
 def tokenize_card(number, exp_month, exp_year, cvc, card_holder):
@@ -226,18 +274,7 @@ def get_acceptance_tokens():
       - accept_personal_auth: personal data handling authorization
     Returns a dict {acceptance_token, accept_personal_auth}.
     """
-    url = f'{settings.WOMPI_API_URL}/merchants/{settings.WOMPI_PUBLIC_KEY}'
-    try:
-        resp = requests.get(url, timeout=10)
-        resp.raise_for_status()
-        data = resp.json().get('data', {})
-        return {
-            'acceptance_token': data.get('presigned_acceptance', {}).get('acceptance_token', ''),
-            'accept_personal_auth': data.get('presigned_personal_data_auth', {}).get('acceptance_token', ''),
-        }
-    except requests.RequestException as e:
-        logger.error('Wompi API error fetching acceptance tokens: %s', e)
-        raise
+    return _fetch_acceptance_tokens(*ACCEPTANCE_FIELDS)
 
 
 def create_payment_source(card_token, customer_email, acceptance_token, accept_personal_auth):

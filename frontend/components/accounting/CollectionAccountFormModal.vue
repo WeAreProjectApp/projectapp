@@ -134,6 +134,9 @@ let incomeRequestId = 0;
 // Whether the options were ever fetched, so refocusing an empty-but-loaded
 // list does not re-ask for it.
 let incomeFetched = false;
+// The income that last filled the form. It outlives `selectedIncome`, which is
+// dropped as soon as the operator types another search.
+let filledFrom = null;
 
 function defaultForm() {
   return {
@@ -212,6 +215,7 @@ watch(
     loadingClient.value = false;
     inlineClientErrors.value = {};
     selectedIncome.value = null;
+    filledFrom = null;
     billingContext.value = {};
     hostingPeriod.value = null;
     billingContextValid.value = false;
@@ -227,6 +231,7 @@ watch(
       // Restore values directly: applying income/client defaults would overwrite
       // the operator's edits and start competing asynchronous requests.
       selectedIncome.value = draft.selectedIncome;
+      filledFrom = draft.selectedIncome;
       form.value = { ...defaultForm(), ...JSON.parse(JSON.stringify(draft.form)) };
       clientId.value = draft.clientId;
       selectedClient.value = draft.selectedClient;
@@ -249,16 +254,21 @@ watch(
 // ── Income combobox (remote search over expected+liquid incomes) ──
 
 function applyIncome(income) {
+  const previous = filledFrom;
+  filledFrom = income;
   selectedIncome.value = income;
   const hasPayments = income.kind === 'liquid' || Number(income.paid_amount || 0) > 0;
   form.value.vat_rate = income.vat_rate ?? (hasPayments ? null : 19);
   form.value.prior_vat_rate = null;
   form.value.vat_capture = null;
   incomeQuery.value = income.concept || '';
-  if (!form.value.billing_concept) {
+  // What the previous income wrote and nobody edited belongs to that income.
+  if (!form.value.billing_concept || form.value.billing_concept === previous?.concept) {
     form.value.billing_concept = income.concept || '';
   }
-  if (!form.value.unit_price) {
+  // The amount never outlives its income: issuing writes it back on the income,
+  // and an income with payments locks the field with whatever it holds.
+  if (!form.value.unit_price || hasPayments || (previous && previous.id !== income.id)) {
     const amount = Number(income.payment_status === 'paid'
       ? income.total_amount
       : (income.pending_amount ?? income.total_amount ?? 0));
@@ -266,8 +276,10 @@ function applyIncome(income) {
   }
   // A hosting income records the window it covers; the cuenta bills that
   // same window, so it arrives pre-filled instead of re-typed.
-  if (income.period_start && !form.value.period_start) {
-    form.value.period_start = income.period_start;
+  const periodUntouched = form.value.period_start === (previous?.period_start || '')
+    && form.value.period_end === (previous?.period_end || '');
+  if (periodUntouched || (income.period_start && !form.value.period_start)) {
+    form.value.period_start = income.period_start || '';
     form.value.period_end = income.period_end || '';
   }
   // The income already knows whose money this is: resolve the client from
