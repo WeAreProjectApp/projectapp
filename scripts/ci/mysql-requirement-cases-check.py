@@ -244,7 +244,11 @@ def checks():
             self.assertIn(f'Propuesta {proposal.pk}: ', told)
             self.assertIn('REQ-001, REQ-002', told)
             self.assertEqual((said(proposal), seen_before(proposal)), before)
-            call_command('requirement_cases', 'keep', proposal=proposal.pk, form='previous', stdout=StringIO())
+            shown = StringIO()
+            call_command('requirement_cases', 'keep', proposal=proposal.pk, form='previous', stdout=shown)
+            self.assertEqual((said(proposal), seen_before(proposal)), before)
+            mark = shown.getvalue().split('--confirm ')[1].strip()
+            call_command('requirement_cases', 'keep', proposal=proposal.pk, form='previous', confirm=mark, stdout=StringIO())
             self.assertEqual((said(proposal)['REQ-001']['title'], said(proposal)['REQ-002']['expected_result']),
                              ('Buscar un libro', 'Queda en la fila dos días'))
             self.assertEqual(self.deploy(), '')

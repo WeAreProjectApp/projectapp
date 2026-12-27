@@ -2,6 +2,7 @@
 import json
 import logging
 from hashlib import sha256
+from io import StringIO
 from uuid import uuid4
 
 import pytest
@@ -63,6 +64,24 @@ def everything():
 
 def deploy():
     call_command('migrate', verbosity=0, interactive=False)
+
+
+def ask(form, **options):
+    """Ask for one of the two versions, and return what the command says."""
+    told = StringIO()
+    call_command('requirement_cases', 'keep', form=form, stdout=told, **options)
+    return told.getvalue()
+
+
+def seen(told):
+    return told.split('--confirm ')[1].split()[0]
+
+
+def decide(form, **subject):
+    """Choose the way a person does: read what would be deleted, and repeat the order with the mark that came with it."""
+    told = ask(form, **subject)
+    ask(form, confirm=seen(told), **subject)
+    return told
 
 
 # ── Las dos historias, de principio a fin ──
@@ -194,7 +213,7 @@ def test_a_clash_stays_in_sight_until_somebody_decides(clash):
     assert finding.evidence == {'proposal': clash.pk, 'both': True, 'different': ['REQ-001', 'REQ-002']}
     assert reading(clash)['previous_version'] == ['REQ-001', 'REQ-002']
 
-    call_command('requirement_cases', 'keep', proposal=clash.pk, form='cases')
+    decide('cases', proposal=clash.pk)
     clash.refresh_from_db()
 
     assert (scan(rule_ids=['PR10']), reading(clash)['previous_version']) == ([], [])
@@ -204,10 +223,9 @@ def test_a_clash_stays_in_sight_until_somebody_decides(clash):
 @pytest.mark.parametrize(('form', 'titles', 'shown'), [
     ('cases', ('Encontrar un libro', WAIT), TWO_DAYS), ('previous', ('Buscar un libro', TWO_DAYS), 'Encontrar un libro'),
 ])
-def test_deciding_leaves_both_saying_the_same(capsys, clash, form, titles, shown):
-    call_command('requirement_cases', 'keep', proposal=clash.pk, form=form)
+def test_deciding_leaves_both_saying_the_same(clash, form, titles, shown):
+    assert shown in decide(form, proposal=clash.pk)
 
-    assert shown in capsys.readouterr().out
     assert (said(clash, 'REQ-001')['title'], said(clash)['expected_result']) == titles
     old_text(clash, 'Registrar una devolución', 'Recibir una devolución')
     deploy()
@@ -223,13 +241,164 @@ def test_shared_data_clash_and_are_decided(admin_user, proposal):
 
     assert conversion.catch_up() == ([], [str(conversion.Clash(forms.Levels(None, catalog), ['los datos de Roles › Lector']))])
 
-    call_command('requirement_cases', 'keep', catalog=catalog.pk, form='previous')
+    decide('previous', catalog=catalog.pk)
     assert [datum['value'] for datum in node(reading(proposal), 'roles', 'lector')['test_data']] == ['Leo Paz']
 
 
 def test_there_is_nothing_to_decide_without_a_clash(proposal):
     with pytest.raises(CommandError, match='no hay nada que decidir'):
         call_command('requirement_cases', 'keep', proposal=proposal.pk, form='cases')
+
+
+# ── Antes de borrar, se enseña todo ──
+
+@pytest.fixture
+def only_here(admin_user, clash):
+    """A case that the previous version never knew, with everything that a case can have."""
+    cases.write(admin_user, {'request_id': uuid4().hex, 'changes': [{
+        'mode': 'add', 'title': 'Renovar un préstamo', 'internal_notes': 'Acta del 12', 'categories': labels(('roles', 'lector'))}]}, clash)
+    account = node(reading(clash), 'roles', 'lector')['test_data'][0]['id']
+    write(admin_user, clash, add({'req_id': 'REQ-004'}, {'label': 'Tarjeta', 'value': 'T-77', 'password': SECRET}),
+          {'req_id': 'REQ-004', 'mode': 'point', 'ids': [account]})
+    return clash
+
+
+WHOLE = ('REQ-004 · sólo está aquí', 'Renovar un préstamo', 'Tarjeta: T-77 (con contraseña)', 'Notas internas: Acta del 12',
+         'Etiquetas: Roles › Lector', 'Datos de otro nivel que usa:\n  - Cuenta: Ana Ruiz')
+
+
+# Un caso que sólo está en una se pierde para siempre: la primera vez se lee entero y no se toca nada.
+def test_the_first_time_it_only_shows_what_would_be_deleted(only_here):
+    before = everything()
+
+    told = ask('previous', proposal=only_here.pk)
+
+    assert [words for words in WHOLE if words not in told] == []
+    assert 'Contraseñas que no se podrán recuperar: Tarjeta, en REQ-004.' in told
+    assert SECRET not in told
+    assert everything() == before
+
+
+def test_it_deletes_when_somebody_confirms_what_they_saw(only_here):
+    decide('previous', proposal=only_here.pk)
+
+    assert case_codes(only_here) == ['REQ-001', 'REQ-002', 'REQ-003']
+
+
+# La marca es de lo que se enseñó: si alguien escribe después, en la forma que sea, se vuelve a enseñar y no se borra nada.
+@pytest.mark.parametrize('what', ['its note', 'its text', 'its password', 'its labels', 'the data it uses', 'the previous version'])
+def test_a_change_after_looking_is_shown_again(admin_user, only_here, what):
+    mark = seen(ask('previous', proposal=only_here.pk))
+    {'its note': lambda: change(admin_user, only_here, 'REQ-004', internal_notes='Acta del 19'),
+     'its text': lambda: change(admin_user, only_here, 'REQ-004', expected_result='Se guarda otra fecha.'),
+     'its password': lambda: RequirementDatum.objects.filter(label='Tarjeta').update(password_encrypted='another-token'),
+     'its labels': lambda: classify(admin_user, {'proposal': only_here}, 'REQ-004', labels(('roles', 'bibliotecario'))),
+     'the data it uses': lambda: write(admin_user, only_here, {'req_id': 'REQ-004', 'mode': 'point', 'ids': []}),
+     'the previous version': lambda: old_text(only_here, 'El lector reserva un libro.', 'El lector aparta un libro.')}[what]()
+    before, told = everything(), StringIO()
+
+    with pytest.raises(CommandError, match='Algo cambió desde que lo viste'):
+        call_command('requirement_cases', 'keep', form='previous', proposal=only_here.pk, confirm=mark, stdout=told)
+
+    assert everything() == before
+    assert seen(told.getvalue()) != mark
+
+
+# Un caso que sigue no pierde lo que la versión anterior no conoce, y no se anuncia como perdido.
+def test_a_case_that_goes_on_keeps_its_note(admin_user, clash):
+    change(admin_user, clash, 'REQ-001', internal_notes='Acta del 12')
+
+    told = decide('previous', proposal=clash.pk)
+
+    assert said(clash, 'REQ-001')['internal_notes'] == 'Acta del 12'
+    assert 'Acta del 12' not in told
+    assert 'conserva sus notas internas' in told
+
+
+# Si la que se va no tiene nada propio, se dice, en vez de una lista vacía.
+def test_it_says_when_nothing_would_be_lost(admin_user, proposal):
+    old_text(proposal, WAIT, TWO_DAYS)
+    change(admin_user, proposal, expected_result=TWO_DAYS)
+    cases.write(admin_user, {'request_id': uuid4().hex, 'changes': [{'mode': 'add', 'title': 'Renovar un préstamo'}]}, proposal)
+
+    assert 'Nada: la que se queda ya tiene todo lo de ésta.' in ask('cases', proposal=proposal.pk)
+
+
+# Quien mira las dos antes de decidir lee lo mismo que verá al elegir.
+def test_looking_at_both_shows_everything_of_each(capsys, only_here):
+    with pytest.raises(CommandError):
+        call_command('requirement_cases', 'check', texts=True)
+
+    told = capsys.readouterr().out
+    assert [words for words in WHOLE if words not in told] == []
+    assert TWO_DAYS in told
+
+
+# Los datos que se comparten dicen qué casos los usan, porque dejarían de tenerlos.
+def test_shared_data_say_who_uses_them(admin_user, proposal):
+    old_data(entry('Cuenta', 'Leo Paz'), subcategory=reader(proposal))
+    write(admin_user, proposal, add({'category': 'roles', 'subcategory': 'lector'}, {'label': 'Sala', 'value': 'Norte', 'password': SECRET}))
+    room = node(reading(proposal), 'roles', 'lector')['test_data'][1]['id']
+    write(admin_user, proposal, {'req_id': 'REQ-003', 'mode': 'point', 'ids': [room]})
+
+    told = ask('previous', catalog=cat.catalog_for(cat.owner(proposal)).pk)
+
+    assert f'Sala: Norte (con contraseña) (lo usan REQ-003 de la propuesta {proposal.pk})' in told
+    assert 'Contraseñas que no se podrán recuperar: Sala, en los datos de Roles › Lector.' in told
+
+
+# ── Un renglón suelto ──
+
+LOOSE = 'Preguntar a la biblioteca cuántos días.'
+
+
+def loose(proposal):
+    """The previous version accepts a row without a field. Nobody else reads it, so for us it is a note of the team."""
+    old_text(proposal, 'Reservar un libro prestado\n', f'Reservar un libro prestado\n{LOOSE}\n')
+
+
+def test_a_loose_row_of_the_previous_version_reaches_the_notes(proposal):
+    loose(proposal)
+
+    assert conversion.catch_up() == ([f'Propuesta {proposal.pk}'], [])
+    assert said(proposal)['internal_notes'] == LOOSE
+
+
+def test_a_loose_row_is_shown_before_it_is_deleted(admin_user, proposal):
+    loose(proposal)
+    change(admin_user, proposal, 'REQ-001', title='Encontrar un libro')
+
+    assert f'Notas internas: {LOOSE}' in ask('cases', proposal=proposal.pk)
+
+
+# ── Un texto que no se puede leer ──
+
+@pytest.fixture
+def unreadable(clash):
+    old_text(clash, '### REQ-003', '### REQ-002')
+    return clash
+
+
+# Nadie sabe decir qué trae, así que se enseña tal como está antes de descartarlo.
+def test_a_text_that_cannot_be_read_is_shown_as_it_is(unreadable):
+    told = decide('cases', proposal=unreadable.pk)
+
+    assert unreadable.requirements_discovery['markdown'].rstrip() in told
+    assert scan(rule_ids=['PR10']) == []
+
+
+def test_a_text_that_cannot_be_read_never_stays(unreadable):
+    before = everything()
+
+    with pytest.raises(CommandError, match='no se puede convertir'):
+        ask('previous', proposal=unreadable.pk)
+    assert everything() == before
+
+
+def test_looking_says_where_a_text_cannot_be_read(capsys, unreadable):
+    with pytest.raises(CommandError):
+        call_command('requirement_cases', 'check')
+    assert 'No cuadra: REQ-002, renglón' in capsys.readouterr().out
 
 
 # Escribir lo mismo en las dos no es un choque.
@@ -266,10 +435,11 @@ def test_a_text_that_cannot_be_read_does_not_stop_the_rest(capsys, proposal):
     assert case_codes(proposal) == ['REQ-001', 'REQ-002', 'REQ-003']
 
 
-def test_an_unexpected_error_does_not_stop_the_deployment(capsys, monkeypatch, proposal):
-    def broken():
+@pytest.mark.parametrize(('module', 'step'), [(conversion, 'catch_up'), (migration_hooks, '_up_to_date')])
+def test_an_unexpected_error_does_not_stop_the_deployment(capsys, monkeypatch, proposal, module, step):
+    def broken(*args):
         raise RuntimeError('algo que nadie previó')
-    monkeypatch.setattr(conversion, 'catch_up', broken)
+    monkeypatch.setattr(module, step, broken)
 
     deploy()
 

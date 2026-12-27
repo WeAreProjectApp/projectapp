@@ -3,12 +3,12 @@ from django.core.management.base import BaseCommand, CommandError
 
 from accounts.services import requirement_conversion as conversion
 from accounts.services import requirement_forms as forms
-from content.services import discovery_document as document
 
 GOING_BACK = 'Listo. Ya se puede instalar la versión anterior: lee los levantamientos con lo último que se escribió.'
 WHAT = {'written': 'el texto se escribió otra vez', 'same': 'el texto conserva sus bytes',
         'previous': 'conserva lo que escribió la versión anterior, que es lo último'}
 FORMS = {conversion.PREVIOUS: 'Lo que escribió la versión anterior', conversion.CASES: 'Lo que dicen los casos'}
+NOT_YET = 'Todavía no se borró nada. Para borrarlo, repite la misma orden con --confirm {}'
 
 
 class Command(BaseCommand):
@@ -16,7 +16,7 @@ class Command(BaseCommand):
         'check: dice en qué se convierte cada levantamiento, qué no cuadra y dónde cambiaron las dos versiones. No escribe ni '
         'necesita las tablas nuevas. convert: convierte lo pendiente; repetirlo no cambia nada, y migrate ya lo hace al terminar. '
         'restore: escribe la forma anterior con lo último, para instalar la versión anterior. '
-        'keep: cuando cambiaron las dos, deja la que elijas en --form, y muestra lo que no se queda.'
+        'keep: cuando cambiaron las dos, deja la que elijas en --form. La primera vez sólo muestra lo que se borraría.'
     )
 
     def add_arguments(self, parser):
@@ -25,6 +25,7 @@ class Command(BaseCommand):
         parser.add_argument('--catalog', type=int, help='Con check y keep: sólo los datos de prueba de este catálogo.')
         parser.add_argument('--texts', action='store_true', help='Con check: muestra también lo que dice cada versión donde son distintas.')
         parser.add_argument('--form', choices=[conversion.PREVIOUS, conversion.CASES], help='Con keep: la que se queda.')
+        parser.add_argument('--confirm', default='', help='Con keep: la marca que sale al mostrar lo que se borraría. Si algo cambió, lo vuelve a mostrar.')
 
     def handle(self, *args, **options):
         self.options = options
@@ -51,7 +52,10 @@ class Command(BaseCommand):
                 clashes += 1
                 self.stdout.write(self.style.ERROR(str(conversion.Clash(subject, different))))
                 if self.options['texts']:
-                    self._show_forms(subject, different, config)
+                    for side in FORMS:
+                        self._tell(subject, side, conversion.told(subject, side, different, config))
+                if conversion.UNREADABLE in different:
+                    self._show(conversion.inspect(subject.t, subject.proposal, config))
             elif isinstance(subject, forms.Levels):
                 self.stdout.write(f'{subject.name} · datos de prueba de {len(subject.by_owner(conversion.PREVIOUS))} niveles por convertir')
             else:
@@ -87,39 +91,45 @@ class Command(BaseCommand):
         self.stdout.write(GOING_BACK)
 
     def _keep(self):
-        from content.services.proposal_requirements_guide import current_grammar
-
-        side = self.options['form']
+        side, seen = self.options['form'], self.options['confirm']
         if side is None or (self.options['proposal'] is None) == (self.options['catalog'] is None):
             raise CommandError('Indica --form previous o cases, y --proposal o --catalog con su número.')
-        subject, config = next(iter(self._subjects()), None), current_grammar()
-        if subject is None or forms.moved(subject) != (True, True) or not (different := conversion.different(subject, config)):
-            raise CommandError('Ahí no cambiaron las dos versiones: no hay nada que decidir.')
-        loses = conversion.CASES if side == conversion.PREVIOUS else conversion.PREVIOUS
-        # It is the last time that anybody can read it, so whoever decides gets a copy.
-        self._show_forms(subject, different, config, only=loses)
+        subject = next(iter(self._subjects()), None)
         try:
-            conversion.keep(subject, side)
+            decided = subject and conversion.keep(subject, side, seen)
         except conversion.ConversionError as exc:
             self._show(exc.reading)
             raise CommandError('No se cambió nada: ese texto no se puede convertir.') from exc
+        except conversion.Unconfirmed as exc:
+            self._show_leaving(subject, side, exc)
+            if seen:
+                raise CommandError('Algo cambió desde que lo viste, así que no se borró nada. Arriba está lo de ahora, con su marca nueva.') from exc
+            return
+        if not decided:
+            raise CommandError('Ahí no cambiaron las dos versiones: no hay nada que decidir.')
         self.stdout.write(f'{subject.name}: se queda «{FORMS[side].lower()}». Las dos versiones dicen ya lo mismo.')
 
-    def _show_forms(self, subject, different, config, only=None):
-        for side in (only,) if only else FORMS:
-            self.stdout.write(f'── {subject.name} · {FORMS[side]} ──')
-            if isinstance(subject, forms.Levels):
-                for owner, entries in subject.by_owner(side).items():
-                    if (name := conversion.level_name(owner)) in different:
-                        self.stdout.write('\n'.join([name, *map(_datum, entries)]))
-                continue
-            parts = forms.saved(subject.t, subject.proposal) if side == conversion.CASES else conversion.inspect(subject.t, subject.proposal, config).parts
-            for case in parts['cases']:
-                if case['code'] in different:
-                    written = document.write({'cases': [case], 'sections': []}, config, lang=subject.proposal.language)
-                    self.stdout.write('\n'.join([written, *map(_datum, case['test_data'])]))
-            if conversion.TEXTS in different:
-                self.stdout.write(document.write({'cases': [], 'sections': parts['sections']}, config))
+    def _show_leaving(self, subject, side, waiting):
+        """It can be the last time that anybody reads it, so whoever decides sees all of it."""
+        self.stdout.write(f'Se quedaría «{FORMS[side].lower()}». Se borraría esto:')
+        self._tell(subject, conversion.CASES if side == conversion.PREVIOUS else conversion.PREVIOUS, waiting.parts)
+        if not waiting.parts:
+            self.stdout.write('Nada: la que se queda ya tiene todo lo de ésta.')
+        if side == conversion.PREVIOUS and isinstance(subject, forms.Discovery):
+            self.stdout.write('Un caso que está en las dos conserva sus notas internas y los datos de otro nivel que usa.')
+        if lost := [f"{entry['label'] or 'sin nombre'}, en {part.name}" for part in waiting.parts for entry in part.data if entry['lost']]:
+            self.stdout.write(f"Contraseñas que no se podrán recuperar: {'; '.join(lost)}.")
+        self.stdout.write(NOT_YET.format(waiting.seen))
+
+    def _tell(self, subject, side, parts):
+        self.stdout.write(f'── {subject.name} · {FORMS[side]} ──')
+        for part in parts:
+            # The text of a case already opens with its code.
+            name = '' if part.name in part.text else part.name
+            rows = [f'{part.name} · sólo está aquí' if part.only_here else name, part.text.rstrip(), *map(_datum, part.data),
+                    part.notes and f'Notas internas: {part.notes}', part.labels and f"Etiquetas: {', '.join(part.labels)}",
+                    part.uses and 'Datos de otro nivel que usa:', *map(_datum, part.uses)]
+            self.stdout.write('\n'.join(filter(None, rows)) + '\n\n')
 
     def _show(self, reading, version=None):
         proposal, parts = reading.proposal, reading.parts
@@ -141,4 +151,5 @@ class Command(BaseCommand):
 def _datum(entry):
     """One datum in a row. A password is announced and never shown."""
     said = ': '.join(filter(None, (entry['label'], entry['value'])))
-    return f"  - {said}{' (con contraseña)' if entry.get('password_encrypted') else ''}"
+    using = f" (lo usan {', '.join(entry['used_by'])})" if entry.get('used_by') else ''
+    return f"  - {said}{' (con contraseña)' if entry.get('password_encrypted') else ''}{using}"

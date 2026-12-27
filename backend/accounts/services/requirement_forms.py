@@ -173,7 +173,7 @@ class Levels:
                 rows = self.t.RequirementTestData.objects.filter(**{path: self.catalog}).values_list(f'{name}_id', 'entries')
                 found.update({(f'{name}_id', pk): entries for pk, entries in rows if entries})
             else:
-                for row in self.t.RequirementDatum.objects.filter(**{path: self.catalog}).order_by('position', 'pk').values(f'{name}_id', *DATUM):
+                for row in self.t.RequirementDatum.objects.filter(**{path: self.catalog}).order_by('position', 'pk').values('pk', f'{name}_id', *DATUM):
                     found.setdefault((f'{name}_id', row.pop(f'{name}_id')), []).append(row)
         return found
 

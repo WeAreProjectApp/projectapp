@@ -11,7 +11,7 @@ both did, nothing is written until a person says which one stays.
 import logging
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 
 from django.db import transaction
@@ -24,7 +24,7 @@ from content.services import proposal_requirements_grammar as grammar
 
 logger = logging.getLogger(__name__)
 PREVIOUS, CASES = 'previous', 'cases'
-TEXTS, UNREADABLE = 'los textos que no son casos', 'el texto, que no se puede leer'
+TEXTS, ORDER, UNREADABLE = 'los textos que no son casos', 'el orden de los casos', 'el texto, que no se puede leer'
 _HIDDEN = 'Datos de prueba que traía el documento y ya no se usaban:'
 _INTERNAL_LINE = re.compile(r'^\W*(?:notas? internas?|internal notes?)\b', re.IGNORECASE)
 
@@ -44,6 +44,28 @@ class Clash(Exception):
         self.subject, self.different = subject, different
         super().__init__(f"{subject.name}: cambió con la versión anterior y también en ésta desde la última vez que decían lo mismo. "
                          f"No se tocó ninguna de las dos. Son distintos: {', '.join(different)}.")
+
+
+class Unconfirmed(Exception):
+    """Nobody has seen what would be deleted, or not as it is now. It carries all of it, and the mark that confirms it."""
+
+    def __init__(self, parts, seen):
+        self.parts, self.seen = parts, seen
+        super().__init__('Nothing was deleted: somebody has to see it first.')
+
+
+@dataclass
+class Part:
+    """One of the things that are not alike, with everything that one of the forms has of it."""
+
+    name: str
+    text: str = ''
+    # Each one says whether its password is ``lost`` with it and which cases it is ``used_by``.
+    data: list = field(default_factory=list)
+    notes: str = ''
+    labels: list = field(default_factory=list)
+    uses: list = field(default_factory=list)
+    only_here: bool = False
 
 
 @dataclass
@@ -205,14 +227,107 @@ def convert(t=None, config=None):
 
 
 @transaction.atomic
-def keep(subject, side, config=None):
-    """End a clash with the decision of a person. Both forms say the same afterwards, so what loses never comes back alone."""
+def keep(subject, side, seen='', config=None):
+    """End a clash with the decision of a person. Both forms say the same afterwards, so what loses never comes back alone.
+
+    It can be the last time that anybody reads what loses. So the first time it only tells it, with a mark, and it deletes
+    when ``seen`` is that mark. If anything moved since then, it tells it again. Say whether there was something to decide.
+    """
     guide = _guide(config)
     subject.lock()
+    if forms.moved(subject) != (True, True) or not (unlike := different(subject, guide())):
+        return False
+    if side == PREVIOUS and UNREADABLE in unlike:
+        raise ConversionError(inspect(subject.t, subject.proposal, guide()))
+    parts = told(subject, CASES if side == PREVIOUS else PREVIOUS, unlike, guide(), leaving=True)
+    now = forms.mark([side, subject.previous(), subject.cases(), [asdict(part) for part in parts]])[:12]
+    if seen != now:
+        raise Unconfirmed(parts, now)
     if side == PREVIOUS:
-        return _bring(subject, guide, decided=True)
-    _send_back(subject, guide())
-    return subject
+        _bring(subject, guide, decided=True)
+    else:
+        _send_back(subject, guide())
+    return True
+
+
+def told(subject, side, unlike, config, *, leaving=False):
+    """Read everything that one form has of what is not alike. With ``leaving``, only what goes away if the other one stays."""
+    if isinstance(subject, forms.Levels):
+        return _told_levels(subject, side, unlike)
+    if UNREADABLE in unlike:
+        return _told_unreadable(subject) if side == PREVIOUS else []
+    now, other = (_parts_of(subject, form, config) for form in (side, CASES if side == PREVIOUS else PREVIOUS))
+    elsewhere, kept = {case['code']: case['internal_notes'] for case in other['cases']}, _passwords(case['test_data'] for case in other['cases'])
+    labels, lonely, uses = _labels(subject, side), _labels(subject, side, only_here=True), _uses(subject) if side == CASES else {}
+    found = []
+    for case in (case for case in now['cases'] if case['code'] in unlike):
+        code, notes, only_here = case['code'], case['internal_notes'], case['code'] not in elsewhere
+        # The previous version knows nothing of the notes nor of the data in use, so a case that goes on keeps both.
+        stays = leaving and side == CASES and not only_here
+        found.append(Part(
+            code, document.write({'cases': [case], 'sections': []}, config, lang=subject.proposal.language), _lost(case['test_data'], kept),
+            notes='' if stays or leaving and notes in elsewhere.get(code, '') else notes,
+            labels=(lonely if leaving and not only_here else labels).get(code, []), uses=[] if stays else uses.get(code, []), only_here=only_here))
+    if ORDER in unlike:
+        found.append(Part(ORDER, ', '.join(case['code'] for case in now['cases'])))
+    if TEXTS in unlike:
+        found.append(Part(TEXTS, document.write({'cases': [], 'sections': now['sections']}, config)))
+    return found
+
+
+def _parts_of(subject, side, config):
+    return forms.saved(subject.t, subject.proposal) if side == CASES else inspect(subject.t, subject.proposal, config).parts
+
+
+def _passwords(boxes):
+    return {entry.get('password_encrypted') for entries in boxes for entry in entries} - {None, ''}
+
+
+def _lost(entries, kept):
+    return [{**entry, 'lost': bool(_passwords([[entry]]) - kept)} for entry in entries]
+
+
+def _labels(subject, side, *, only_here=False):
+    """The names of the labels of each case in one form, or only of the ones that the other form does not have."""
+    if side == CASES:
+        rows, code = subject.t.RequirementAssignment.objects.filter(case__proposal=subject.proposal), 'case__code'
+        rows = subject.only_cases() if only_here else rows
+    else:
+        rows, code = subject.t.RequirementAssignment.objects.filter(proposal=subject.proposal), 'req_id'
+        rows = subject.only_previous() if only_here else rows
+    found = {}
+    for owner, category, name in rows.order_by('subcategory').values_list(code, 'subcategory__category__name', 'subcategory__name'):
+        found.setdefault(owner, []).append(f'{category} › {name}')
+    return found
+
+
+def _uses(subject):
+    """The data of other levels that each case points to."""
+    found, code = {}, 'pointed_by__code'
+    for row in subject.t.RequirementDatum.objects.filter(pointed_by__proposal=subject.proposal).order_by(
+            'position', 'pk').values(code, *forms.DATUM):
+        found.setdefault(row.pop(code), []).append(row)
+    return found
+
+
+def _told_unreadable(subject):
+    """Nobody can say what is in it, so it goes whole, with the data that were saved apart."""
+    saved = subject.t.RequirementTestData.objects.filter(proposal=subject.proposal).order_by('req_id').values_list('req_id', 'entries')
+    kept = _passwords(case['test_data'] for case in forms.saved(subject.t, subject.proposal)['cases'])
+    return [Part(UNREADABLE, forms.text_of(subject.proposal)[1], only_here=True),
+            *(Part(f'los datos de {code}', data=_lost(entries, kept), only_here=True) for code, entries in saved if entries)]
+
+
+def _told_levels(subject, side, unlike):
+    now, other = subject.by_owner(side), subject.by_owner(CASES if side == PREVIOUS else PREVIOUS)
+    kept, using = _passwords(other.values()), {}
+    if side == CASES:
+        for datum, proposal, code in subject.t.RequirementCase.pointed_data.through.objects.filter(
+                requirementdatum__in=[row['pk'] for rows in now.values() for row in rows]).order_by('requirementcase').values_list(
+                'requirementdatum', 'requirementcase__proposal', 'requirementcase__code'):
+            using.setdefault(datum, []).append(f'{code} de la propuesta {proposal}')
+    return [Part(name, data=[{**row, 'used_by': using.get(row.get('pk'), [])} for row in _lost(rows, kept)], only_here=owner not in other)
+            for owner, rows in sorted(now.items()) if (name := level_name(owner)) in unlike]
 
 
 def catch_up():
@@ -265,16 +380,18 @@ def level_name(owner):
 
 
 def _unlike(subject, read):
-    """The requirements that do not say the same in both forms. The notes of the team are only in one of them, and never differ."""
+    """What does not say the same in both forms. The notes that the team wrote are only in one of them, and never differ."""
     now = forms.saved(subject.t, subject.proposal)
     before, after = ({case['code']: case for case in parts['cases']} for parts in (now, read))
     codes = {code for code in before.keys() ^ after.keys()} | {code for code in before.keys() & after.keys() if (
         any(before[code][name] != after[code][name] for name in (*document.CONTENT, *document.TEAM))
-        or facts(before[code]['test_data']) != facts(after[code]['test_data']))}
+        or facts(before[code]['test_data']) != facts(after[code]['test_data'])
+        # A row without a field is a note for the team, and the previous version can write one too.
+        or after[code]['internal_notes'] not in before[code]['internal_notes'])}
     codes |= set(subject.only_previous().filter(req_id__in=after).values_list('req_id', flat=True))
     codes |= set(subject.only_cases().values_list('case__code', flat=True))
     texts = [[(row['level'], row['title'], row['body']) for row in parts['sections']] for parts in (now, read)]
-    return [*sorted(codes), *(['el orden de los casos'] if [c for c in before if c in after] != [c for c in after if c in before] else []),
+    return [*sorted(codes), *([ORDER] if [c for c in before if c in after] != [c for c in after if c in before] else []),
             *([TEXTS] if texts[0] != texts[1] else [])]
 
 
