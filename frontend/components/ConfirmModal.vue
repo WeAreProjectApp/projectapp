@@ -89,6 +89,9 @@
         </BaseButton>
         <BaseButton
           :variant="variant === 'danger' ? 'danger' : 'primary'"
+          :class="{
+            'dark:bg-text-brand dark:text-primary dark:hover:bg-text-brand/90': fitActions && variant !== 'danger',
+          }"
           size="md"
           data-testid="confirm-modal-confirm"
           :disabled="!canConfirm || loading"

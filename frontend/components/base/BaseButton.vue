@@ -80,8 +80,7 @@ function handleClick(event) {
 onBeforeUnmount(() => clearTimeout(activationTimer))
 
 const variants = {
-  // In the dark the brand green is the one of the cards, so the main action takes the light one that the text already uses.
-  primary: 'bg-primary text-on-primary hover:bg-primary-strong border border-transparent dark:bg-text-brand dark:text-on-accent dark:hover:bg-text-brand/90',
+  primary: 'bg-primary text-on-primary hover:bg-primary-strong border border-transparent',
   secondary: 'bg-surface text-text-default border border-border-default hover:bg-surface-raised',
   ghost: 'bg-transparent text-text-default hover:bg-surface-raised border border-transparent',
   danger: 'bg-danger-strong text-on-danger hover:opacity-90 border border-transparent',
