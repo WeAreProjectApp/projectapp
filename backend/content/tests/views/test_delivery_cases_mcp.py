@@ -68,6 +68,33 @@ def test_several_cases_leave_a_draft_at_once(c):
     assert list(Requirement.objects.values_list('key', flat=True)) == ['REQ-003']
 
 
+def test_what_leaves_the_draft_is_named_before_confirming(c):
+    prepare(c)
+
+    preview = ask(c, 'delete_delivery_requirement', requirement_ids=[place(c, code).pk for code in ('REQ-001', 'REQ-002')])
+
+    assert preview['impact']['summary'] == 'Quita del borrador: REQ-001 · Buscar un libro, REQ-002 · Reservar un libro prestado.'
+
+
+# Lo que no se puede hacer se dice en la vista previa, no después de confirmar.
+@pytest.mark.parametrize('chosen', [('node_id', 'requirement_ids'), ()], ids=['both', 'neither'])
+def test_one_or_several_is_settled_before_confirming(c, chosen):
+    prepare(c)
+    arguments = {'node_id': place(c).pk, 'requirement_ids': [place(c).pk]}
+
+    refused = ask(c, 'delete_delivery_requirement', rejected=True, **{name: arguments[name] for name in chosen})
+
+    assert refused['error']['message'] == 'Usa node_id para uno o requirement_ids para varios, no los dos.'
+
+
+def test_a_published_case_is_refused_before_confirming(c):
+    published(c)
+
+    refused = ask(c, 'delete_delivery_requirement', rejected=True, node_id=place(c).pk)
+
+    assert refused['error']['message'] == 'REQ-002 ya está publicado. Si ya no aplica, retíralo en el levantamiento.'
+
+
 def test_a_change_that_the_client_would_read_is_told_before_saving(c):
     published(c)
     change = {'proposal_id': c.proposal.pk, 'request_id': 'cambio', 'changes': [

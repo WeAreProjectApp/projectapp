@@ -292,6 +292,17 @@ def remove_requirements(project_id, actor, data):
     return _perform(project_id, actor, 'remove-requirements', values, change)
 
 
+def removable_requirements(project_id, actor, requirement_ids):
+    """Name the ones that somebody is about to take out, or say why one of them cannot leave."""
+    require_admin(actor)
+    project = project_for_actor(project_id, actor)
+    nodes = [_node(project, 'requirements', requirement_id) for requirement_id in requirement_ids]
+    for node in nodes:
+        _editable('requirements', node, delete=True)
+    texts = delivery_cases.payloads(nodes)
+    return [{name: texts[node.pk][name] for name in ('id', 'key', 'title')} for node in nodes]
+
+
 def prepare_from_discovery(project_id, actor, data):
     """Leave in one draft every case that a phase still has to deliver."""
     require_admin(actor)

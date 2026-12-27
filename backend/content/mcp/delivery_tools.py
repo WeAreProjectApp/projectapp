@@ -280,10 +280,23 @@ def _mutate_node(arguments, actor, kind, *, delete=False):
     )
 
 
+def _one_or_several(arguments):
+    if len({'node_id', 'requirement_ids'} & arguments.keys()) != 1:
+        raise ToolError('Usa node_id para uno o requirement_ids para varios, no los dos.')
+
+
+def _removal_impact(arguments):
+    """Which requirements leave their draft. What the call cannot do is said here, not when somebody confirms it."""
+    _one_or_several(arguments)
+    ids = arguments.get('requirement_ids') or [arguments['node_id']]
+    named = _call(delivery.removable_requirements, arguments['project_id'], _actor(), ids)
+    return {'summary': 'Quita del borrador: ' + ', '.join(f"{row['key']} · {row['title']}" for row in named) + '.', 'operation': 'delete_delivery_requirement',
+            'project_id': arguments['project_id'], 'expected_version': arguments['expected_version'], 'requirements': named}
+
+
 def _remove_requirements(arguments, actor):
     """One by its identifier, or several cases of a draft at once."""
-    if len({'node_id', 'requirement_ids'} & arguments.keys()) != 1:
-        raise ToolError('Usa node_id para uno o requirement_ids para varios.')
+    _one_or_several(arguments)
     if 'node_id' in arguments:
         return _mutate_node(arguments, actor, 'requirements', delete=True)
     return _call(delivery.remove_requirements, arguments['project_id'], actor, {
@@ -589,8 +602,10 @@ def _node_tools(kind, singular):
             'Quita de su borrador un requerimiento, o varios con requirement_ids, tras confirmación. Un caso que viene del '
             'levantamiento sólo sale de la entrega: queda por entregar. Lo publicado no se quita aquí; retíralo del levantamiento.',
             _remove_requirements,
-            {'node_id': ID, 'requirement_ids': {**DOCUMENT_IDS, 'minItems': 1, 'maxItems': 200},
-             'expected_version': VERSION, 'request_id': REQUEST_ID}, ('expected_version',), risk='sensitive',
+            {'node_id': {**ID, 'description': 'Un requerimiento. No se envía junto con requirement_ids.'},
+             'requirement_ids': {**DOCUMENT_IDS, 'minItems': 1, 'maxItems': 200,
+                                 'description': 'Varios casos del borrador, hasta 200. No se envían junto con node_id.'},
+             'expected_version': VERSION, 'request_id': REQUEST_ID}, ('expected_version',), risk='sensitive', impact_builder=_removal_impact,
         ),
     ]
 

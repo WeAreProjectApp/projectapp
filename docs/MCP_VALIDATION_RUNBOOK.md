@@ -77,7 +77,7 @@ Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_
 |---|---|
 | `prepare_delivery_from_discovery` | Deja en un borrador los casos de una fase que ninguna entrega tiene. No copia textos ni datos, y no publica. Con varias fases o contratos pide `proposal_id` o `contract_id`. |
 | `publish_delivery_stage` | La vista previa cuenta casos, datos y contraseñas que verá el cliente, y nombra en `incomplete` los que están a medias. Uno a medias detiene la publicación con `case_incomplete`. |
-| `delete_delivery_requirement` | Acepta `node_id`, o `requirement_ids` para sacar varios casos del borrador. Quedan por entregar. Lo publicado se retira en el levantamiento. |
+| `delete_delivery_requirement` | Acepta `node_id`, o `requirement_ids` para sacar hasta 200 casos del borrador; no los dos. La vista previa nombra los que salen y dice allí mismo si alguno no puede. Quedan por entregar. Lo publicado se retira en el levantamiento. |
 | `get_delivery_overview` | `from_discovery` marca las etapas que salen del levantamiento, `moves` dice qué cambió desde que se publicaron y `undelivered` cuenta los casos sin entregar. |
 | `update_delivery_requirement` | Un caso del levantamiento responde `comes_from_discovery`: su texto se cambia allá. |
 
