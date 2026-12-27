@@ -764,10 +764,24 @@ class Requirement(DeliveryNode):
     review_status = models.CharField(max_length=20, choices=ReviewStatus.choices, default=ReviewStatus.PENDING)
     context = models.ForeignKey('DeliveryPromptContext', on_delete=models.PROTECT, null=True, blank=True, related_name='requirements')
     source_references = models.JSONField(default=list, blank=True)
+    # The place of a case of the discovery. It keeps no text: ``version`` says which one the client reads. Empty: written by hand.
+    case = models.OneToOneField('accounts.RequirementCase', on_delete=models.PROTECT, null=True, blank=True, related_name='delivery')
+    approved_version = models.PositiveIntegerField(null=True, blank=True, help_text='Last version of the case that the client approved.')
 
     class Meta(DeliveryNode.Meta):
         ordering = ['order', 'id']
-        constraints = [models.UniqueConstraint(fields=['stage', 'key'], name='delivery_requirement_key')]
+        constraints = [
+            models.UniqueConstraint(fields=['stage', 'key'], name='delivery_requirement_key'),
+            models.CheckConstraint(name='delivery_case_keeps_no_text', condition=(
+                models.Q(case__isnull=True) | models.Q(title='', description=''))),
+            # An empty value never fails a CHECK, so the first branch has to ask for a number.
+            models.CheckConstraint(name='delivery_approved_is_this_version', condition=(
+                models.Q(case__isnull=True)
+                | models.Q(review_status='approved', approved_version__isnull=False, approved_version=models.F('version'))
+                | (~models.Q(review_status='approved') & (
+                    models.Q(approved_version__isnull=True) | models.Q(approved_version__lt=models.F('version'))))
+            )),
+        ]
 
     @property
     def project(self):
@@ -849,6 +863,7 @@ class ContractSignatureEvidence(models.Model):
 class RequirementReview(models.Model):
     publication = models.ForeignKey(DeliveryPublication, on_delete=models.PROTECT, related_name='reviews')
     requirement = models.ForeignKey(Requirement, on_delete=models.PROTECT, related_name='reviews')
+    case_version = models.ForeignKey('accounts.RequirementCaseVersion', on_delete=models.PROTECT, null=True, blank=True, related_name='reviews')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='delivery_reviews')
     requirement_version = models.PositiveIntegerField()
     content_snapshot = models.JSONField(default=dict)
@@ -1943,4 +1958,7 @@ from accounts.models_feature_flags import ClientPlatformFeatureSettings, Platfor
 from accounts.models_requirement_categories import (  # noqa: E402,F401
     DiscoveryReference, RequirementAssignment, RequirementCatalog, RequirementCategory,
     RequirementCategoryEvent, RequirementCategoryRequest, RequirementSubcategory, RequirementTestData,
+)
+from accounts.models_requirement_cases import (  # noqa: E402,F401
+    RequirementCase, RequirementCaseVersion, RequirementDatum, RequirementSection, RequirementSignedCopy,
 )

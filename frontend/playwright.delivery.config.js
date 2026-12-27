@@ -13,7 +13,11 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: { baseURL: 'http://127.0.0.1:3203', trace: 'retain-on-failure' },
-  projects: [{ name: 'chromium-delivery', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium-delivery', use: { ...devices['Desktop Chrome'] }, testIgnore: ['delivery/*.webkit.spec.js'] },
+    // The browser of an iPhone, for what depends on how it gives a touch.
+    { name: 'webkit-delivery', use: { ...devices['iPhone 14'] }, testMatch: ['delivery/*.webkit.spec.js'] },
+  ],
   webServer: [
     {
       command: `${quotedPython} ../backend/accounts/tests/delivery_browser_server.py`,

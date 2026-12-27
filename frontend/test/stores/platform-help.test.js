@@ -49,6 +49,15 @@ describe('platform help account progress', () => {
     expect(store.tours[0].status).toBe('skipped')
   })
 
+  it('leaves the progress of the client alone in a borrowed session', async () => {
+    // Fails if somebody of the team closes a guide as the client and he never sees it.
+    await store.fetchHelp()
+    auth.accessToken = `x.${btoa(JSON.stringify({ user_id: 41, impersonated_by: 9 }))}.x`
+    await store.acknowledge(store.tours[0], 'skipped', 'projects')
+    expect(store.tours[0].status).toBe('')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
   it('retries queued completion after connectivity returns', async () => {
     await store.fetchHelp()
     api.post.mockRejectedValueOnce(new Error('offline'))
@@ -65,6 +74,11 @@ describe('platform help account progress', () => {
     auth.user = { user_id: 42 }
     await store.fetchHelp()
     expect(store.tours[0].status).toBe('')
+  })
+
+  it('gives the last answer to everybody who asked', async () => {
+    // Fails if the window coming back, which asks again, turns the question of an open guide into a failure that closes it.
+    expect(await Promise.all([store.fetchHelp(), store.fetchHelp()])).toEqual([true, true])
   })
 
   it('ignores a response belonging to the previous account', async () => {

@@ -15,6 +15,23 @@ usuarios, archivos y correos ficticios en una base aislada.
 | Aprobar sin observaciones o registrar conformidad histórica | Recibo existente en el portal | Sin correo automático |
 | Escribir una nota interna | Conversación interna | Sin correo automático |
 
+### Cuando la entrega sale del levantamiento
+
+El cliente responde caso por caso, así que los avisos se juntan. La campana tiene
+una sola línea sin leer por etapa y tipo, que crece y vuelve arriba. El correo sale
+cinco minutos después de la última respuesta, y nunca más de media hora después de
+la primera, y nombra cada caso.
+
+| Acción registrada | Campana | Correo |
+| --- | --- | --- |
+| Dejar observaciones o rechazar un caso | Equipo | Equipo, agrupado |
+| Aprobar un caso | Equipo | Sin correo |
+| Responder dentro de un caso | La otra parte | La otra parte, agrupado |
+| Crear una versión nueva de un caso aprobado | Cliente | Cliente, agrupado |
+
+Con un solo caso, el enlace lo abre. Con varios, abre su etapa en el siguiente que
+toca. Ningún aviso lleva datos de prueba ni la nota interna de una versión.
+
 El aviso incluye proyecto, etapa cuando corresponde, resultados y observaciones,
 y un enlace al portal. No lleva inventarios de código, contraseñas ni archivos
 privados como adjuntos. Las plantillas del inventario universal permiten apagar

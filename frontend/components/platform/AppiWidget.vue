@@ -15,6 +15,9 @@ const surface = usePlatformHelpSurface()
 const { locale } = useI18n(), route = useRoute()
 const language = computed(() => locale.value.startsWith('en') ? 'en' : 'es')
 const copy = computed(() => APPI_COPY[language.value])
+/** Where a client tests case by case, it steps aside: only its face, on the edge that no text reaches. On a phone it peeks. */
+const aside = computed(() => /\/platform\/projects\/\d+\/delivery\/?$/.test(route.path || ''))
+const quiet = computed(() => props.suppressProactiveHints || aside.value || surface.isTourActive.value)
 const open = ref(false), hint = ref(false), voiceBusy = ref(false), voiceError = ref(''), transcriptionId = ref('')
 const receiptRequestId = computed(() => transcriptionId.value && store.lastRequest?.transcriptionId === transcriptionId.value ? store.lastRequest.id : '')
 const failedDictation = computed(() => receiptRequestId.value && store.messages.at(-1)?.status === 'failed')
@@ -75,7 +78,7 @@ onMounted(async () => {
   if (auth.isClient) await store.refreshCapabilities()
   capabilitiesTimer = setInterval(() => { if (auth.isClient) store.refreshCapabilities() }, 45000)
   hintTimer = setTimeout(() => {
-    if (!store.hintSeen && store.available && !open.value && !props.suppressProactiveHints && !surface.isTourActive.value) hint.value = true
+    if (!store.hintSeen && store.available && !open.value && !quiet.value) hint.value = true
     store.hintSeen = true
   }, 8000)
 })
@@ -89,7 +92,7 @@ watch(() => store.waiting, (waiting, previous) => {
 watch([() => store.capabilities, () => store.quota], ([capabilities, quota]) => {
   ai.capabilities = capabilities ? { ...capabilities, quota } : null
 })
-watch(() => [props.suppressProactiveHints, surface.isTourActive.value], ([suppressed, tour]) => { if (suppressed || tour) { hint.value = false; store.hintSeen = true } })
+watch(quiet, (now) => { if (now) { hint.value = false; store.hintSeen = true } })
 watch(() => [auth.user?.user_id ?? auth.user?.id, auth.role], ([id]) => {
   close(); discardVoice(); store.bindActor(id)
   if (auth.isClient) store.refreshCapabilities()
@@ -99,9 +102,10 @@ onBeforeUnmount(() => { disposed = true; clearTimeout(hintTimer); clearInterval(
 
 <template>
   <div v-if="auth.isClient && store.enabled">
-    <div v-if="!open" class="fixed bottom-5 right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2 sm:right-6">
+    <div v-if="!open" class="fixed bottom-5 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2" :class="aside ? 'max-sm:left-[calc(100%-2rem)] max-sm:transition-transform max-sm:focus-within:-translate-x-4 max-sm:hover:-translate-x-4 motion-reduce:transition-none sm:right-1' : 'right-4 sm:right-6'">
       <p v-if="hint" class="max-w-64 rounded-2xl border border-border-default bg-surface p-3 text-sm text-text-default shadow-lg" role="status">{{ copy.welcomeHint }}</p>
-      <BaseButton variant="secondary" :aria-label="copy.open" :disabled="!store.available" :disabled-reason="copy.unavailable" class="flex items-center gap-2 rounded-full shadow-lg" data-tour="platform-appi-launcher" data-testid="appi-launcher" @click="setOpen(true)"><AppiAvatar class="h-12 w-12" /><span class="pr-2 font-semibold">Appi</span></BaseButton>
+      <BaseButton variant="secondary" :icon-only="aside" :aria-label="copy.open" :title="aside ? copy.open : undefined" :disabled="!store.available" :disabled-reason="copy.unavailable" class="flex items-center gap-2 rounded-full shadow-lg"
+        :class="{ '!rounded-full !p-1': aside }" data-tour="platform-appi-launcher" data-testid="appi-launcher" @click="setOpen(true)"><AppiAvatar :class="aside ? 'h-8 w-8' : 'h-12 w-12'" /><span v-if="!aside" class="pr-2 font-semibold">Appi</span></BaseButton>
     </div>
     <AppiChatPanel :model-value="open" :store="store" :copy="copy" :has-receipt="!!transcriptionId" :receipt-request-id="receiptRequestId" :voice-busy="voiceBusy || recording" @update:model-value="setOpen" @project="changeProject" @submit="submit()" @retry="submit($event)" @history="openHistory" @new="newChat">
       <template #voice>

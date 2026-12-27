@@ -344,6 +344,22 @@ describe('AppiWidget', () => {
     expect(wrapper.get('[data-testid="appi-launcher"]').text()).toBe('Appi')
   })
 
+  it('steps aside where a client tests case by case', async () => {
+    // Falla si Appi vuelve a tapar los pasos, los datos o los botones de un caso en un celular.
+    jest.useFakeTimers()
+    global.useRoute = () => ({ path: '/es-co/platform/projects/7/delivery', params: { id: '7' } })
+    wrapper = mount(AppiWidget, {
+      global: { stubs: { BaseButton: Button, BaseModal: Modal, NuxtLink: Link, AppiAvatar: true, PlatformAIQuotaMeter: true } },
+    })
+    await flushPromises()
+    jest.advanceTimersByTime(8000)
+    await flushPromises()
+
+    const launcher = wrapper.get('[data-testid="appi-launcher"]')
+    expect([launcher.text(), launcher.attributes('aria-label')]).toEqual(['', APPI_COPY.es.open])
+    expect(wrapper.text()).not.toContain(APPI_COPY.es.welcomeHint)
+  })
+
   it('suppresses the proactive hint while a guided tour is active', async () => {
     // Falla si una sugerencia de Appi compite visualmente con las instrucciones del recorrido guiado.
     jest.useFakeTimers()

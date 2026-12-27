@@ -199,7 +199,8 @@ def _delivery(result, actor, project_id, query, language):
     phases = [phase for scope in workspace['scopes'] for phase in scope['phases']]
     rows = [{'id': phase['id'], 'title': phase['title'], 'status': phase['status'], 'stages': [
         {'id': stage['id'], 'title': stage['title'], 'status': stage['status'], 'publication_id': stage['publication_id'],
-         'requirements': [{'id': item['id'], 'title': item['title'], 'status': item['review_status']} for item in stage['requirements']]}
+         'requirements': [{'id': item['id'], 'title': item['title'], 'status': item['review_status']}
+                          for item in stage['requirements'] if not item.get('case', {}).get('withdrawn')]}
         for stage in phase['stages']]} for phase in phases]
     result['candidates'] = [{'id': row['id'], 'title': row['title']} for row in rows]
     result['basis'] = {'phases': rows}

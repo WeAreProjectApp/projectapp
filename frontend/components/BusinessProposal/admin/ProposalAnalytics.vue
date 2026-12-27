@@ -789,6 +789,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 // WebAppDiagnostic/admin/DiagnosticAnalytics.vue).
 import BaseSkeleton from '~/components/base/BaseSkeleton.vue';
 import { formatDateTime as formatDate } from '~/utils/formatDate';
+import { isDiscoveryChange } from '~/utils/requirementOutline';
 
 const { analytics: tt } = useTooltipTexts();
 const notify = usePanelNotify();
@@ -1198,6 +1199,8 @@ function formatTimelineDescription(event) {
       return `Cliente consultó <strong>${escapeHtml(data.group_title || 'módulo')}</strong>`;
     } catch { return escapeHtml(desc); }
   }
+
+  if (isDiscoveryChange(event)) return `<strong>Levantamiento</strong>: ${escapeHtml(desc)}`;
 
   // Field updates with old/new values
   if (event.change_type === 'updated' && event.field_name) {

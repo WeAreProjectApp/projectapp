@@ -1,0 +1,14 @@
+{
+  "id": "platform-guided-tour-delivery",
+  "name": "Platform Guided Tour — Deliveries",
+  "module": "platform",
+  "roles": [
+    "platform-client"
+  ],
+  "priority": "P1",
+  "description": "The guide of the first visit to a delivery that comes from the discovery. The page opens the next requirement before it starts, so that it can point to its data, its steps and its answer. A step without its part on the page is skipped, it goes before the other guides, it is the only one of that visit, and Help repeats it only while a delivery is on the page. A borrowed session never uses it up. The invitation to the video waits until the client leaves the page. The buttons and the page around the card answer a finger in WebKit, the browser of an iPhone.",
+  "outcomes": [
+    "success",
+    "display"
+  ]
+}

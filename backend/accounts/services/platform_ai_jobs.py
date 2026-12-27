@@ -45,7 +45,8 @@ def report_context(project, actor, values):
         requirement = visible_requirements(project.pk, actor).select_related('stage').filter(pk=values['source_requirement_id']).first()
         if not requirement:
             raise NotFound('Requerimiento no disponible.')
-        context.update(requirement_id=requirement.pk, requirement_title=requirement.title,
+        from accounts.services.delivery_cases import title
+        context.update(requirement_id=requirement.pk, requirement_title=title(requirement),
                        requirement_version=requirement.version, stage_id=requirement.stage_id,
                        stage_title=requirement.stage.title)
     if values.get('stage_id'):

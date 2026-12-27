@@ -17,6 +17,10 @@ export const losesAsterisks = value => /\*/.test(String(value ?? '')
   .replace(/`[^`\n]*`/g, '').replace(/\*\*[^*\n]+\*\*/g, '').replace(/^\s*\*\s/gm, ''))
 export const isPasswordName = label => PASSWORD_NAMES.includes(normalize(label).trim())
 
+const DISCOVERY_FIELDS = ['requirements_discovery', 'requirement_cases', 'requirement_test_data', 'requirements_visibility']
+/** The history of a discovery keeps marks as its values. What people read is the sentence that goes with them. */
+export const isDiscoveryChange = log => DISCOVERY_FIELDS.includes(log.field_name)
+
 /** Category names follow the language of the page and fall back to the shared one. */
 export const localName = (node, locale) => (String(locale).startsWith('en') ? node.name_en : node.name_es) || node.name || ''
 
@@ -32,20 +36,48 @@ export function dataGroups(entries) {
   return groups
 }
 
-/** The levels above a requirement that have data, from the closest one to the general one. */
+/** The upper data that a requirement points to, together when they come from the same level. */
+export function usedGroups(requirement, dimensions) {
+  const groups = []
+  for (const entry of requirement.uses || []) {
+    const { category, subcategory } = entry.from
+    const id = [category, subcategory].filter(Boolean).join('/') || 'general'
+    if (groups.at(-1)?.id !== id) {
+      const axis = dimensions.find(node => node.key === category)
+      const sub = subcategory && axis?.subcategories.find(node => node.key === subcategory)
+      groups.push({ id, node: category ? entry.from : null, whole: Boolean(category && !subcategory), count: sub?.count || 0, entries: [] })
+    }
+    groups.at(-1).entries.push(entry)
+  }
+  return groups
+}
+
+/** Every upper level with data that a requirement can point to. An internal category has nothing to test with. */
+export const upperLevels = outline => [
+  { id: 'general', name: 'Datos generales', entries: outline.general },
+  ...outline.dimensions.filter(axis => axis.key && axis.client_visible !== false).flatMap(axis => [
+    { id: axis.key, name: axis.name, entries: axis.test_data },
+    ...axis.subcategories.map(sub => ({ id: `${axis.key}/${sub.key}`, name: `${axis.name} › ${sub.name}`, entries: sub.test_data })),
+  ]),
+].filter(level => level.entries.length)
+
+/** The levels above a requirement that have more data, from the closest one to the general one. */
 export function inheritedLevels(requirement, dimensions, general) {
   const axes = new Map(dimensions.map(axis => [axis.key, axis]))
+  const shown = new Set((requirement.uses || []).map(entry => entry.id))
   const levels = []
   for (const tag of requirement.categories) {
     const sub = axes.get(tag.category)?.subcategories.find(node => node.key === tag.subcategory)
-    if (sub?.test_data.length) levels.push({ id: `${tag.category}/${tag.subcategory}`, node: sub, entries: sub.test_data })
+    if (sub?.test_data.length) levels.push({ id: `${tag.category}/${tag.subcategory}`, node: sub, whole: false, count: sub.count, entries: sub.test_data })
   }
   for (const key of new Set(requirement.categories.map(tag => tag.category))) {
     const axis = axes.get(key)
-    if (axis?.test_data.length) levels.push({ id: key, node: axis, entries: axis.test_data })
+    if (axis?.test_data.length) levels.push({ id: key, node: axis, whole: true, count: 0, entries: axis.test_data })
   }
   if (general.length) levels.push({ id: 'general', node: null, entries: general })
-  return levels
+  // What the requirement already shows whole is not offered again.
+  return levels.map(level => ({ ...level, entries: level.entries.filter(entry => !shown.has(entry.id)) }))
+    .filter(level => level.entries.length)
 }
 
 const dataText = entries => entries.map(entry => `${entry.label} ${entry.value}`).join('\n')
@@ -55,7 +87,7 @@ function requirementText(row) {
     row.id, row.title, row.description, row.expected_result,
     ...row.roles.flatMap(role => [role.name, role.actions, role.visibility]),
     ...row.workflows.flatMap(flow => [flow.trigger, flow.note, ...flow.steps]),
-    dataText(row.test_data),
+    dataText([...row.test_data, ...(row.uses || [])]),
   ].join('\n')
 }
 

@@ -131,9 +131,24 @@ class PublishSerializer(VersionedSerializer):
     request_id = serializers.CharField(max_length=100)
 
 
+class PrepareSerializer(PublishSerializer):
+    """The phase and the contract are only asked when a project has several."""
+    proposal_id = serializers.IntegerField(min_value=1, required=False)
+    contract_id = serializers.IntegerField(min_value=1, required=False)
+
+
+class RequirementIdsSerializer(VersionedSerializer):
+    requirement_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=200)
+
+    def validate_requirement_ids(self, value):
+        return list(dict.fromkeys(value))
+
+
 class DecisionSerializer(StrictSerializer):
     requirement_id = serializers.IntegerField(min_value=1)
     version = serializers.IntegerField(min_value=1)
+    # The mark of the text that somebody read. Only a case of a discovery has one.
+    edition = serializers.IntegerField(min_value=1, required=False)
     decision = serializers.ChoiceField(choices=['approved', 'objected', 'rejected'])
     message = serializers.CharField(required=False, allow_blank=True, max_length=20000)
     environment = serializers.CharField(required=False, allow_blank=True, max_length=200)

@@ -1,4 +1,6 @@
-### Platform: validar una entrega
+### Platform: validar una entrega escrita a mano
+
+Las entregas que salen del levantamiento se leen y se responden caso por caso: `platform-delivery-cases`.
 
 Fuente: `DeliveryWorkspace.vue`, `DeliveryStage.vue`, `DeliveryReviewForm.vue` y `DeliveryReviewHistory.vue`.
 

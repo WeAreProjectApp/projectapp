@@ -280,6 +280,41 @@ def _mutate_node(arguments, actor, kind, *, delete=False):
     )
 
 
+def _one_or_several(arguments):
+    if len({'node_id', 'requirement_ids'} & arguments.keys()) != 1:
+        raise ToolError('Usa node_id para uno o requirement_ids para varios, no los dos.')
+
+
+def _removal_impact(arguments):
+    """Which requirements leave their draft. What the call cannot do is said here, not when somebody confirms it."""
+    _one_or_several(arguments)
+    ids = arguments.get('requirement_ids') or [arguments['node_id']]
+    named = _call(delivery.removable_requirements, arguments['project_id'], _actor(), ids)
+    return {'summary': 'Quita del borrador: ' + ', '.join(f"{row['key']} · {row['title']}" for row in named) + '.', 'operation': 'delete_delivery_requirement',
+            'project_id': arguments['project_id'], 'expected_version': arguments['expected_version'], 'requirements': named}
+
+
+def _remove_requirements(arguments, actor):
+    """One by its identifier, or several cases of a draft at once."""
+    _one_or_several(arguments)
+    if 'node_id' in arguments:
+        return _mutate_node(arguments, actor, 'requirements', delete=True)
+    return _call(delivery.remove_requirements, arguments['project_id'], actor, {
+        name: arguments[name] for name in ('requirement_ids', 'expected_version', 'request_id') if name in arguments})
+
+
+def _prepare(arguments, actor):
+    return _call(delivery.prepare_from_discovery, arguments['project_id'], actor, _lifecycle_data(arguments))
+
+
+def _publish_impact(arguments):
+    """What the client is about to receive, counted before anybody confirms it."""
+    reach = _call(delivery.publication_reach, arguments['project_id'], _actor(), arguments['stage_id'])
+    return {'summary': 'Publica la etapa para el cliente y conserva lo que ya aprobó.', 'operation': 'publish_delivery_stage',
+            'project_id': arguments['project_id'], 'stage_id': arguments['stage_id'],
+            'expected_version': arguments['expected_version'], **reach}
+
+
 def _import(arguments, actor, *, apply):
     return _call(
         delivery.import_payload, arguments['project_id'], actor,
@@ -562,6 +597,15 @@ def _node_tools(kind, singular):
             lambda args, actor: _mutate_node(args, actor, kind, delete=True),
             {'node_id': ID, 'expected_version': VERSION, 'request_id': REQUEST_ID}, ('node_id', 'expected_version'),
             risk='sensitive',
+        ) if kind != 'requirements' else _tool(
+            'delete_delivery_requirement',
+            'Quita de su borrador un requerimiento, o varios con requirement_ids, tras confirmación. Un caso que viene del '
+            'levantamiento sólo sale de la entrega: queda por entregar. Lo publicado no se quita aquí; retíralo del levantamiento.',
+            _remove_requirements,
+            {'node_id': {**ID, 'description': 'Un requerimiento. No se envía junto con requirement_ids.'},
+             'requirement_ids': {**DOCUMENT_IDS, 'minItems': 1, 'maxItems': 200,
+                                 'description': 'Varios casos del borrador, hasta 200. No se envían junto con node_id.'},
+             'expected_version': VERSION, 'request_id': REQUEST_ID}, ('expected_version',), risk='sensitive', impact_builder=_removal_impact,
         ),
     ]
 
@@ -673,8 +717,17 @@ DELIVERY_TOOLS = [
               'preparation_id': CONTEXT_ID, 'expected_version': VERSION, 'request_id': REQUEST_ID,
           }, ('preparation_id', 'expected_version', 'request_id'), risk='write'),
     _tool('get_delivery_overview',
-          'Consulta contratos, otrosíes, alcances, fases, etapas, guías y versiones de Platform.',
+          'Consulta contratos, otrosíes, alcances, fases, etapas, guías y versiones de Platform. En una etapa con from_discovery '
+          'true los casos vienen del levantamiento y se cambian allá; moves dice qué cambió desde que se publicó. undelivered '
+          'cuenta los casos que ninguna entrega tiene todavía.',
           _overview),
+    _tool('prepare_delivery_from_discovery',
+          'Arma o completa el borrador de una entrega con todos los casos del levantamiento de una fase que faltan por entregar. '
+          'No copia textos ni datos: la entrega los lee siempre del levantamiento. No publica. Indica proposal_id o contract_id '
+          'sólo si el proyecto tiene varios.',
+          _prepare, {'expected_version': VERSION, 'request_id': REQUEST_ID,
+                     'proposal_id': {**ID, 'description': 'Propuesta de la fase, si el proyecto tiene varias con levantamiento.'},
+                     'contract_id': ID}, ('expected_version', 'request_id'), risk='write'),
     _tool('get_delivery_authoring_contract',
           'Consulta opciones y esquemas de autoría sin leer textos ni seleccionar automáticamente un contrato.',
           lambda args, actor: _call(authoring.prompt_options, args['project_id'], actor)),
@@ -716,11 +769,14 @@ DELIVERY_TOOLS = [
           {'payload': IMPORT_PAYLOAD, 'expected_version': VERSION, 'request_id': REQUEST_ID},
           ('payload', 'expected_version', 'request_id'), risk='sensitive'),
     _tool('publish_delivery_stage',
-          'Publica o republica los pendientes de una etapa firmada tras confirmación; conserva las conformidades previas.',
+          'Publica o republica los pendientes de una etapa firmada tras confirmación; conserva las conformidades previas. '
+          'Un caso del levantamiento necesita descripción, pasos y resultado esperado, y la vista previa dice cuántos casos, '
+          'datos y contraseñas de prueba verá el cliente.',
           _publish, {'stage_id': ID, 'expected_version': VERSION, 'request_id': REQUEST_ID},
-          ('stage_id', 'expected_version', 'request_id'), risk='sensitive'),
+          ('stage_id', 'expected_version', 'request_id'), risk='sensitive', impact_builder=_publish_impact),
     _tool('record_external_delivery_approval',
-          'Registra una aprobación histórica explícita del cliente con evidencia entrante tras confirmación; no suplanta su revisión.',
+          'Registra una aprobación histórica explícita del cliente con evidencia entrante tras confirmación; no suplanta su revisión. '
+          'No se registra si el caso cambió después de esa fecha.',
           _historical_approval, {
               'stage_id': ID, 'expected_version': VERSION, 'request_id': REQUEST_ID,
               'decisions': {'type': 'array', 'items': DECISION_SCHEMA, 'minItems': 1},

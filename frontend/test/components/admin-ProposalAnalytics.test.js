@@ -469,6 +469,17 @@ describe('ProposalAnalytics formatTimelineDescription', () => {
     expect(wrapper.text()).toContain('Nuevo nombre');
   });
 
+  // El historial del levantamiento guarda huellas. Lo que se lee es quién cambió qué.
+  it('says in words what changed in the discovery', async () => {
+    const wrapper = withTimeline([{
+      id: 1, change_type: 'updated', field_name: 'requirements_discovery', old_value: 'a1b2', new_value: 'c3d4',
+      actor_type: 'seller', description: 'laura cambió REQ-002 (los pasos).', created_at: '2026-01-01T10:00:00Z',
+    }]);
+    await flushPromises();
+    expect(wrapper.text()).toContain('Levantamiento: laura cambió REQ-002 (los pasos).');
+    expect(wrapper.text()).not.toContain('a1b2');
+  });
+
   it('status_change renders Estado with old and new values', async () => {
     const wrapper = withTimeline([{
       id: 1,

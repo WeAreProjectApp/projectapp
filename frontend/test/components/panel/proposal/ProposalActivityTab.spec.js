@@ -81,6 +81,18 @@ describe('ProposalActivityTab', () => {
     wrapper.unmount();
   });
 
+  // Falla si el historial enseña las huellas del levantamiento en lugar de decir quién cambió qué.
+  it('says in words what changed in the discovery', async () => {
+    mockGetRequest.mockResolvedValueOnce({ data: { results: [{
+      ...activity(1, 'laura cambió REQ-002 (los pasos).'), change_type: 'updated', field_name: 'requirement_cases', old_value: '{"previous":"a1b2"}', new_value: 'converted',
+    }], next_cursor: null } });
+    const wrapper = mountTab();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Levantamiento: laura cambió REQ-002 (los pasos).');
+    expect(wrapper.text()).not.toMatch(/a1b2|converted/);
+    wrapper.unmount();
+  });
+
   // Falla si una página posterior con error borra lo que ya había visto el usuario.
   it('retries a failed later page without discarding loaded activity', async () => {
     mockGetRequest

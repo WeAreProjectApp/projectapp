@@ -7,6 +7,7 @@ from content.models import McpConnector, McpCredential
 from content.tests.mcp_parity import assert_no_writes, call_tool_inprocess
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models_platform_help import (
     PlatformGuidedTour,
@@ -43,6 +44,38 @@ def test_first_visit_has_published_bilingual_guides(actors):
     assert tour['status'] == ''
     assert tour['content']['steps'][0]['title_es'] == 'Bienvenido a tu plataforma'
     assert tour['content']['steps'][0]['title_en'] == 'Welcome to your platform'
+
+
+def test_delivery_guide_passes_the_rules_of_its_editor(actors):
+    """Breaks when the seeded guide points to another context, or lacks a text in one of the two languages."""
+    tour = PlatformGuidedTour.objects.get(slug='platform-delivery')
+
+    assert help_service.preview_tour(actors.admin, tour.pk)['content'] == tour.draft
+    assert [step['target'] for step in tour.draft['steps']] == [
+        'delivery-progress', 'delivery-general-data', 'delivery-group-by', 'delivery-group-data', 'delivery-case', 'delivery-case-data', 'delivery-result']
+
+
+def test_delivery_guide_needs_a_project(actors):
+    """Breaks when the guide of a delivery is offered where there is none."""
+    outside, inside = ([tour['slug'] for tour in help_service.client_catalog(actors.client, project)['tours']]
+                       for project in (None, actors.project.pk))
+
+    assert ('platform-delivery' in outside, 'platform-delivery' in inside) == (False, True)
+
+
+@pytest.mark.parametrize(('borrowed', 'kept'), [(False, 1), (True, 0)])
+def test_a_borrowed_session_does_not_use_up_a_guide(actors, borrowed, kept):
+    """Breaks when somebody of the team looks as the client and he never sees his first guide."""
+    token = RefreshToken.for_user(actors.client).access_token
+    if borrowed:
+        token['impersonated_by'] = actors.admin.pk
+    api = APIClient()
+    api.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+
+    response = api.post(f'/api/platform/help/tours/{general().pk}/progress/', acknowledgement(), format='json')
+
+    assert response.status_code == 200
+    assert PlatformTourProgress.objects.filter(user=actors.client).count() == kept
 
 
 def test_completion_is_visible_on_another_session(actors):

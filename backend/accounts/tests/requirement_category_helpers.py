@@ -4,6 +4,7 @@ from uuid import uuid4
 from accounts.services import requirement_categories as cat
 from accounts.services.delivery_workflow import _workspace_version
 from content.models import BusinessProposal
+from content.services.proposal_requirements_discovery import save
 
 
 def markdown(count=12):
@@ -18,11 +19,15 @@ def markdown(count=12):
     )
 
 
+def with_discovery(proposal, text):
+    """Give a proposal the cases of a document, the way the server saves it."""
+    save(proposal, {'schema_version': 1, 'markdown': text}, creating_proposal=True)
+    return proposal
+
+
 def discovery():
-    return BusinessProposal.objects.create(title='Cursos de prueba', client_name='Escuela ficticia',
-                                           status='negotiating', requirements_discovery={
-                                               'schema_version': 1, 'markdown': markdown(),
-                                           })
+    return with_discovery(BusinessProposal.objects.create(
+        title='Cursos de prueba', client_name='Escuela ficticia', status='negotiating'), markdown())
 
 
 def options():

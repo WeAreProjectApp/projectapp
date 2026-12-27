@@ -6,7 +6,7 @@
     "admin"
   ],
   "priority": "P2",
-  "description": "Re-import a complete JSON payload over an existing proposal from /panel/proposals/:id/edit. Pastes/uploads JSON → PUT /proposals/:id/update-from-json/ replaces metadata and section content_json. Different from admin-proposal-create-from-json (creation): targets an existing proposal id, supports keeping expires_at unchanged on expired proposals, and surfaces unknown-key warnings.",
+  "description": "Re-import a complete JSON payload over an existing proposal from /panel/proposals/:id/edit. Pastes/uploads JSON → PUT /proposals/:id/update-from-json/ replaces metadata and section content_json. Different from admin-proposal-create-from-json (creation): targets an existing proposal id, supports keeping expires_at unchanged on expired proposals, and surfaces unknown-key warnings. A document that drops cases of the discovery names them and asks before saving.",
   "expectedSpecs": 1,
   "knownGaps": [
     "Happy path only; unknown-key warnings surfacing and keep-expires_at-on-expired branch unasserted (2026-07 audit)."

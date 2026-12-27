@@ -1,7 +1,12 @@
-"""The invented library in two phases, for the browser: enough of it to see order, groups and repetition."""
-from accounts.services import requirement_visibility as sharing
-from accounts.tests.requirement_category_helpers import classify, labels, send
-from accounts.tests.requirement_test_data_helpers import add, phase, write
+"""The invented library in two phases, for the browser: enough of it to see order, groups, repetition and answers."""
+from uuid import uuid4
+
+from accounts.models import ProjectPhase
+from accounts.services import delivery_workflow as delivery
+from accounts.tests.delivery_helpers import version
+from accounts.tests.requirement_category_helpers import classify, labels, send, with_discovery
+from accounts.tests.requirement_delivery_helpers import answer, new_version, place, prepare, publish
+from accounts.tests.requirement_test_data_helpers import add, node, phase, reading, write
 from content.models import BusinessProposal
 
 PASSWORD = 'Estante*2026*'
@@ -11,6 +16,8 @@ READERS = (('Juan Sebastián Mora', 'juan.sebastian.mora@lectores.example.test')
 FIRST_PHASE = '''# Biblioteca del Parque
 
 Notas del equipo que nunca salen del documento.
+
+## MÓDULO 1 · Catálogo
 
 ### REQ-001 — Buscar un libro
 **Módulo:** Catálogo · **Prioridad:** Alta
@@ -27,6 +34,11 @@ Los resultados dicen si hay un ejemplar disponible.
 - Buscar por título, autor o tema
 - Filtrar por sala
 **Qué puede ver:** Los libros del catálogo y cuántos ejemplares quedan
+**Evento desencadenante:** El lector abre el catálogo.
+**Flujo de trabajo:**
+1. Escribe el título del libro disponible y pulsa «Buscar».
+2. Elige su sala en el filtro.
+3. Abre la ficha del libro.
 **Resultado esperado:** Aparece el libro **con su sala y su estante**.
 
 ### REQ-002 — Reservar un libro prestado
@@ -50,28 +62,35 @@ Los resultados dicen si hay un ejemplar disponible.
 **Qué puede ver:** Su lugar en la fila
 **Evento desencadenante:** El lector pulsa «Reservar» en un libro prestado.
 **Flujo de trabajo:**
-1. Se comprueba que el libro está prestado.
-2. Se guarda el lugar en la fila:
+1. Abre la ficha del libro prestado y pulsa «Reservar».
+2. Mira tu lugar en la fila:
    - quien reservó primero va delante
    - cada persona puede tener **dos reservas**
-3. Se avisa por correo cuando el libro vuelve.
+3. Espera el correo que avisa cuando el libro vuelve.
 **Resultado esperado:** La reserva aparece con su lugar en la fila.
 
 > Una tercera reserva se rechaza y dice por qué.
+
+## MÓDULO 2 · Préstamos
 
 ### REQ-003 — Prestar un ejemplar
 **Descripción:** El bibliotecario entrega un ejemplar y el sistema calcula cuándo debe volver.
 **Rol:** Bibliotecario
 **Qué puede hacer:** Registrar el préstamo y ajustar la fecha
 **Qué puede ver:** Los préstamos de toda la biblioteca
+**Evento desencadenante:** Un lector llega al mostrador con un libro.
+**Flujo de trabajo:**
+1. Busca al lector por su correo.
+2. Lee el código del ejemplar.
+3. Pulsa «Prestar» y confirma la fecha.
 **Resultado esperado:** El préstamo queda registrado con su fecha de devolución.
 
 ### REQ-004 — Avisar que un préstamo vence
 **Descripción:** El sistema recuerda la devolución dos días antes.
 **Evento desencadenante:** Faltan dos días para la fecha de devolución.
 **Flujo de trabajo:**
-1. Se buscan los préstamos que vencen.
-2. Se envía un correo a cada lector.
+1. Abre «Préstamos» y busca los que vencen en dos días.
+2. Revisa el correo de cada lector.
 **Resultado esperado:** Cada lector recibe un solo aviso por préstamo.
 
 | Días que faltan | Qué se envía |
@@ -97,14 +116,13 @@ READER, LIBRARIAN = ('roles', 'lector'), ('roles', 'bibliotecario')
 
 
 def _proposal(title, markdown):
-    return BusinessProposal.objects.create(
-        title=title, client_name='Biblioteca ficticia', status='accepted',
-        requirements_discovery={'schema_version': 1, 'markdown': markdown},
-    )
+    return with_discovery(BusinessProposal.objects.create(
+        title=title, client_name='Biblioteca ficticia', status='accepted'), markdown)
 
 
-def browser_library(admin, project, *, shared):
-    """Two phases of one project. The second one always stays private."""
+def browser_library(context, *, delivered, answered=False, returned=False):
+    """Two phases of one project. The first one is delivered and answered through the real services, and the second one never."""
+    admin, project = context.admin, context.project
     project.name = 'Biblioteca del Parque'
     project.save(update_fields=['name'])
     first = _proposal('Catálogo y préstamos', FIRST_PHASE)
@@ -138,6 +156,37 @@ def browser_library(admin, project, *, shared):
               {'label': 'Cuenta', 'value': 'Nora Díaz · `nora.diaz@example.test`', 'password': PASSWORD},
               *({'label': 'Prestar a', 'value': f'{name} · `{email}`'} for name, email in READERS)),
           add({'category': 'equipo', 'subcategory': 'soporte'}, {'label': 'Nota interna', 'value': 'Sólo para el equipo'}))
-    if shared:
-        sharing.set_visibility(admin, {'shared': True}, first)
-    return {'first': first.pk, 'second': second.pk, 'password': PASSWORD}
+    # A loan is registered with the account of the librarian, which is written once, in its group.
+    account = node(reading(first), *LIBRARIAN)['test_data'][0]['id']
+    write(admin, first, {'req_id': 'REQ-003', 'mode': 'point', 'ids': [account]})
+    # Before the deliveries, a switch showed the whole discovery. It is still on here, as in the projects that had used it.
+    ProjectPhase.objects.filter(project=project).update(discovery_share=f'{project.pk}:{project.client_id}')
+    context.proposal, stage = first, None
+    if delivered:
+        stage = prepare(context, proposal_id=first.pk, contract_id=context.contract.pk)['id']
+        publish(context, stage)
+    if answered:
+        _answers(context)
+    if returned:
+        # What she commented was corrected, so another round brings it back. The other one waits with something to know first.
+        publish(context, stage)
+        _say(context, 'REQ-002', 'La reserva ya manda el correo. Pruébala con la cuenta de Ana.')
+    return {'first': first.pk, 'second': second.pk, 'password': PASSWORD, 'stage': stage}
+
+
+def _say(context, code, message):
+    """The team writes to the client inside one case."""
+    delivery.add_message(context.project.pk, context.admin, {
+        'expected_version': version(context), 'request_id': uuid4().hex, 'level': 'requirement', 'target_id': place(context, code).pk, 'message': message})
+
+
+def _answers(context):
+    """One case in each state: approved, not opened yet, with comments that the team answered, and approved before another version."""
+    answer(context, 'REQ-001')
+    answer(context, 'REQ-003', 'objected', 'La fecha de devolución no sale en el recibo.')
+    _say(context, 'REQ-003', 'Gracias. Ya la estamos agregando al recibo.')
+    answer(context, 'REQ-004')
+    new_version(context, 'REQ-004', change_note='La biblioteca pidió avisar con más tiempo.', content={
+        'description': 'El sistema recuerda la devolución tres días antes.',
+        'workflows': [{'trigger': 'Faltan tres días para la fecha de devolución.', 'note': '', 'steps': [
+            'Abre «Préstamos» y busca los que vencen en tres días.', 'Revisa el correo de cada lector.']}]})

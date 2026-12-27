@@ -285,6 +285,12 @@ export const useProposalStore = defineStore('proposals', {
       return response.data;
     },
 
+    /** The exact text that was in force when something was signed. */
+    async fetchSignedDiscovery(id, copy) {
+      const response = await get_request('proposals/' + id + '/requirements-discovery/?signed_copy=' + copy);
+      return response.data;
+    },
+
     /**
      * exportProposalJSON: Export a proposal as importable JSON.
      * @param {number} id - Proposal ID.

@@ -330,44 +330,57 @@ function handleApplyImportJson() {
         sections,
       };
 
-      const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
-      if (result.success) {
-        notify.success({ title: 'Propuesta actualizada desde JSON.' });
-        if (result.data?.warnings?.length) {
-          // Stays until it is dismissed: part of the JSON was not used.
-          notify.warning({
-            title: 'Algo del JSON no se usó.',
-            detail: result.data.warnings.join(' '),
-            duration: 0,
-          });
-        }
-        jsonImportRaw.value = '';
-        jsonImportParsed.value = null;
-        jsonImportFileName.value = '';
-        jsonImportLegacyIssues.value = [];
-
-        // Let the page sync its local form with the updated proposal.
-        emit('applied');
-
-        // Refresh the export JSON view
-        await refreshExportJson();
-      } else {
-        const errors = result.errors;
-        const discovery = errors?.sections?.requirementsDiscovery;
-        // A reason the server wrote for the reader goes alone, without its field names.
-        const written = discovery || errors?.error || errors?.detail;
-        notify.error({
-          title: 'Error al aplicar el JSON.',
-          detail: written || result.code === 'stale_requirements_discovery'
-            ? [result.message, result.hint].filter(Boolean).join(' ')
-            : errors
-            ? (typeof errors === 'object'
-              ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
-              : String(errors))
-            : '',
-        });
-      }
+      await applyImport(payload);
     },
+  });
+}
+
+async function applyImport(payload) {
+  const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
+  if (result.success) {
+    notify.success({ title: 'Propuesta actualizada desde JSON.' });
+    if (result.data?.warnings?.length) {
+      // Stays until it is dismissed: part of the JSON was not used.
+      notify.warning({
+        title: 'Algo del JSON no se usó.',
+        detail: result.data.warnings.join(' '),
+        duration: 0,
+      });
+    }
+    jsonImportRaw.value = '';
+    jsonImportParsed.value = null;
+    jsonImportFileName.value = '';
+    jsonImportLegacyIssues.value = [];
+
+    // Let the page sync its local form with the updated proposal.
+    emit('applied');
+
+    // Refresh the export JSON view
+    await refreshExportJson();
+    return;
+  }
+  const errors = result.errors;
+  if (result.code === 'cases_confirmation_required') {
+    const discovery = { ...payload.sections.requirementsDiscovery, confirm: true, preview_hash: errors.preview_hash };
+    requestConfirm({
+      // The server names what leaves the discovery and what the client is about to read.
+      title: 'El JSON cambia el levantamiento', message: errors.detail, variant: errors.preview.withdrawn ? 'danger' : 'warning', confirmText: 'Aplicar de todas formas',
+      onConfirm: () => applyImport({ ...payload, sections: { ...payload.sections, requirementsDiscovery: discovery } }),
+    });
+    return;
+  }
+  const discovery = errors?.sections?.requirementsDiscovery;
+  // A reason the server wrote for the reader goes alone, without its field names.
+  const written = discovery || errors?.error || typeof errors?.detail === 'string';
+  notify.error({
+    title: 'Error al aplicar el JSON.',
+    detail: written || result.code === 'stale_requirements_discovery'
+      ? [result.message, result.hint].filter(Boolean).join(' ')
+      : errors
+      ? (typeof errors === 'object'
+        ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
+        : String(errors))
+      : '',
   });
 }
 

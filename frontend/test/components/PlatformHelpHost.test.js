@@ -15,6 +15,8 @@ jest.mock('../../composables/usePlatformGuidedTour', () => ({
 const generalTour = { id: 11, context: 'general', status: '' }
 const voiceTour = { id: 12, context: 'voice', status: '' }
 const projectTour = { id: 13, context: 'project', status: '' }
+const deliveryTour = { id: 14, context: 'delivery', status: '' }
+const tokenOf = (claims) => `x.${btoa(JSON.stringify(claims))}.x`
 
 function deferred() {
   let resolve
@@ -71,7 +73,7 @@ describe('PlatformHelpHost', () => {
       start: jest.fn().mockResolvedValue(true), pause: jest.fn().mockResolvedValue(undefined),
     }
     help = {
-      tour: guidedTour, videoAvailable: ref(false), voiceVisible: ref(false),
+      tour: guidedTour, videoAvailable: ref(false), voiceVisible: ref(false), deliveryVisible: ref(false),
       activeSurface: ref(null), openVideo: jest.fn(),
     }
     usePlatformAuthStore.mockReturnValue(auth)
@@ -135,6 +137,72 @@ describe('PlatformHelpHost', () => {
     await flushPromises()
 
     expect(guidedTour.start).toHaveBeenCalledWith(expectedTourId, { projectId: '71', manual: false })
+  })
+
+  it('starts with the guide of the deliveries where a case waits, and it is the only one of the visit', async () => {
+    // Fails if the client reaches his first delivery and gets a general guide instead, or two guides in a row.
+    store.tours = [generalTour, deliveryTour]
+    let shown = ['delivery-progress', 'delivery-next']
+    visibleTourTarget.mockImplementation((key) => shown.includes(key) ? document.createElement('button') : undefined)
+    mountHost()
+    await flushPromises()
+    expect(guidedTour.start.mock.calls).toEqual([[14, { projectId: '71', manual: false }]])
+
+    // He answers the only case that waited, and the button of the next one is gone.
+    deliveryTour.status = 'completed'
+    shown = ['delivery-progress']
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    deliveryTour.status = ''
+
+    expect(guidedTour.start).toHaveBeenCalledTimes(1)
+    expect(help.deliveryVisible.value).toBe(true)
+  })
+
+  it('invites to the video after a guide', async () => {
+    // Fails if a finished guide no longer offers the video, on any page but the deliveries.
+    store.videoEnabled = true
+    help.videoAvailable.value = true
+    guidedTour.completedTour.value = generalTour
+    mountHost()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('platformHelp.videoInvitation')
+  })
+
+  it('on the deliveries the invitation waits until the client leaves the page', async () => {
+    // Fails if the invitation covers the button of the next requirement, or if it is lost for having waited.
+    let shown = ['delivery-progress']
+    visibleTourTarget.mockImplementation((key) => shown.includes(key) ? document.createElement('button') : undefined)
+    store.videoEnabled = true
+    help.videoAvailable.value = true
+    mountHost()
+    await flushPromises()
+    guidedTour.completedTour.value = deliveryTour
+    await flushPromises()
+    const [here, seen] = [wrapper.text(), []]
+    for (const path of ['/platform/projects', '/platform/documents']) {
+      shown = []
+      route.path = path
+      await flushPromises()
+      seen.push(wrapper.text().includes('platformHelp.videoInvitation'))
+    }
+
+    expect(here).toBe('')
+    expect(seen).toEqual([true, false])
+  })
+
+  it('keeps the first visit of the client when somebody of the team looks as him', async () => {
+    // Fails if an impersonated session spends the guide that the client has not seen yet.
+    auth.accessToken = tokenOf({ user_id: 41, impersonated_by: 9 })
+    store.tours = [generalTour, deliveryTour]
+    visibleTourTarget.mockReturnValue(document.createElement('button'))
+    mountHost()
+    await flushPromises()
+
+    expect(guidedTour.start).not.toHaveBeenCalled()
+    // Help still offers it to whoever wants to look at it.
+    expect(help.deliveryVisible.value).toBe(true)
   })
 
   it.each([
