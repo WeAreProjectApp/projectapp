@@ -55,6 +55,15 @@
 .platform-guided-tour.driver-popover .driver-popover-close-btn:hover { color: var(--color-text); text-decoration: underline; }
 .platform-guided-tour.driver-popover button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
+/* In the dark the brand colour is almost the one of the card, and going on would look like loose text. */
+.platform-guided-tour[data-theme='dark'] .driver-popover-footer .driver-popover-next-btn { color: var(--color-on-accent); background: var(--color-accent); }
+.platform-guided-tour[data-theme='dark'] .driver-popover-footer .driver-popover-next-btn:hover { background: var(--color-accent-strong); }
+
+/* Safari on a phone only turns a touch into a click where the page shows that something can be pressed. */
+@media (hover: none) {
+  .driver-overlay path { cursor: pointer !important; -webkit-tap-highlight-color: transparent; }
+}
+
 /* The little arrow has the colour of its box, also in the dark. */
 .platform-guided-tour .driver-popover-arrow-side-left { border-left-color: var(--color-surface); }
 .platform-guided-tour .driver-popover-arrow-side-right { border-right-color: var(--color-surface); }

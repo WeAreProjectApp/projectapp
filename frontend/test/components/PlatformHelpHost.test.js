@@ -159,6 +159,39 @@ describe('PlatformHelpHost', () => {
     expect(help.deliveryVisible.value).toBe(true)
   })
 
+  it('invites to the video after a guide', async () => {
+    // Fails if a finished guide no longer offers the video, on any page but the deliveries.
+    store.videoEnabled = true
+    help.videoAvailable.value = true
+    guidedTour.completedTour.value = generalTour
+    mountHost()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('platformHelp.videoInvitation')
+  })
+
+  it('on the deliveries the invitation waits until the client leaves the page', async () => {
+    // Fails if the invitation covers the button of the next requirement, or if it is lost for having waited.
+    let shown = ['delivery-progress']
+    visibleTourTarget.mockImplementation((key) => shown.includes(key) ? document.createElement('button') : undefined)
+    store.videoEnabled = true
+    help.videoAvailable.value = true
+    mountHost()
+    await flushPromises()
+    guidedTour.completedTour.value = deliveryTour
+    await flushPromises()
+    const [here, seen] = [wrapper.text(), []]
+    for (const path of ['/platform/projects', '/platform/documents']) {
+      shown = []
+      route.path = path
+      await flushPromises()
+      seen.push(wrapper.text().includes('platformHelp.videoInvitation'))
+    }
+
+    expect(here).toBe('')
+    expect(seen).toEqual([true, false])
+  })
+
   it('keeps the first visit of the client when somebody of the team looks as him', async () => {
     // Fails if an impersonated session spends the guide that the client has not seen yet.
     auth.accessToken = tokenOf({ user_id: 41, impersonated_by: 9 })

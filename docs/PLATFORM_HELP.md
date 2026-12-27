@@ -27,8 +27,14 @@ falla al guardar queda en una cola local separada por usuario hasta sincronizar.
 
 Un fallo de configuración impide el inicio automático. Se revalida al recuperar
 foco, cambiar ruta, avanzar y cada 30 segundos durante un recorrido activo.
-El menú móvil y el foco se restauran al salir. Driver.js se importa sólo al
-iniciar una guía; se respeta la preferencia de movimiento reducido.
+Al salir vuelven el foco y el menú, que en el celular queda cerrado si la guía se
+pidió desde él. Driver.js se importa sólo al iniciar una guía; se respeta la
+preferencia de movimiento reducido.
+
+**Siempre hay salida.** Un recorrido sale solo, así que Escape y tocar alrededor de
+la tarjeta lo dejan, igual que **Saltar recorrido**. Driver.js anula el primer evento
+de un toque y algunas versiones de Safari dejan entonces de enviar el clic: la
+plataforma no deja que lo vea. Se comprueba en WebKit, el motor de un iPhone.
 
 Antes de mostrar un destino del proyecto o formulario se cierra el cajón global;
 los pasos de navegación global lo abren sólo en móvil. La guía observa cambios
@@ -130,7 +136,8 @@ al cerrar. Abrir otra pausa la anterior sin reanudarla automáticamente.
 
 El layout provee `platformHelp`; el productor de video registra su acción con
 `registerVideo(opener, available)`. Ayuda ofrece video sólo si existe un recurso
-efectivo, sin autoplay. El tour puede invitar a verlo después de finalizar.
+efectivo, sin autoplay. El tour puede invitar a verlo después de finalizar; en
+Entregas, la invitación espera a que el cliente cambie de página.
 El módulo de video conserva el manifiesto Vite, recursos, modal y API propios.
 
 Los pasos Appi/voz exigen `capabilities.*.available` y un control visible con

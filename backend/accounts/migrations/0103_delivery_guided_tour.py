@@ -28,8 +28,8 @@ CONTENT = {
          'description_en': 'What it is, then the steps, then the expected result. Follow the steps in order.'},
         {'target': 'delivery-case-data',
          'title_es': 'Con qué probarlo', 'title_en': 'What to test it with',
-         'description_es': 'Aquí están los datos de este caso. Copia el correo y la contraseña por separado; el ojo la muestra.',
-         'description_en': 'Here is the data for this requirement. Copy the email and the password separately; the eye shows the password.'},
+         'description_es': 'Aquí están los datos de este caso. Cada uno tiene su icono para copiarlo, y el ojo muestra lo que venga tapado.',
+         'description_en': 'Here is the data for this requirement. Each one has an icon to copy it, and the eye shows whatever is covered.'},
         {'target': 'delivery-result',
          'title_es': 'Cuéntanos cómo te fue', 'title_en': 'Tell us how it went',
          'description_es': 'Aprueba si pasó lo que dice el resultado esperado. Si no, elige «Con observaciones» o «Rechazar» y escribe por qué: '

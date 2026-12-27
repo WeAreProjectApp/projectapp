@@ -33,4 +33,6 @@ it('repeats the guide of the deliveries', async () => {
   const help = await open({ delivery: true })
   await wrapper.get('[data-testid="platform-help-tour-platform-delivery"]').trigger('click')
   expect(help.start).toHaveBeenCalledWith(2)
+  // En el celular el menú está encima de la página que la guía va a explicar.
+  expect(wrapper.emitted('leave')).toHaveLength(1)
 })

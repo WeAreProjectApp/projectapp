@@ -9,6 +9,14 @@ export function visibleTourTarget(key) {
     .find((element) => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden')
 }
 
+/**
+ * Driver cancels the first event of a touch on its card and around it, and some versions of Safari then never send the
+ * click that it waits for: nobody could go on or leave. It does not need that event, so it never gets to see it.
+ */
+function keepTheTouch(event) {
+  if (event.target.closest?.('.platform-guided-tour, .driver-overlay')) event.stopImmediatePropagation()
+}
+
 /** Driver is client-only and loaded on demand. Copy always enters through textContent. */
 export function usePlatformGuidedTour() {
   const store = usePlatformHelpStore()
@@ -58,6 +66,7 @@ export function usePlatformGuidedTour() {
     if (status === 'completed') completedTour.value = tour
     activeTour.value = null
     stopTrackingLayout()
+    window.removeEventListener('pointerdown', keepTheTouch, true)
     driver?.destroy()
     driver = null
     surface.releaseSurface('tour')
@@ -197,9 +206,11 @@ export function usePlatformGuidedTour() {
       if (direction > 0) await finish('completed')
     }
 
+    window.addEventListener('pointerdown', keepTheTouch, true)
     driver = createDriver({
       animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      showProgress: true, allowClose: true, overlayClickBehavior: 'none',
+      // It opens by itself, so there is always a way out: Escape and a touch around the card leave it, like «Saltar».
+      showProgress: true, allowClose: true, overlayClickBehavior: 'close',
       disableActiveInteraction: true, popoverClass: 'platform-guided-tour',
       nextBtnText: t('platformHelp.next'), prevBtnText: t('platformHelp.previous'),
       doneBtnText: t('platformHelp.done'), progressText: t('platformHelp.progress', { current: '{{current}}', total: '{{total}}' }),
