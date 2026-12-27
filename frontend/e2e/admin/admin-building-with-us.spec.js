@@ -3,6 +3,7 @@ import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
 import { waitForNuxtApp } from '../helpers/navigation.js';
+import { viewportUse } from '../helpers/viewports.js';
 import { PANEL_BREAKPOINTS } from '../../config/responsive.js';
 import { textContrast } from '../helpers/text-contrast.js';
 import {
@@ -92,6 +93,24 @@ test.describe('Admin Building with Us', () => {
 
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://projectapp.co/en-us/building-with-us');
     await expect(page.getByRole('alert')).toContainText('URL pública copiada');
+  });
+
+  test.describe('on a phone', { tag: ['@viewport:compact'] }, () => {
+    test.use(viewportUse('compact'));
+
+    test('keeps the notice of a copied URL inside the screen', {
+      tag: [...ADMIN_BUILDING_WITH_US_DISTRIBUTION, '@role:admin', '@outcome:success'],
+    }, async ({ page, context }) => {
+      // Bug caught: the notice is wider than the room that its right margin leaves, and its left edge is cut.
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await openPanel(page);
+
+      await page.getByTestId('building-with-us-copy-public-url-en').click();
+
+      const notice = page.getByRole('alert').filter({ hasText: 'URL pública copiada' });
+      await expect(notice).toBeVisible();
+      expect((await notice.boundingBox()).x).toBeGreaterThanOrEqual(16);
+    });
   });
 
   test('downloads the program PDF from its distribution card', {

@@ -114,7 +114,7 @@ def list_threads(arguments):
         raise ToolError(_serializer_error(exc.errors)) from exc
 
     queryset = communication_query_service.apply_filters(
-        communication_query_service.thread_queryset(), filters,
+        communication_query_service.thread_list_queryset(), filters,
     )
 
     page_number = _positive_int(arguments.get('page'), field='page', default=1)

@@ -30,7 +30,7 @@ async function runAction(n) {
 
 <template>
   <Teleport to="body">
-    <div class="fixed bottom-6 right-6 z-[9999] flex w-full max-w-sm flex-col gap-3 pointer-events-none">
+    <div class="fixed inset-x-6 bottom-6 z-[9999] ml-auto flex max-w-sm flex-col gap-3 pointer-events-none">
       <TransitionGroup
         enter-active-class="transition-all duration-300 ease-out motion-reduce:transition-none"
         leave-active-class="transition-all duration-200 ease-in motion-reduce:transition-none"

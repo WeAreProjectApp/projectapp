@@ -268,7 +268,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Trigger:** A `BusinessProposal` transitions to `accepted` — client response (`respond_to_proposal`) or admin inline (`update_proposal_status`).
 - **Description:** Async onboarding provisions the client's platform project so it reflects the accepted proposal. Idempotent (runs once, guarded by `platform_onboarding_completed_at`); the manual "Lanzar a Plataforma" button remains as a re-sync/fallback.
 - **Steps (backend):**
-  1. Acceptance enqueues `run_platform_onboarding` (with the task's acceptance email suppressed; the view owns the client email).
+  1. Acceptance enqueues `run_platform_onboarding`. No confirmation email goes out to the client.
   2. `handle_proposal_accepted_for_platform` ensures the client `User`, `Project`, root `Deliverable`, and (via the sync) a `ProjectPhase`.
   3. La sincronización conserva las referencias comerciales, recursos y el modelo de datos.
   4. Las etapas y guías para el cliente se redactan y publican explícitamente en Entregas; no se crean a partir del detalle técnico.
@@ -596,6 +596,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Empty state] No entities yet: client sees "No hay modelo de datos definido para este proyecto." Admin sees additional hint "Sube un JSON con las entidades para empezar."
   - [Branch B — Error state] API fetch fails: error message + "Reintentar" button visible.
   - [Branch C — Client role] Upload section not rendered; only entity table (or empty state) shown.
+  - [Branch D — Language] The texts follow the address: Spanish in `/es-co/…`, English in `/en-us/…`. What the team loaded and the reasons the server gives are shown as they are.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-data-model.spec.js`
 
@@ -4645,11 +4646,11 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Steps:**
   1. Admin opens `/panel/proposals/:id/edit` for a client that has another eligible proposal.
   2. Admin clicks the lightning-bolt button next to "Guardar cambios".
-  3. `ProposalActionsModal` opens; admin clicks "Enviar varias propuestas como un solo correo" (`data-testid=proposal-action-send-multi`).
+  3. `ProposalActionsModal` opens; admin clicks "Enviar varias propuestas como un solo correo" (`data-testid=proposal-action-send-multi`). An accepted, rejected or finished proposal does not offer it.
   4. `ProposalMultiSendModal` opens, listing the client's other proposals grouped by status. The current proposal is pre-checked and locked.
   5. Admin selects one or more additional proposals. If any selected item lacks a message, the modal identifies it and keeps the action disabled.
   6. With 2–10 valid selections, admin clicks send → `POST /api/proposals/:id/send-multi/` with `proposal_ids`.
-  7. Backend validates same client, count, and every message before side effects; then it renders each phase's message, attaches N PDFs, and applies draft→sent, expired→reopen, or resend timer transitions.
+  7. Backend validates same client, count, and every message before side effects, and rejects the whole send if one proposal is closed or was just sent; then it renders each phase's message, attaches N PDFs, and applies draft→sent, expired→reopen, or resend timer transitions. A proposal in negotiation stays in negotiation, even past its date.
   8. Modal closes on success and shows "Correo enviado al cliente con N propuestas." A server failure keeps the modal open with an error.
 - **Coverage:** ✅ Covered — success, missing-message validation, and server failure are E2E-covered; per-phase rendering and all-or-nothing validation are pytest-covered.
 - **E2E Spec:** `e2e/admin/admin-proposal-multi-send.spec.js`
@@ -4711,7 +4712,10 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   - [Branch A — happy path] Valid JSON → 200 with refreshed proposal payload.
   - [Branch B — unknown section keys] Payload includes unrecognized keys → 200 + `warnings` listing them.
   - [Branch C — invalid `expires_at`] New value in the past → 400 from `validate_expires_at` (unless the value matches the proposal's stored `expires_at`).
-- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
+  - [Branch D — same client] The payload repeats the proposal's address, or leaves it out → the proposal keeps its client and the contact written on it; if the payload names someone else, a warning says who keeps it.
+  - [Branch E — another client on a proposal with a project] The payload brings another client id or another address → 400 with the reason, and nothing is saved.
+  - [Branch F — another client on a proposal without a project] The proposal moves to the client of that address, or to a new one; the phone it had is not copied to that client's record.
+- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). The JSON tab shows the API's `warnings` and the reason of a refusal as the server wrote them.
 - **E2E Spec:** `e2e/admin/admin-proposal-update-from-json.spec.js`
 
 ### FLOW: `admin-proposal-prompt`
@@ -4818,6 +4822,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   6. Admin confirms → API call to `POST /api/proposals/bulk-action/` with `{ ids, action }`.
   7. On success, selection is cleared and proposal list refreshes.
   8. Si una propuesta seleccionada sigue en uso (un proyecto, un contrato o un documento), no se elimina ninguna: el panel nombra hasta 3 y conserva la selección.
+  9. Al re-enviar, el panel dice cuántas salieron. Si alguna no salió, nombra hasta 3 con su motivo, y el aviso queda en pantalla hasta cerrarlo. Si el servidor corta en el medio, avisa que algunas pudieron salir, manda a revisar Emails y suelta la selección.
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
@@ -7299,6 +7304,7 @@ Also registered/updated in this audit and documented in their home sections:
 - **Branches:**
   - [Branch A — no discount] `discount_percent = 0` → the action is hidden.
   - [Branch B — no email] Client without an email → the action is hidden.
+  - [Branch C — closed proposal] Accepted, rejected or finished → the action is hidden, and the server rejects the send.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-discount-offer.spec.js`
 
@@ -7876,7 +7882,7 @@ Fuente: `DeliveryWorkspace.vue`, `DeliveryStage.vue`, `DeliveryReviewForm.vue` y
 | Abrir Entregas desde el proyecto | Mostrar guía publicada con datos y pasos; ocultar borradores | `delivery-review.spec.js` |
 | Validar por Roles desde el móvil | Abrir Docente con teclado, consultar REQ-009 y comprobar la misma aprobación al volver a Etapas | `delivery-review.spec.js` |
 | Aprobar solamente lo probado | Conservar conformidad parcial y dejar abiertos los demás casos | `delivery-review.spec.js` |
-| Objetar o rechazar sin motivo | Pedir el motivo sin guardar una decisión | `delivery-review.spec.js` |
+| Objetar o rechazar sin motivo | Llevar al primer motivo que falta, sin guardar una decisión | `delivery-review.spec.js` |
 | Dictar una observación y no elegirle un resultado | Mostrar el texto y pedir el resultado antes de enviar | `DeliveryReviewForm.test.js` |
 | Rechazar con un motivo | Conservar la decisión y el motivo al volver a abrir la entrega | `delivery-review.spec.js` |
 | Responder públicamente a una objeción | Conservar la respuesta sin conceder conformidad | `delivery-review.spec.js` |
@@ -8344,7 +8350,7 @@ Cliente autenticado abre Appi, elige uno de sus proyectos o Todos mis proyectos 
 | display | Abrir Appi desde el lanzador, navegar por el selector de proyecto y comprobar texto de respuesta, fuente interna y fecha de verificación; comprobar las marcas desactualizada y no disponible con datos reales del fixture. |
 | success | Enviar una consulta válida sobre el proyecto propio, esperar su resultado y usar Consultar de nuevo; la nueva fila conserva el historial anterior y actualiza el marcador de cuota. |
 | error | Intentar consultar con una conversación o proyecto que ya no está disponible; la interfaz conserva los demás mensajes y no muestra datos ajenos. |
-| failure | Simular el fallo del procesamiento o de la lectura durante el sondeo; se muestra el estado de fallo y Reintentar, sin presentar una respuesta inventada. |
+| failure | Simular el fallo del procesamiento; se muestra el estado de fallo y Reintentar, sin presentar una respuesta inventada. Si lo que falla es una lectura durante el sondeo, el aviso queda a la vista y la espera sigue hasta que llega la respuesta. |
 
 ### FLOW: `platform-appi-guidance-boundary`
 
@@ -8392,7 +8398,7 @@ Cliente ve el lanzador de Appi sólo cuando el valor efectivo del chatbot está 
 | display | Entrar por la navegación normal como cliente y comprobar que el lanzador se oculta cuando su valor efectivo está apagado, y queda deshabilitado cuando falta preparación del proveedor. |
 | success | Con chatbot activo y disponible, abrir Appi desde el lanzador y comprobar que aparece el panel con su propósito y el campo de consulta. |
 | error | Cambiar a una cuenta sin capacidad de chatbot y comprobar que no conserva conversaciones, borrador ni cuota de la cuenta anterior. |
-| failure | Fallar la lectura de capacidades; no se abre un chat con estado incierto y el lanzador no permite una consulta facturable. |
+| failure | Fallar la lectura de capacidades; no se abre un chat con estado incierto y el lanzador no permite una consulta facturable. Un chat que ya estaba abierto sigue abierto, con lo escrito y el aviso a la vista: sólo lo cierra una negativa del servidor. |
 
 ### FLOW: `platform-appi-shared-quota-audio`
 
@@ -8693,7 +8699,7 @@ Una cuenta explícitamente pendiente se completa con tipo, vínculo válido, mot
 - **Role:** superuser admin
 - **Priority:** P2
 - **Routes:** `/panel/accounting/hostings`
-- **Description:** La fila de Hostings y el resultado de un pago abren el mismo formulario. Muestra cliente, proyecto, servicio, concepto, tarifa y fechas del siguiente período. El calendario parte del período contractual revisado. Confirmar crea un esperado y al reabrir aparece su referencia. Cancelar conserva el pago. Ante una ventana ambigua, datos faltantes o una versión antigua, el formulario muestra la razón del bloqueo. Un cobro preparado que se canceló al suspender el proyecto, o que se dio por perdido sin recibir plata, no bloquea: deja su período libre y se puede preparar otro para las mismas fechas.
+- **Description:** La fila de Hostings y el resultado de un pago abren el mismo formulario. Muestra cliente, proyecto, servicio, concepto, tarifa y fechas del siguiente período. El calendario parte del período contractual revisado. Confirmar crea un esperado y al reabrir aparece su referencia. Cancelar conserva el pago. Ante una ventana ambigua, datos faltantes o una versión antigua, el formulario muestra la razón del bloqueo. Un cobro preparado que se canceló al suspender el proyecto, o que se dio por perdido sin recibir plata, no bloquea: deja su período libre y se puede preparar otro para las mismas fechas. En un hosting sin suscripción, si el período perdido ya había empezado, se ofrece el siguiente.
 - **E2E Spec:** `e2e/admin/admin-accounting-hosting-billing-cycles.spec.js`
 
 ### FLOW: `admin-accounting-income-reminder-mute`
@@ -9046,6 +9052,8 @@ Cobertura: `frontend/e2e/admin/admin-document-move-folder.spec.js`.
 # Control administrativo de hosting
 
 Seleccionar producción y verificar destino; cambiar entre tres modos excluyentes; editar mensajes independientes; distinguir intención y recibo; conservar borrador ante conflicto o fallo. Gestión equivalente por MCP cubierta en backend.
+
+Mientras carga la producción elegida, o si no se puede leer (ella o el inventario del proyecto), la página lo dice y no deja a mano los interruptores de ninguna otra, tampoco los de la visita anterior. Un cambio que falla después de salir avisa con el nombre de su producción.
 
 Validación manual pendiente por pausa vigente. Tests autorados en CI; sin evidencia de producción.
 

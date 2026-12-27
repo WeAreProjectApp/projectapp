@@ -5,7 +5,7 @@
         <label class="block text-sm font-medium text-text-default mb-1">Cliente</label>
         <ClientAutocomplete
           v-model="form.client_id"
-          :initial-label="form.client_name"
+          :initial-label="clientRemoved ? '' : form.client_name"
           :disabled="Boolean(proposal.linked_project)"
           disabled-reason="Cambia el propietario desde Proyectos para conservar las relaciones."
           test-id="proposal-edit-client-autocomplete"
@@ -17,6 +17,10 @@
           Busca un cliente existente o escribe uno nuevo. Si no eliges email, se generará uno temporal y las automatizaciones quedarán pausadas.
         </p>
       </div>
+
+      <BaseAlert v-if="signerNotice" variant="warning" data-testid="proposal-contract-signer-notice">
+        {{ signerNotice }}
+      </BaseAlert>
 
       <!-- Placeholder warning badge -->
       <div
@@ -80,8 +84,23 @@
 </template>
 
 <script setup>
+import { computed } from 'vue';
+import BaseAlert from '~/components/base/BaseAlert.vue';
+import { contractSignerNotice } from '~/utils/contractSigner';
 import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
-const props = defineProps({ proposal: { type: Object, required: true }, form: { type: Object, required: true } });
+const props = defineProps({
+  proposal: { type: Object, required: true },
+  form: { type: Object, required: true },
+  /** Nobody is picked: the picker must not show a name as if someone were. */
+  clientRemoved: { type: Boolean, default: false },
+});
 const emit = defineEmits(['client-selected', 'create-inline-client']);
 const form = props.form;
+
+// Said before saving, while the client can still be put back.
+const signerNotice = computed(() => (
+  form.client_id === props.proposal.client?.id
+    ? ''
+    : contractSignerNotice(props.proposal.contract_signer_on_client_change)
+));
 </script>

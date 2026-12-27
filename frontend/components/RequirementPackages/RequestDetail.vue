@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import ProposalEditor from "./ProposalEditor.vue";
 import { packageError } from "~/services/requirementPackagesApi";
+import { formatDateTime } from "~/utils/formatDate";
 
 const props = defineProps({
   api: { type: Object, required: true },
@@ -201,7 +202,10 @@ async function begin() {
         :key="item.id"
         class="space-y-1 rounded-lg border border-border-default p-3 text-sm text-text-muted"
       >
-        <p>#{{ item.id }} · {{ item.size }} · {{ item.created_at }}</p>
+        <p>
+          #{{ item.id }} · {{ item.size }} ·
+          {{ formatDateTime(item.created_at, { locale: language }) }}
+        </p>
         <p>{{ item.explanation }}</p>
         <p v-if="item.decision">
           {{ item.decision.decision }} · {{ item.decision.message }}

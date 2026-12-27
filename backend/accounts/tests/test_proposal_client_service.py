@@ -98,6 +98,33 @@ class TestGetOrCreateClientForProposal:
         assert profile.user.pk != admin_user.pk
         assert profile.is_email_placeholder is True
 
+    def test_current_client_stays_when_the_payload_has_no_email(self):
+        """Fails if re-importing a proposal creates one more client each time."""
+        ana = proposal_client_service.get_or_create_client_for_proposal(
+            name='Ana Vega', email='ana@gmail.com',
+        )
+
+        resolved = proposal_client_service.get_or_create_client_for_proposal(
+            name='Otro Nombre', email='', phone='+57 300 2222', current=ana,
+        )
+
+        assert resolved.pk == ana.pk
+        assert resolved.phone == '+57 300 2222'
+
+    def test_email_of_another_client_wins_over_the_current_one(self):
+        ana = proposal_client_service.get_or_create_client_for_proposal(
+            name='Ana Vega', email='ana@gmail.com',
+        )
+        beto = proposal_client_service.get_or_create_client_for_proposal(
+            name='Beto Gil', email='beto@gmail.com',
+        )
+
+        resolved = proposal_client_service.get_or_create_client_for_proposal(
+            name='Beto Gil', email='beto@gmail.com', current=ana,
+        )
+
+        assert resolved.pk == beto.pk
+
 
 # ---------------------------------------------------------------------------
 # update_client_profile + sync_snapshot

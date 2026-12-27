@@ -655,6 +655,7 @@ import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
+import { clientContactFields } from '~/utils/clientContact';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
 import { toSlug } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
@@ -833,14 +834,28 @@ const form = reactive({
 
 const showActionsModal = ref(false);
 
+/** What is saved for this diagnostic, which can differ from the client's record. */
+function savedClientFields() {
+  const c = store.current;
+  return {
+    client_id: c.client?.id || null,
+    client_label: c.client?.name || '',
+    client_name: c.client_name || c.client?.name || '',
+    client_email: c.client_email || (c.client?.is_email_placeholder ? '' : c.client?.email) || '',
+    client_phone: c.client_phone || '',
+    client_company: c.client_company || c.client?.company || '',
+  };
+}
+
 function onClientSelected(client) {
-  if (!client) return;
-  form.client_id = client.id;
-  form.client_label = client.name || form.client_label;
-  form.client_name = client.name || form.client_name;
-  form.client_email = client.is_email_placeholder ? '' : (client.email || '');
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
+  if (client && client.id === store.current?.client?.id) {
+    Object.assign(form, savedClientFields());
+    return;
+  }
+  Object.assign(form, clientContactFields(client), {
+    client_id: client?.id ?? null,
+    client_label: client?.name || '',
+  });
 }
 
 function pctOrNull(v) {
@@ -864,12 +879,7 @@ function syncFormGeneral() {
   const c = store.current;
   const pt = c.payment_terms || {};
   form.title = c.title || '';
-  form.client_id = c.client?.id || null;
-  form.client_label = c.client?.name || '';
-  form.client_name = c.client_name || c.client?.name || '';
-  form.client_email = c.client_email || (c.client?.is_email_placeholder ? '' : c.client?.email) || '';
-  form.client_phone = c.client_phone || '';
-  form.client_company = c.client_company || c.client?.company || '';
+  Object.assign(form, savedClientFields());
   form.propagate_client_updates = false;
   form.language = c.language || 'es';
   form.investment_amount = c.investment_amount ?? '';
@@ -936,6 +946,11 @@ const {
 });
 
 async function handleUpdate() {
+  if (store.current?.client?.id && !form.client_id) {
+    // The server would keep the linked client and save these data under it.
+    notify.error({ title: 'Elige un cliente antes de guardar.', detail: 'Búscalo en la lista.' });
+    return;
+  }
   const payload = {
     title: form.title,
     language: form.language,

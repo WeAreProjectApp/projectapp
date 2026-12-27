@@ -418,6 +418,7 @@ def collection_account_pdf(request, doc_id):
     return response
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsSuperUser])
 def resend_collection_account(request, doc_id):

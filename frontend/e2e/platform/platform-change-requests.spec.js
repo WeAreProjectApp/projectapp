@@ -114,6 +114,25 @@ test.describe('Platform Change Requests — Client', () => {
     });
   }
 
+  test('keeps what was written and says in words that it failed when a page answers in place of the API', {
+    tag: [...PLATFORM_CHANGE_REQUESTS, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    // Bug caught: the page of the proxy came out letter by letter where the reason goes.
+    await setupMocks(page, {
+      user: mockPlatformClient,
+      createResponse: () => ({ status: 413, contentType: 'text/html', body: '<html><head><title>413 Request Entity Too Large</title></head></html>' }),
+    });
+    await page.goto('/es-co/platform/projects/1/changes', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /nueva solicitud/i }).click();
+    await chooseIssueSource(page, 'Checkout flow');
+    await page.getByPlaceholder('¿Qué cambio necesitas?').fill('Cambiar el saludo');
+
+    await page.getByRole('button', { name: 'Crear solicitud', exact: true }).click();
+
+    await expect(page.getByRole('alert')).toHaveText('No pudimos crear la solicitud de cambio.');
+    await expect(page.getByPlaceholder('¿Qué cambio necesitas?')).toHaveValue('Cambiar el saludo');
+  });
+
   test('renders change request list with status tabs', {
     tag: ['@outcome:display', ...PLATFORM_CHANGE_REQUESTS, '@role:platform-client'],
   }, async ({ page }) => {

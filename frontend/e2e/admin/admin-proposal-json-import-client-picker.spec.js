@@ -208,5 +208,61 @@ test.describe('Admin Proposal JSON Import — Client Picker', () => {
     expect(capturedPayload).not.toBeNull();
     expect(capturedPayload.client_id).toBeUndefined();
     expect(capturedPayload.client_name).toBe('Cliente Nuevo Inline');
+    // An address nobody typed would file every import under the same client.
+    expect(capturedPayload.client_email).toBe('');
+  });
+
+  // Would catch the new proposal being filed under the client linked before.
+  test('"Crear nuevo" over a linked client does not send the email of that client', {
+    tag: [...ADMIN_PROPOSAL_JSON_IMPORT_CLIENT_PICKER, '@role:admin'],
+  }, async ({ page }) => {
+    let capturedPayload = null;
+    await setupMock(page, {
+      onCreateFromJson: (route) => {
+        capturedPayload = route.request().postDataJSON();
+        return { status: 201, contentType: 'application/json', body: JSON.stringify(mockCreatedProposal) };
+      },
+    });
+    await gotoJsonModeWithParsedJson(page);
+
+    await page.getByTestId('json-client-autocomplete').fill('acme');
+    await page.getByTestId('client-autocomplete-option-401').click();
+    await expect(page.getByLabel('Email')).toHaveValue('contacto@acme.co');
+
+    await page.getByTestId('json-client-autocomplete').fill('Beto Gil');
+    await page.getByTestId('client-autocomplete-create-new').click();
+    await expect(page.getByLabel('Nombre')).toHaveValue('Beto Gil');
+
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('proposals/create-from-json/')),
+      page.getByRole('button', { name: /Crear desde JSON/i }).click(),
+    ]);
+    await response.finished();
+
+    expect(capturedPayload.client_id).toBeUndefined();
+    expect(capturedPayload.client_name).toBe('Beto Gil');
+    expect(capturedPayload.client_email).toBe('');
+  });
+
+  // Would catch a second file being created with the client of the first one.
+  test('uploading another JSON file replaces the client of the previous one', {
+    tag: [...ADMIN_PROPOSAL_JSON_IMPORT_CLIENT_PICKER, '@role:admin'],
+  }, async ({ page }) => {
+    const jsonFile = (name, content) => ({
+      name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(content)),
+    });
+    await setupMock(page);
+    await page.goto('/panel/proposals/create');
+
+    const upload = page.getByLabel('Subir archivo .json');
+    await upload.setInputFiles(jsonFile('ana.json', {
+      general: { clientName: 'Ana Vega' }, _meta: { client_email: 'ana@vega.co' },
+    }));
+    await expect(page.getByLabel('Email')).toHaveValue('ana@vega.co');
+
+    await upload.setInputFiles(jsonFile('beto.json', { general: { clientName: 'Beto Gil' } }));
+
+    await expect(page.getByLabel('Nombre')).toHaveValue('Beto Gil');
+    await expect(page.getByLabel('Email')).toHaveValue('');
   });
 });

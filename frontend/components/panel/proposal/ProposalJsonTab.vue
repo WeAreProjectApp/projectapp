@@ -126,6 +126,7 @@ import LegacyFormatWarning from '~/components/panel/LegacyFormatWarning.vue';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useProposalStore } from '~/stores/proposals';
+import { contractSignerNotice } from '~/utils/contractSigner';
 import { detectLegacyTechnicalFormat, downloadMigratedProposalJson, LEGACY_FIELD_LABELS } from '~/utils/proposalJsonMigration';
 import { JSON_TEXTAREA_ROWS, makeJsonStats } from '~/utils/proposalJsonStats';
 import { normalizeProposalAmount, readProposalImportAmount } from '~/utils/proposalImportAmount';
@@ -269,6 +270,15 @@ function handleJsonFileUpload(event) {
   reader.readAsText(file);
 }
 
+/** An address that is neither the proposal's nor its client's hands it to someone else. */
+function importedClientNotice(address) {
+  const [imported, ...own] = [address, props.proposal.client_email, props.proposal.client?.email]
+    .map((value) => String(value || '').trim().toLowerCase());
+  if (!imported || own.includes(imported)) return '';
+  const notice = contractSignerNotice(props.proposal.contract_signer_on_client_change);
+  return notice && `El correo del JSON es de otro cliente. ${notice} `;
+}
+
 function handleApplyImportJson() {
   const imported = jsonImportParsed.value;
   if (!imported || !props.proposal?.id) return;
@@ -285,7 +295,7 @@ function handleApplyImportJson() {
 
   requestConfirm({
     title: 'Aplicar JSON',
-    message: 'Esto reemplazará la metadata y todas las secciones de la propuesta. ¿Continuar?',
+    message: `Esto reemplazará la metadata y todas las secciones de la propuesta. ${importedClientNotice(meta.client_email)}¿Continuar?`,
     variant: 'warning',
     confirmText: 'Aplicar',
     cancelText: 'Cancelar',
@@ -323,6 +333,14 @@ function handleApplyImportJson() {
       const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
       if (result.success) {
         notify.success({ title: 'Propuesta actualizada desde JSON.' });
+        if (result.data?.warnings?.length) {
+          // Stays until it is dismissed: part of the JSON was not used.
+          notify.warning({
+            title: 'Algo del JSON no se usó.',
+            detail: result.data.warnings.join(' '),
+            duration: 0,
+          });
+        }
         jsonImportRaw.value = '';
         jsonImportParsed.value = null;
         jsonImportFileName.value = '';
@@ -336,10 +354,12 @@ function handleApplyImportJson() {
       } else {
         const errors = result.errors;
         const discovery = errors?.sections?.requirementsDiscovery;
+        // A reason the server wrote for the reader goes alone, without its field names.
+        const written = discovery || errors?.error || errors?.detail;
         notify.error({
           title: 'Error al aplicar el JSON.',
-          detail: discovery || result.code === 'stale_requirements_discovery'
-            ? result.message
+          detail: written || result.code === 'stale_requirements_discovery'
+            ? [result.message, result.hint].filter(Boolean).join(' ')
             : errors
             ? (typeof errors === 'object'
               ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')

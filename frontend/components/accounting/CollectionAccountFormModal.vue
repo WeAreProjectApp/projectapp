@@ -1244,6 +1244,7 @@ function focusIssue(issue) {
         <ClientAutocomplete
           v-else
           v-model="clientId"
+          :initial-label="selectedClient?.name || ''"
           test-id="collection-form-client"
           allow-create
           :error="!!clientValidationError"

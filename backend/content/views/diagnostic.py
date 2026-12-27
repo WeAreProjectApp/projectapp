@@ -63,12 +63,13 @@ from content.utils import get_client_ip, is_staff_session
 logger = logging.getLogger(__name__)
 
 
+def _list_qs():
+    """Diagnostics without their sections or change log, which are heavy and no list shows."""
+    return WebAppDiagnostic.objects.select_related('client__user')
+
+
 def _admin_qs(include_attachments=False):
-    qs = (
-        WebAppDiagnostic.objects
-        .select_related('client__user')
-        .prefetch_related('sections', 'change_logs')
-    )
+    qs = _list_qs().prefetch_related('sections', 'change_logs')
     if include_attachments:
         qs = qs.prefetch_related('attachments')
     return qs
@@ -81,7 +82,7 @@ def _admin_qs(include_attachments=False):
 @api_view(['GET'])
 @permission_classes([IsAdminUser])
 def list_diagnostics(request):
-    qs = _admin_qs()
+    qs = _list_qs()
     status_filter = request.query_params.get('status')
     if status_filter:
         qs = qs.filter(status=status_filter)
@@ -499,9 +500,8 @@ def _send_and_transition(diagnostic, kind: str):
         email_ok = False
 
     if email_ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=f'Email «{kind}» enviado al cliente.',
             actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
         )
@@ -516,6 +516,7 @@ def diagnostic_scorecard(request, diagnostic_id):
     return Response(diagnostic_service.build_scorecard(diagnostic))
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_initial(request, diagnostic_id):
@@ -549,6 +550,7 @@ def mark_in_analysis(request, diagnostic_id):
     return Response(DiagnosticDetailSerializer(diagnostic).data)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_final(request, diagnostic_id):
@@ -879,6 +881,7 @@ def _diagnostic_pdf_meta(diagnostic):
     return client_label, date_str
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_diagnostic_attachments(request, diagnostic_id):
@@ -950,9 +953,8 @@ def send_diagnostic_attachments(request, diagnostic_id):
             error or 'Error al enviar.',
             code='attachments_send_failed',
         )
-    diagnostic_service.log_change(
+    diagnostic_service.log_email_sent(
         diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
         description='Adjuntos enviados al cliente.',
         actor_type=DiagnosticChangeLog.ActorType.SELLER,
     )
@@ -1333,6 +1335,7 @@ def _parse_diagnostic_email(request, diagnostic):
     }, None
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_diagnostic_email(request, diagnostic_id):
@@ -1355,9 +1358,8 @@ def send_diagnostic_email(request, diagnostic_id):
         attachments=parsed['attachments'],
     )
     if ok:
-        diagnostic_service.log_change(
+        diagnostic_service.log_email_sent(
             diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.EMAIL_SENT,
             description=(
                 f'Correo enviado a {len(parsed["recipient_emails"])} '
                 f'destinatario(s) y {len(parsed["cc_emails"])} CC.'

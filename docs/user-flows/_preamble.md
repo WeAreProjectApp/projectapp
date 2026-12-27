@@ -266,7 +266,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Trigger:** A `BusinessProposal` transitions to `accepted` — client response (`respond_to_proposal`) or admin inline (`update_proposal_status`).
 - **Description:** Async onboarding provisions the client's platform project so it reflects the accepted proposal. Idempotent (runs once, guarded by `platform_onboarding_completed_at`); the manual "Lanzar a Plataforma" button remains as a re-sync/fallback.
 - **Steps (backend):**
-  1. Acceptance enqueues `run_platform_onboarding` (with the task's acceptance email suppressed; the view owns the client email).
+  1. Acceptance enqueues `run_platform_onboarding`. No confirmation email goes out to the client.
   2. `handle_proposal_accepted_for_platform` ensures the client `User`, `Project`, root `Deliverable`, and (via the sync) a `ProjectPhase`.
   3. La sincronización conserva las referencias comerciales, recursos y el modelo de datos.
   4. Las etapas y guías para el cliente se redactan y publican explícitamente en Entregas; no se crean a partir del detalle técnico.
@@ -594,6 +594,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Empty state] No entities yet: client sees "No hay modelo de datos definido para este proyecto." Admin sees additional hint "Sube un JSON con las entidades para empezar."
   - [Branch B — Error state] API fetch fails: error message + "Reintentar" button visible.
   - [Branch C — Client role] Upload section not rendered; only entity table (or empty state) shown.
+  - [Branch D — Language] The texts follow the address: Spanish in `/es-co/…`, English in `/en-us/…`. What the team loaded and the reasons the server gives are shown as they are.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-data-model.spec.js`
 
