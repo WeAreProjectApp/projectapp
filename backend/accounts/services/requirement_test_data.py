@@ -387,9 +387,10 @@ def _point(proposal, code, change, items, levels):
     ids = change.get('ids')
     if 'entries' in change or not isinstance(ids, list) or any(not isinstance(pk, str) for pk in ids) or len(set(ids)) != len(ids):
         fail('Indica en ids los datos que usa el caso, sin repetir. Una lista vacía los quita.', 'test_data_format')
-    if set(ids) - _shown(items, levels).keys():
-        fail('Un caso sólo señala datos generales, de categoría o de sub-categoría que el cliente pueda ver.', 'test_data_unknown')
     before = set(levels.pointed.get((proposal.pk, code), []))
+    # Whoever chooses sends the whole list back. One that the case had and no client reads any more stays, and no other comes in.
+    if set(ids) - _shown(items, levels).keys() - before:
+        fail('Un caso sólo señala datos generales, de categoría o de sub-categoría que el cliente pueda ver.', 'test_data_unknown')
     Case.objects.get(proposal=proposal, code=code).pointed_data.set([int(pk) for pk in ids])
     return len(before ^ set(ids))
 

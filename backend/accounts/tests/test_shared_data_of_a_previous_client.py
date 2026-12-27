@@ -51,7 +51,7 @@ def c(settings):
           add({'category': 'roles'}, {'label': 'Horario', 'value': f'El de la {HIS}'}),
           add(READER, ACCOUNT, {'label': 'Dónde', 'value': f'Mostrador de la {HIS}', 'group': 1}),
           add({'category': 'equipo'}, {'label': 'Servidor', 'value': f'interno.{HIS}.example.test'}))
-    context.account = str(RequirementDatum.objects.get(value=ACCOUNT['value']).pk)
+    context.account = datum(ACCOUNT)
     write(context.admin, context.old, {'req_id': 'REQ-003', 'mode': 'point', 'ids': [context.account]})
     return context
 
@@ -83,6 +83,10 @@ def pass_on(c, receiver, mode='detach'):
 def above(c):
     """What the project keeps at the levels that its client reads."""
     return sorted(test_data.shared(c.project).values_list('value', flat=True))
+
+
+def datum(entry):
+    return str(RequirementDatum.objects.get(value=entry['value']).pk)
 
 
 def password(c, proposal, pk):
@@ -167,6 +171,38 @@ def test_a_case_of_the_new_client_cannot_point_to_it(c):
 
     with pytest.raises(ValidationError) as refused:
         write(c.admin, his_own(c), {'req_id': 'REQ-001', 'mode': 'point', 'ids': [c.account]})
+    assert refused.value.detail['code'] == 'test_data_unknown'
+
+
+# Quien elige los datos de un caso manda la lista entera, también el que ya tenía y quedó aparte. Guarda, y no le quita ninguno.
+def test_a_case_with_one_apart_can_still_choose(c):
+    pass_on(c, c.second)
+    pass_on(c, c.first)
+    write(c.admin, c.old, add(GENERAL, MINE))
+    mine = datum(MINE)
+
+    write(c.admin, c.old, {'req_id': 'REQ-003', 'mode': 'point', 'ids': [c.account, mine]})
+
+    assert {use['id'] for use in case(outline.for_proposal(c.old), 'REQ-003')['uses']} == {c.account, mine}
+
+
+# Pero no suma otro que quedó aparte: el suyo no abre la puerta a los demás.
+def test_a_case_with_one_apart_cannot_add_another(c):
+    pass_on(c, c.second)
+    pass_on(c, c.first)
+
+    with pytest.raises(ValidationError) as refused:
+        write(c.admin, c.old, {'req_id': 'REQ-003', 'mode': 'point', 'ids': [c.account, datum(ADDRESS)]})
+    assert refused.value.detail['code'] == 'test_data_unknown'
+
+
+# Ni se lo pasa a un caso que no lo tenía.
+def test_a_case_does_not_lend_it_to_another(c):
+    pass_on(c, c.second)
+    pass_on(c, c.first)
+
+    with pytest.raises(ValidationError) as refused:
+        write(c.admin, c.old, {'req_id': 'REQ-002', 'mode': 'point', 'ids': [c.account]})
     assert refused.value.detail['code'] == 'test_data_unknown'
 
 
