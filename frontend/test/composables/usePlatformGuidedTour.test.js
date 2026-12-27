@@ -188,6 +188,35 @@ describe('usePlatformGuidedTour', () => {
     expect(tour.activeTour.value.id).toBe(17)
   })
 
+  it('lets the page open what its steps point to before looking for them', async () => {
+    // Fails if the steps about the data and the answer are dropped because the case was still closed.
+    addTarget('delivery-progress')
+    store.tours = [{ ...tourFixture([step('delivery-progress'), step('delivery-result')]), context: 'delivery' }]
+    mountHarness()
+    tour.prepareFor('delivery', async () => { addTarget('delivery-result') })
+
+    await tour.start(17, { projectId: 71 })
+
+    expect(globalThis.__platformDriverFactory.mock.calls[0][0].steps.map((item) => item.targetKey)).toEqual(['delivery-progress', 'delivery-result'])
+  })
+
+  it('forgets how to prepare a page that was left, and keeps the one of the page that followed', async () => {
+    // Fails if leaving a page removes the preparation of the next one, or opens something that is no longer there.
+    addTarget('delivery-progress')
+    store.tours = [{ ...tourFixture([step('delivery-progress')]), context: 'delivery' }]
+    mountHarness()
+    const [before, after] = [jest.fn(), jest.fn()]
+    const forgetBefore = tour.prepareFor('delivery', before)
+    const forgetAfter = tour.prepareFor('delivery', after)
+    forgetBefore()
+    await tour.start(17, { projectId: 71 })
+    forgetAfter()
+    await tour.start(17, { projectId: 71 })
+
+    expect(before).not.toHaveBeenCalled()
+    expect(after).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps the visible menu destination across repeated breakpoint measurements', async () => {
     // Driver returns a resolved active-step copy but re-reads configured steps on drive().
     const desktopTarget = addTarget('projects')

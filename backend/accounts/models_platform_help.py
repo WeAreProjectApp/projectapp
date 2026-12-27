@@ -18,7 +18,7 @@ class ClientPlatformHelpSettings(models.Model):
 
 class PlatformGuidedTour(models.Model):
     slug = models.SlugField(unique=True, max_length=80)
-    context = models.CharField(max_length=20, choices=[(x, x) for x in ('general', 'project', 'voice')])
+    context = models.CharField(max_length=20, choices=[(x, x) for x in ('general', 'project', 'delivery', 'voice')])
     kind = models.CharField(max_length=20, choices=[(x, x) for x in ('onboarding', 'novelty')], default='novelty')
     priority = models.PositiveSmallIntegerField(default=100)
     is_active = models.BooleanField(default=True)

@@ -25,7 +25,9 @@ const help = inject('platformHelp', null)
 const { t, locale } = useI18n()
 const open = ref(false)
 const language = computed(() => locale.value.startsWith('en') ? 'en' : 'es')
-const availableTours = computed(() => store.tourEnabled ? store.tours.filter((tour) => tour.context !== 'voice' || help?.voiceVisible.value) : [])
+/** A guide that points to what is not on the page would start and show nothing. */
+const inView = (tour) => ({ voice: Boolean(help?.voiceVisible.value), delivery: Boolean(help?.deliveryVisible.value) }[tour.context] ?? true)
+const availableTours = computed(() => store.tourEnabled ? store.tours.filter(inView) : [])
 function launch(id) { open.value = false; help?.start(id) }
 function requestVideo() { open.value = false; help?.openVideo() }
 </script>
