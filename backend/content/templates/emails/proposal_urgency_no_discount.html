@@ -31,7 +31,7 @@ a{text-decoration:none}
 </style>
 </head>
 <body style="margin:0;padding:0;background:#f4f1ea;font-family:Ubuntu,Helvetica,Arial,sans-serif;">
-<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f4f1ea;opacity:0;">Tu propuesta expira pronto — quedan 3 días.</div>
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f4f1ea;opacity:0;">Tu propuesta expira pronto{% if days_remaining %} — queda{{ days_remaining|pluralize:",n" }} {{ days_remaining }} día{{ days_remaining|pluralize }}{% endif %}.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f1ea;">
 <tr><td align="center" style="padding:32px 16px 48px 16px;">
 <table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border:1px solid #ece8db;border-radius:20px;overflow:hidden;">
@@ -57,20 +57,20 @@ a{text-decoration:none}
 <tr><td class="px-40" style="padding:32px 40px 0 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="meta-row" style="border-top:1px solid #ece8db;border-bottom:1px solid #ece8db;"><tr><td valign="top" style="padding:18px 12px 18px 0;width:33%;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Inversión</div>
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">$ {{ total_investment }} <span style="color:#809490;font-size:12px;font-weight:300;">{{ currency|default:"COP" }}</span></div>
-</td><td valign="top" style="padding:18px 12px;width:33%;border-left:1px solid #ece8db;border-right:1px solid #ece8db;">
+</td>{% if total_duration %}<td valign="top" style="padding:18px 12px;width:33%;border-left:1px solid #ece8db;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Tiempo</div>
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">{{ total_duration|default:"32 días" }}</div>
-</td><td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">{{ total_duration }}</div>
+</td>{% endif %}{% if days_remaining %}<td valign="top" style="padding:18px 0 18px 12px;width:34%;border-left:1px solid #ece8db;">
 <div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:10px;line-height:14px;letter-spacing:1.5px;color:#809490;text-transform:uppercase;margin-bottom:6px;">Vence</div>
-<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">14 nov <span style="color:#809490;font-size:12px;font-weight:300;">2026</span></div>
-</td></tr></table></td></tr>
+<div style="font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:18px;line-height:22px;color:#001713;">en {{ days_remaining }} día{{ days_remaining|pluralize }}</div>
+</td>{% endif %}</tr></table></td></tr>
 
-<tr><td class="px-40" align="center" style="padding:32px 40px 0 40px;">
+{% if days_remaining %}<tr><td class="px-40" align="center" style="padding:32px 40px 0 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:#faf7ee;border:1px solid #ece8db;border-radius:999px;"><tr>
 <td style="padding:10px 18px;font-family:Ubuntu,Helvetica,Arial,sans-serif;font-weight:500;font-size:13px;line-height:16px;color:#001713;">
-<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en 3 días
+<span style="color:#FF4D6A;">●</span>&nbsp; Esta propuesta expira en {{ days_remaining }} día{{ days_remaining|pluralize }}
 </td></tr></table>
-</td></tr>
+</td></tr>{% endif %}
 
 <tr><td class="px-40" align="center" style="padding:40px 40px 12px 40px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
