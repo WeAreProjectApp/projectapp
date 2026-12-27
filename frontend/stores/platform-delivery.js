@@ -25,6 +25,8 @@ export const usePlatformDeliveryStore = defineStore('platformDelivery', {
     error: '',
     hasConflict: false,
     pendingRequests: {},
+    /** What somebody wrote about a case and did not send yet. It survives closing the case and leaving the page. */
+    caseDrafts: {},
   }),
   getters: {
     version: (state) => state.workspace?.version ?? 0,
@@ -62,6 +64,10 @@ export const usePlatformDeliveryStore = defineStore('platformDelivery', {
         this.error = failure.message
         return failure
       } finally { this.isLoading = false }
+    },
+    /** The workspace as it is now. If it cannot be read, the one on the page stays: what was sent is already saved. */
+    async currentWorkspace() {
+      try { return (await usePlatformApi().get(this.base())).data } catch { return this.workspace }
     },
     async fetchDocumentOptions() {
       try {
@@ -140,7 +146,8 @@ export const usePlatformDeliveryStore = defineStore('platformDelivery', {
           ...(data instanceof FormData ? { headers: { 'Content-Type': 'multipart/form-data' } } : {}),
         })
         delete this.pendingRequests[signature]
-        if (refresh) this.workspace = response.data
+        // An answer about a case brings back only what it did, so the rest is read again.
+        if (refresh) this.workspace = response.data.contracts ? response.data : await this.currentWorkspace()
         this.hasConflict = false
         return { success: true, data: response.data }
       } catch (error) {
@@ -158,6 +165,30 @@ export const usePlatformDeliveryStore = defineStore('platformDelivery', {
     preparePrompt(selection) { return this.mutate('prompt/', selection, 'POST', { refresh: false }) },
     previewReply(payload) { return this.mutate('reply/preview/', { payload }, 'POST', { refresh: false }) },
     publishStage(id) { return this.mutate(`stages/${id}/publish/`) },
+    prepareDelivery(selection = {}) { return this.mutate('prepare/', selection) },
+    leaveOut(requirementIds) { return this.mutate('leave-out/', { requirement_ids: requirementIds }) },
+    async fetchReach(stageId) {
+      try {
+        const response = await usePlatformApi().get(this.base(`stages/${stageId}/reach/`))
+        return { success: true, data: response.data }
+      } catch (error) { return apiFailure(error) }
+    },
+    /** Every version of a case with its internal note. Only the team can read it. */
+    async readVersions(requirementId) { return (await usePlatformApi().get(this.base(`requirements/${requirementId}/versions/`))).data },
+    caseDraft(requirementId) { return this.caseDrafts[requirementId] ||= { decision: '', message: '', seen: null, changed: false } },
+    /** An answer about one case. It returns only what that case became, and the workspace keeps the rest. */
+    async answerCase(place, { decision, message, seen }) {
+      const result = await this.mutate(`stages/${place.stage_id}/review/`, { decisions: [{
+        requirement_id: place.requirement_id, ...seen, decision, message: decision === 'approved' ? '' : message.trim(),
+      }] }, 'POST', { refresh: false })
+      if (result.success) {
+        delete this.caseDrafts[place.requirement_id]
+        if (this.workspace) this.workspace.version = result.data.version
+      }
+      // Somebody changed this case, not the workspace: the page asks to read it again, not to start over.
+      if (result.code === 'case_changed') this.hasConflict = false
+      return result
+    },
     reviewStage(id, payload) { return this.mutate(`stages/${id}/review/`, payload) },
     recordHistoricalApprovals(id, payload) { return this.mutate(`stages/${id}/historical-approvals/`, payload) },
     sendMessage(payload) { return this.mutate('messages/', payload) },

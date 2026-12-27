@@ -638,8 +638,8 @@ const importError = ref('')
 const importLoading = ref(false)
 
 const isCreateOpen = ref(false)
-// What a link brings is for one report. A delivery sends ?from_req=X&title=Y;
-// a case of the discovery, ?title=Y&environment=Z.
+// What a link brings is for one report. A delivery sends ?from_req=X&title=Y, and a case
+// of the discovery also the environment where it is being tested.
 let asked = route.query
 const createForm = reactive({
   title: '', description: '', severity: 'medium', environment: 'production',

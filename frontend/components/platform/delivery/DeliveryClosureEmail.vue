@@ -25,7 +25,11 @@ const savedPreview = ref(false)
 const previewStale = ref(false)
 const humanReviewed = ref(false)
 const outcomeUnknown = ref(false)
-const available = computed(() => props.isAdmin && props.stage.status === 'approved' && !!props.stage.publication_id && props.stage.requirements?.length > 0 && props.stage.requirements.every((item) => item.review_status === 'approved'))
+// A case that was withdrawn from its discovery keeps its answer and does not hold the closure.
+const inForce = computed(() => (props.stage.requirements || []).filter((item) => !item.case?.withdrawn))
+const available = computed(() => props.isAdmin && props.stage.status === 'approved' && !!props.stage.publication_id && inForce.value.length > 0 && inForce.value.every((item) => item.review_status === 'approved'))
+/** Another version of a case opens its stage again. What was already sent is still there to read. */
+const readable = computed(() => available.value || (props.isAdmin && props.stage.closure_emails > 0))
 const busy = computed(() => !!action.value || store.isUpdating)
 const canPrepare = computed(() => available.value && !!history.value && !busy.value)
 const canSend = computed(() => available.value && preview.value?.status === 'prepared' && !!preview.value.manifest_sha256 && !previewStale.value && humanReviewed.value && !busy.value && !outcomeUnknown.value)
@@ -51,7 +55,7 @@ function showPreview(email, { saved = false, stale = false } = {}) {
   remember(email)
 }
 async function loadHistory() {
-  if (!available.value || busy.value) return
+  if (!readable.value || busy.value) return
   action.value = 'history'
   historyError.value = ''
   try {
@@ -81,7 +85,7 @@ async function preparePreview() {
   } finally { action.value = '' }
 }
 async function inspectEmail(email) {
-  if (!available.value || busy.value) return
+  if (!readable.value || busy.value) return
   action.value = 'detail'
   error.value = ''
   humanReviewed.value = false
@@ -148,15 +152,15 @@ onMounted(loadHistory)
 
 <template>
   <section class="min-w-0 space-y-5" data-testid="delivery-closure-email">
-    <BaseAlert v-if="!available" variant="warning" data-testid="delivery-closure-unavailable">{{ t('platformDelivery.closureEmail.unavailable') }}</BaseAlert>
-    <template v-else>
-      <p class="text-sm text-text-muted">{{ t('platformDelivery.closureEmail.hint') }}</p>
+    <BaseAlert v-if="!available" variant="warning" data-testid="delivery-closure-unavailable">{{ t(readable ? 'platformDelivery.closureEmail.reopened' : 'platformDelivery.closureEmail.unavailable') }}</BaseAlert>
+    <template v-if="readable">
+      <p v-if="available" class="text-sm text-text-muted">{{ t('platformDelivery.closureEmail.hint') }}</p>
       <BaseAlert v-if="error" variant="danger" role="alert" data-testid="delivery-closure-error">{{ error }}</BaseAlert>
       <BaseAlert v-if="historyError" variant="danger" role="alert" data-testid="delivery-closure-history-error">{{ historyError }}</BaseAlert>
       <p v-if="action === 'history'" class="text-sm text-text-muted" role="status">{{ t('platformDelivery.loading') }}</p>
       <BaseButton v-if="historyError" variant="secondary" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-history-retry" @click="loadHistory">{{ t('platformDelivery.retry') }}</BaseButton>
       <template v-if="history">
-        <template v-if="!savedPreview">
+        <template v-if="available && !savedPreview">
           <BaseFormField :label="t('platformDelivery.closureEmail.message')" :hint="t('platformDelivery.closureEmail.messageHint')" for="delivery-closure-message" label-policy="wrap">
             <BaseTextarea id="delivery-closure-message" v-model="message" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :rows="4" maxlength="20000" data-testid="delivery-closure-message" />
           </BaseFormField>
@@ -204,12 +208,12 @@ onMounted(loadHistory)
             </section>
           </article>
           <p v-if="savedPreview" class="text-sm text-text-muted">{{ t('platformDelivery.closureEmail.retainedPreview') }}</p>
-          <BaseCheckbox v-if="preview.status === 'prepared'" v-model="humanReviewed" :disabled="busy || previewStale || outcomeUnknown" :disabled-reason="t(busy ? 'platformDelivery.closureEmail.busy' : outcomeUnknown ? 'platformDelivery.closureEmail.unknownResult' : 'platformDelivery.closureEmail.previewChanged')" data-testid="delivery-closure-reviewed">{{ t('platformDelivery.closureEmail.humanReviewed') }}</BaseCheckbox>
+          <BaseCheckbox v-if="available && preview.status === 'prepared'" v-model="humanReviewed" :disabled="busy || previewStale || outcomeUnknown" :disabled-reason="t(busy ? 'platformDelivery.closureEmail.busy' : outcomeUnknown ? 'platformDelivery.closureEmail.unknownResult' : 'platformDelivery.closureEmail.previewChanged')" data-testid="delivery-closure-reviewed">{{ t('platformDelivery.closureEmail.humanReviewed') }}</BaseCheckbox>
           <div class="flex flex-wrap gap-2">
-            <BaseButton v-if="preview.status === 'prepared'" :disabled="!canSend" :disabled-reason="t(busy ? 'platformDelivery.closureEmail.busy' : outcomeUnknown ? 'platformDelivery.closureEmail.unknownResult' : previewStale ? 'platformDelivery.closureEmail.previewChanged' : 'platformDelivery.closureEmail.reviewRequired')" :loading="action === 'send'" data-testid="delivery-closure-send" @click="sendPreview">{{ t('platformDelivery.closureEmail.send') }}</BaseButton>
-            <BaseButton v-if="resendAvailable(preview)" variant="secondary" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-resend-current" @click="prepareResend(preview)">{{ t('platformDelivery.closureEmail.prepareResend') }}</BaseButton>
+            <BaseButton v-if="available && preview.status === 'prepared'" :disabled="!canSend" :disabled-reason="t(busy ? 'platformDelivery.closureEmail.busy' : outcomeUnknown ? 'platformDelivery.closureEmail.unknownResult' : previewStale ? 'platformDelivery.closureEmail.previewChanged' : 'platformDelivery.closureEmail.reviewRequired')" :loading="action === 'send'" data-testid="delivery-closure-send" @click="sendPreview">{{ t('platformDelivery.closureEmail.send') }}</BaseButton>
+            <BaseButton v-if="available && resendAvailable(preview)" variant="secondary" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-resend-current" @click="prepareResend(preview)">{{ t('platformDelivery.closureEmail.prepareResend') }}</BaseButton>
             <BaseButton v-if="outcomeUnknown" variant="secondary" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-check-result" @click="inspectEmail(preview)">{{ t('platformDelivery.closureEmail.checkResult') }}</BaseButton>
-            <BaseButton v-if="savedPreview" variant="ghost" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-new" @click="startNew">{{ t('platformDelivery.closureEmail.newEmail') }}</BaseButton>
+            <BaseButton v-if="available && savedPreview" variant="ghost" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" data-testid="delivery-closure-new" @click="startNew">{{ t('platformDelivery.closureEmail.newEmail') }}</BaseButton>
           </div>
         </template>
         <section class="space-y-3 border-t border-border-muted pt-4" data-testid="delivery-closure-history">
@@ -225,7 +229,7 @@ onMounted(loadHistory)
             <p v-if="email.error_message" class="whitespace-pre-line break-words text-sm text-danger-strong">{{ email.error_message }}</p>
             <div class="flex flex-wrap gap-2">
               <BaseButton variant="secondary" size="sm" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :data-testid="`delivery-closure-inspect-${email.id}`" @click="inspectEmail(email)">{{ t('platformDelivery.closureEmail.view') }}</BaseButton>
-              <BaseButton v-if="resendAvailable(email)" variant="secondary" size="sm" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :data-testid="`delivery-closure-resend-${email.id}`" @click="prepareResend(email)">{{ t('platformDelivery.closureEmail.prepareResend') }}</BaseButton>
+              <BaseButton v-if="available && resendAvailable(email)" variant="secondary" size="sm" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :data-testid="`delivery-closure-resend-${email.id}`" @click="prepareResend(email)">{{ t('platformDelivery.closureEmail.prepareResend') }}</BaseButton>
             </div>
           </article>
         </section>
