@@ -36,8 +36,8 @@
     "version": "2.0.0"
   },
   "commercial": {
-    "sha256": "b5ad9bf932611e28426330aabeb0c2372ebd002fd9d6bbc2a7af682034026bef",
-    "version": "6.14.0"
+    "sha256": "9cfb4eca104f31b994b9d376e1696c022bb4b043922fa5a02fa9288f6d68f3f1",
+    "version": "8.0.0"
   },
   "communications": {
     "sha256": "b99b5c4041d56804c00bce3a649b9b4df087ce60a9fbd64fed91e98df4c2c7b7",
@@ -84,12 +84,12 @@
     "version": "3.1.1"
   },
   "projects": {
-    "sha256": "6fd49b098e2be57f4d1dad88e7ca1bc8cbe5cc8441ce4f0223c5e2dd1d64e251",
-    "version": "7.2.0"
+    "sha256": "d1e29924c95243f63ef890fd011fb23d682202658cfd79606fc12c80129aebbb",
+    "version": "7.3.0"
   },
   "proposals": {
-    "sha256": "dcdca9241baeb9001d6cb7a050b9e0410d42824c7c496585bd4fafdb25871fb2",
-    "version": "6.9.0"
+    "sha256": "b5873d857907e99a9ea6ec8c6d755a2a11c3bceca357f40c0ea8c1fd6e95bdf2",
+    "version": "8.0.0"
   },
   "tasks": {
     "sha256": "fed0f09607abc3c68adae1e6a9c3c963a57315a03e08a28941e0ef7e61419db1",

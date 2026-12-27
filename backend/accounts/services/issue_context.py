@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from accounts.models import DeliveryPublication, IssueContext, ProjectContract, Requirement, RequirementReview
+from accounts.services import delivery_cases
 from accounts.services.delivery_access import DeliveryConflict, fail, is_admin
 
 
@@ -12,7 +13,7 @@ def capture_context(project, actor, values):
             fail('Selecciona el requerimiento de la entrega.', 'issue_source_required')
         return None, {'origin_kind': 'general', 'project_id': project.pk}
     requirement = Requirement.objects.select_related(
-        'stage__phase__scope__contract', 'stage__phase__scope__amendment',
+        'stage__phase__scope__contract', 'stage__phase__scope__amendment', 'case',
     ).filter(pk=requirement_id, stage__phase__scope__contract__project=project).first()
     if requirement is None:
         fail('Requerimiento no encontrado en este proyecto.', 'issue_source_invalid')
@@ -29,6 +30,9 @@ def capture_context(project, actor, values):
     publication = publications.first()
     row = next((row for row in publication.payload.get('requirements', [])
                 if row['id'] == requirement_id), None) if publication else None
+    if requirement.case_id and publication and requirement.review_status != delivery_cases.PENDING:
+        # A case is read as it is now. The report keeps its text and its steps, never the data to test it.
+        row = delivery_cases.payload(requirement)
     if row is None:
         fail('El requerimiento no consta en la publicación elegida.', 'issue_source_invalid')
     if values.get('source_requirement_version') is not None and row['version'] != values['source_requirement_version']:

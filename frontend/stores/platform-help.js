@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { usePlatformApi } from '~/composables/usePlatformApi'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
+import { isBorrowedPlatformSession } from '~/services/projectCollaborationSession'
 
 const base = '/api/platform/help/'
 const terminal = new Set(['completed', 'skipped'])
@@ -61,7 +62,9 @@ export const usePlatformHelpStore = defineStore('platform-help', {
     },
     async acknowledge(tour, status, lastStep, projectId, manual = false) {
       const userId = this.userId
-      if (!userId || usePlatformAuthStore().user?.user_id !== userId) return
+      const auth = usePlatformAuthStore()
+      // A session that the team borrowed leaves the progress of the client as it was.
+      if (!userId || auth.user?.user_id !== userId || isBorrowedPlatformSession(auth.accessToken)) return
       const value = { status, revision: tour.revision, last_step: lastStep || '', manual,
         ...(tour.context !== 'general' && projectId ? { project_id: Number(projectId) } : {}) }
       if (!terminal.has(tour.status)) tour.status = status

@@ -9,14 +9,14 @@ import { mockApi } from '../helpers/api.js';
 import { selectChoiceOption } from '../helpers/choice-select.js';
 import { setAuthLocalStorage } from '../helpers/auth.js';
 import { setPlatformAuth, setPlatformVerificationState, mockPlatformAdmin, mockPlatformClient, mockPlatformClientIncompleteProfile } from '../helpers/platform-auth.js';
-import { clientLibrary, copyButtonsBeside } from '../helpers/requirement-outline.js';
+import { clientLibrary, copyButtonsBeside, delivered, deliveredStage } from '../helpers/requirement-outline.js';
 import { viewportUse } from '../helpers/viewports.js';
 import { PANEL_BREAKPOINTS } from '../../config/responsive.js';
 import { RESPONSIVE_PROFILES, batchForScenario, getResponsiveScenario } from './catalog-scenarios.js';
 
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const personalClientToken = 'eyJhbGciOiJub25lIn0.eyJ1c2VyX2lkIjo5MDAyfQ.signature';
-const platformProject = { id: 1, can_view_discovery: true, name: 'Portal de clientes responsive', description: 'Proyecto de prueba con datos concretos', status: 'active', status_label: 'Activo', progress: 65, client_id: 9002, client_name: 'Client E2E', client_email: 'client@e2e.test', client_company: 'ACME Corp', production_url: 'https://portal-responsive.test', staging_url: 'https://staging-responsive.test', repository_url: 'https://git.test/projectapp/portal', credentials: [{ label: 'Administración', username: 'ana', password: 'secreto-visible' }] };
+const platformProject = { id: 1, name: 'Portal de clientes responsive', description: 'Proyecto de prueba con datos concretos', status: 'active', status_label: 'Activo', progress: 65, client_id: 9002, client_name: 'Client E2E', client_email: 'client@e2e.test', client_company: 'ACME Corp', production_url: 'https://portal-responsive.test', staging_url: 'https://staging-responsive.test', repository_url: 'https://git.test/projectapp/portal', credentials: [{ label: 'Administración', username: 'ana', password: 'secreto-visible' }] };
 const projectAccessDetail = { project: { id: 1, name: platformProject.name, client_name: platformProject.client_name }, repository_url: platformProject.repository_url, environments: [{ environment: 'production', label: 'Producción', site_url: platformProject.production_url, admin_url: 'https://portal-responsive.test/admin/', admin_username: 'ana', has_password: true }, { environment: 'staging', label: 'Staging', site_url: platformProject.staging_url, admin_url: 'https://staging-responsive.test/admin/', admin_username: 'ana-stage', has_password: true }], notes: [{ id: 1, title: 'Soporte', content: 'Contactar al equipo de operaciones', has_content: true, is_sensitive: false, updated_by: 'Admin' }], legacy_access: null };
 const projectPhase = { id: 1, order: 1, hosting_start_date: null, hosting_activated_at: null, proposal: { id: 1, title: 'Fase de diseño responsive', total_amount: '5000000.00', status: 'accepted', deliverable_id: null }, hosting_tiers: [] };
 const clientRow = { user_id: 9002, first_name: 'Client', last_name: 'E2E', email: 'client@e2e.test', company_name: 'ACME Corp', phone: '+57 300 000 0002', is_active: true, is_onboarded: true, created_at: '2026-01-01T00:00:00Z' };
@@ -27,7 +27,7 @@ const deliveryRequirement = { id: 11, key: 'save-record', title: 'Guardar un reg
 const deliveryWorkspace = {
   version: 1, is_admin: false, project: { ...platformProject, documents: [] },
   contracts: [{ id: 1, key: 'implementation', title: 'Contrato de implementación firmado', signature_status: 'external', signer_name: 'Client E2E', documents: [], amendments: [] }],
-  scopes: [{ id: 2, key: 'agreed-scope', title: 'Alcance acordado', contract_id: 1, is_current: true, status: 'in_review', documents: [], phases: [{ id: 3, key: 'initial-phase', title: 'Primera fase de validación', status: 'in_review', documents: [], stages: [{ id: 21, key: 'record-stage', title: 'Revisar el guardado de registros', editorial_status: 'published', publication_id: 1, status: 'in_review', requirements: [deliveryRequirement], documents: [], messages: [] }] }] }],
+  scopes: [{ id: 2, key: 'agreed-scope', title: 'Alcance acordado', contract_id: 1, is_current: true, status: 'in_review', documents: [], phases: [{ id: 3, key: 'initial-phase', title: 'Primera fase de validación', status: 'in_review', documents: [], stages: [{ id: 21, key: 'record-stage', title: 'Revisar el guardado de registros', editorial_status: 'published', publication_id: 1, status: 'in_review', requirements: [deliveryRequirement], documents: [], messages: [] }, deliveredStage()] }] }],
 };
 const bugFixture = { id: 31, title: 'El botón no guarda', status: 'open', description: 'El formulario pierde la acción principal.', requirement_id: 11, created_at: '2026-08-20T00:00:00Z' };
 const changeFixture = { id: 41, title: 'Agregar reporte de auditoría', status: 'pending', description: 'El cliente puede pedir cambios desde la plataforma.', requirement_id: 11, created_at: '2026-08-21T00:00:00Z' };
@@ -56,7 +56,7 @@ function platformHandler(user = mockPlatformAdmin) {
     if (apiPath === 'accounts/projects/1/phases/' && method === 'GET') return json([projectPhase]);
     if (apiPath === 'accounts/projects/1/requirements/' && method === 'GET') return json([deliveryRequirement]);
     if (apiPath === 'accounts/projects/1/delivery/' && method === 'GET') return json(deliveryWorkspace);
-    if (apiPath === 'accounts/projects/1/delivery/discovery/' && method === 'GET') return json(clientLibrary());
+    if (apiPath === 'accounts/projects/1/delivery/discovery/' && method === 'GET') return json(delivered(clientLibrary()));
     if (apiPath === 'accounts/projects/1/bug-reports/' && method === 'GET') return json([bugFixture]);
     if (apiPath === 'accounts/projects/1/change-requests/' && method === 'GET') return json([changeFixture]);
     if (apiPath === 'accounts/projects/1/collection-accounts/' && method === 'GET') return json([collectionFixture]);
@@ -123,7 +123,6 @@ const visualKeys = [
   'frontend/pages/platform/projects/index.vue',
   'frontend/pages/platform/projects/[id]/index.vue',
   'frontend/pages/platform/projects/[id]/delivery.vue',
-  'frontend/pages/platform/projects/[id]/requirements.vue',
   'frontend/pages/platform/projects/[id]/bugs.vue',
   'frontend/pages/platform/projects/[id]/changes.vue',
   'frontend/pages/platform/projects/[id]/data-model.vue',
@@ -146,8 +145,7 @@ const flowForScenario = Object.freeze({
   'frontend/pages/platform/profile.vue': 'platform-profile-edit',
   'frontend/pages/platform/projects/index.vue': 'platform-project-list',
   'frontend/pages/platform/projects/[id]/index.vue': 'platform-project-detail',
-  'frontend/pages/platform/projects/[id]/delivery.vue': 'platform-delivery-review',
-  'frontend/pages/platform/projects/[id]/requirements.vue': 'platform-project-requirements',
+  'frontend/pages/platform/projects/[id]/delivery.vue': 'platform-delivery-cases',
   'frontend/pages/platform/projects/[id]/bugs.vue': 'platform-bug-reports',
   'frontend/pages/platform/projects/[id]/changes.vue': 'platform-change-requests',
   'frontend/pages/platform/projects/[id]/collection-accounts.vue': 'platform-project-collection-accounts',
@@ -185,6 +183,14 @@ const platformNavigationByProfile = Object.freeze({
   desktop: (page) => exercisePlatformSidebarToggle(page, 'Colapsar barra lateral', 'Expandir barra lateral'),
   wide: (page) => exercisePlatformSidebarToggle(page, 'Colapsar barra lateral', 'Expandir barra lateral'),
 });
+
+/** An email with its copy button beside it, and the one of its password whole on the screen. */
+async function expectAccountAtHand(account) {
+  expect(await copyButtonsBeside(account)).toEqual([true]);
+  const copy = account.getByRole('button', { name: 'Copiar contraseña' });
+  await copy.scrollIntoViewIfNeeded();
+  await expect(copy).toBeInViewport({ ratio: 1 });
+}
 
 async function exerciseCatalogView(page, scenario, profile) {
   if (scenario.catalogKey === 'frontend/pages/panel/clients/index.vue') {
@@ -278,18 +284,20 @@ async function exerciseCatalogView(page, scenario, profile) {
 
   await setupPlatform(
     page,
-    ['frontend/pages/platform/documents/index.vue', 'frontend/pages/platform/projects/[id]/delivery.vue', 'frontend/pages/platform/projects/[id]/requirements.vue'].includes(scenario.catalogKey)
+    ['frontend/pages/platform/documents/index.vue', 'frontend/pages/platform/projects/[id]/delivery.vue'].includes(scenario.catalogKey)
       ? mockPlatformClient
       : mockPlatformAdmin,
   );
   // quality: allow-deep-link (catalog dynamic pages need their resolved fixture id; each route then drives a visible UI control)
-  const url = ['frontend/pages/platform/projects/[id]/delivery.vue', 'frontend/pages/platform/projects/[id]/requirements.vue'].includes(scenario.catalogKey)
+  const url = scenario.catalogKey === 'frontend/pages/platform/projects/[id]/delivery.vue'
     ? `/es-co${scenario.resolvedUrl}`
     : scenario.resolvedUrl;
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await platformNavigationByProfile[profile](page);
 
   if (scenario.catalogKey === 'frontend/pages/platform/projects/[id]/delivery.vue') {
+    // What was written by hand keeps its own page, below the requirements of the discovery.
+    await page.getByTestId('delivery-others-toggle').click();
     await page.getByTestId('delivery-review-open-21').click();
     const decision = page.getByTestId('delivery-review-decision-11');
     await selectChoiceOption(page, decision, 'Aprobar');
@@ -297,21 +305,20 @@ async function exerciseCatalogView(page, scenario, profile) {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
     const guide = page.getByTestId('delivery-requirement-11');
     await expect(guide).toContainText(deliveryRequirement.guide.expected_result);
-    return guide;
-  }
-
-  if (scenario.catalogKey === 'frontend/pages/platform/projects/[id]/requirements.vue') {
+    await page.getByTestId('delivery-next-case').click();
     const reader = page.locator('[data-node="roles/lector"]');
-    await reader.getByRole('button', { name: /Reservar un libro prestado/ }).click();
     const requirement = reader.locator('[data-requirement="911-REQ-002"]');
     await expect(requirement.getByRole('listitem')).toHaveText(['Se comprueba el préstamo.', 'Se guarda su lugar.']);
     const librarian = page.locator('[data-node="roles/bibliotecario"]');
+    await librarian.getByTestId('requirement-node-toggle').click();
     await librarian.getByRole('button', { name: /Prestar un ejemplar/ }).click();
     await expect(librarian.locator('code')).toHaveCount(2);
     expect(await copyButtonsBeside(librarian)).toEqual([true, true]);
-    const copy = reader.getByRole('button', { name: 'Copiar contraseña' });
-    await copy.scrollIntoViewIfNeeded();
-    await expect(copy).toBeInViewport({ ratio: 1 });
+    // The same account is in its level and inside the requirement that uses it. Each one is measured in its place.
+    await expectAccountAtHand(reader.getByTestId('requirement-test-data'));
+    await expectAccountAtHand(requirement.getByTestId('requirement-used-data'));
+    await requirement.getByRole('radio', { name: /^Con observaciones/ }).check();
+    await expect(requirement.getByTestId('delivery-answer-why')).toBeEditable();
     return requirement;
   }
 

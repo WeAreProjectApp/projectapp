@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from contextlib import nullcontext
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from content.models import (
@@ -15,6 +16,7 @@ from content.models import (
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.middleware.csrf import _get_new_csrf_string
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -31,6 +33,11 @@ from accounts.models import (
 from accounts.models_delivery_notifications import DeliveryNotificationEvent
 from accounts.services.tokens import get_tokens_for_user
 from accounts.tests.delivery_authoring_helpers import docx_bytes, pdf_bytes
+
+
+# A project whose deliveries come from its discovery: nothing published, published, answered, or published again after the answers.
+# «mixed» also has one written by hand.
+DISCOVERY = ('discovery-private', 'discovery-delivered', 'discovery-answered', 'discovery-returned', 'discovery-mixed')
 
 
 def guide(title):
@@ -141,6 +148,31 @@ def private_browser_resources(project, admin, *, suffix):
     return resources
 
 
+def foreign_client(admin, *, suffix, password):
+    """Somebody with an account of their own and nothing to do with the project."""
+    foreign = get_user_model().objects.create_user(
+        username=f'foreign-{suffix}@example.com', email=f'foreign-{suffix}@example.com',
+        password=password, first_name='Otro cliente', last_name='Recursos',
+    )
+    UserProfile.objects.update_or_create(user=foreign, defaults={
+        'role': UserProfile.ROLE_CLIENT, 'created_by': admin, 'is_onboarded': True,
+        'profile_completed': True, 'email_verified': True,
+    })
+    return {'email': foreign.email, 'password': password}
+
+
+def discovery_result(context, mode):
+    """The invented library and a session of the panel, so that its checks can write over the same API as the team."""
+    from accounts.tests.requirement_browser_library import browser_library
+    context.client.first_name, context.client.last_name = 'Nora', 'Díaz'
+    context.client.save(update_fields=['first_name', 'last_name'])
+    discovery = browser_library(context, delivered=mode != 'discovery-private', answered=mode in ('discovery-answered', 'discovery-returned'),
+                                returned=mode == 'discovery-returned')
+    panel = APIClient()
+    panel.force_login(context.admin)
+    return {'discovery': discovery, 'panel_session': panel.cookies['sessionid'].value, 'csrf_token': _get_new_csrf_string()}
+
+
 def create_browser_fixture(key, *, mode=None):
     """Create independent projects; publication passes through the real API."""
     suffix = secrets.token_hex(6)
@@ -193,6 +225,15 @@ def create_browser_fixture(key, *, mode=None):
         project=project, key=f'contract-{suffix}', title=f'Contrato {key}',
         document=contract_document, client_visible=True,
     )
+    context = SimpleNamespace(admin=admin, client=client, project=project, contract=contract)
+    people = {
+        'fixture_key': key, 'contract_id': contract.id, 'contract_document_id': contract_document.id,
+        'admin': {'email': admin.email, 'password': password}, 'client': {'email': client.email, 'password': password},
+    }
+    if mode in DISCOVERY and mode != 'discovery-mixed':
+        discovery = discovery_result(context, mode)
+        return {**people, **discovery, 'project': {'id': project.id, 'name': project.name},
+                'foreign_client': foreign_client(admin, suffix=suffix, password=password)}
     scope = DeliveryScope.objects.create(
         contract=contract, key='agreed-scope', title='Alcance acordado',
         description='Probar inventario y notificaciones.',
@@ -293,32 +334,20 @@ def create_browser_fixture(key, *, mode=None):
         if reviewed.status_code != 200:
             raise RuntimeError(f'Fixture review failed: {reviewed.data}')
     result = {
-        'fixture_key': key,
+        **people,
         'project': {'id': project.id, 'name': project.name},
-        'contract_id': contract.id, 'scope_id': scope.id, 'phase_id': phase.id,
+        'scope_id': scope.id, 'phase_id': phase.id,
         'stage_id': stage.id, 'hidden_stage_id': hidden.id,
         'requirement_ids': [transfer.id, mail.id],
-        'contract_document_id': contract_document.id,
-        'admin': {'email': admin.email, 'password': password},
-        'client': {'email': client.email, 'password': password},
     }
     if approval_source is not None:
         result['approval_source'] = approval_source
-    if mode in {'discovery-shared', 'discovery-private'}:
-        from accounts.tests.requirement_browser_library import browser_library
-        result['discovery'] = browser_library(admin, project, shared=mode == 'discovery-shared')
+    if mode == 'discovery-mixed':
+        result.update(discovery_result(context, mode))
+        result['project'] = {'id': project.id, 'name': project.name}
     if mode == 'private-resources':
         result['resources'] = private_browser_resources(project, admin, suffix=suffix)
-    if mode in {'private-resources', 'discovery-shared', 'discovery-private'}:
-        foreign = User.objects.create_user(
-            username=f'foreign-{suffix}@example.com', email=f'foreign-{suffix}@example.com',
-            password=password, first_name='Otro cliente', last_name='Recursos',
-        )
-        UserProfile.objects.update_or_create(user=foreign, defaults={
-            'role': UserProfile.ROLE_CLIENT, 'created_by': admin, 'is_onboarded': True,
-            'profile_completed': True, 'email_verified': True,
-        })
-        result['foreign_client'] = {'email': foreign.email, 'password': password}
+        result['foreign_client'] = foreign_client(admin, suffix=suffix, password=password)
     if mode in {'notice-failed', 'notice-smtp-failure'}:
         event = DeliveryNotificationEvent.objects.get(project=project)
         if event.status != 'failed' or event.attempts.count() != 1:

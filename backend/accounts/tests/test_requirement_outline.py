@@ -4,19 +4,17 @@ import json
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Project, ProjectPhase, RequirementTestData, UserProfile
+from accounts.models import Project, RequirementDatum, UserProfile
 from accounts.services import requirement_outline as outline
-from accounts.services import requirement_visibility as sharing
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels, send
 from accounts.tests.requirement_test_data_helpers import (
-    LIBRARIAN, READER, SECRET, add, case, classified, library, node, phase, reading, roles, share, write,
+    LIBRARIAN, READER, SECRET, add, case, classified, deliver, library, node, phase, reading, roles, write,
 )
-from content.models import BusinessProposal, ProposalChangeLog
 
 pytestmark = pytest.mark.django_db
 GENERAL, READERS = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
@@ -78,7 +76,7 @@ def test_inherited_data_travel_once(c):
     result = reading(c.proposal)
     general = [entry['id'] for entry in result['general']]
     reader = node(result, 'roles', 'lector')['test_data'][0]['id']
-    assert json.dumps(result).count('leo@example.test') == 1 + 1  # Its own datum and the text of REQ-001.
+    assert json.dumps(result).count('leo@example.test') == 1 + 1  # The one of the readers and the own of REQ-001.
     assert case(result, 'REQ-001')['overridden'] == [reader, general[0]]
     assert case(result, 'REQ-002')['overridden'] == [general[0]]
     assert case(result, 'REQ-003')['overridden'] == []
@@ -101,20 +99,20 @@ def test_unclassified_discovery_is_one_list():
     assert (dimension['key'], dimension['subcategories'][0]['count']) == (None, 3)
 
 
-# Nada se muestra hasta que alguien del equipo lo decide, y se ve igual que si no existiera.
-def test_client_reads_nothing_before_sharing(c):
+# Nada se lee hasta que se publica, y se ve igual que si no existiera.
+def test_client_reads_nothing_before_a_delivery(c):
     empty = Project.objects.create(name='Sin levantamiento', client=c.client)
     private = api(c.client).get(discovery_url(c))
     missing = api(c.client).get(reverse('delivery-discovery', args=[empty.pk]))
 
-    assert (private.status_code, missing.status_code) == (404, 404)
-    assert private.json() == missing.json()
+    assert (private.status_code, missing.status_code) == (200, 200)
+    assert private.json() == missing.json() == {'phases': [], 'count': 0, 'general': [], 'dimensions': [], 'requirements': []}
 
 
 # El cliente recibe sólo lo elegido, y nada de la categoría interna.
 def test_client_receives_only_the_chosen_fields(c):
     write(c.admin, c.proposal, add(INTERNAL, {'label': 'Nota interna', 'value': 'Sólo para el equipo'}))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
 
     response = api(c.client).get(discovery_url(c))
     body = response.json()
@@ -122,7 +120,9 @@ def test_client_receives_only_the_chosen_fields(c):
     assert set(body) == {'phases', 'count', 'general', 'dimensions', 'requirements'}
     assert set(body['requirements'][0]) == {
         'key', 'id', 'proposal_id', 'title', 'description', 'roles', 'workflows', 'expected_result',
-        'categories', 'test_data', 'overridden'}
+        'categories', 'test_data', 'overridden', 'uses', 'delivery'}
+    assert set(body['requirements'][0]['delivery']) == {
+        'requirement_id', 'stage_id', 'stage', 'status', 'version', 'edition', 'answer', 'changed'}
     assert [axis['key'] for axis in body['dimensions']] == ['roles']
     assert 'equipo' not in json.dumps(body).lower()
 
@@ -130,31 +130,37 @@ def test_client_receives_only_the_chosen_fields(c):
 # Un dato interno tampoco se nota porque otro lleve su nombre.
 def test_internal_override_is_not_revealed(c):
     write(c.admin, c.proposal, add(GENERAL, ACCOUNT), add(INTERNAL, ACCOUNT))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
 
     row = case(api(c.client).get(discovery_url(c)).json(), 'REQ-002')
     assert row['overridden'] == []
 
 
-# La previa del panel es exactamente lo que verá el cliente, antes y después de mostrarlo.
+def without_places(body):
+    return {**body, 'requirements': [{name: value for name, value in row.items() if name != 'delivery'} for row in body['requirements']]}
+
+
+# La previa del panel es lo que leerá el cliente cuando todo esté publicado. Sólo le falta el lugar de cada caso.
 def test_client_preview_matches_platform(c):
     before = reading(c.proposal, client_preview=True)
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
 
-    assert api(c.client).get(discovery_url(c)).json() == before
+    assert without_places(api(c.client).get(discovery_url(c)).json()) == without_places(before)
 
 
-# El equipo lee en la plataforma la misma respuesta que el cliente.
-def test_team_reads_the_client_response_in_platform(c):
-    share(c.admin, c.proposal)
+# En la plataforma el equipo lee los mismos casos, y además lo suyo.
+def test_team_reads_more_than_the_client_in_platform(c):
+    deliver(c.proposal)
 
-    assert api(c.admin).get(discovery_url(c)).json() == api(c.client).get(discovery_url(c)).json()
+    team, client = (api(actor).get(discovery_url(c)).json()['requirements'][0] for actor in (c.admin, c.client))
+    assert team['key'] == client['key']
+    assert {'internal_notes', 'module', 'etag'} <= set(team) - set(client)
 
 
 # Otro cliente no llega ni al levantamiento ni a una contraseña, aunque estén a la vista de su dueño.
 def test_other_client_is_told_nothing(c):
     write(c.admin, c.proposal, add(GENERAL, ACCOUNT))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
     stranger = api(other_client())
     data = {'id': reading(c.proposal)['general'][0]['id']}
 
@@ -163,12 +169,12 @@ def test_other_client_is_told_nothing(c):
     assert APIClient().get(discovery_url(c)).status_code == 401
 
 
-# Sólo se muestran las fases encendidas.
-def test_private_phase_stays_out(c):
+# Una fase que no se ha entregado no se nota.
+def test_undelivered_phase_stays_out(c):
     second = library()
     phase(c.project, second, c.admin, order=2)
     write(c.admin, second, add({'req_id': 'REQ-003'}, {'label': 'Privado', 'value': 'segunda-fase'}))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
 
     body = api(c.client).get(discovery_url(c)).json()
     assert [(row['proposal_id'], row['order']) for row in body['phases']] == [(c.proposal.pk, 1)]
@@ -178,7 +184,7 @@ def test_private_phase_stays_out(c):
 # Una contraseña nunca viaja con la lectura: se pide aparte y con la cuenta propia.
 def test_client_reveals_a_visible_password(c):
     write(c.admin, c.proposal, add(READERS, ACCOUNT))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
     body = api(c.client).get(discovery_url(c)).json()
     url = reverse('delivery-discovery-password', args=[c.project.pk])
     data = {'id': node(body, 'roles', 'lector')['test_data'][0]['id']}
@@ -193,11 +199,11 @@ def test_client_reveals_a_visible_password(c):
 # Una contraseña de una categoría interna no existe para el cliente.
 def test_internal_password_is_not_found(c):
     write(c.admin, c.proposal, add(INTERNAL, ACCOUNT))
-    share(c.admin, c.proposal)
+    deliver(c.proposal)
     pk = node(reading(c.proposal), 'equipo', 'soporte')['test_data'][0]['id']
 
     with pytest.raises(NotFound):
-        outline.reveal({'id': pk}, project=c.project)
+        outline.reveal({'id': pk}, project=c.project, actor=c.client)
     assert outline.reveal({'id': pk}, proposal=c.proposal) == {'password': SECRET}
 
 
@@ -207,73 +213,8 @@ def test_reveal_requires_one_identifier(c, data):
         outline.reveal(data, proposal=c.proposal)
 
 
-# Mostrar y ocultar deja escrito quién lo hizo, y repetirlo no añade ruido.
-def test_sharing_is_recorded_once(c):
-    share(c.admin, c.proposal)
-    state = share(c.admin, c.proposal)
-    hidden = sharing.set_visibility(c.admin, {'shared': False}, c.proposal)
-
-    entries = ProposalChangeLog.objects.filter(field_name=sharing.FIELD).order_by('pk')
-    assert (state['shared'], state['client'], hidden['shared']) == (True, 'Cliente', False)
-    assert [entry.description for entry in entries] == [
-        'delivery-admin mostró el levantamiento al cliente.', 'delivery-admin dejó de mostrar el levantamiento al cliente.']
-    assert api(c.client).get(discovery_url(c)).status_code == 404
-
-
-# Sin proyecto o sin documento el interruptor no se enciende y dice por qué.
-@pytest.mark.parametrize(('document', 'reason'), [(True, 'no_project'), (False, 'no_document')])
-def test_sharing_needs_project_with_document(c, document, reason):
-    proposal = library() if document else BusinessProposal.objects.create(title='Vacía', client_name='Biblioteca ficticia')
-
-    assert sharing.visibility(proposal)['reason'] == reason
-    with pytest.raises(ValidationError):
-        share(c.admin, proposal)
-
-
-def test_client_cannot_share(c):
-    with pytest.raises(PermissionDenied):
-        share(c.client, c.proposal)
-
-
-def by_saving(project, user):
-    project.client = user
-    project.save(update_fields=['client'])
-
-
-def by_query(project, user):
-    Project.objects.filter(pk=project.pk).update(client=user)
-
-
-# Cambiar de cliente vacía el permiso: volver al anterior no lo revive.
-@pytest.mark.parametrize('change_owner', [by_saving, by_query])
-def test_new_owner_starts_without_access(c, change_owner):
-    share(c.admin, c.proposal)
-
-    change_owner(c.project, other_client())
-    change_owner(c.project, c.client)
-
-    c.project.refresh_from_db()
-    assert c.project.client == c.client
-    assert ProjectPhase.objects.get(pk=c.commercial_phase.pk).discovery_share is None
-    assert not sharing.is_readable(c.project)
-
-
-# Ninguna fase nace encendida.
-def test_new_phase_is_private(c):
-    assert not ProjectPhase.objects.filter(discovery_share__isnull=False).exists()
-
-
-# El menú aparece sólo cuando hay algo que ver.
-def test_project_detail_announces_the_reading(c):
-    url = f'/api/accounts/projects/{c.project.pk}/'
-    before = api(c.client).get(url).json()['can_view_discovery']
-    share(c.admin, c.proposal)
-
-    assert (before, api(c.client).get(url).json()['can_view_discovery']) == (False, True)
-
-
 # Las rutas del panel son sólo del equipo.
-@pytest.mark.parametrize('name', ['outline', 'test-data', 'test-data-password', 'visibility'])
+@pytest.mark.parametrize('name', ['outline', 'test-data', 'test-data-password', 'versions'])
 def test_panel_routes_reject_a_client(c, name):
     client = APIClient()
     client.force_authenticate(c.client)
@@ -283,26 +224,25 @@ def test_panel_routes_reject_a_client(c, name):
     assert client.post(url, {}, format='json').status_code == 403
 
 
-# El panel escribe, lee y muestra con las mismas funciones.
+# El panel escribe y lee con las mismas funciones, y su vista del cliente dice lo mismo que la plataforma.
 def test_panel_routes_complete_the_cycle(c):
     c.admin.is_staff = True
     c.admin.save(update_fields=['is_staff'])
     panel = APIClient()
     panel.force_authenticate(c.admin)
     routes = {name: reverse(f'proposal-requirements-{name}', args=[c.proposal.pk])
-              for name in ('outline', 'test-data', 'test-data-password', 'visibility')}
+              for name in ('outline', 'test-data', 'test-data-password')}
 
     before = panel.get(routes['outline']).json()
     saved = panel.post(routes['test-data'], {'request_id': 'panel-1', 'changes': [add(GENERAL, ACCOUNT)]}, format='json',
                        HTTP_IF_MATCH=f'"{before["test_data_etag"]}"')
     pk = panel.get(routes['outline']).json()['general'][0]['id']
     secret = panel.post(routes['test-data-password'], {'id': pk}, format='json')
-    shown = panel.post(routes['visibility'], {'shared': True}, format='json')
+    deliver(c.proposal)
 
     assert (saved.status_code, saved['Cache-Control']) == (200, 'private, no-store')
     assert secret.json() == {'password': SECRET}
-    assert shown.json()['shared'] is True
-    assert panel.get(routes['outline'], {'view': 'client'}).json() == api(c.client).get(discovery_url(c)).json()
+    assert without_places(panel.get(routes['outline'], {'view': 'client'}).json()) == without_places(api(c.client).get(discovery_url(c)).json())
 
 
 # Los datos se van con su propuesta.
@@ -312,4 +252,4 @@ def test_deleted_proposal_takes_its_data(admin_user):
 
     proposal.delete()
 
-    assert not RequirementTestData.objects.exists()
+    assert not RequirementDatum.objects.exists()

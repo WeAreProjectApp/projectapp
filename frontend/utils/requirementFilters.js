@@ -33,7 +33,7 @@ export function requirementUrl(query, filters) {
   return next
 }
 
-export const stateLabels = { pending: 'Pendiente', in_review: 'En revisión', approved: 'Aprobado', objected: 'Objetado', rejected: 'Rechazado' }
+export const stateLabels = { pending: 'Pendiente', in_review: 'En revisión', approved: 'Aprobado', objected: 'Con observaciones', rejected: 'Rechazado' }
 export const normalize = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export function highlighted(text, search) {
   const value = String(text || '')

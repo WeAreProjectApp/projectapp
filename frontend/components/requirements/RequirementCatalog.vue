@@ -57,6 +57,7 @@ defineExpose({ edit })
     <aside v-if="preview" role="status" class="space-y-2 rounded-lg border border-border-default bg-surface p-3">
       <h4 class="font-semibold">Revisar antes de aplicar</h4>
       <p v-if="preview.from">{{ preview.from.name }} → {{ preview.into.name }} · {{ preview.assignments }} asignaciones. Se archivará el origen.</p>
+      <p v-if="preview.published_cases">El cliente ya ve {{ preview.published_cases === 1 ? '1 de esos casos: cambia' : `${preview.published_cases} de esos casos: cambian` }} de grupo para él al confirmar.</p>
       <RequirementDataMove v-if="preview.test_data" :move="preview.test_data" />
       <ul v-if="preview.archive" class="list-inside list-disc">
         <li v-for="item in preview.archive" :key="item.category ? item.category + '/' + item.key : item.key">

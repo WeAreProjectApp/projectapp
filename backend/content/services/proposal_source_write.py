@@ -2,7 +2,7 @@
 from functools import partial, wraps
 from django.db import transaction
 from rest_framework.response import Response
-from content.models import BusinessProposal, ProposalDocument, ProposalSection
+from content.models import ProposalDocument, ProposalSection
 
 
 def proposal_source_write(view=None, *, versioned_fields=()):
@@ -11,6 +11,7 @@ def proposal_source_write(view=None, *, versioned_fields=()):
 
     @wraps(view)
     def guarded(request, *args, **kwargs):
+        from accounts.services.requirement_categories import take_turn
         from content.services.proposal_approval_service import source_hash, load_proposal
         proposal_id = kwargs.get('proposal_id')
         if proposal_id is None and kwargs.get('section_id'):
@@ -18,7 +19,8 @@ def proposal_source_write(view=None, *, versioned_fields=()):
         if proposal_id is None and kwargs.get('doc_id'):
             proposal_id = ProposalDocument.objects.filter(pk=kwargs['doc_id']).values_list('proposal_id', flat=True).first()
         with transaction.atomic():
-            proposal = BusinessProposal.objects.select_for_update().filter(pk=proposal_id).first()
+            # The whole JSON may bring a discovery, and its cases take the project first.
+            proposal = take_turn(proposal_id)
             if proposal and (
                 any(field in request.data for field in versioned_fields)
                 or proposal.approval_packages.exists()

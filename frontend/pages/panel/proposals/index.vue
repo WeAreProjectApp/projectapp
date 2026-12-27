@@ -752,7 +752,7 @@ function handleBulkAction(action) {
         proposalStore.fetchProposals();
         if (notice) notify.push(notice);
       } else {
-        notifyFailure(result, { title: `No se pudieron ${labels[action] || action} las propuestas` });
+        notifyFailure(result, result.hint ? {} : { title: `No se pudieron ${labels[action] || action} las propuestas` });
       }
       isBulkActing.value = false;
     },

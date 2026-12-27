@@ -918,7 +918,7 @@ class ProposalFromJSONSerializer(serializers.Serializer):
 
         if discovery.JSON_KEY in value:
             try:
-                discovery.validate_block(value[discovery.JSON_KEY])
+                discovery.validate_block(value[discovery.JSON_KEY], self.context.get('proposal'))
             except serializers.ValidationError as exc:
                 raise serializers.ValidationError({discovery.JSON_KEY: exc.detail})
         validate_nested_formats({key: val for key, val in value.items() if key != discovery.JSON_KEY})

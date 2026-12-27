@@ -1682,6 +1682,16 @@ describe('useProposalStore', () => {
         success: false, message: 'No se eliminó ninguna propuesta.', code: 'proposals_in_use',
       });
     });
+
+    // Quien elimina un grupo tiene que saber cuáles lo impiden y por qué.
+    it('says which proposals hold a group', async () => {
+      const hint = '«Biblioteca» conserva la copia exacta de un levantamiento firmado.';
+      create_request.mockRejectedValue({ response: { status: 409, data: { error: 'No se eliminó ninguna propuesta.', code: 'protected_proposals', hint } } });
+
+      const result = await store.bulkAction([1, 2], 'delete');
+
+      expect(result).toMatchObject({ success: false, message: 'No se eliminó ninguna propuesta.', hint, code: 'protected_proposals' });
+    });
   });
 
   describe('fetchProposalDefaults', () => {

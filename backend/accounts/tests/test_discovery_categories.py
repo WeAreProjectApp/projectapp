@@ -1,11 +1,11 @@
-"""Classification never changes the source bytes of discovery."""
-from hashlib import sha256
+"""Classification never changes what a discovery says."""
+import re
 
 import pytest
 from django.urls import reverse
 from rest_framework.exceptions import ValidationError
 
-from accounts.services import requirement_categories as cat, requirement_query as query
+from accounts.services import requirement_cases as cases, requirement_categories as cat, requirement_query as query
 from accounts.services.delivery_access import DeliveryConflict
 from accounts.tests.requirement_category_helpers import classify, current, discovery, labels, markdown, send, setup
 from content.models import ProposalDocument
@@ -29,10 +29,21 @@ def annotated(proposal, line):
             'markdown': doc['markdown'].replace('**Descripción:', line + '\r\n**Descripción:', 1)}
 
 
-# La resolución normaliza el alias y conserva los retornos de carro.
+def row_of(text, start):
+    return next(number for number, row in enumerate(text.splitlines(), 1) if row.startswith(start))
+
+
+def save_without(proposal, value, actor):
+    """Save a document that leaves cases out, confirming exactly what the first attempt said."""
+    with pytest.raises(cases.ConfirmationRequired) as asked:
+        service.save(proposal, value, actor=actor)
+    return service.save(proposal, {**value, 'confirm': True, 'preview_hash': asked.value.detail['preview_hash']}, actor=actor)
+
+
+# La resolución normaliza el alias, y la línea de categorías no queda en el texto del caso.
 @pytest.mark.parametrize('line', ['**Categorías:** Róles › Profesor', '- Categories: roles > Profesor',
                                   'Categorías:\r\n- Roles > Profesor', '| Categories | Roles › Profesor |'])
-def test_markdown_alias_preserves_original_bytes(target, admin_user, line):
+def test_markdown_alias_leaves_the_text_alone(target, admin_user, line):
     proposal = target['proposal']
     before = service.document(proposal)
     response = service.save(proposal, annotated(proposal, line), actor=admin_user)
@@ -48,16 +59,16 @@ def test_markdown_alias_preserves_original_bytes(target, admin_user, line):
                                               ('Roles › Docente › A', 'category_format')])
 def test_invalid_marker_explains_its_line(target, admin_user, line, rule):
     proposal = target['proposal']
+    before = service.document(proposal)
     value = annotated(proposal, 'Categorías: ' + line)
-    value['markdown'] += '\r\n'
+    value['markdown'] = value['markdown'].replace('Aparece el avance 2.', 'Otro texto.')
     with pytest.raises(service.RequirementsMarkupError) as caught:
         service.save(proposal, value, actor=admin_user)
     issue = caught.value.report['diagnostics'][0]
-    assert (issue['line'], issue['rule']) == (3, rule)
+    assert (issue['line'], issue['rule']) == (row_of(value['markdown'], 'Categorías:'), rule)
     assert issue['example']
     assert cat.Assignment.objects.count() == 0
-    proposal.refresh_from_db()
-    assert service.document(proposal)['markdown'] == markdown()
+    assert service.document(proposal) == before
 
 
 # La omisión es distinta de la eliminación explícita.
@@ -81,22 +92,19 @@ def test_annex_accepts_only_independent_assignment(target, admin_user):
     with pytest.raises(ValidationError):
         service.save(proposal, {**before, 'markdown': markdown(1)}, actor=admin_user)
     classify(admin_user, target, 'REQ-009', TEACHER)
-    proposal.refresh_from_db()
-    after = service.document(proposal)
-    assert after['revision'] == before['revision']
-    assert sha256(after['markdown'].encode()).digest() == sha256(before['markdown'].encode()).digest()
+    assert service.document(proposal) == before
 
 
 # Una edición concurrente no permite aplicar el lote anterior.
 def test_stale_assignment_rolls_back_markdown(target, admin_user):
     proposal = target['proposal']
+    before = service.document(proposal)
     value = annotated(proposal, 'Categories: Roles > Profesor')
-    value['markdown'] += '\r\n'
+    value['markdown'] = value['markdown'].replace('Aparece el avance 2.', 'Otro texto.')
     classify(admin_user, target, 'REQ-009', TEACHER)
     with pytest.raises(DeliveryConflict):
         service.save(proposal, value, actor=admin_user)
-    proposal.refresh_from_db()
-    assert service.document(proposal)['markdown'] == markdown()
+    assert service.document(proposal) == before
 
 
 # El árbol de los 12 REQ cuenta una sola vez las pertenencias repetidas.
@@ -128,10 +136,11 @@ def test_cross_axis_filter_returns_distinct_requirements(target, admin_user):
 def test_panel_can_fetch_plain_discovery(target, admin_user, api_client):
     api_client.force_authenticate(admin_user)
     proposal = target['proposal']
+    plain = service.document(proposal)
     classify(admin_user, target, 'REQ-001', TEACHER)
     url = reverse('proposal-requirements-discovery', args=[proposal.pk])
     assert 'Roles › Docente' in api_client.get(url).data['document']['markdown']
-    assert api_client.get(url, {'include_categories': 'false'}).data['document']['markdown'] == markdown()
+    assert api_client.get(url, {'include_categories': 'false'}).data['document'] == plain
 
 
 # El recibo incluye las dos bajas del requerimiento eliminado y las del texto editado.
@@ -144,13 +153,14 @@ def test_deleted_requirement_receipt(target, admin_user, mixed):
     value = annotated(proposal, 'Categorías: Roles > Profesor') if mixed else {
         **service.document(proposal), 'categories_etag': cat.etag(current(target)),
     }
-    value['markdown'] = value['markdown'].replace(markdown(9)[len(markdown(8)):], '')
-    result = service.save(proposal, value, actor=admin_user)
+    value['markdown'] = re.sub(r'## MÓDULO 9 .*?(?=## MÓDULO 10 )', '', value['markdown'], flags=re.DOTALL)
+    result = save_without(proposal, value, admin_user)
     expected = {'removed': 3, 'created': 1, 'changed': 2} if mixed else {'removed': 2, 'created': 0, 'changed': 1}
     assert result['category_changes'] == expected
     events = current(target).events.filter(action='remove', detail__req_id='REQ-009')
     assert {e.detail['subcategory'] for e in events} == {'docente', 'encuestas'}
-    assert not cat.Assignment.objects.filter(req_id='REQ-009').exists()
+    assert not cat.Assignment.objects.filter(case__code='REQ-009').exists()
+    assert 'REQ-009' not in service.document(proposal)['markdown']
     assert cat.etag(current(target)) != value['categories_etag']
 
 
@@ -171,7 +181,7 @@ def test_discovery_continuation_fields(target, admin_user, prefix, english):
         f'**{en if english else es}:**{prefix}{value}\n' for es, en, value in fields
     )
     assert service.validate_markdown(body, proposal)['valid']
-    service.save(proposal, {**service.document(proposal), 'markdown': body}, actor=admin_user)
+    save_without(proposal, {**service.document(proposal), 'markdown': body}, admin_user)
     row = service.payload(proposal)['requirements'][0]
     assert row['roles'] == [{'name': 'Profesor', 'actions': 'Consultar curso\nEditar tarea',
                              'visibility': 'Su calendario\nSu perfil'}]
@@ -179,7 +189,9 @@ def test_discovery_continuation_fields(target, admin_user, prefix, english):
     suggested = query.read(admin_user, {'action': 'suggest'}, **target)['assignments']
     assert cat.pairs(suggested[0]['categories']) == {('roles', 'docente'), ('modulos', 'venta')}
     assert not cat.Assignment.objects.exists()
-    assert service.document(proposal)['markdown'] == body
+    again = service.document(proposal)
+    assert service.save(proposal, again, actor=admin_user)['category_changes'] == {}
+    assert service.document(proposal) == again
 
 
 # El segundo encabezado no invalida al primero aunque comparta ID y tenga errores de clasificación.
@@ -201,5 +213,5 @@ def test_multiple_category_diagnostics_count_one_heading(target):
     report = service.validate_markdown(text, target['proposal'])
 
     assert [issue['rule'] for issue in report['diagnostics']] == ['category_unknown', 'category_unknown']
-    assert [row['line'] for row in report['requirements'] if not row['valid']] == [2]
+    assert [row['line'] for row in report['requirements'] if not row['valid']] == [row_of(text, '### REQ-001')]
     assert (report['valid_count'], report['invalid_count']) == (11, 1)

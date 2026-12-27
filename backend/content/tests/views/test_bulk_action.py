@@ -12,6 +12,7 @@ from django.utils import timezone
 from freezegun import freeze_time
 
 from accounts.models import Project, ProjectPhase
+from accounts.tests.delivery_helpers import RECORDED_AT
 from content.models import BusinessProposal
 
 pytestmark = pytest.mark.django_db
@@ -32,6 +33,15 @@ def proposals_in_use(db):
         for order in range(1, 5)
     ]
     return [phase.business_proposal for phase in phases]
+
+
+@pytest.fixture
+def project_proposal(django_user_model):
+    """A proposal that a project uses."""
+    proposal = BusinessProposal.objects.create(title='Con proyecto', client_name='Biblioteca ficticia')
+    project = Project.objects.create(name='Biblioteca', client=django_user_model.objects.create_user('nora@example.test'))
+    ProjectPhase.objects.create(project=project, business_proposal=proposal, order=1)
+    return proposal
 
 
 class TestBulkActionDelete:
@@ -91,6 +101,40 @@ class TestBulkActionDelete:
         assert response.status_code == 409
         assert response.data['error'].count('«') == 3
         assert 'y 1 más' in response.data['error']
+
+    def test_a_protected_proposal_keeps_the_whole_group(self, admin_client, project_proposal):
+        """A group is deleted whole or not at all, and the answer names who holds it and why."""
+        free, signed = (BusinessProposal.objects.create(title=title, client_name='Biblioteca ficticia') for title in ('Libre', 'Firmada'))
+        signed.requirement_signed_copies.create(signed_at=RECORDED_AT, schema_version=1, markdown='Texto', revision='a' * 64)
+
+        response = admin_client.post(BULK_URL, {'ids': [free.pk, signed.pk, project_proposal.pk], 'action': 'delete'}, format='json')
+
+        assert (response.status_code, response.data['code']) == (409, 'protected_proposals')
+        assert [(row['title'], row['code']) for row in response.data['protected']] == [
+            (project_proposal.title, 'proposal_in_project'), ('Firmada', 'signed_discovery_protected')]
+        assert '«Firmada» conserva la copia exacta de un levantamiento firmado.' in response.data['hint']
+        assert BusinessProposal.objects.count() == 3
+
+
+class TestDeleteOne:
+    """DELETE /api/proposals/<id>/delete/ tells the reason that really holds the proposal."""
+
+    def test_names_the_project_when_there_is_one(self, admin_client, project_proposal):
+        response = admin_client.delete(reverse('delete-proposal', args=[project_proposal.pk]))
+
+        assert (response.status_code, response.data['code']) == (409, 'proposal_in_project')
+        assert response.data['error'].endswith('Biblioteca (fase 1). Desvincula el proyecto antes de eliminarla.')
+
+    def test_names_the_signed_copy_without_blaming_a_project(self, admin_client):
+        signed = BusinessProposal.objects.create(title='Firmada', client_name='Biblioteca ficticia')
+        signed.requirement_signed_copies.create(signed_at=RECORDED_AT, schema_version=1, markdown='Texto', revision='a' * 64)
+
+        response = admin_client.delete(reverse('delete-proposal', args=[signed.pk]))
+
+        assert response.status_code == 409
+        assert response.data == {
+            'error': 'No se puede eliminar esta propuesta porque conserva la copia exacta de un levantamiento firmado.',
+            'code': 'signed_discovery_protected'}
 
 
 class TestBulkActionExpire:

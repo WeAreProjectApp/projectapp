@@ -9,6 +9,7 @@ import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { PLATFORM_NOTIFICATIONS } from '../helpers/flow-tags.js';
 import { PLATFORM_REQUIREMENT_PACKAGES_REQUEST } from '../helpers/flow-tags.js';
+import { clientLibrary, delivered, deliveredStage, LIBRARY_PROPOSAL } from '../helpers/requirement-outline.js';
 import {
   setPlatformAuth,
   mockPlatformAdmin,
@@ -60,8 +61,11 @@ const deliveryWorkspace = {
   project: deliveryProject, contracts: [{ id: 3, key: 'C1', title: 'Contrato de prueba' }],
   scopes: [{ id: 4, contract_id: 3, title: 'Alcance', phases: [{ id: 5, title: 'Fase', stages: [deliveryStage] }] }],
 };
+/** A project whose deliveries were all written by hand has nothing to read from a discovery. */
+const nothingFromDiscovery = { phases: [], count: 0, general: [], dimensions: [], requirements: [] };
+const caseNotice = (type, id, title) => ({ ...deliveryNotice, id: 86, title, related_object_type: type, related_object_id: id });
 
-function setupMocks(page, { user, notifications = mockNotifications, markReadStatus = () => 200 }) {
+function setupMocks(page, { user, notifications = mockNotifications, markReadStatus = () => 200, stages = [deliveryStage], discovery = nothingFromDiscovery }) {
   const rows = notifications.map(notification => ({ ...notification }));
   return mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(user);
@@ -87,8 +91,10 @@ function setupMocks(page, { user, notifications = mockNotifications, markReadSta
       return meResponse(deliveryProject);
     }
     if (apiPath === 'accounts/projects/2/delivery/' && method === 'GET') {
-      return meResponse(deliveryWorkspace);
+      const [scope] = deliveryWorkspace.scopes;
+      return meResponse({ ...deliveryWorkspace, scopes: [{ ...scope, phases: [{ ...scope.phases[0], stages }] }] });
     }
+    if (apiPath === 'accounts/projects/2/delivery/discovery/' && method === 'GET') return meResponse(discovery);
     if (apiPath === 'accounts/projects/' && method === 'GET') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify([]) };
     }
@@ -218,6 +224,26 @@ test('a failed read keeps the unread notice available for keyboard retry', {
   await expect(page.getByTestId('delivery-stage-17')).toBeVisible();
   expect(requests).toEqual([deliveryNotice.id, deliveryNotice.id]);
 });
+
+// Con un solo caso, el aviso lo abre. Con varios, abre el siguiente que le toca en esa etapa.
+for (const { name, notice, code } of [
+  { name: 'one requirement opens it', notice: caseNotice('delivery_case_reply', 203, 'Respuesta del equipo: Prestar un ejemplar'), code: 'REQ-003' },
+  { name: 'several requirements opens the next one', notice: caseNotice('delivery_cases_new_version', 31, '2 casos con versión nueva'), code: 'REQ-002' },
+]) {
+  test(`the notice of ${name}`, {
+    tag: [...PLATFORM_NOTIFICATIONS, '@role:platform-client', '@outcome:success'],
+  }, async ({ page }) => {
+    // Bug caught: the notice of a requirement opens the page at the top, or at a requirement that nobody has to look at.
+    test.setTimeout(60_000);
+    await setPlatformAuth(page, { user: mockPlatformClient });
+    await setupMocks(page, { user: mockPlatformClient, notifications: [notice], stages: [deliveredStage()], discovery: delivered(clientLibrary()) });
+    await page.goto('/es-co/platform/notifications', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('link', { name: notice.title, exact: true }).click();
+    const requirement = page.locator(`[data-requirement="${LIBRARY_PROPOSAL}-${code}"]`);
+    await expect(requirement.getByTestId('requirement-toggle')).toBeFocused();
+    await expect(requirement.getByTestId('requirement-body')).toBeVisible();
+  });
+}
 
 test.describe('Platform Notifications — Client', () => {
   test.setTimeout(60_000);

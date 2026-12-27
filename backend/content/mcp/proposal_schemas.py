@@ -158,9 +158,13 @@ COMPOSED_EMAIL = object_schema({
 }, ('subject', 'recipient_emails'))
 REQUIREMENTS_DISCOVERY_FIELDS = {
     'categories_etag': {'type': 'string', 'description': 'Huella actual para editar categorías.', 'pattern': '^[0-9a-f]{64}$'},
-    'test_data_etag': {
+    'confirm': {
+        'type': 'boolean',
+        'description': 'Confirma lo que se quita. Si el documento retira casos o datos de prueba, el primer intento no guarda y dice cuáles.',
+    },
+    'preview_hash': {
         'type': 'string', 'pattern': '^[0-9a-f]{64}$',
-        'description': 'Huella de read_requirement_discovery_outline. Es necesaria al retirar un REQ con datos de prueba guardados.',
+        'description': 'Huella de lo que se confirma, tal como la devolvió el primer intento.',
     },
     'schema_version': {
         'type': 'integer', 'enum': [1, 2],
@@ -168,7 +172,8 @@ REQUIREMENTS_DISCOVERY_FIELDS = {
     },
     'markdown': {
         'type': 'string', 'minLength': 1,
-        'description': 'Documento funcional completo en Markdown, con IDs REQ únicos, descripción y resultado esperado.',
+        'description': 'Documento funcional completo en Markdown, con IDs REQ únicos, descripción y resultado esperado. '
+                       'Se lee una vez y se convierte en casos; no se guarda.',
     },
     'revision': {
         'type': 'string', 'pattern': '^[0-9a-f]{64}$',
@@ -189,7 +194,7 @@ PROPOSAL_JSON_IMPORT['properties']['sections']['properties'] = {
 
 PAYLOAD_SCHEMAS.update({
     'create_proposal_requirements_discovery': object_schema({
-        key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key not in ('revision', 'test_data_etag')
+        key: value for key, value in REQUIREMENTS_DISCOVERY_FIELDS.items() if key not in ('revision', 'confirm', 'preview_hash')
     }, ('schema_version',)),
     'update_proposal_requirements_discovery': object_schema(
         REQUIREMENTS_DISCOVERY_FIELDS, ('schema_version', 'revision'),

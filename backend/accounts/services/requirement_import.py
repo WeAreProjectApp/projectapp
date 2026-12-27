@@ -22,7 +22,8 @@ def discovery_source(context, item):
 
 
 def current_reference(project, commercial_phase_id, ref):
-    from content.services.proposal_requirements_discovery import document, requirement_revisions
+    from accounts.services.requirement_cases import codes
+    from content.services.proposal_requirements_discovery import document
 
     if (not isinstance(ref, dict) or set(ref) != {'proposal_id', 'req_id'}
             or type(ref['proposal_id']) is not int or not isinstance(ref['req_id'], str)):
@@ -33,7 +34,7 @@ def current_reference(project, commercial_phase_id, ref):
     current = document(commercial.business_proposal) if commercial else None
     if not current:
         fail('Cita el levantamiento vigente de la fase comercial.', 'discovery_source')
-    if ref['req_id'] not in requirement_revisions(current['markdown']):
+    if ref['req_id'] not in codes(commercial.business_proposal):
         fail('El REQ indicado no pertenece al levantamiento.', 'discovery_citation')
     return {**ref, 'revision': current['revision']}
 
@@ -66,7 +67,7 @@ def extract(project, normalized, etag, *, apply):
                     reference = req.pop('discovery_ref', None)
                     values = req.pop('categories', None)
                     if values is None and reference:
-                        values = cat.tags(items, proposal_id=reference['proposal_id'])[reference['req_id']]
+                        values = cat.tags(items, case__proposal=reference['proposal_id'])[reference['req_id']]
                     cat.validate_keys(items, cat.pairs(values))
                     metadata[id(req)] = (reference, values)
     if metadata and apply:
@@ -116,9 +117,15 @@ def update_metadata(project, actor, node, values):
 
 
 def check_required(project, requirements):
-    catalog = cat.catalog_for({'project_id': project.pk})
-    items = cat.axes(catalog)
-    assigned = cat.tags(items, delivery_requirement_id__in=[r.pk for r in requirements])
+    """Say which requirement lacks which mandatory category, so that nobody has to look for it."""
+    from accounts.services import delivery_cases
+    items = cat.axes(cat.catalog_for({'project_id': project.pk}))
+    assigned = delivery_cases.tags(items, requirements)
+    lacking = {axis['name']: [req.key for req in requirements if all(tag['category'] != axis['key'] for tag in assigned[req.pk])]
+               for axis in items if axis['required'] and not axis['archived']}
     for req in requirements:
         keys = cat.pairs(assigned[req.pk])
-        cat.validate_keys(items, keys, previous=keys, complete=True)
+        cat.validate_keys(items, keys, previous=keys)
+    if any(lacking.values()):
+        listed = '; '.join(f"{name} en {', '.join(keys)}" for name, keys in lacking.items() if keys)
+        fail(f'Falta clasificar antes de publicar: {listed}.', 'category_required')

@@ -49,6 +49,15 @@ describe('platform help account progress', () => {
     expect(store.tours[0].status).toBe('skipped')
   })
 
+  it('leaves the progress of the client alone in a borrowed session', async () => {
+    // Fails if somebody of the team closes a guide as the client and he never sees it.
+    await store.fetchHelp()
+    auth.accessToken = `x.${btoa(JSON.stringify({ user_id: 41, impersonated_by: 9 }))}.x`
+    await store.acknowledge(store.tours[0], 'skipped', 'projects')
+    expect(store.tours[0].status).toBe('')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
   it('retries queued completion after connectivity returns', async () => {
     await store.fetchHelp()
     api.post.mockRejectedValueOnce(new Error('offline'))

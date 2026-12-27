@@ -8,6 +8,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 
+from accounts.services import requirement_cases as cases
+from accounts.services import requirement_categories as cat
 from content.mcp.upload_tools import max_upload_bytes
 from content.models import BusinessProposal
 from content.services import proposal_requirements_discovery as discovery
@@ -18,10 +20,11 @@ from content.services import proposal_requirements_guide as guide
 @permission_classes([IsAdminUser])
 @transaction.atomic
 def proposal_requirements_discovery(request, proposal_id):
-    proposals = BusinessProposal.objects.all()
     if request.method != 'GET':
-        proposals = proposals.select_for_update()
-    proposal = get_object_or_404(proposals, pk=proposal_id)
+        cat.take_turn(proposal_id)
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    if request.method == 'GET' and (copy := request.query_params.get('signed_copy')):
+        return _private(discovery.signed_copy(proposal, int(copy) if copy.isdecimal() else 0))
     if request.method == 'GET':
         return Response(discovery.payload(
             proposal, include_categories=str(request.query_params.get('include_categories', 'true')).lower() not in ('0', 'false'),
@@ -31,14 +34,14 @@ def proposal_requirements_discovery(request, proposal_id):
     if request.FILES:
         raw = _markdown_upload(request)
     try:
-        data = discovery.validate_block(raw)
+        data = discovery.validate_block(raw, proposal)
     except discovery.RequirementsMarkupError as exc:
         return Response({
             **exc.detail, 'code': 'INVALID_REQUIREMENTS_DISCOVERY',
             'detail': 'Revisa las reglas del levantamiento indicadas por línea.',
             **exc.report,
         }, status=status.HTTP_400_BAD_REQUEST)
-    present = bool(proposal.requirements_discovery)
+    present = cases.exists(proposal)
     if request.method == 'POST' and present:
         return Response(
             {'detail': 'La propuesta ya tiene un levantamiento.', 'code': 'requirements_discovery_exists'},
@@ -77,6 +80,8 @@ def _markdown_upload(request):
         raise ValidationError({'markdown': 'Usa un archivo Markdown UTF-8.'}) from exc
     if data.get('schema_version') in ('1', '2'):
         data['schema_version'] = int(data['schema_version'])
+    if 'confirm' in data:
+        data['confirm'] = data['confirm'] in ('true', 'True')
     return data
 
 
@@ -103,6 +108,8 @@ def validate_proposal_requirements_discovery(request, proposal_id):
     available, reason = discovery.panel_availability(proposal)
     return Response({
         'proposal_id': proposal.pk, 'available_in_panel': available, 'panel_availability_reason': reason, **report,
+        # What it would add, change or withdraw. The screen says it before replacing anything.
+        'changes': discovery.changes(proposal, request.data['markdown']) if report['valid'] else None,
     })
 
 
@@ -126,6 +133,14 @@ def proposal_requirements_outline(request, proposal_id):
 
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
+def proposal_requirements_cases(request, proposal_id):
+    """Add, change, move or withdraw cases by their fields."""
+    proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
+    return _private(cases.write(request.user, _object(request), proposal))
+
+
+@api_view(['POST'])
+@permission_classes([IsAdminUser])
 def proposal_requirements_test_data(request, proposal_id):
     from accounts.services import requirement_test_data
 
@@ -144,13 +159,16 @@ def proposal_requirements_test_data_password(request, proposal_id):
     return _private(requirement_outline.reveal(_object(request), proposal=proposal))
 
 
-@api_view(['POST'])
+@api_view(['GET', 'POST'])
 @permission_classes([IsAdminUser])
-def proposal_requirements_visibility(request, proposal_id):
-    from accounts.services import requirement_visibility
+def proposal_requirements_versions(request, proposal_id):
+    """Every version of a case with its internal note, or another one for a case that was approved."""
+    from accounts.services import requirement_versions
 
     proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
-    return _private(requirement_visibility.set_visibility(request.user, _object(request), proposal))
+    if request.method == 'GET':
+        return _private(requirement_versions.history(request.user, proposal, request.query_params.get('code')))
+    return _private(requirement_versions.create(request.user, _object(request), proposal))
 
 
 def _object(request):

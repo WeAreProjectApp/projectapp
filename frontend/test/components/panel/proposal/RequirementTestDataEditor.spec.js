@@ -13,7 +13,7 @@ let ids
 function render(props = {}) {
   wrapper = mount(RequirementTestDataEditor, {
     props: { target: { category: 'roles', subcategory: 'lector' }, name: 'Lector', entries: ENTRIES, etag: 'v1', save, reload, ...props },
-    global: { stubs: { BaseModal: { template: '<div><slot /></div>', emits: ['update:modelValue'], name: 'BaseModal' } } },
+    attachTo: document.body, global: { stubs: { BaseModal: { template: '<div><slot /></div>', emits: ['update:modelValue'], name: 'BaseModal' } } },
   })
 }
 const press = async (text) => {
@@ -34,6 +34,14 @@ afterEach(() => {
   wrapper.unmount()
   if (previousUuid) Object.defineProperty(global.crypto, 'randomUUID', previousUuid)
   else delete global.crypto.randomUUID
+})
+
+// Enter en el nombre guardaría un dato sin su valor.
+it('does not send with Enter', () => {
+  render()
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  rows()[0].get('input').element.dispatchEvent(enter)
+  expect(enter.defaultPrevented).toBe(true)
 })
 
 // Guardar manda el nivel entero, en orden y con sus grupos, sin inventar contraseñas.
@@ -175,6 +183,7 @@ it('asks before losing a draft', async () => {
   await wrapper.get('input').setValue('Usuario')
   await press('Cancelar')
   expect(wrapper.emitted('close')).toBeUndefined()
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="requirement-unsaved"]').element)
   await press('Descartar')
   expect(wrapper.emitted('close')).toHaveLength(1)
 })
@@ -186,15 +195,41 @@ it('closes at once without changes', async () => {
 })
 
 it('explains the reach of the change', () => {
-  render({ live: true, sharedCatalog: true })
-  expect(wrapper.text()).toContain('Verá estos cambios en cuanto los guardes.')
+  render({ live: 'El cliente los verá al guardar: 2 casos publicados los usan.', sharedCatalog: true })
+  expect(wrapper.get('[data-testid="requirement-data-live"]').text()).toBe('El cliente los verá al guardar: 2 casos publicados los usan.')
   expect(wrapper.text()).toContain('Este nivel lo comparten todas las fases del proyecto.')
 })
 
-it('explains data that come from the text', () => {
-  render({ target: { req_id: 'REQ-001' }, fromText: true, sharedCatalog: true })
-  expect(wrapper.text()).toContain('el texto no cambia')
-  expect(wrapper.text()).not.toContain('todas las fases')
+// Quitar un dato que otros casos usan se pregunta con sus códigos, y se confirma justo eso.
+it('asks before removing a datum that is in use', async () => {
+  const save = jest.fn().mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', preview_hash: 'h1',
+    detail: 'Hay casos que usan un dato que se va a quitar. Revísalo y confirma.', preview: { removed: [{ id: 'r1', label: 'Cuenta', used_by: ['REQ-002', 'REQ-005'] }] } } } }).mockResolvedValue({})
+  render({ save })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="requirement-reach"]').text()).toContain('Cuenta · REQ-002, REQ-005')
+  expect(wrapper.get('[data-testid="requirement-reach-confirm"]').text()).toBe('Quitar de todas formas')
+  await wrapper.get('[data-testid="requirement-reach-confirm"]').trigger('click')
+  await flushPromises()
+  expect(save.mock.calls[1][0]).toMatchObject({ confirm: true, preview_hash: 'h1' })
+  expect(save.mock.calls[1][0].request_id).not.toBe(save.mock.calls[0][0].request_id)
+  expect(wrapper.emitted('saved')).toHaveLength(1)
+})
+
+// Si el cliente ya ve ese caso, se dice antes de guardar. Seguir editando no guarda nada.
+it('says what the client is about to read before saving', async () => {
+  const detail = 'Este cambio llega a la entrega «Préstamos». El cliente verá lo nuevo en REQ-002, en revisión. Revísalo y confirma.'
+  save.mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', detail, preview_hash: 'h1', preview: { delivery: [] } } } })
+  render({ target: { req_id: 'REQ-002' } })
+  await send()
+  const reach = wrapper.get('[data-testid="requirement-reach"]')
+  expect(reach.text()).toContain(detail)
+  expect(document.activeElement).toBe(reach.element)
+  await wrapper.get('[data-testid="requirement-reach-stay"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-testid="requirement-reach"]').exists()).toBe(false)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(wrapper.emitted('saved')).toBeUndefined()
 })
 
 it('stops at the limit of a level', () => {

@@ -941,6 +941,7 @@ Building on the base Platform (auth, projects, contractual delivery reviews), th
 - `/platform/projects/:id/delivery`: contratos, otrosí, alcances, fases, etapas y guías.
 - Borrador interno, publicación explícita y revisión del cliente por requerimiento.
 - Conformidad parcial, nuevas rondas y evidencia externa; [contrato operativo](../PLATFORM_DELIVERY.md).
+- Si la entrega sale del levantamiento, el cliente lee, prueba y responde cada caso en su sitio, siempre con lo último. Lo aprobado sólo cambia con una versión nueva; [reglas](../PLATFORM_DELIVERY.md#entregas-que-salen-del-levantamiento).
 
 #### Bug Reports
 - Client and admin can submit, track, and resolve bug reports per project

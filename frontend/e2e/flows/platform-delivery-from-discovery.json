@@ -1,0 +1,15 @@
+{
+  "id": "platform-delivery-from-discovery",
+  "name": "Deliver from the discovery",
+  "module": "platform",
+  "roles": [
+    "platform-admin"
+  ],
+  "priority": "P1",
+  "description": "The team leaves in a draft the requirements that no delivery has yet, sees how much the client will receive before publishing and which ones are unfinished, and then follows each answer in its requirement: it replies, records an outside approval, takes an unpublished one out of the draft, or goes to the discovery to change it. What was approved only offers another version.",
+  "outcomes": [
+    "display",
+    "success",
+    "error"
+  ]
+}

@@ -1,9 +1,11 @@
 """Catalog transfer is a precondition of a commercial link, never a side effect of reading."""
 from django.db import transaction
+from django.db.models import Q
 from accounts.models import Project, ProjectPhase
+from accounts.services import delivery_cases
+from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
-from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict, fail, require_admin
 
 
@@ -16,6 +18,20 @@ def _origin(proposal, source, context, lock):
     return cat.catalog_for(scope, lock=lock)
 
 
+def _labels(proposal):
+    """Every label of a proposal, also the ones that outlived their case. A catalog cannot leave while one points to it."""
+    return cat.Assignment.objects.filter(Q(case__proposal=proposal) | Q(case=None, proposal=proposal))
+
+
+def _refuse_waiting(proposal, origin):
+    """The catalog that joins another one leaves. Whatever the previous version wrote in it would leave with it."""
+    from accounts.services import requirement_conversion as conversion, requirement_forms as forms
+    t = forms.tables(ready=True)
+    if any(conversion.waiting([forms.Discovery(t, proposal), forms.Levels(t, origin)])):
+        fail('La versión anterior del sistema escribió en este levantamiento y falta elegir qué se queda. '
+             'Avisa a quien administra el servidor antes de vincularlo.', 'previous_version_waiting')
+
+
 def preview(proposal, project=None, *, source=None, context=None, lock=False):
     origin = _origin(proposal, source, context, lock)
     if not origin.pk or (source is not None and source == project):
@@ -23,10 +39,10 @@ def preview(proposal, project=None, *, source=None, context=None, lock=False):
     target = cat.catalog_for({'project_id': project.pk if project else None}, lock=lock) if project else cat.Catalog()
     incoming, existing = cat.axes(origin), cat.axes(target)
     if source or context:
-        used = set(cat.Assignment.objects.filter(proposal=proposal).values_list('subcategory_id', flat=True))
+        used = set(_labels(proposal).values_list('subcategory_id', flat=True))
         incoming = [{**a, 'subcategories': [s for s in a['subcategories'] if s['id'] in used]} for a in incoming]
         incoming = [a for a in incoming if a['subcategories']]
-        if not incoming and not (proposal.requirements_discovery and test_data.load(origin).general):
+        if not incoming and not (cases.exists(proposal) and test_data.load(origin).general):
             return None
     lookup = {a['key']: a for a in existing}
     collisions = []
@@ -41,7 +57,7 @@ def preview(proposal, project=None, *, source=None, context=None, lock=False):
               'source_etag': cat.etag(origin), 'target_etag': cat.etag(target),
               'incoming': incoming, 'existing': existing, 'collisions': collisions, 'strategy': 'keep_target'}
     if data := test_data.link_summary(origin, target, incoming):
-        result.update(test_data=data, client_reads_target=bool(project) and sharing.is_readable(project))
+        result.update(test_data=data, client_reads_target=bool(project) and delivery_cases.is_readable(project))
     return {**result, 'preview_hash': cat.digest(result), 'requires_confirmation': True}
 
 
@@ -80,6 +96,7 @@ def link(proposal, project, confirmation, actor, *, source=None, context=None, n
     if not target.pk:
         target.save()
     origin = _origin(proposal, source, context, True)
+    _refuse_waiting(proposal, origin)
     mapping, axes = {}, {}
     for incoming in report['incoming']:
         axis, _ = target.categories.get_or_create(key=incoming['key'], defaults={k: incoming[k] for k in cat.AXIS})
@@ -90,21 +107,19 @@ def link(proposal, project, confirmation, actor, *, source=None, context=None, n
             dest, _ = axis.subcategories.get_or_create(key=sub['key'], defaults={k: sub[k] for k in cat.ENTRY})
             mapping[sub['id']] = dest.pk
     items = cat.axes(target)
-    for tags in cat.tags(report['incoming'], proposal=proposal).values():
+    for tags in cat.tags(report['incoming'], case__proposal=proposal).values():
         cat.validate_keys(items, cat.pairs(tags), previous=cat.pairs(tags))
-    for assignment in cat.Assignment.objects.filter(proposal=proposal, subcategory_id__in=mapping):
-        cat.event(origin, actor, 'remove', proposal_id=proposal.pk, req_id=assignment.req_id,
-                  subcategory_id=assignment.subcategory_id)
+    for assignment in _labels(proposal).filter(subcategory_id__in=mapping).select_related('case'):
+        cat.event(origin, actor, 'remove', **cat.named(assignment), subcategory_id=assignment.subcategory_id)
         assignment.subcategory_id = mapping[assignment.subcategory_id]
         assignment.save(update_fields=['subcategory'])
-        cat.event(target, actor, 'add', proposal_id=proposal.pk, req_id=assignment.req_id,
-                  subcategory_id=assignment.subcategory_id)
-    test_data.carry(origin, target, report['incoming'], axes, mapping)
+        cat.event(target, actor, 'add', **cat.named(assignment), subcategory_id=assignment.subcategory_id)
+    # Another phase of that project may still use its data, so the proposal takes a copy of them.
+    test_data.carry(origin, target, report['incoming'], axes, mapping, proposal=proposal if source or context else None)
     if source:
         cat.bump(origin)
     elif not context:
         origin.events.update(catalog=target)
-        test_data.discard(origin)
         origin.delete()
     cat.event(target, actor, 'link', proposal_id=proposal.pk, preview_hash=report['preview_hash'])
     cat.bump(target)

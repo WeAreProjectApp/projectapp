@@ -77,3 +77,20 @@ def validate_ancestor_change(project, kind, node, values):
         return
     requirements = Requirement.objects.filter(**query).select_related('stage__phase__scope')
     validate_requirement_contexts(project, requirements, prospective_scope=scope)
+
+
+def validate_commercial_tie(project, kind, node, values):
+    """What leaves a discovery stays in the phase of its proposal, so that proposal cannot move to another client meanwhile."""
+    from accounts.services.delivery_workflow import _node
+
+    if node is None or kind not in ('phases', 'stages'):
+        return
+    query = {'stage__phase': node} if kind == 'phases' else {'stage': node}
+    if not Requirement.objects.filter(case__isnull=False, **query).exists():
+        return
+    if kind == 'phases':
+        tied, wanted = node.commercial_phase_id, values.get('commercial_phase_id', node.commercial_phase_id)
+    else:
+        tied, wanted = node.phase.commercial_phase_id, _node(project, 'phases', values.get('phase_id', node.phase_id)).commercial_phase_id
+    if wanted != tied:
+        fail('Esta entrega sale de un levantamiento: conserva su fase comercial.', 'commercial_phase_tied')

@@ -21,8 +21,8 @@ pasa el gate de calidad de `$qa`.
 | `desktop` | 1440 × 900 | regresión del portátil habitual |
 | `wide` | 2560 × 1440 | contenido centrado con máximo de 1400 px |
 
-El catálogo vigente contiene 130 vistas renderizables y 17 redirects. Las
-primeras producen 650 resultados visuales; los redirects producen 85 resultados
+El catálogo vigente contiene 129 vistas renderizables y 18 redirects. Las
+primeras producen 645 resultados visuales; los redirects producen 90 resultados
 de compatibilidad y nunca acreditan layout, tablas o modales.
 
 ## Preparación determinista
@@ -59,7 +59,7 @@ de compatibilidad y nunca acreditan layout, tablas o modales.
 | Foundation | 2 | drawer/sidebar, tabs, filtros, tabla, modal y selección del styleguide |
 | Accounting | 14 | doce tabs, asociación de cobros, conciliación del hosting, indicadores, agrupación, filtros guardados y modales largos |
 | Documents | 2 | carpetas, activo/archivado, listado y acciones de fila |
-| Clients | 39 | filtros de dos niveles, tarjetas, administración, guías de validación, levantamiento y plataforma autenticada |
+| Clients | 39 | filtros de dos niveles, tarjetas, administración, entregas por casos y escritas a mano, y plataforma autenticada |
 | Projects | 11 | listado, crear/editar, cambio guiado de cliente, control visual de hosting y seguimiento de monitoreo |
 | Commercial | 23 | propuestas, diagnósticos, paquetes, módulos adicionales, financiación, Building with Us y Células de Building on Demand (Programa, Economía y Contrato) |
 | Emails | 3 | compositor, adjuntos, preview, historial y entregabilidad |
@@ -124,12 +124,11 @@ mecanismo de acceso.
 - `/panel/proposals/email-templates` → `/panel/defaults?mode=proposal&tab=emails`
 - `/panel/proposals/defaults` → `/panel/defaults?mode=proposal`
 - `/panel/diagnostics/defaults` → `/panel/defaults?mode=diagnostic`
-- Las doce rutas de compatibilidad de plataforma, incluidas la entrada, el
-  callback de impersonación, la cuenta de cobro dinámica y el detalle de
-  entregable, no entran en loop. Diez aliases autenticados terminan en
-  `/platform/projects`; el detalle de entregable termina en
-  `/platform/projects/1/deliverables`; y el callback sin código termina en
-  `/platform/login` como rama de error sin sesión.
+- Las rutas de compatibilidad de plataforma no entran en loop. Los aliases
+  autenticados terminan en `/platform/projects`; el tablero y el levantamiento
+  anteriores de un proyecto, en `/platform/projects/1/delivery`; el detalle de
+  entregable, en `/platform/projects/1/deliverables`; y el callback sin código,
+  en `/platform/login` como rama de error sin sesión.
 
 ## Ejecución
 
