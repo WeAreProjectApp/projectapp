@@ -1,6 +1,10 @@
 /**
  * Tests for usePlatformCustomTheme composable.
  */
+import { mount } from '@vue/test-utils'
+import BaseButton from '../../components/base/BaseButton.vue'
+import { hexToRgb } from '../../utils/colorUtils'
+import { contrastRatio } from '../../utils/themeContrast'
 
 const mockAuthStore = {
   user: null,
@@ -60,6 +64,27 @@ describe('usePlatformCustomTheme', () => {
     theme.themeColor.value = '#2874f3'
     theme.applyTheme()
     expect(document.documentElement.style.getPropertyValue('--theme-color')).toBe('#2874f3')
+  })
+
+  it('keeps the main button readable in the dark with every colour that somebody can choose', () => {
+    // Fails if the letter is chosen for one colour and painted over another one.
+    // The colours come from the classes of the button, so the measure follows it if somebody changes them.
+    const classes = mount(BaseButton, { props: { variant: 'primary' } }).classes()
+    const painted = (kind) => `--color-${classes.map((name) => name.match(new RegExp(`^dark:${kind}-([a-z-]+)$`))?.[1]).find(Boolean)}`
+    const card = '#002921'
+    const pressed = (color) => '#' + ['r', 'g', 'b'].map((channel) => Math.round(hexToRgb(color)[channel] * 0.9 + hexToRgb(card)[channel] * 0.1).toString(16).padStart(2, '0')).join('')
+    require('../../composables/usePlatformTheme').usePlatformTheme().isDark.value = true
+    const theme = usePlatformCustomTheme()
+
+    const measured = theme.THEME_COLORS.flatMap(({ name, shades }) => shades.map((shade) => {
+      theme.themeColor.value = shade
+      theme.applyTheme()
+      const [fill, letter] = [painted('bg'), painted('text')].map((token) => document.documentElement.style.getPropertyValue(token))
+      return { shade: `${name} ${shade}`, letter: contrastRatio(letter, fill), underThePointer: contrastRatio(letter, pressed(fill)), edge: contrastRatio(fill, card) }
+    }))
+
+    expect(measured).toHaveLength(81)
+    expect(measured.filter(({ letter, underThePointer, edge }) => letter < 4.5 || underThePointer < 4.5 || edge < 3)).toEqual([])
   })
 
   it('applyTheme uses fallback rgba when hex not in palette', () => {
