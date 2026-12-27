@@ -117,11 +117,23 @@ def option_map(items):
     return {(axis['key'], sub['key']): sub for axis in items for sub in axis['subcategories']}
 
 
+def named(assignment):
+    """How the history names whoever has a label. A label can outlive its case: then only its old code is left."""
+    case = assignment.case
+    return {'proposal_id': case.proposal_id if case else assignment.proposal_id, 'req_id': case.code if case else assignment.req_id,
+            'delivery_requirement_id': assignment.delivery_requirement_id}
+
+
+def in_use(**filters):
+    """The labels of cases and guides that exist. One that outlived its case classifies nothing."""
+    return Assignment.objects.filter(**filters).exclude(case=None, delivery_requirement=None)
+
+
 def brief(catalog):
     items = axes(catalog)
     counts = defaultdict(set)
     if catalog.pk:
-        for sid, case_id, did in Assignment.objects.filter(subcategory__category__catalog=catalog).values_list(
+        for sid, case_id, did in in_use(subcategory__category__catalog=catalog).values_list(
             'subcategory_id', 'case_id', 'delivery_requirement_id',
         ):
             counts[sid].add((case_id, did))
@@ -262,7 +274,7 @@ def _entry(catalog, data):
         fail('Revisa el nombre y los alias.')
     if not is_sub and item.pk and item.selection == 'single':
         from django.db.models import Count
-        if Assignment.objects.filter(subcategory__category=item).values(
+        if in_use(subcategory__category=item).values(
             'case_id', 'delivery_requirement_id',
         ).annotate(n=Count('pk')).filter(n__gt=1).exists():
             fail('Reasigna primero los requerimientos con varias opciones.')
@@ -284,12 +296,12 @@ def _archive_preview(catalog, entries):
         if entry_data.get('archived') is not True or not isinstance(key, str):
             continue
         if parent_key is None:
-            count = Assignment.objects.filter(
+            count = in_use(
                 subcategory__category__catalog=catalog, subcategory__category__key=key,
                 subcategory__category__archived=False,
             ).count()
         elif isinstance(parent_key, str):
-            count = Assignment.objects.filter(
+            count = in_use(
                 subcategory__category__catalog=catalog, subcategory__category__key=parent_key,
                 subcategory__key=key, subcategory__archived=False,
             ).count()
@@ -312,7 +324,7 @@ def merge_options(catalog, actor, data):
         fail('Selecciona dos subcategorías activas.')
     from accounts.services import requirement_test_data as test_data
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
-               'assignments': src.assignments.count(), 'categories_etag': etag(catalog)}
+               'assignments': in_use(subcategory=src).count(), 'categories_etag': etag(catalog)}
     if moving := test_data.merge_summary(src, dst):
         preview['test_data'] = moving
     if data.get('confirm') is not True:
@@ -321,12 +333,13 @@ def merge_options(catalog, actor, data):
         raise DeliveryConflict()
     for item in src.assignments.select_related('case'):
         target = {'case_id': item.case_id, 'delivery_requirement_id': item.delivery_requirement_id}
-        named = {'proposal_id': item.case.proposal_id if item.case else None, 'req_id': item.case.code if item.case else '',
-                 'delivery_requirement_id': item.delivery_requirement_id}
+        if not any(target.values()):
+            # It has no case any more, and its code is all that it says.
+            target = {'proposal_id': item.proposal_id, 'req_id': item.req_id}
         if not dst.assignments.filter(**target).exists():
             dst.assignments.create(**target, source='manual', author=actor)
-            event(catalog, actor, 'add', subcategory_id=dst.pk, **named)
-        event(catalog, actor, 'remove', subcategory_id=src.pk, **named)
+            event(catalog, actor, 'add', subcategory_id=dst.pk, **named(item))
+        event(catalog, actor, 'remove', subcategory_id=src.pk, **named(item))
         item.delete()
     test_data.merge_subcategory(src, dst)
     src.archived = True

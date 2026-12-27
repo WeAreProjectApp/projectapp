@@ -3,13 +3,17 @@ from uuid import uuid4
 
 import pytest
 
-from accounts.models import Project, ProjectPhase, RequirementDatum
+from rest_framework.exceptions import ValidationError
+
+from accounts.models import Project, ProjectPhase, RequirementAssignment, RequirementDatum, RequirementSubcategory
+from accounts.services import requirement_categories as cat
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict
 from accounts.services.requirement_catalog_link import link, preview
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import send
+from accounts.tests.requirement_conversion_helpers import entry, label, old_data
 from accounts.tests.requirement_test_data_helpers import (
     SECRET, add, case, classified, library, node, phase, reading, roles, share, write,
 )
@@ -301,3 +305,51 @@ def test_client_merge_keeps_data_private(c, proposal):
     assert project.client == survivor.user
     assert values(reading(proposal)['general']) == [ADDRESS['value']]
     assert ProjectPhase.objects.get(business_proposal=proposal).discovery_share is None
+
+
+# ── Una etiqueta que dura más que su caso ──
+
+def subcategory(key):
+    return RequirementSubcategory.objects.get(key=key)
+
+
+# El caso ya no está, pero su etiqueta sigue anotada. Vincular la propuesta la lleva consigo en vez de fallar.
+def test_a_label_without_its_case_does_not_stop_the_link(c, proposal):
+    label(proposal, 'REQ-077', subcategory('lector'))
+
+    join(c, proposal)
+
+    row = RequirementAssignment.objects.get(req_id='REQ-077')
+    assert (row.subcategory.key, row.subcategory.category.catalog.project) == ('lector', c.project)
+
+
+@pytest.mark.parametrize('already', [False, True], ids=['moves', 'was already there'])
+def test_a_label_without_its_case_does_not_stop_a_merge(c, proposal, already):
+    label(proposal, 'REQ-077', subcategory('lector'))
+    if already:
+        label(proposal, 'REQ-077', subcategory('bibliotecario'))
+    fields = {'category': 'roles', 'from': 'lector', 'into': 'bibliotecario'}
+
+    report = send(c.admin, {'proposal': proposal}, 'merge', **fields)
+    send(c.admin, {'proposal': proposal}, 'merge', **fields, confirm=True, preview_hash=report['preview_hash'])
+
+    assert list(RequirementAssignment.objects.filter(req_id='REQ-077').values_list('subcategory__key', flat=True)) == ['bibliotecario']
+
+
+# No clasifica nada, así que tampoco cuenta.
+def test_a_label_without_its_case_is_not_counted(proposal):
+    label(proposal, 'REQ-077', subcategory('lector'))
+
+    axis = next(axis for axis in cat.brief(cat.catalog_for(cat.owner(proposal)))['categories'] if axis['key'] == 'roles')
+    assert [(sub['key'], sub['count']) for sub in axis['subcategories']] == [('lector', 2), ('bibliotecario', 2)]
+
+
+# Lo que escribió la versión anterior en su catálogo se iría con él. Antes de vincular, alguien elige.
+def test_a_proposal_that_waits_for_a_decision_is_not_linked(c, proposal):
+    old_data(entry('Cuenta', 'Leo Paz'), subcategory=subcategory('lector'))
+
+    with pytest.raises(ValidationError) as refused:
+        join(c, proposal)
+
+    assert refused.value.detail['code'] == 'previous_version_waiting'
+    assert cat.catalog_for({'proposal_id': proposal.pk}).pk
