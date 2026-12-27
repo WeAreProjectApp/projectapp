@@ -13,6 +13,7 @@ from django.db import models, transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework.exceptions import PermissionDenied
 
+from accounts.deletion import CASCADES
 from accounts.models import Project
 from content.api_errors import ProposalActionError
 from content.models import AccountingChangeLog, DocumentThread, DocumentThreadItem, IncomeRecord, PocketMovement
@@ -28,6 +29,8 @@ from content.services.project_service import log_project_event, project_snapshot
 # These are independent commercial/audit/catalog roots, never project-owned.
 RETAINED_MODELS = {
     'content.businessproposal', 'content.emailattachmentsnapshot',
+    # The discovery stays with its proposal, also when the project that shared its test data leaves.
+    'accounts.requirementcase', 'accounts.requirementcaseversion', 'accounts.requirementsection', 'accounts.requirementsignedcopy',
     'content.linktreetemplate', 'content.contracttemplate',
     'content.entityhistory', 'content.entityrevision', 'content.accountingchangelog',
     'content.proposalapprovalfile', 'content.proposalapprovalpackage',
@@ -245,7 +248,7 @@ class ProjectDeletionPlan:
                     if parent_id != expected_id:
                         self._conflict(row, 'Hay información de otro cliente dentro de las dependencias. Resuelve ese vínculo antes de eliminar.')
                 is_owner = field.name in owner_names or (
-                    field.remote_field.on_delete is models.CASCADE
+                    field.remote_field.on_delete in CASCADES
                     and parent in included_models
                 )
                 if is_owner and (parent, parent_id) not in self.rows:

@@ -96,6 +96,15 @@ function applySearch(text) {
   if (foundCases.length) openAll()
 }
 
+/** The title of a case is also the button that opens it. */
+const titleOf = (place, key) => root.value?.querySelector(`[data-node="${nodeId(place)}"] [data-requirement="${key}"] button`)
+
+/** Leaves the keyboard on a case and nothing else changes. */
+function focusOn(key) {
+  const place = placeOf(axis.value, key)
+  if (place) titleOf(place, key)?.focus()
+}
+
 async function goTo(key) {
   phase.value = search.value = query.value = ''
   const place = placeOf(axis.value, key)
@@ -105,7 +114,7 @@ async function goTo(key) {
   await nextTick()
   // A page that arrives is drawn apart until the previous one has left: there, nothing scrolls or takes the focus.
   while (root.value?.isConnected === false) await new Promise(requestAnimationFrame)
-  const title = root.value?.querySelector(`[data-node="${nodeId(place)}"] [data-requirement="${key}"] button`)
+  const title = titleOf(place, key)
   title?.scrollIntoView({ block: 'start' })
   title?.focus({ preventScroll: true })
 }
@@ -116,7 +125,7 @@ watch(search, value => {
 })
 watch(() => props.focus, key => { if (key) nextTick(() => goTo(key)) }, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(typing); clearTimeout(drawing) })
-defineExpose({ goTo })
+defineExpose({ goTo, focusOn })
 </script>
 
 <template>
@@ -182,10 +191,14 @@ defineExpose({ goTo })
             <RequirementCase v-for="row in node.requirements" :key="row.key" :requirement="row" :outline="outline" :reveal="reveal"
               :phase="phaseLabel(row.proposal_id)" :link="linkOf ? linkOf(row.key) : ''" :report="reportFor(row)" :help="help"
               :open="Boolean(openCases[caseId(node, row)])" @toggle="openCases[caseId(node, row)] = !openCases[caseId(node, row)]" @leave="emit('leave', row.key)">
+              <template #tools><slot name="case-tools" :requirement="row" :siblings="node.requirements" /></template>
               <template #data-actions><slot name="case-actions" :requirement="row" /></template>
               <template #empty-data><slot name="empty-case" :requirement="row" /></template>
-              <template #data-note><slot name="case-note" :requirement="row" /></template>
+              <template #used-actions><slot name="used-actions" :requirement="row" /></template>
+              <template #empty-used><slot name="empty-used" :requirement="row" /></template>
+              <template #team><slot name="case-team" :requirement="row" /></template>
             </RequirementCase>
+            <slot name="node-end" :category="axis" :node="node" />
             <template v-if="node.references.length">
               <div class="flex items-center gap-1 pt-2">
                 <p class="text-sm font-medium text-text-muted">{{ t('requirementOutline.alsoHere') }}</p>

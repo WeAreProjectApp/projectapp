@@ -404,3 +404,43 @@ def detect_incomplete_pricing_snapshot(scope):
                     'leer su descuento o guardar sus condiciones financieras falla. Sólo la migración de precios '
                     'escribe ese dato: revísalo a mano.',
         )
+
+
+# ── PR10 · a discovery that two versions of the system changed ───────────────
+
+@rule(id='PR10', domain='proposals', severity='high', fix_kinds=(REPORT_ONLY,),
+      title='Levantamiento que cambió en dos versiones del sistema',
+      description='La versión anterior del sistema volvió a estar instalada y alguien escribió con ella en un levantamiento '
+                  'o en los datos de prueba de su catálogo. La versión de ahora todavía no tiene esos cambios. Si también '
+                  'cambió en ésta, no se tocó ninguna de las dos: quien administra el servidor elige cuál se queda.')
+def detect_discovery_in_two_versions(scope):
+    from accounts.services import requirement_conversion as conversion
+    from accounts.services import requirement_forms as forms
+
+    def inside(subject):
+        if isinstance(subject, forms.Discovery):
+            return scope.touches(PROPOSAL, [subject.pk])
+        return (scope.touches(PROJECT, [subject.catalog.project_id]) if subject.catalog.project_id
+                else scope.touches(PROPOSAL, [subject.catalog.proposal_id]))
+
+    for subject, both, different in conversion.waiting(filter(inside, forms.subjects(forms.tables(ready=True)))):
+        if isinstance(subject, forms.Discovery):
+            record, what = RecordRef(PROPOSAL, subject.pk, subject.proposal.title), f'El levantamiento de «{subject.proposal.title}»'
+        elif subject.catalog.project_id:
+            record, what = RecordRef(PROJECT, subject.catalog.project_id, subject.catalog.project.name), (
+                f'Los datos de prueba del proyecto «{subject.catalog.project.name}»')
+        else:
+            record, what = RecordRef(PROPOSAL, subject.catalog.proposal_id, subject.catalog.proposal.title), (
+                f'Los datos de prueba de «{subject.catalog.proposal.title}»')
+        if conversion.UNREADABLE in different:
+            next_step = 'requirement_cases check, en el servidor, dice en qué renglón está el problema.'
+        elif both:
+            next_step = ('También cambió en ésta y no se tocó ninguna de las dos: elige cuál se queda con requirement_cases keep, '
+                         'en el servidor.')
+        else:
+            next_step = 'Pasa solo en el próximo despliegue, o antes con requirement_cases convert, en el servidor.'
+        yield Finding(
+            rule_id='PR10', subjects=(record,),
+            evidence={subject.option: subject.pk, 'both': both, 'different': different},
+            message=f'{what} cambió con la versión anterior del sistema, y aquí no se ve: {_joined(different)}. {next_step}',
+        )

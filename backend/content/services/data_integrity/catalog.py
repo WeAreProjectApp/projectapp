@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from content.services.data_integrity.types import DOMAIN_LABELS, DOMAINS, EXISTING_TOOL, FIX_KINDS, REPORT_ONLY, SEVERITIES
 
-CATALOG_VERSION = '1.2.1'
+CATALOG_VERSION = '1.3.0'
 RULE_MODULES = tuple(f'content.services.data_integrity.rules.{name}' for name in (
     'clients', 'projects', 'documents', 'communications', 'accounting', 'proposals', 'naming',
 ))
@@ -142,6 +142,7 @@ RESOLUTIONS = {
     'PR5': ('existing_tool', 'Comercial: reasignar al proyecto vigente del mismo cliente.'),
     'PR8': ('manual', 'Propuestas: identificar la propuesta válida antes de archivarla.'),
     'PR9': ('report_only', 'El precio histórico es evidencia; no se reconstruye por inferencia.'),
+    'PR10': ('manual', 'Servidor: elegir cuál de las dos versiones se queda con requirement_cases keep.'),
 }
 
 

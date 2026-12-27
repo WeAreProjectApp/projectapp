@@ -33,6 +33,9 @@ FAKE_DATA_ALLOWED = False
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = config('DJANGO_SECRET_KEY', default='change-me')
+# The keys that this server had before, so that it still recognizes what it signed or marked with them.
+SECRET_KEY_FALLBACKS = config(
+    'DJANGO_SECRET_KEY_FALLBACKS', default='', cast=lambda value: [key.strip() for key in value.split(',') if key.strip()])
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DJANGO_DEBUG', default=True, cast=bool)

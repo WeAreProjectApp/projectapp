@@ -123,6 +123,7 @@ Suma 14 reglas de sólo reporte a las 37 de la 1.0.0, y CL4 pasa a su versión 2
 | AC12 | Ingreso esperado pagado por encima de su total |
 | AC13 | Movimiento del bolsillo que no cuadra con su ingreso o gasto |
 | PR9 | Precio histórico de una propuesta sin las claves que leen `save()` y, con descuento, el cálculo del descuento |
+| PR10 | Levantamiento, o datos de prueba de su catálogo, que cambió con la versión anterior del sistema y la de ahora no tiene |
 
 **CL4 v2 y la guarda de borrado comparten una sola fuente.**
 - `client_deletion.deletion_blockers()` recorre las relaciones que recorre el `Collector`

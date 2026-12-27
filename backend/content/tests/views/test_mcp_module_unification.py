@@ -222,6 +222,7 @@ def test_canonical_business_tools_list_appear_once_in_catalog_capabilities(
         ('commercial', 'manage_proposal_requirement_catalog', 'Propuestas y documentos comerciales'),
         ('commercial', 'read_requirement_discovery_outline', 'Propuestas y documentos comerciales'),
         ('commercial', 'set_requirement_discovery_test_data', 'Propuestas y documentos comerciales'),
+        ('commercial', 'set_requirement_discovery_cases', 'Propuestas y documentos comerciales'),
         ('commercial', 'set_requirement_discovery_visibility', 'Propuestas y documentos comerciales'),
         ('projects', 'get_delivery_requirement_catalog', 'Entregas, etapas y requisitos'),
         ('projects', 'set_delivery_requirement_categories', 'Entregas, etapas y requisitos'),

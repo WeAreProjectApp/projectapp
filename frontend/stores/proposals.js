@@ -244,6 +244,12 @@ export const useProposalStore = defineStore('proposals', {
       return response.data;
     },
 
+    /** The exact text that was in force when something was signed. */
+    async fetchSignedDiscovery(id, copy) {
+      const response = await get_request('proposals/' + id + '/requirements-discovery/?signed_copy=' + copy);
+      return response.data;
+    },
+
     /**
      * exportProposalJSON: Export a proposal as importable JSON.
      * @param {number} id - Proposal ID.
@@ -1108,7 +1114,7 @@ export const useProposalStore = defineStore('proposals', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error performing bulk action:', error);
-        return { success: false };
+        return { success: false, ...normalizeApiError(error) };
       }
     },
 

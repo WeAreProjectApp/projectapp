@@ -1,28 +1,43 @@
-"""Lossless Markdown overlay. No category data belongs in a contract digest."""
+"""Category lines of a document and the signature that closes its text. Neither belongs to a contract digest."""
+from collections import defaultdict
 from difflib import get_close_matches
 
 from django.db.models import Q
+from rest_framework.exceptions import ValidationError
 
 from accounts.models import ContractSignatureEvidence
+from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from content.models import Document, ProposalDocument
 from content.services import proposal_requirements_grammar as grammar
 
 
+def refuse_if_signed(proposal):
+    """A signature or a legal annex closes the whole text. Data, categories and what a case points to stay open."""
+    if locked(proposal):
+        message = 'Documento firmado o anexo: su texto no se cambia. Los datos de prueba y las categorías sí.'
+        raise ValidationError({'markdown': message, 'detail': message, 'code': 'discovery_locked'})
+
+
 def locked(proposal):
-    if not proposal.requirements_discovery:
-        return False
-    signed = Q(signed_at__isnull=False)
-    return (
-        proposal.proposal_documents.filter(document_type=ProposalDocument.DOC_TYPE_LEGAL_ANNEX).exists()
-        or proposal.approval_files.filter(document_type=ProposalDocument.DOC_TYPE_LEGAL_ANNEX).exists()
-        or Document.objects.filter(Q(source_proposal=proposal) | Q(proposal_binding__proposal=proposal)).filter(signed).exists()
-        or ContractSignatureEvidence.objects.filter(
+    return cases.exists(proposal) and signed_since(proposal) is not None
+
+
+def signed_since(proposal, *, documents=Document, evidence=ContractSignatureEvidence):
+    """When the first signature or legal annex of a proposal closed its text, or None. A conversion gives its own tables."""
+    annex = {'document_type': ProposalDocument.DOC_TYPE_LEGAL_ANNEX}
+    dates = [
+        *proposal.proposal_documents.filter(**annex).values_list('created_at', flat=True),
+        *proposal.approval_files.filter(**annex).values_list('created_at', flat=True),
+        *documents.objects.filter(Q(source_proposal=proposal) | Q(proposal_binding__proposal=proposal),
+                                  signed_at__isnull=False).values_list('signed_at', flat=True),
+        *evidence.objects.filter(
             Q(contract__proposal_document__proposal=proposal) | Q(amendment__proposal_document__proposal=proposal)
             | Q(contract__approval_file__proposal=proposal) | Q(amendment__approval_file__proposal=proposal)
             | Q(contract__document__source_proposal=proposal) | Q(amendment__document__source_proposal=proposal)
-        ).exists()
-    )
+        ).values_list('signed_at', flat=True),
+    ]
+    return min(dates, default=None)
 
 
 def resolve(options, token, issue, aliases):
@@ -40,7 +55,7 @@ def resolve(options, token, issue, aliases):
 
 def extract(markdown, config, catalog, report, proposal):
     items = cat.axes(catalog)
-    current = cat.tags(items, proposal=proposal)
+    current = cat.tags(items, case__proposal=proposal)
     annotations, changes, aliases = set(), [], []
     # IDs can repeat in an invalid draft. Only the affected heading changes status.
     invalid_headings = set()
@@ -98,12 +113,10 @@ def extract(markdown, config, catalog, report, proposal):
     return clean, changes
 
 
-def project_text(text, rows, items):
-    labels = {(a['key'], s['key']): f"{a['name']} › {s['name']}" for a in items for s in a['subcategories']}
-    lines = text.splitlines(keepends=True)
-    for row in reversed(rows):
-        values = [labels[(x['category'], x['subcategory'])] for x in row['categories']]
-        if values:
-            newline = '\r\n' if lines[row['line'] - 1].endswith('\r\n') else '\n'
-            lines.insert(row['line'], '**Categorías:** ' + '; '.join(values) + newline)
-    return ''.join(lines)
+def names(proposal, items):
+    """The categories of each case the way a document writes them."""
+    labels = {(axis['key'], sub['key']): f"{axis['name']} › {sub['name']}" for axis in items for sub in axis['subcategories']}
+    result = defaultdict(list)
+    for code, tags in cat.tags(items, case__proposal=proposal).items():
+        result[code] = [labels[tag['category'], tag['subcategory']] for tag in tags]
+    return result

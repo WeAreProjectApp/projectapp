@@ -1944,3 +1944,6 @@ from accounts.models_requirement_categories import (  # noqa: E402,F401
     DiscoveryReference, RequirementAssignment, RequirementCatalog, RequirementCategory,
     RequirementCategoryEvent, RequirementCategoryRequest, RequirementSubcategory, RequirementTestData,
 )
+from accounts.models_requirement_cases import (  # noqa: E402,F401
+    RequirementCase, RequirementCaseVersion, RequirementDatum, RequirementSection, RequirementSignedCopy,
+)

@@ -8,14 +8,17 @@ from accounts.models import Deliverable, ProjectPhase
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_test_data as test_data
 from accounts.services import requirement_visibility as sharing
-from accounts.tests.requirement_category_helpers import classify, labels, send
+from accounts.tests.requirement_category_helpers import classify, labels, send, with_discovery
 from content.models import BusinessProposal
 
 READER = labels(('roles', 'lector'))
 LIBRARIAN = labels(('roles', 'bibliotecario'))
 SECRET = 'Estante*2026*'
 
+# With the titles that every real discovery has: whatever is below one takes its module from it.
 LIBRARY = '''# Biblioteca del Parque
+
+## MÓDULO 1 · Catálogo
 
 ### REQ-001 — Buscar un libro
 **Descripción:** El lector busca un libro por su título.
@@ -47,6 +50,8 @@ LIBRARY = '''# Biblioteca del Parque
 2. Se guarda su lugar.
 **Resultado esperado:** Queda en la fila.
 
+## MÓDULO 2 · Devoluciones
+
 ### REQ-003 — Registrar una devolución
 **Descripción:** El bibliotecario recibe el libro.
 **Rol:** Bibliotecario
@@ -57,10 +62,8 @@ LIBRARY = '''# Biblioteca del Parque
 
 
 def library(status='negotiating', **extra):
-    return BusinessProposal.objects.create(
-        title='Biblioteca del Parque', client_name='Biblioteca ficticia', status=status,
-        requirements_discovery={'schema_version': 1, 'markdown': LIBRARY}, **extra,
-    )
+    return with_discovery(BusinessProposal.objects.create(
+        title='Biblioteca del Parque', client_name='Biblioteca ficticia', status=status, **extra), LIBRARY)
 
 
 def roles(actor, target):

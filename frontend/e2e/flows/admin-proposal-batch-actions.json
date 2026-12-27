@@ -6,10 +6,11 @@
     "admin"
   ],
   "priority": "P2",
-  "description": "Select multiple proposals via checkboxes and perform batch actions (re-send, expire, delete) with sticky action bar. (Ago 2026) The selection is reconciled against the loaded proposals, so deleting a selected row drops it from the batch bar's count and the bar leaves on its own once the selection empties.",
+  "description": "Select multiple proposals via checkboxes and perform batch actions (re-send, expire, delete) with sticky action bar. (Ago 2026) The selection is reconciled against the loaded proposals, so deleting a selected row drops it from the batch bar's count and the bar leaves on its own once the selection empties. A group with a protected proposal is not deleted: the notice says which one holds it and why, and the selection stays.",
   "expectedSpecs": 1,
   "outcomes": [
     "success",
+    "error",
     "display"
   ]
 }
