@@ -954,7 +954,7 @@ async function handleLiquidateSubmit(payload) {
       title: 'Ingreso liquidado',
       detail: [
         paymentConfirmationDetail(confirmation),
-        'Si el ingreso quedó pagado al 100%, la cuenta pasó a Pagada.',
+        'La cuenta pasa a Pagada cuando entra todo, también lo que quedó para otra fecha.',
       ].filter(Boolean).join(' '),
     });
     const warning = paymentConfirmationWarning(confirmation, incomeId);

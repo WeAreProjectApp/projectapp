@@ -3,12 +3,14 @@ import { computed, ref, watch } from 'vue'
 import BaseRowLink from '~/components/base/BaseRowLink.vue'
 import { useRowNavigation } from '~/composables/useRowNavigation'
 import { usePlatformBillingStore } from '~/stores/platform-billing'
+import { formatDate } from '~/utils/formatDate'
 import { usePlatformProjectsStore } from '~/stores/platform-projects'
 
 const props = defineProps({ projectId: { type: [String, Number], default: null } })
 const route = useRoute()
 const localePath = useLocalePath()
 const { t, locale } = useI18n()
+const day = value => formatDate(value, { locale: locale.value.startsWith('en') ? 'en' : 'es' })
 const { openRow } = useRowNavigation()
 const store = usePlatformBillingStore()
 const projects = usePlatformProjectsStore()
@@ -134,7 +136,7 @@ if (!props.projectId) projects.fetchProjects()
             <div class="text-right text-sm text-text-default">
               <p class="font-semibold">{{ money(row) }}</p>
               <p>{{ t(`platformBilling.states.${row.commercial_status}`) }}<span v-if="row.is_overdue"> · {{ t('platformBilling.states.overdue') }}</span></p>
-              <p v-if="row.due_date" class="text-text-muted">{{ t('platformBilling.due') }}: {{ row.due_date }}</p>
+              <p v-if="row.due_date" class="text-text-muted">{{ t('platformBilling.due') }}: {{ day(row.due_date) }}</p>
             </div>
           </li>
         </ul>

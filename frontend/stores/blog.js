@@ -1,9 +1,34 @@
 import { defineStore } from 'pinia';
+import { linkedInPublishError } from './services/linkedin_publish_error';
 import { get_request, create_request, patch_request, delete_request } from './services/request_http';
 
 // The last public list asked for. While somebody types, an older answer can
 // arrive after a newer one, and must not replace it.
 let latestPostsRequest = 0;
+
+// The posts opened for editing one after the other: how many, and which of them is on screen.
+let asked = 0;
+let shown = 0;
+
+/** Show what a change left, unless another post was opened meanwhile: the answer can take seconds. */
+function showSaved(store, data) {
+  if (!store.currentPost || store.currentPost.id === data.id) store.currentPost = data;
+}
+
+// The reading that turned `isLoading` on last, by store. Only that one turns it off: what a screen
+// left behind had asked for does not mean that the one shown now has arrived.
+const loadings = new WeakMap();
+
+function startLoading(store) {
+  const loading = {};
+  loadings.set(store, loading);
+  store.isLoading = true;
+  return loading;
+}
+
+function stopLoading(store, loading) {
+  if (loadings.get(store) === loading) store.isLoading = false;
+}
 
 export const useBlogStore = defineStore('blog', {
   /**
@@ -13,7 +38,7 @@ export const useBlogStore = defineStore('blog', {
    * - posts (Array): List of blog posts.
    * - filters (Object): What the public list on screen was narrowed by.
    * - publishedCategories (Array): Categories of every published post.
-   * - currentPost (Object|null): Currently viewed/edited post.
+   * - currentPost (Object|null): Post open in the panel.
    * - isLoading (Boolean): Whether a fetch operation is in progress.
    * - isUpdating (Boolean): Whether a mutation operation is in progress.
    * - error (String|null): Last error message.
@@ -83,7 +108,7 @@ export const useBlogStore = defineStore('blog', {
     async fetchPosts(lang = 'es', page = 1, pageSize = 6, { search = '', category = '' } = {}) {
       latestPostsRequest += 1;
       const request = latestPostsRequest;
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       const params = new URLSearchParams({ lang, page, page_size: pageSize });
       if (search) params.set('search', search);
@@ -109,33 +134,26 @@ export const useBlogStore = defineStore('blog', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        if (request === latestPostsRequest) this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
     /**
-     * fetchPost: Retrieve a single published blog post by slug.
+     * fetchPost: Retrieve a single published blog post by slug. The page that
+     * asks keeps the answer: held here, it would still be on screen for the
+     * next article.
      * @param {string} slug - Post slug.
      * @param {string} lang - Language code ('es' or 'en').
+     * @returns {Object} The post in `data`, or why there is none in `error`:
+     *   'not_found' if it does not exist, 'unknown' if it could not be loaded.
      */
     async fetchPost(slug, lang = 'es') {
-      this.isLoading = true;
-      this.error = null;
       try {
         const response = await get_request(`blog/${slug}/?lang=${lang}`);
-        this.currentPost = response.data;
         return { success: true, data: response.data };
       } catch (error) {
         const status = error.response?.status;
-        if (status === 404) {
-          this.error = 'not_found';
-        } else {
-          this.error = 'unknown';
-        }
-        return { success: false, error: this.error, status };
-      /* c8 ignore next 3 */
-      } finally {
-        this.isLoading = false;
+        return { success: false, error: status === 404 ? 'not_found' : 'unknown', status };
       }
     },
 
@@ -149,7 +167,7 @@ export const useBlogStore = defineStore('blog', {
      * @param {number} pageSize - Items per page.
      */
     async fetchAdminPosts(page = 1, pageSize = 15) {
-      this.isLoading = true;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/?page=${page}&page_size=${pageSize}`);
@@ -168,28 +186,34 @@ export const useBlogStore = defineStore('blog', {
         return { success: false };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
     /**
-     * fetchAdminPost: Retrieve full post detail for admin editing.
+     * fetchAdminPost: Retrieve full post detail for admin editing. The answer of
+     * a post left behind is returned, but not shown.
      * @param {number} id - Post ID.
      */
     async fetchAdminPost(id) {
-      this.isLoading = true;
+      asked += 1;
+      const opening = asked;
+      const loading = startLoading(this);
       this.error = null;
       try {
         const response = await get_request(`blog/admin/${id}/detail/`);
-        this.currentPost = response.data;
+        if (opening >= shown) {
+          shown = opening;
+          this.currentPost = response.data;
+        }
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'fetch_failed';
         console.error('Error fetching blog post:', error);
-        return { success: false };
+        return { success: false, status: error.response?.status };
       /* c8 ignore next 3 */
       } finally {
-        this.isLoading = false;
+        stopLoading(this, loading);
       }
     },
 
@@ -224,7 +248,7 @@ export const useBlogStore = defineStore('blog', {
       this.error = null;
       try {
         const response = await patch_request(`blog/admin/${id}/update/`, payload);
-        this.currentPost = response.data;
+        showSaved(this, response.data);
         return { success: true, data: response.data };
       } catch (error) {
         this.error = 'update_failed';
@@ -303,7 +327,7 @@ export const useBlogStore = defineStore('blog', {
         });
         if (!response.ok) throw new Error('Upload failed');
         const data = await response.json();
-        this.currentPost = data;
+        showSaved(this, data);
         return { success: true, data };
       } catch (error) {
         this.error = 'upload_failed';
@@ -396,7 +420,7 @@ export const useBlogStore = defineStore('blog', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error publishing to LinkedIn:', error);
-        return { success: false, error: error.response?.data?.error || 'Unknown error' };
+        return { success: false, error: linkedInPublishError(error) };
       /* c8 ignore next 3 */
       } finally {
         this.isUpdating = false;

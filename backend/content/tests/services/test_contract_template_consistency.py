@@ -14,7 +14,7 @@ def contract_texts(coherent_template):
 
 def test_warranty_change_is_reported_as_a_substantive_difference(contract_texts):
     contract_texts['combined'] = contract_texts['combined'].replace(
-        'garantía por un periodo de tres (3) años', 'garantía por un periodo de cuatro (4) años',
+        'garantía por un periodo de un (1) año', 'garantía por un periodo de cuatro (4) años',
     )
 
     result = check_consistency(contract_texts)

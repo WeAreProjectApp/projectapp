@@ -2,6 +2,7 @@ import base64
 import binascii
 import codecs
 import hashlib
+import logging
 import re
 import zipfile
 from datetime import timedelta
@@ -15,7 +16,13 @@ from django.utils import timezone
 
 from content.mcp.context import current_mcp_context
 from content.models import McpUpload
-from content.video_upload_storage import DOCUMENT_PDF_DELIVERY_PREFIX, document_pdf_accel_enabled
+from content.video_upload_storage import (
+    DOCUMENT_PDF_DELIVERY_PREFIX,
+    TEMPORARY_FILE_PREFIX,
+    document_pdf_accel_enabled,
+)
+
+logger = logging.getLogger(__name__)
 
 UPLOAD_TTL_MINUTES = 15
 VIDEO_UPLOAD_TTL_MINUTES = 60
@@ -102,12 +109,17 @@ def _delete_file(upload):
 
 
 def _discard_uploads(queryset):
-    expired = list(queryset[:100])
-    for upload in expired:
-        _delete_file(upload)
+    discarded = 0
+    for upload in list(queryset[:100]):
+        try:
+            _delete_file(upload)
+        except OSError as exc:
+            logger.warning('[MCP] temporary file %s was not removed: %s', upload.pk, type(exc).__name__)
+            continue
         upload.status = McpUpload.STATUS_ABORTED
         upload.save(update_fields=['status', 'updated_at'])
-    return len(expired)
+        discarded += 1
+    return discarded
 
 
 def _purge_expired_uploads():
@@ -125,6 +137,34 @@ def purge_expired_document_pdf_deliveries():
         expires_at__lte=timezone.now(),
         status__in=(McpUpload.STATUS_COMPLETE, McpUpload.STATUS_CONSUMED),
     ).order_by('expires_at', 'pk'))
+
+
+def purge_expired_temporary_files():
+    """Remove the bytes of every expired file, also of one that a tool used.
+
+    A used file lasts until then: a request sent again brings the same asset,
+    and its content is what tells that it is the same request.
+    """
+    expired = McpUpload.objects.filter(
+        file__startswith=TEMPORARY_FILE_PREFIX, expires_at__lte=timezone.now(),
+    ).order_by('expires_at', 'pk').values_list('pk', flat=True)
+    removed = 0
+    for pk in list(expired[:100]):
+        try:
+            with transaction.atomic():
+                # Whoever is using the file holds its row; the next run finds it free.
+                upload = McpUpload.objects.select_for_update(skip_locked=True).filter(pk=pk).first()
+                if upload is None:
+                    continue
+                _delete_file(upload)
+                if upload.status != McpUpload.STATUS_CONSUMED:
+                    upload.status = McpUpload.STATUS_ABORTED
+                upload.save(update_fields=['file', 'status', 'updated_at'])
+        except OSError as exc:
+            logger.warning('[MCP] temporary file %s was not removed: %s', pk, type(exc).__name__)
+        else:
+            removed += 1
+    return removed
 
 
 def begin_upload(arguments):

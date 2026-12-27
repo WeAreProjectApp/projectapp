@@ -107,7 +107,7 @@ test.describe('Platform password recovery', () => {
   );
 
   test(
-    'wrong code surfaces attempts_left and stays on verify-code',
+    'rejected code says what to do next and stays on verify-code',
     { tag: ['@outcome:error', ...PLATFORM_PASSWORD_RESET] },
     async ({ page }) => {
       await mockApi(page, async ({ apiPath, method }) => {
@@ -122,7 +122,7 @@ test.describe('Platform password recovery', () => {
           return {
             status: 400,
             contentType: 'application/json',
-            body: JSON.stringify({ detail: 'invalid_code', attempts_left: 3 }),
+            body: JSON.stringify({ detail: 'invalid_code' }),
           };
         }
         return null;
@@ -138,8 +138,43 @@ test.describe('Platform password recovery', () => {
       await page.locator('input[name="otp"]').fill('000000');
       await page.locator('button[type="submit"]').click();
 
-      await expect(page.getByText(/3 intentos/i)).toBeVisible({ timeout: 10000 });
+      const rejected = page.getByText('El código no es válido o ha vencido. Solicita uno nuevo.', { exact: true });
+      await expect(rejected).toBeVisible({ timeout: 10000 });
       expect(page.url()).toContain('/platform/verify-code');
+
+      await page.getByRole('button', { name: 'Reenviar código' }).click();
+      await expect(rejected).toBeHidden();
+    },
+  );
+
+  test(
+    'asking for another code says that it was sent, without saying whether the account exists',
+    { tag: ['@outcome:success', ...PLATFORM_PASSWORD_RESET] },
+    async ({ page }) => {
+      // Bug this catches: the button does nothing that the client can see.
+      let requested = 0;
+      await mockApi(page, async ({ apiPath, method }) => {
+        if (method === 'POST' && apiPath === 'accounts/password-reset/request/') {
+          requested += 1;
+          return {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ reset_request_token: `mock-request-token-${requested}` }),
+          };
+        }
+        return null;
+      });
+
+      await page.goto('/es-co/platform/forgot-password', { waitUntil: 'domcontentloaded' });
+      await waitForForm(page, '#forgot-email');
+      await page.locator('#forgot-email').fill('user@example.com');
+      await page.getByRole('button', { name: 'Enviar código' }).click();
+      await page.waitForURL(/\/platform\/verify-code/, { waitUntil: 'domcontentloaded' });
+
+      await page.getByRole('button', { name: 'Reenviar código' }).click();
+
+      await expect(page.getByText('Si tu correo está registrado, te enviamos otro código.')).toBeVisible();
+      expect(requested).toBe(2);
     },
   );
 });

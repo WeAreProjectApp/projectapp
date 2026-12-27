@@ -452,21 +452,6 @@ def test_bulk_update_rejects_non_list_payload(admin_client, diagnostic):
     assert response.json()['code'] == 'sections_must_be_list'
 
 
-def test_bulk_update_skips_unknown_section_ids(admin_client, diagnostic):
-    valid = diagnostic.sections.first()
-    payload = [
-        {'id': 999_999, 'title': 'ghost'},  # skipped silently
-        {'id': valid.id, 'title': 'Edited'},
-    ]
-    response = admin_client.post(
-        f'/api/diagnostics/{diagnostic.id}/sections/bulk-update/',
-        {'sections': payload}, format='json',
-    )
-    assert response.status_code == 200
-    valid.refresh_from_db()
-    assert valid.title == 'Edited'
-
-
 def test_respond_public_rejects_invalid_decision(api_client, diagnostic):
     response = api_client.post(
         f'/api/diagnostics/public/{diagnostic.uuid}/respond/',

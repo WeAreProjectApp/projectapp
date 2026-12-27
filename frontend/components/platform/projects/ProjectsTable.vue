@@ -60,8 +60,9 @@
             </span>
           </td>
           <td v-if="showDeliveryValue" class="px-4 py-3 text-sm">
-            <span :data-testid="`project-value-${p.id}`" :class="(Number(p.phases_total_amount) > 0) ? 'font-medium text-text-default' : 'text-text-muted'">
-              {{ formatCurrency(p.phases_total_amount) }}
+            <span :data-testid="`project-value-${p.id}`" :class="p.phases_totals?.length ? 'font-medium text-text-default' : 'text-text-muted'">
+              <span v-for="total in p.phases_totals" :key="total.currency" class="block">{{ formatTotal(total) }}</span>
+              <template v-if="!p.phases_totals?.length">—</template>
             </span>
           </td>
           <td class="px-4 py-3 text-sm text-text-muted" :data-testid="`project-last-activity-${p.id}`">{{ relativeTime(p.last_activity_at) }}</td>
@@ -121,7 +122,10 @@
           </div>
           <div v-if="showDeliveryValue" class="flex items-center justify-between gap-2">
             <dt class="text-xs uppercase tracking-wide text-text-muted">Valor</dt>
-            <dd :data-testid="`project-value-${p.id}`" :class="(Number(p.phases_total_amount) > 0) ? 'font-medium text-text-default' : 'text-text-muted'">{{ formatCurrency(p.phases_total_amount) }}</dd>
+            <dd :data-testid="`project-value-${p.id}`" class="text-right" :class="p.phases_totals?.length ? 'font-medium text-text-default' : 'text-text-muted'">
+              <span v-for="total in p.phases_totals" :key="total.currency" class="block">{{ formatTotal(total) }}</span>
+              <template v-if="!p.phases_totals?.length">—</template>
+            </dd>
           </div>
           <div class="flex items-center justify-between gap-2">
             <dt class="text-xs uppercase tracking-wide text-text-muted">Actividad</dt>
@@ -168,11 +172,12 @@ function statusChipClass(state) {
   return `${base} ${map[state?.color] || map.gray}`
 }
 
-function formatCurrency(value) {
-  const n = Number(value || 0)
-  if (!n) return '—'
+// One line per currency: a project can have a phase in pesos and another in dollars.
+function formatTotal({ currency, amount }) {
+  const n = Number(amount)
+  const decimals = currency === 'COP' || Number.isInteger(n) ? 0 : 2
   return new Intl.NumberFormat('es-CO', {
-    style: 'currency', currency: 'COP', maximumFractionDigits: 0,
+    style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals,
   }).format(n)
 }
 

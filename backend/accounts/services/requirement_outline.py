@@ -8,13 +8,18 @@ in the deliveries, and a client only reads the ones that were published to him.
 """
 from collections import defaultdict
 
+from django.db import transaction
+
 from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
 from accounts.services.delivery_access import fail, is_admin
+from accounts.services.project_phases import list_phases_of_own_client
 from accounts.services.requirement_conversion import unread
+from content.models import BusinessProposal
 from content.services import discovery_document as document
+from content.services.proposal_audit import log_proposal_change
 
 BODY = ('description', 'roles', 'workflows', 'expected_result')
 # What only the team reads of a case. The mark says whether the text or its data moved since somebody read it.
@@ -134,9 +139,33 @@ def _outline(catalog, phases, *, client, render=test_data.public, places=None, d
     }
 
 
+OTHER_CLIENT = 'La propuesta es de otro cliente: el del proyecto no la ve.'
+
+
+def _visibility(proposal, phase, catalog, reason):
+    visible = cat.axes(catalog, client=True)
+    audience = deliveries.readership(catalog, visible=visible)
+    levels = []
+    for axis in visible:
+        levels.append({'category': axis['key'], 'count': len(audience['category', axis['id']])})
+        for sub in axis['subcategories']:
+            levels.append({'category': axis['key'], 'subcategory': sub['key'],
+                           'count': len(audience['subcategory', sub['id']])})
+    total = len(audience['general', None])
+    return {
+        'reason': reason, 'client_reads_project': bool(total), 'general': total, 'levels': levels,
+        'published': sorted(audience['proposal', proposal.pk]) if phase and not reason else [],
+    }
+
+
 def for_proposal(proposal, *, client_preview=False, render=test_data.public):
     """Read one proposal as the team, or as its client would with everything published."""
     catalog, phase = cat.catalog_for(cat.owner(proposal)), cases.phase_of(proposal)
+    reason = None if phase else 'no_project'
+    if phase and not list_phases_of_own_client(phase.project).filter(pk=phase.pk).exists():
+        if client_preview:
+            fail(OTHER_CLIENT, 'other_client')
+        reason = 'other_client'
     result = _outline(catalog, [(proposal, phase.order if phase else None)], client=client_preview, render=render,
                       places={} if client_preview else deliveries.of_proposals([proposal]))
     if client_preview:
@@ -146,6 +175,7 @@ def for_proposal(proposal, *, client_preview=False, render=test_data.public):
         **result, 'categories_etag': cat.etag(catalog), 'test_data_etag': test_data.etag(proposal, levels),
         'notices': test_data.notices(proposal, cat.axes(catalog), levels, [row['id'] for row in result['requirements']]),
         'text_locked': _signed(proposal),
+        'client_visibility': _visibility(proposal, phase, catalog, reason),
         'previous_version': unread(proposal, catalog),
         'project': {'id': phase.project_id, 'name': phase.project.name} if phase else None,
         'shared_catalog': bool(phase) and len(cases.phases_of(phase.project)) > 1,
@@ -164,7 +194,7 @@ def for_project(project, *, client_preview=False):
     phases = cases.phases_of(project)
     proposals = [phase.business_proposal for phase in phases]
     result = _outline(cat.catalog_for({'project_id': project.pk}), [(phase.business_proposal, phase.order) for phase in phases],
-                      client=False, places=deliveries.of_proposals(proposals))
+                      client=False, places=deliveries.of_proposals(proposals, project=project))
     for row, proposal in zip(result['phases'], proposals):
         row.update(test_data_etag=test_data.current_etag(proposal))
     return result
@@ -177,7 +207,7 @@ def for_delivery(project, *, client, render=test_data.public, stage=None):
     published and nothing written look the same. ``stage`` reads what a client will find once it is published.
     """
     phases = cases.phases_of(project, client=client)
-    places = deliveries.of_proposals([phase.business_proposal for phase in phases], client=client, stage=stage)
+    places = deliveries.of_proposals([phase.business_proposal for phase in phases], project=project, client=client, stage=stage)
     shown = [(phase.business_proposal, phase.order) for phase in phases
              if any(proposal == phase.business_proposal_id for proposal, _ in places)]
     if not shown:
@@ -189,20 +219,43 @@ def for_actor(project, actor):
     return for_delivery(project, client=not is_admin(actor))
 
 
-def every_entry(result):
-    yield from result['general']
+def _levels(result):
+    """Every level of a reading with its data."""
+    yield {'general': True}, result['general']
     for axis in result['dimensions']:
-        yield from axis['test_data']
+        yield {'category': axis['key']}, axis['test_data']
         for sub in axis['subcategories']:
-            yield from sub['test_data']
+            yield {'category': axis['key'], 'subcategory': sub['key']}, sub['test_data']
     for row in result['requirements']:
-        yield from row['test_data']
-        yield from row['uses']
+        yield {'proposal_id': row['proposal_id'], 'req_id': row['id']}, row['test_data']
+        for entry in row['uses']:
+            origin = entry['from']
+            level = {'category': origin['category']} if origin['category'] else {'general': True}
+            if origin['subcategory']:
+                level['subcategory'] = origin['subcategory']
+            yield level, [entry]
 
 
-def reveal(data, *, proposal=None, project=None, actor=None):
-    """Return one password, only if the same person can see its datum in the reading."""
+def every_entry(result):
+    for _, entries in _levels(result):
+        yield from entries
+
+
+@transaction.atomic
+def reveal(data, actor, *, proposal=None, project=None):
+    """Return one password, only if the same person can see its datum in the reading, and record who saw it."""
     if not isinstance(data, dict) or set(data) != {'id'} or not isinstance(data['id'], str):
         fail('Indica el dato con su id.', 'test_data_format')
     result = for_proposal(proposal, render=list) if proposal else for_delivery(project, client=not is_admin(actor), render=list)
-    return {'password': test_data.password(every_entry(result), data['id'])}
+    password = test_data.password(every_entry(result), data['id'])
+    level = next(level for level, entries in _levels(result) if any(entry['id'] == data['id'] for entry in entries))
+    if 'req_id' in level:
+        log_proposal_change(
+            proposal or BusinessProposal.objects.get(pk=level['proposal_id']), 'updated', field_name='requirement_test_data',
+            actor_type='client' if project and project.client_id == actor.pk else 'seller',
+            description=f'{actor.get_username()} vio la contraseña de un dato de prueba de {level["req_id"]}.',
+        )
+    else:
+        scope = cat.owner(proposal) if proposal else {'project_id': project.pk}
+        cat.event(cat.catalog_for(scope), actor, 'password', person=actor.get_username(), **level)
+    return {'password': password}

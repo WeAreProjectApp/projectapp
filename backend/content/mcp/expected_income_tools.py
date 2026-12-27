@@ -14,6 +14,7 @@ from content.serializers.accounting import IncomeRecordSerializer
 from content.services import accounting_expected_income_service as service
 from content.services.accounting_income_detail_service import build_income_detail_payload
 from content.services.accounting_income_duplicate_service import build_income_duplicate_draft, next_billing_date
+from content.services.income_settlement_policy import attach_origin_accounts
 from content.views.accounting import _ENTITIES, _apply_filters, base_queryset
 
 MONEY_PATTERN = r'^\d{1,12}(\.\d{1,2})?$'
@@ -315,7 +316,7 @@ def _list(arguments):
         raise ToolError(str(exc), code='VALIDATION_ERROR') from exc
     count = queryset.count()
     rows = service.with_income_relations(queryset.order_by('-period_date', '-id'))[(page - 1) * size:page * size]
-    return {'results': [_compact_row(row) for row in rows], 'count': count, 'page': page,
+    return {'results': [_compact_row(row) for row in attach_origin_accounts(rows)], 'count': count, 'page': page,
             'page_size': size, 'num_pages': (count + size - 1) // size, 'has_next': page * size < count}
 
 

@@ -75,6 +75,7 @@ MIDDLEWARE = [
     'hosting_guard.middleware.HostingControlMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'projectapp.request_language.ApiLanguageMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -114,6 +115,9 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
+            # Every email footer uses {% bogota_year %}: a template that forgot
+            # to load it would fail when the email is sent.
+            'builtins': ['content.templatetags.date_filters'],
         },
     },
 ]
@@ -154,7 +158,10 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.0/topics/i18n/
 
+# Outside the API, and for whoever asks for no language (projectapp/request_language.py).
 LANGUAGE_CODE = 'en-us'
+LANGUAGES = [('en', 'English'), ('es', 'Spanish')]
+FORMAT_MODULE_PATH = 'projectapp.formats'
 
 TIME_ZONE = 'UTC'
 
@@ -384,7 +391,9 @@ LINKTREE_VALIDATOR_TIMEOUT = config('LINKTREE_VALIDATOR_TIMEOUT', default=180, c
 # Storage is configured via STORAGES['dbbackup'] above (new-style API).
 
 DBBACKUP_FILENAME_TEMPLATE = '{datetime}.sql'
-DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.tar'
+# {extension} is tar, or tar.gz for the weekly compressed copy. The cleanup and the restore
+# tell both kinds apart only by that .gz, so each one keeps its own copies.
+DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.{extension}'
 DBBACKUP_CLEANUP_KEEP = 4
 
 # Backups: permite desactivar la tarea programada en staging via .env

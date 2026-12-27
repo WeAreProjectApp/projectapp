@@ -730,6 +730,8 @@ On the admin edit page, the notes modal reuses `PATCH documents/:id/update/` wit
 only those four fields. `useUnsavedGuard.commit(keys)` re-baselines that saved subset
 without clearing unrelated page edits. On the create page the same modal runs in
 draft mode and performs no request until the complete document is created.
+Saving a whole editor goes through `useUnsavedGuard.beginSave()`: what was sent counts
+as saved, and what is written while the server answers stays on screen as pending.
 
 ### Task Queue (for async features)
 
@@ -1031,6 +1033,9 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
 - Session/CSRF APIs: `GET|POST /api/project-states/`, catalog update/retire/merge,
   `POST /api/projects/<id>/state-transitions/preview/`, apply at
   `/state-transitions/`, and `GET /state-history/`.
+- Nothing reopens what a suspension closed. The preview of the way back lists it in
+  `cancelled_incomes` and `archived_payments`, counted from the last day the project
+  billed, and the transition modal shows both totals before confirming.
 - Nuxt uses the Options-API `project_states.js` store and the same
   `StateCatalogManager` / `StateHistoryModal` primitives as Documents. The project
   transition modal is specific because it must collect financial decisions.

@@ -7,7 +7,6 @@ JSON-serializable dict, and raise ToolError for business errors.
 They reuse the exact same serializers and service pipeline as the panel.
 """
 import json
-from datetime import datetime, time
 
 from django.utils import timezone as tz
 from django.utils.dateparse import parse_date
@@ -23,6 +22,7 @@ from content.serializers.blog import (
     BlogPostFromJSONSerializer,
 )
 from content.services import blog_service
+from content.utils import bogota_days
 
 
 def _post_status(post):
@@ -145,9 +145,7 @@ def get_blog_calendar(arguments):
         start_date = end_date = None
     if not start_date or not end_date:
         raise ToolError('Formato de fecha inválido: usa YYYY-MM-DD en start y end.')
-    start_dt = tz.make_aware(datetime.combine(start_date, time.min))
-    end_dt = tz.make_aware(datetime.combine(end_date, time.max))
-    return {'posts': blog_service.get_calendar_posts(start_dt, end_dt)}
+    return {'posts': blog_service.get_calendar_posts(*bogota_days(start_date, end_date))}
 
 
 # ── Registry ────────────────────────────────────────────────────────────────

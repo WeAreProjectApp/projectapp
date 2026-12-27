@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 from django.db.models import Q
 
 from content.models import BusinessProposal, Document, EmailDeliverySnapshot, EmailLog, RecurringPayment, Task
+from content.services.collection_account_service import overdue_accounts
 from content.services.diagnostic_privacy import safe_email_diagnostic
 from content.services.recurring_schedule import next_charge_date
 
@@ -78,9 +79,9 @@ def attention_records(kind, today, now, *, include_finance=True):
     if kind == 'emails_failed':
         return failed_email_incidents(now)
     if kind == 'documents_overdue':
-        return Document.objects.filter(
-            commercial_status=Document.CommercialStatus.ISSUED, due_date__lt=today,
-        ).only('id', 'title', 'client_name', 'total', 'currency', 'due_date').order_by('due_date', 'id')
+        return overdue_accounts(today).only(
+            'id', 'title', 'client_name', 'total', 'currency', 'due_date',
+        ).order_by('due_date', 'id')
     if kind == 'tasks_overdue':
         return Task.objects.filter(is_archived=False, due_date__lt=today).exclude(
             status=Task.Status.DONE,

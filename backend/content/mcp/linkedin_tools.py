@@ -194,10 +194,15 @@ def publish_post(arguments):
         raise ToolError(
             f'{result["message"]} Reconecta LinkedIn desde /panel/linkedin.'
         )
+    if result.get('unconfirmed'):
+        raise ToolError(
+            f'{result["message"]} El post quedó en status=failed: '
+            'no lo reintentes hasta que el usuario confirme que no salió.'
+        )
     if not result['success']:
         raise ToolError(
-            f'LinkedIn rechazó la publicación: {result["message"]} '
-            'El post quedó en status=failed; corrige y reintenta con publish_post.'
+            f'El post no se publicó: {result["message"]} '
+            'Quedó en status=failed; corrige y reintenta con publish_post.'
         )
 
     post.refresh_from_db()

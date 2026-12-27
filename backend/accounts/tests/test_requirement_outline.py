@@ -8,13 +8,15 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Project, RequirementDatum, UserProfile
+from accounts.models import Project, RequirementCategoryEvent, RequirementDatum, UserProfile
+from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_outline as outline
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels, send
 from accounts.tests.requirement_test_data_helpers import (
     LIBRARIAN, READER, SECRET, add, case, classified, deliver, library, node, phase, reading, roles, write,
 )
+from content.models import BusinessProposal, ProposalChangeLog
 
 pytestmark = pytest.mark.django_db
 GENERAL, READERS = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
@@ -181,6 +183,22 @@ def test_undelivered_phase_stays_out(c):
     assert 'segunda-fase' not in json.dumps(body)
 
 
+# Lo general y lo de cada categoría es del proyecto: con otra fase a la vista, la que sigue privada lo dice.
+def test_private_phase_tells_that_the_project_is_read(c):
+    second = library()
+    phase(c.project, second, c.admin, order=2)
+    before = reading(second)['client_visibility']
+    deliver(c.proposal)
+    after = reading(second)['client_visibility']
+    c.contract.client_visible = False
+    c.contract.save(update_fields=['client_visible'])
+    hidden = reading(second)['client_visibility']
+
+    assert [state['client_reads_project'] for state in (before, after, hidden)] == [False, True, False]
+    assert after['published'] == []
+    assert {'category': 'roles', 'subcategory': 'lector', 'count': 2} in after['levels']
+
+
 # Una contraseña nunca viaja con la lectura: se pide aparte y con la cuenta propia.
 def test_client_reveals_a_visible_password(c):
     write(c.admin, c.proposal, add(READERS, ACCOUNT))
@@ -196,6 +214,22 @@ def test_client_reveals_a_visible_password(c):
     assert api(c.client, impersonated_by=c.admin.pk).post(url, data, format='json').status_code == 403
 
 
+# Queda escrito quién vio una contraseña y de qué nivel era, nunca cuál es.
+def test_revealed_password_records_who_saw_it(c):
+    write(c.admin, c.proposal, add(READERS, ACCOUNT), add({'req_id': 'REQ-003'}, ACCOUNT))
+    deliver(c.proposal)
+    body = api(c.client).get(discovery_url(c)).json()
+    url = reverse('delivery-discovery-password', args=[c.project.pk])
+
+    api(c.client).post(url, {'id': node(body, 'roles', 'lector')['test_data'][0]['id']}, format='json')
+    api(c.client).post(url, {'id': case(body, 'REQ-003')['test_data'][0]['id']}, format='json')
+
+    event, entry = RequirementCategoryEvent.objects.latest('pk'), ProposalChangeLog.objects.latest('pk')
+    assert (event.action, event.author, event.detail) == ('password', c.client, {**READERS, 'person': 'delivery-client'})
+    assert (entry.proposal, entry.actor_type) == (c.proposal, 'client')
+    assert entry.description == 'delivery-client vio la contraseña de un dato de prueba de REQ-003.'
+
+
 # Una contraseña de una categoría interna no existe para el cliente.
 def test_internal_password_is_not_found(c):
     write(c.admin, c.proposal, add(INTERNAL, ACCOUNT))
@@ -203,14 +237,68 @@ def test_internal_password_is_not_found(c):
     pk = node(reading(c.proposal), 'equipo', 'soporte')['test_data'][0]['id']
 
     with pytest.raises(NotFound):
-        outline.reveal({'id': pk}, project=c.project, actor=c.client)
-    assert outline.reveal({'id': pk}, proposal=c.proposal) == {'password': SECRET}
+        outline.reveal({'id': pk}, c.client, project=c.project)
+    assert outline.reveal({'id': pk}, c.admin, proposal=c.proposal) == {'password': SECRET}
 
 
 @pytest.mark.parametrize('data', [{}, {'id': 5}, {'id': 'x', 'extra': 1}, []], ids=str)
 def test_reveal_requires_one_identifier(c, data):
     with pytest.raises(ValidationError):
-        outline.reveal(data, proposal=c.proposal)
+        outline.reveal(data, c.admin, proposal=c.proposal)
+
+
+def test_proposal_of_the_previous_client_cannot_be_shown(c):
+    receiver = other_client()
+    Project.objects.filter(pk=c.project.pk).update(client=receiver)
+
+    with pytest.raises(ValidationError):
+        deliver(c.proposal)
+
+    assert reading(c.proposal)['client_visibility']['reason'] == 'other_client'
+    assert api(receiver).get(discovery_url(c)).json() == {'phases': [], 'count': 0, 'general': [], 'dimensions': [], 'requirements': []}
+
+
+def test_saved_permission_does_not_open_the_proposal_of_another_client(c):
+    write(c.admin, c.proposal, add(GENERAL, ACCOUNT))
+    deliver(c.proposal)
+    pk = reading(c.proposal)['general'][0]['id']
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    assert not deliveries.is_readable(c.project)
+    assert deliveries.waiting(c.project.pk) == 0
+    assert api(c.client).get(discovery_url(c)).json() == {'phases': [], 'count': 0, 'general': [], 'dimensions': [], 'requirements': []}
+    assert api(c.client).post(reverse('delivery-discovery-password', args=[c.project.pk]), {'id': pk}).status_code == 404
+
+
+def test_sharing_reads_the_client_of_the_proposal_again(c):
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    with pytest.raises(ValidationError):
+        deliver(c.proposal)
+    with pytest.raises(ValidationError) as rejected:
+        reading(c.proposal, client_preview=True)
+    assert rejected.value.detail['code'] == 'other_client'
+
+
+def test_hiding_clears_a_permission_that_no_longer_applies(c):
+    deliver(c.proposal)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=other_client().profile)
+
+    c.contract.client_visible = False
+    c.contract.save(update_fields=['client_visible'])
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=c.client.profile)
+
+    assert not deliveries.is_readable(c.project)
+    assert api(c.client).get(discovery_url(c)).json()['count'] == 0
+
+
+def test_proposal_without_a_linked_client_can_be_shown(c):
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=None)
+
+    deliver(c.proposal)
+
+    response = api(c.client).get(discovery_url(c))
+    assert (response.status_code, response.json()['count']) == (200, 3)
 
 
 # Las rutas del panel son sólo del equipo.
@@ -242,6 +330,7 @@ def test_panel_routes_complete_the_cycle(c):
 
     assert (saved.status_code, saved['Cache-Control']) == (200, 'private, no-store')
     assert secret.json() == {'password': SECRET}
+    assert RequirementCategoryEvent.objects.latest('pk').detail == {**GENERAL, 'person': 'delivery-admin'}
     assert without_places(panel.get(routes['outline'], {'view': 'client'}).json()) == without_places(api(c.client).get(discovery_url(c)).json())
 
 

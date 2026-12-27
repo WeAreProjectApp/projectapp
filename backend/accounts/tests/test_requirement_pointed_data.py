@@ -47,7 +47,7 @@ def test_case_shows_the_datum_with_its_origin(admin_user, proposal):
     assert receipt['pointed'] == 2
     assert [(entry['label'], entry['has_password'], entry['from']['subcategory'], entry['from'].get('name')) for entry in used] == [
         ('Dirección', False, None, None), ('Cuenta', True, 'lector', 'Lector')]
-    assert outline.reveal({'id': account}, proposal=proposal) == {'password': SECRET}
+    assert outline.reveal({'id': account}, admin_user, proposal=proposal) == {'password': SECRET}
     assert RequirementDatum.objects.filter(label='Cuenta', case_version=None).count() == 1
 
 

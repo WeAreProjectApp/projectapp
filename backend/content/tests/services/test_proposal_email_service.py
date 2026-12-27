@@ -19,6 +19,7 @@ from content.models import (
     ProposalChangeLog,
     ProposalShareLink,
 )
+from content.services.email_template_registry import get_template_entry
 from content.services.proposal_email_service import ProposalEmailService
 from content.tests.email_stubs import stub_email_message
 
@@ -442,6 +443,20 @@ class TestSendRejectionReengagement:
 
         assert result is True
         mock_instance.send.assert_called_once_with()
+
+    def test_fills_in_every_variable_that_the_panel_offers(self, email_proposal, mailoutbox):
+        """Fails if the team is offered a variable that reaches the client as it was typed, braces included."""
+        email_proposal.discount_percent = 0
+        email_proposal.save(update_fields=['discount_percent'])
+        offered = get_template_entry('proposal_reengagement')['available_variables']
+        EmailTemplateConfig.objects.create(
+            template_key='proposal_reengagement',
+            content_overrides={'body': ' · '.join('{' + name + '}' for name in offered)},
+        )
+
+        ProposalEmailService.send_rejection_reengagement(email_proposal)
+
+        assert "\n\nEmail Client · Email Test Proposal · 5'000.000 · COP\n\n" in mailoutbox[0].body
 
     def test_returns_false_when_no_client_email(self, no_email_proposal):
         result = ProposalEmailService.send_rejection_reengagement(no_email_proposal)

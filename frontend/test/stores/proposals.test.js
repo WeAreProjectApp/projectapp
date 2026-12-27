@@ -340,6 +340,22 @@ describe('useProposalStore', () => {
 
       expect(store.error).toBe('fetch_failed');
     });
+
+    it('leaves the list on screen while it reads one proposal in the background', async () => {
+      // Fails if the list turns into "Cargando..." and the page jumps to the top.
+      const loading = [];
+      const answer = async () => {
+        loading.push(store.isLoading);
+        return { data: { id: 5 } };
+      };
+      get_request.mockImplementationOnce(answer).mockImplementationOnce(answer);
+
+      await store.fetchProposal(5);
+      const result = await store.fetchProposal(5, { background: true });
+
+      expect(result).toEqual({ success: true, data: { id: 5 } });
+      expect([...loading, store.isLoading]).toEqual([true, false, false]);
+    });
   });
 
   describe('createProposal', () => {

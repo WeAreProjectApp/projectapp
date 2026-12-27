@@ -1,6 +1,6 @@
 <template>
   <div class="w-full">
-    <DashboardRadarDestination kind="documents_overdue" :id="Number(route.params.id)" :ready="Boolean(documentStore.currentDocument && !loadError)" target="[data-testid=doc-editor-header]" />
+    <DashboardRadarDestination kind="documents_overdue" :id="Number(route.params.id)" :ready="Boolean(openDocument && !loadError)" target="[data-testid=doc-editor-header]" />
     <header
       class="mb-6 grid grid-cols-1 gap-4 panel-landscape:grid-cols-[minmax(0,1fr)_auto] panel-landscape:items-end"
       data-testid="doc-editor-header"
@@ -14,16 +14,16 @@
           <BaseActionIcon action="back" />
           {{ returnLabel }}
         </NuxtLink>
-        <p v-if="documentStore.currentDocument" class="mt-2 text-xs tabular-nums text-text-muted" data-testid="document-detail-id">#{{ documentStore.currentDocument.id }}</p>
+        <p v-if="openDocument" class="mt-2 text-xs tabular-nums text-text-muted" data-testid="document-detail-id">#{{ openDocument.id }}</p>
         <h1
           class="mt-2 line-clamp-2 break-words text-2xl font-light leading-tight text-text-default"
-          :title="documentStore.currentDocument?.title || 'Editar Documento'"
+          :title="openDocument?.title || 'Editar Documento'"
           data-testid="doc-editor-title"
         >
-          {{ documentStore.currentDocument?.title || 'Editar Documento' }}
+          {{ openDocument?.title || 'Editar Documento' }}
         </h1>
         <nav
-          v-if="documentStore.currentDocument"
+          v-if="openDocument"
           class="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-text-subtle"
           aria-label="Ubicación del documento"
           :title="documentLocationPath"
@@ -46,7 +46,7 @@
           </template>
         </nav>
         <p
-          v-if="documentStore.currentDocument"
+          v-if="openDocument"
           class="mt-1 flex min-w-0 items-center gap-1 text-sm text-text-muted"
           data-testid="doc-editor-metadata"
         >
@@ -59,16 +59,16 @@
           </span>
         </p>
         <BaseBadge
-          v-if="documentStore.currentDocument?.display_state"
+          v-if="openDocument?.display_state"
           class="mt-2"
-          :variant="documentStore.currentDocument.display_state.variant"
+          :variant="openDocument.display_state.variant"
           size="sm"
           data-testid="doc-derived-state"
         >
-          {{ documentStore.currentDocument.display_state.label }}
+          {{ openDocument.display_state.label }}
         </BaseBadge>
         <DocumentStateList
-          v-else-if="documentStore.currentDocument && !isCollectionAccount"
+          v-else-if="openDocument && !isCollectionAccount"
           class="mt-2"
           :episodes="workflowEpisodes"
           :max-visible="4"
@@ -77,7 +77,7 @@
         />
       </div>
       <div
-        v-if="documentStore.currentDocument && !loadError"
+        v-if="openDocument && !loadError"
         class="flex min-w-0 flex-col gap-2 panel-portrait:flex-row panel-portrait:items-center panel-landscape:flex-shrink-0 panel-landscape:justify-end"
         data-testid="doc-header-actions"
       >
@@ -140,7 +140,7 @@
     <!-- Llegar por URL directa a un archivado no daría ninguna señal de que
          está fuera de circulación: la lista ya no lo muestra. -->
     <BaseAlert
-      v-if="documentStore.currentDocument?.is_archived && !loadError"
+      v-if="openDocument?.is_archived && !loadError"
       variant="warning"
       title="Este documento está archivado"
       class="mb-6"
@@ -226,7 +226,7 @@
     </BaseAlert>
 
     <div
-      v-if="documentStore.isLoading"
+      v-if="documentStore.isLoading || !(openDocument || loadError)"
       class="grid grid-cols-1 gap-6 panel-landscape:grid-cols-[20rem_minmax(0,1fr)] panel-desktop:grid-cols-[24rem_minmax(0,1fr)]"
       role="status"
     >
@@ -461,6 +461,8 @@
               <p class="text-sm font-medium text-text-default">Crear cliente nuevo</p>
               <ClientFormFields
                 v-model="inlineClient"
+                :errors="inlineClientErrors"
+                @clear-error="inlineClientErrors = { ...inlineClientErrors, [$event]: '' }"
                 testid-prefix="doc-inline-client"
                 dense
               />
@@ -866,7 +868,7 @@ import ClientAutocomplete from '~/components/ui/ClientAutocomplete.vue';
 import ProjectSelect from '~/components/accounting/ProjectSelect.vue';
 import ClientFormFields from '~/components/clients/ClientFormFields.vue';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
-import { clientFormPayload, emptyClientForm } from '~/utils/billingCode';
+import { clientFieldErrors, clientFormPayload, emptyClientForm } from '~/utils/billingCode';
 import { useProposalClientsStore } from '~/stores/proposal_clients';
 import { useClientProjectCascade } from '~/composables/useClientProjectCascade';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
@@ -902,6 +904,12 @@ const returnLabel = computed(() => documentReturnLabel({
   folderById: (id) => folderStore.folderById(id),
 }));
 const loadError = ref(false);
+// El store guarda el último documento que se abrió: puede ser otro, o este mismo como estaba en la visita anterior.
+// Bajo esta dirección se ve sólo el suyo, y recién cuando se leyó en esta visita.
+const loaded = ref(false);
+const openDocument = computed(() => (
+  loaded.value && String(documentStore.currentDocument?.id) === String(route.params.id) ? documentStore.currentDocument : null
+));
 // Requisito 6: an issued cuenta is a fact — read-only here, forever.
 const lockedCuenta = ref(false);
 const generatedSnapshot = ref(false);
@@ -950,6 +958,7 @@ const clientDisplayName = ref('');
 const legacyClientName = ref('');
 const inlineClientOpen = ref(false);
 const inlineClient = ref(emptyClientForm());
+const inlineClientErrors = ref({});
 const creatingClient = ref(false);
 // Los enlaces apuntan a lo GUARDADO, no a una selección sin guardar.
 const savedClientId = ref(null);
@@ -1037,6 +1046,7 @@ const {
   unsavedDetail,
   canSaveNow,
   commit: commitBaseline,
+  beginSave,
   guardedReload,
   guardedExport,
   discardChanges,
@@ -1223,7 +1233,7 @@ function refreshObservationWorkflow({ documentId, upserted, deletedIds, deletedA
 async function refreshWorkflow() {
   const documentId = String(route.params.id);
   const revisionAtRequest = ++observationRevision;
-  const result = await documentStore.fetchDocument(documentId);
+  const result = await documentStore.fetchDocument(documentId, { refresh: true });
   if (
     !result.success || !result.data
     || revisionAtRequest !== observationRevision
@@ -1293,15 +1303,20 @@ const { onClientSelect, onProjectSelect } = useClientProjectCascade(
 function onCreateNewClient(typedName) {
   inlineClientOpen.value = true;
   inlineClient.value = { ...emptyClientForm(), name: typedName || '' };
+  inlineClientErrors.value = {};
 }
 
 async function createInlineClient() {
   creatingClient.value = true;
   const result = await clientsStore.createClient(clientFormPayload(inlineClient.value));
   creatingClient.value = false;
+  inlineClientErrors.value = clientFieldErrors(result.errors);
   if (result.success && result.data?.id) {
     inlineClientOpen.value = false;
     onClientSelect(result.data);
+  } else if (!Object.keys(inlineClientErrors.value).length) {
+    notify.error(result.errors?.message || result.errors?.error
+      || 'No se pudo crear el cliente. Verifica los datos e intenta nuevamente.');
   }
 }
 
@@ -1375,7 +1390,7 @@ async function handleUnarchive() {
   const result = await documentStore.unarchiveDocument(id);
   if (result.success) {
     notify.success({ title: 'Documento restaurado' });
-    await documentStore.fetchDocument(id);
+    await documentStore.fetchDocument(id, { refresh: true });
   } else {
     notify.error({ title: 'No se pudo restaurar el documento', detail: result.message });
   }
@@ -1445,19 +1460,15 @@ async function reloadDocument() {
   const id = route.params.id;
   const revisionAtRequest = ++observationRevision;
   loadError.value = false;
-  const [result, , , usageResult, emailUsageResult] = await Promise.all([
-    documentStore.fetchDocument(id),
+  const opening = documentStore.fetchDocument(id);
+  const theRest = Promise.all([
     folderStore.fetchFolders(),
     stateStore.fetchCatalog(),
     documentStore.fetchDocumentCommunications(id),
     documentStore.fetchDocumentEmailUsage(id),
   ]);
-  documentCommunications.value = usageResult.success
-    ? usageResult.data
-    : { count: 0, results: [] };
-  documentEmailUsage.value = emailUsageResult.success
-    ? emailUsageResult.data
-    : { count: 0, results: [] };
+  // The form is filled as soon as the document arrives: what is typed while the rest answers stays.
+  const result = await opening;
   if (result.success && result.data) {
     Object.assign(form, savedFields(result.data));
     clientDisplayName.value = result.data.client_display_name || '';
@@ -1476,9 +1487,17 @@ async function reloadDocument() {
     moduleContractConflict.value = false;
     form.change_note = '';
     commitBaseline();
+    loaded.value = true;
   } else {
     loadError.value = true;
   }
+  const [, , usageResult, emailUsageResult] = await theRest;
+  documentCommunications.value = usageResult.success
+    ? usageResult.data
+    : { count: 0, results: [] };
+  documentEmailUsage.value = emailUsageResult.success
+    ? emailUsageResult.data
+    : { count: 0, results: [] };
 }
 
 onMounted(reloadDocument);
@@ -1533,17 +1552,20 @@ async function handleSave() {
   // Se capturan ANTES de guardar: guardar limpia la lista, y se puede seguir
   // escribiendo mientras el servidor contesta.
   const savedLabels = [...dirtyLabels.value];
-  const sent = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, JSON.stringify(value)]));
+  const settleSave = beginSave();
 
   const result = await documentStore.updateDocument(route.params.id, payload, { refreshDetail: true });
   if (result.success) {
+    settleSave();
     if (editableModuleContract.value) {
       loadedContractEtag.value = result.data?.etag || loadedContractEtag.value;
+      // El motivo es de este guardado y se vacía; el que se escribió mientras tanto es del siguiente.
+      const nextNote = isFieldDirty('change_note') ? form.change_note : '';
       form.change_note = '';
+      commitBaseline(['change_note']);
+      form.change_note = nextNote;
       moduleContractConflict.value = false;
     }
-    // Lo que se escribió mientras se guardaba sigue sin guardar.
-    commitBaseline(Object.keys(sent).filter((key) => JSON.stringify(form[key]) === sent[key]));
     if (result.data && !result.refreshFailed) {
       // Lo que no se tocó acá muestra lo que hay guardado, aunque lo haya cambiado otra persona.
       const saved = savedFields(result.data);
@@ -1551,7 +1573,7 @@ async function handleSave() {
       untouched.forEach((key) => { form[key] = saved[key]; });
       commitBaseline(untouched);
       applyAssociationSnapshot(result.data);
-      clientDisplayName.value = result.data.client_display_name || clientDisplayName.value;
+      if (!isFieldDirty('client')) clientDisplayName.value = result.data.client_display_name || clientDisplayName.value;
     }
     // Confirmar QUÉ se guardó, no sólo que algo se guardó: sin eso la duda
     // pasa al otro lado —no se sabe si guardó o si el aviso sólo desapareció—.

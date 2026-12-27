@@ -155,6 +155,24 @@ test.describe('Platform requirement packages', () => {
     await expect(page.getByTestId('package-balance-S')).toHaveText('1');
   });
 
+  test('says that a payment was not approved when the bank sends the client back', {
+    tag: ['@outcome:failure', ...PLATFORM_REQUIREMENT_PACKAGES_PURCHASE, '@role:platform-client'],
+  }, async ({ page }) => {
+    // Bug caught: a refused payment reads as «the operation has been recorded».
+    // quality: allow-deep-link (the bank sends the client back to this address)
+    // quality: allow-no-interaction (the notice is there on arrival; there is nothing to press)
+    await mockRequirementPackagesWorkspace(page, { user: mockPlatformClient });
+    await page.route('**/orders/*/verify/', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: REQUIREMENT_PACKAGE_NEW_ORDER_ID, status: 'failed', transaction_status: 'DECLINED' }),
+    }));
+    await page.goto(`/es-co/platform/projects/1/packages?order=${REQUIREMENT_PACKAGE_NEW_ORDER_ID}&id=tx-declined`, { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('alert')).toHaveText('El pago no fue aprobado.', { timeout: 30000 });
+    await expect(page.getByText('La operación quedó registrada.')).toHaveCount(0);
+  });
+
   test('keeps balances unchanged when an order is rejected as stale', {
     tag: ['@outcome:error', ...PLATFORM_REQUIREMENT_PACKAGES_PURCHASE, '@role:platform-client'],
   }, async ({ page }) => {

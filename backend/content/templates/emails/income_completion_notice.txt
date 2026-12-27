@@ -1,4 +1,4 @@
-Ingreso completo: {{ concept }}
+{% autoescape off %}Ingreso completo: {{ concept }}
 
 Este ingreso quedó pagado al 100%. Se debe crear y emitir su cuenta de cobro, o completar el borrador existente.
 
@@ -9,4 +9,4 @@ Saldo pendiente: $0 COP
 
 Abrir ingreso y crear la cuenta: {{ income_url }}
 
-Aviso interno del módulo contable · ProjectApp.
+Aviso interno del módulo contable · ProjectApp.{% endautoescape %}

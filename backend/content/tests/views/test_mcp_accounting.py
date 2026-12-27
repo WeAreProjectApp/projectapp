@@ -389,11 +389,12 @@ class TestAccountingMcpHandlerBranches:
         self, api_client, accounting_connector, make_income,
     ):
         make_income(concept='Filtrable', period_date=date(2026, 3, 1))
+        make_income(concept='Sin avisos', period_date=date(2026, 3, 1), reminders_muted=True)
         _, token = accounting_connector
         response = _call(api_client, token, 'list_income', {
-            'year': 2026, 'q': None, 'solo_demo': True,
+            'year': 2026, 'q': None, 'reminders_muted': False,
         })
-        assert _payload(response)['count'] == 1
+        assert [row['concept'] for row in _payload(response)['results']] == ['Filtrable']
 
     def test_list_income_invalid_year_errors(self, api_client, accounting_connector):
         _, token = accounting_connector

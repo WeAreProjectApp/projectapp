@@ -1,4 +1,4 @@
-🔄 POSIBLE RECONSIDERACIÓN — {{ proposal_title }}
+{% autoescape off %}🔄 POSIBLE RECONSIDERACIÓN — {{ proposal_title }}
 
 {{ client_name }} revisitó la propuesta "{{ proposal_title }}" que había rechazado hace {{ days_since_rejection }} días.
 Este comportamiento sugiere que el cliente está reconsiderando.
@@ -12,4 +12,4 @@ Detalles:
 📞 Contactar al cliente: {{ edit_url }}
 
 ---
-Alerta automática — ProjectApp.co
+Alerta automática — ProjectApp.co{% endautoescape %}

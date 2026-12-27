@@ -14,16 +14,22 @@ from accounts.models import (
     RequirementReview,
 )
 from accounts.services import requirement_categories as cat
+from accounts.services.archive import OWN_CLIENT_PHASE
 from accounts.services.delivery_access import DeliveryConflict, fail
 from content.services import discovery_document as document
 from content.utils import format_bogota_datetime
 
 PENDING, IN_REVIEW, APPROVED = 'pending', 'in_review', 'approved'
-# A joined requirement is never pending again once it was published. That is all the client needs to see it.
+# Recheck ownership at read time, even for a publication made before a handover.
+OWN_CASE = Q(Exists(ProjectPhase.objects.filter(
+    OWN_CLIENT_PHASE, project_id=OuterRef('stage__phase__scope__contract__project_id'),
+    business_proposal_id=OuterRef('case__proposal_id'),
+)))
 PUBLISHED = Q(case__isnull=False) & ~Q(review_status=PENDING)
 # The contract that holds it can be hidden later, and its cases with it.
-READABLE = PUBLISHED & Q(stage__phase__scope__contract__client_visible=True) & (
+VISIBLE_SCOPE = Q(stage__phase__scope__contract__client_visible=True) & (
     Q(stage__phase__scope__amendment__isnull=True) | Q(stage__phase__scope__amendment__client_visible=True))
+READABLE = PUBLISHED & OWN_CASE & VISIBLE_SCOPE
 # A case that was withdrawn keeps its answers, but nobody has to test it any more. What was written by hand has no case.
 IN_FORCE = Q(case__withdrawn_at__isnull=True)
 STATUS = {'pending': 'sin publicar', 'in_review': 'en revisión', 'approved': 'aprobado',
@@ -226,11 +232,15 @@ def closure_emails(stages, actor):
     return counts
 
 
-def of_proposals(proposals, *, client=False, stage=None):
+def of_proposals(proposals, *, project=None, client=False, stage=None):
     """The same by case, the way the reading of a discovery names them. ``stage``: as if it were already published."""
-    seen = READABLE if stage is None else READABLE | Q(stage=stage)
-    rows = list(Requirement.objects.filter(case__proposal__in=proposals, case__withdrawn_at=None).filter(
-        *([seen] if client else [])).select_related('case', 'stage__phase__scope__contract'))
+    seen = READABLE if stage is None else READABLE | (Q(stage=stage) & OWN_CASE)
+    rows = Requirement.objects.filter(case__proposal__in=proposals, case__withdrawn_at=None)
+    if project is not None:
+        rows = rows.filter(stage__phase__scope__contract__project=project)
+    if client:
+        rows = rows.filter(seen)
+    rows = list(rows.select_related('case', 'stage__phase__scope__contract'))
     found = places(rows, client=client) if rows else {}
     return {(row.case.proposal_id, row.case.code): found[row.pk] for row in rows}
 
@@ -245,19 +255,39 @@ def waiting(project_id):
     return Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=project_id, review_status='in_review').count()
 
 
-def readers(catalog, levels):
-    """How many published cases show the data of these levels: they inherit them or point to one of them."""
+def readership(catalog, *, visible=None):
+    """Published cases per level, including the ones in other phases. Only count a case once per level."""
+    levels = defaultdict(set)
+    if catalog.project_id is None:
+        return levels
     published = Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=catalog.project_id)
-    if not levels or catalog.project_id is None:
+    for pk, proposal, code in published.values_list('case_id', 'case__proposal_id', 'case__code'):
+        levels['general', None].add(pk)
+        levels['proposal', proposal].add(code)
+    if not levels or not catalog.pk:
+        return levels
+    if visible is None:
+        visible = cat.axes(catalog, client=True)
+    categories = {axis['id'] for axis in visible}
+    parents = {sub['id']: axis['id'] for axis in visible for sub in axis['subcategories']}
+    cases = Case.objects.filter(pk__in=levels['general', None])
+    for pk, sub in cases.values_list('pk', 'assignments__subcategory_id'):
+        if sub in parents:
+            levels['subcategory', sub].add(pk)
+            levels['category', parents[sub]].add(pk)
+    for pk, category, sub in cases.values_list('pk', 'pointed_data__category_id', 'pointed_data__subcategory_id'):
+        if category in categories:
+            levels['category', category].add(pk)
+        if sub in parents:
+            levels['subcategory', sub].add(pk)
+    return levels
+
+
+def readers(catalog, levels):
+    if not levels:
         return 0
-    if any(kind == 'general' for kind, _ in levels):
-        return published.count()
-    subcategories = [pk for kind, pk in levels if kind == 'subcategory']
-    categories = [pk for kind, pk in levels if kind == 'category']
-    return published.filter(
-        Q(case__assignments__subcategory__in=subcategories) | Q(case__assignments__subcategory__category__in=categories)
-        | Q(case__pointed_data__subcategory__in=subcategories) | Q(case__pointed_data__category__in=categories),
-    ).distinct().count()
+    audience = readership(catalog)
+    return len(set().union(*(audience[level] for level in levels)))
 
 
 def is_readable(project):

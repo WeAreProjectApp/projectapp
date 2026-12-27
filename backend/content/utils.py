@@ -1,8 +1,9 @@
 import ipaddress
 import logging
 import requests
+import secrets
 import urllib.parse
-from datetime import date, datetime
+from datetime import date, datetime, time
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -66,6 +67,14 @@ def to_bogota_date(dt) -> date | None:
     if dj_timezone.is_naive(dt):
         dt = dj_timezone.make_aware(dt)
     return dt.astimezone(_BOGOTA_TZ).date()
+
+
+def bogota_days(first: date, last: date) -> tuple[datetime, datetime]:
+    """Return when the day *first* starts and when the day *last* ends, both in Bogotá."""
+    return (
+        datetime.combine(first, time.min, tzinfo=_BOGOTA_TZ),
+        datetime.combine(last, time.max, tzinfo=_BOGOTA_TZ),
+    )
 
 
 def add_months(base: date, months: int) -> date:
@@ -321,10 +330,12 @@ def render_slug_pattern(pattern, instance, fallback):
     The rendered string is then passed through :func:`safe_slug`.
     """
     pattern = (pattern or '').strip() or '{client_name}'
+    # The link is built before the first save, so a new record takes today's year.
+    created_on = to_bogota_date(getattr(instance, 'created_at', None)) or today_bogota()
     mapping = {
         'client_name': getattr(instance, 'client_name', '') or '',
         'project_type': instance.get_project_type_display() if getattr(instance, 'project_type', '') else '',
-        'year': str(instance.created_at.year) if getattr(instance, 'created_at', None) else '',
+        'year': created_on.year,
     }
     rendered = pattern
     for key, val in mapping.items():
@@ -365,21 +376,37 @@ def validate_editable_slug(value, model, instance=None, conflict_phrase='otra pr
     return value
 
 
-def resolve_unique_slug(base, model, exclude_pk=None, slug_field='slug'):
-    """Return a unique slug derived from *base*, appending ``-2``, ``-3``… on collision.
+def _cut_slug(slug, length):
+    """Cut a slug, without the loose separator a cut may leave at the end: the form rejects it."""
+    return slug[:length].rstrip('-_')
 
-    Single DB round-trip: fetch every existing slug with the same prefix and
-    find the first free candidate in Python, instead of looping `.exists()`
-    per candidate.
+
+# The letters that end a new link: consonants, without «y», so that they never spell
+# a word, and without «l», which reads as a one or as a capital «i».
+SLUG_LETTERS = 'bcdfghjkmnpqrstvwxz'
+SLUG_LETTERS_LENGTH = 8
+
+
+def _random_slug_letters():
+    return ''.join(secrets.choice(SLUG_LETTERS) for _ in range(SLUG_LETTERS_LENGTH))
+
+
+def ends_in_slug_letters(slug):
+    """Whether a slug ends in a hyphen and random letters: nobody writes one like that by hand."""
+    name, _, letters = slug.rpartition('-')
+    return bool(name) and len(letters) == SLUG_LETTERS_LENGTH and set(letters) <= set(SLUG_LETTERS)
+
+
+def resolve_slug_with_letters(base, model, slug_field='slug'):
+    """Return a unique slug made of *base*, a hyphen and random letters: ``ana-vega-kdtrmwbz``.
+
+    It always fits in the column: a longer *base* is cut, never the letters,
+    because MySQL refuses the whole save instead of cutting the value. A slug
+    that is already taken gets other letters.
     """
-    base = base or 'propuesta'
-    qs = model.objects.filter(**{f'{slug_field}__startswith': base})
-    if exclude_pk:
-        qs = qs.exclude(pk=exclude_pk)
-    taken = set(qs.values_list(slug_field, flat=True))
-    if base not in taken:
-        return base
-    counter = 2
-    while f'{base}-{counter}' in taken:
-        counter += 1
-    return f'{base}-{counter}'
+    max_length = model._meta.get_field(slug_field).max_length
+    stem = _cut_slug(base, max_length - SLUG_LETTERS_LENGTH - 1)
+    while True:
+        slug = f'{stem}-{_random_slug_letters()}'
+        if not model.objects.filter(**{slug_field: slug}).exists():
+            return slug

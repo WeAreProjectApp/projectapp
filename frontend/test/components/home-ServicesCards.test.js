@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils';
+import { ref } from 'vue';
 
 global.useRouter = jest.fn(() => ({ push: jest.fn() }));
 
@@ -63,6 +64,14 @@ jest.mock('../../composables/useGtagConversions', () => ({
 }));
 
 import ServicesCards from '../../components/home/ServicesCards.vue';
+import { useMessages } from '../../composables/useMessages';
+import homeEn from '../../locales/home/en';
+import homeEs from '../../locales/home/es';
+import softwareHomeEn from '../../locales/softwareHome/en';
+import softwareHomeEs from '../../locales/softwareHome/es';
+
+const PRIVACY_ES = 'Al enviar este formulario, tu información será tratada de acuerdo con nuestra Política de Privacidad.';
+const PRIVACY_EN = 'By submitting this form, your information will be treated according to our Privacy Policy.';
 
 function mountServicesCards() {
   return mount(ServicesCards, {
@@ -104,5 +113,27 @@ describe('ServicesCards', () => {
 
     const inputs = wrapper.findAll('input');
     expect(inputs.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['web design in Spanish', homeEs, PRIVACY_ES],
+    ['web design in English', homeEn, PRIVACY_EN],
+    ['software in Spanish', softwareHomeEs, PRIVACY_ES],
+    ['software in English', softwareHomeEn, PRIVACY_EN],
+  ])('%s: the form gives the privacy notice of the site', (_page, texts, notice) => {
+    // Bug caught: where visitors leave their data, the form says something else than the privacy policy.
+    useMessages.mockReturnValueOnce({ messages: ref(texts) });
+
+    const wrapper = mountServicesCards();
+
+    expect(wrapper.get('form p').text()).toBe(notice);
+    expect(wrapper.get('form p a').attributes('href')).toBe('/privacy-policy');
+  });
+
+  it('gives the same privacy notice when the page has no text for it', () => {
+    // Bug caught: the reserve text of the form is a different notice.
+    const wrapper = mountServicesCards();
+
+    expect(wrapper.get('form p').text()).toBe(PRIVACY_EN);
   });
 });

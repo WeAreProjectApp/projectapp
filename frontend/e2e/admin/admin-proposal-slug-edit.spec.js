@@ -3,7 +3,8 @@
  *
  * @flow:admin-proposal-slug-edit
  * Covers: slug input visible on General tab, save calls API with new slug,
- * regenerate fills input from client name, invalid slug shows validation error,
+ * regenerate asks first when the client has the link and fills input from client name and random letters,
+ * invalid slug shows validation error,
  * public URL preview reflects current slug.
  */
 import { test, expect } from '../helpers/test.js';
@@ -136,9 +137,12 @@ test.describe('Admin Proposal — Slug Edit', () => {
     const regenBtn = page.getByRole('button', { name: /regenerar/i });
     await regenBtn.click();
 
-    const newVal = await slugInput.inputValue();
-    expect(newVal).toBeTruthy();
-    expect(newVal).not.toBe('viejo-slug');
-    expect(newVal).toMatch(/^[a-z0-9-]+$/);
+    // The client already has the link, so nothing changes until somebody says yes.
+    await expect(page.getByText('Esta propuesta ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.')).toBeVisible();
+    await expect(slugInput).toHaveValue('viejo-slug');
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    // The name of the client and the eight random letters every new link ends with.
+    await expect(slugInput).toHaveValue(/^techcorp-sas-[bcdfghjkmnpqrstvwxz]{8}$/);
   });
 });

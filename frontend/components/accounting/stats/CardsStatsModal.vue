@@ -66,7 +66,7 @@
               >
                 <td class="px-3 py-2 text-text-default">{{ snapshot.card_name }}</td>
                 <td class="px-3 py-2 text-text-muted text-xs whitespace-nowrap">
-                  {{ snapshot.snapshot_date }}
+                  {{ formatDate(snapshot.snapshot_date) }}
                 </td>
                 <td class="px-3 py-2 text-right tabular-nums text-text-muted">
                   {{ money(snapshot.available_amount) }}
@@ -91,6 +91,7 @@ import StatsBarChart from '~/components/stats/charts/StatsBarChart.vue';
 import StatsRadialChart from '~/components/stats/charts/StatsRadialChart.vue';
 import CardDebtChart from '~/components/accounting/charts/CardDebtChart.vue';
 import { useChartTheme } from '~/composables/useChartTheme';
+import { formatDate } from '~/utils/formatDate';
 import { formatMoney } from '~/utils/formatMoney';
 
 /** Card-debt analytics over snapshots + card_debt + the card catalog. */
@@ -185,7 +186,7 @@ const debtStrip = computed(() => {
       label: 'Tarjetas',
       value: String(debt.card_count ?? latestByCard.value.size),
     },
-    { label: 'Último corte', value: latestDate || '—' },
+    { label: 'Último corte', value: formatDate(latestDate) },
   ];
 });
 </script>

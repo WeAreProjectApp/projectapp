@@ -72,6 +72,7 @@ EMAIL_DIAGNOSTIC_CATALOG = {
     'snapshot_capture_failed': 'No se pudo archivar el correo exacto antes de enviarlo.',
     'email_transport_failed': 'No se pudo completar el envío de correo.',
     'email_backend_rejected': 'El backend de correo no aceptó el envío.',
+    'email_unconfirmed': 'El servidor de correo no contestó: no sabemos si el correo salió.',
     'email_copy_failed': 'No se pudo completar la copia del correo.',
     'email_copy_backend_rejected': 'El backend de correo no aceptó la copia.',
     'email_copy_configuration_failed': 'No se pudo resolver la configuración de copias.',

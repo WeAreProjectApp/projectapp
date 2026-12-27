@@ -220,6 +220,10 @@ function buildHandler({ calls, recipients, createError, adsUpdateError }) {
         body: JSON.stringify({ ...ADS_ROWS[0], ...body }),
       };
     }
+    if (/^accounting\/ads\/\d+\/delete\/$/.test(apiPath) && method === 'DELETE') {
+      calls.push({ apiPath, method });
+      return { status: 204, contentType: 'application/json', body: '' };
+    }
     if (apiPath === 'accounting/change-logs/' && method === 'GET') {
       calls.push({
         apiPath,
@@ -342,6 +346,33 @@ test.describe('Admin Accounting Ads, History & Settings', () => {
     await expect(page.getByText('Gasto en Ads actualizado')).toBeVisible();
     const update = calls.find((call) => call.method === 'PATCH');
     expect(update.apiPath).toBe('accounting/ads/1/update/');
+  });
+
+  // Bug caught: the notice named the spend by its stored date («2026-01-17»)
+  // while its row and its menu say «Sáb, 17 ene 2026».
+  test('deleting an ads spend names it with the date its row shows', {
+    tag: [...ADMIN_ACCOUNTING_ADS, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the tab is a subnav entry; the delete starts at
+    // the row's kebab, which IS driven below)
+    const calls = [];
+    await mockApi(page, buildHandler({ calls }));
+    await page.goto('/panel/accounting/ads', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('accounting-row-1'))
+      .toContainText('Sáb, 17 ene 2026', { timeout: 25_000 });
+
+    await chooseRowAction(page, {
+      kebab: 'ads-actions-1',
+      menu: 'ads-actions-modal',
+      action: 'ads-action-delete-1',
+    });
+    await expect(page.getByText(
+      'Esto eliminará el gasto del Sáb, 17 ene 2026 por $146.103 COP de forma permanente.',
+    )).toBeVisible();
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    await expect(page.getByText('Gasto en Ads eliminado')).toBeVisible();
+    expect(calls).toEqual([{ apiPath: 'accounting/ads/1/delete/', method: 'DELETE' }]);
   });
 
   test('a rejected ads edit keeps the form open and says why', {

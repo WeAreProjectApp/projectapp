@@ -22,6 +22,7 @@ function buildFixture({
   linkedProject = confirmed,
   optionalDocuments = [],
   selectedDocumentIds = [],
+  signerName = '',
 } = {}) {
   const client = { id: 101, name: 'Cliente Atlas', email: 'atlas@example.test', phone: '+573001234567', company: 'Atlas', nit: '900123456', billing_code: 'ATLAS' };
   const project = { id: 41, name: 'Portal Atlas', client_profile_id: client.id, client_name: client.name, client: { id: 701, profile_id: client.id } };
@@ -45,6 +46,7 @@ function buildFixture({
     confirmed,
     optionalDocuments,
     selectedDocumentIds,
+    signerName,
     submissions: [],
     otherMutations: [],
   };
@@ -63,6 +65,7 @@ function preview(state) {
     contracts: {
       modality: 'single', available: true, error: null,
       documents: [{ id: 601, title: 'Contrato de producto y servicio Atlas', document_type: 'contract' }],
+      signer_name: state.signerName, has_own_text: false,
     },
     optional_documents: state.optionalDocuments,
     selected_document_ids: state.selectedDocumentIds,
@@ -131,9 +134,11 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
       const legacyProposal = { ...state.proposal, client: { ...state.client } };
       state.confirmed = true;
       state.selectedDocumentIds = submission.payload.selected_document_ids || [];
-      state.draftClient = submission.payload.new_client
+      const chosen = submission.payload.new_client
         ? { ...submission.payload.new_client, id: 102 }
         : state.clients.find((client) => client.id === submission.payload.client_profile_id) || state.client;
+      // The server makes up an address for a client that has none.
+      state.draftClient = chosen.email ? chosen : { ...chosen, email: `cliente_${chosen.id}@temp.example.com`, is_email_placeholder: true };
       if (submission.payload.new_client) state.clients.push(state.draftClient);
       if (submission.payload.new_project) {
         state.project = { id: 42, name: submission.payload.new_project.name, client_profile_id: state.draftClient.id };
@@ -141,10 +146,13 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
       } else if (submission.payload.project_id) {
         state.project = state.projects.find((project) => project.id === submission.payload.project_id) || state.project;
       }
+      // A client without email leaves the proposal with its own address, unless it was the previous client's.
+      const ownAddress = state.draftClient.id === state.proposal.client.id ? state.proposal.client_email : '';
       Object.assign(state.proposal, {
         status: 'accepted', project_review_required: false, linked_project: state.project,
         client: { ...state.draftClient }, client_name: state.draftClient.name,
-        client_email: state.draftClient.email, client_phone: state.draftClient.phone,
+        client_email: state.draftClient.is_email_placeholder ? ownAddress : state.draftClient.email,
+        client_phone: state.draftClient.phone,
         platform_onboarding_status: 'completed', available_transitions: ['finished'],
       });
       return json({
@@ -152,6 +160,7 @@ async function mockApproval(page, state, { rejectFirst = null } = {}) {
         proposal: {
           ...legacyProposal, status: 'accepted', project_review_required: false,
           linked_project: state.project, platform_onboarding_status: 'completed', available_transitions: ['finished'],
+          client_email: state.proposal.client_email,
         },
         draft_client: { ...state.draftClient, profile_id: state.draftClient.id },
         linked_project: state.project, action: submission.payload.action, idempotent: false,
@@ -224,11 +233,11 @@ async function openApprovalFromEditor(page) {
   await expect(page.getByTestId('approval-defer')).toBeEnabled();
 }
 
-function editorApprovalScenario(kind) {
+function editorApprovalScenario(kind, contact = {}) {
   const state = buildFixture();
   const client = {
     id: 102, name: 'Cliente Canónico', email: 'canonico@example.test',
-    phone: '+573005551212', company: 'Canónica SAS',
+    phone: '+573005551212', company: 'Canónica SAS', ...contact,
   };
   const project = { id: 42, name: 'Proyecto Canónico', client_profile_id: client.id, client: { profile_id: client.id } };
   if (kind === 'existing') {
@@ -396,6 +405,26 @@ test('only the checked optional annex enters the packet', {
   expect(state.submissions[0].payload.selected_document_ids).toEqual([701]);
 });
 
+test('approving from the list says whose name the contract is in', {
+  tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:display'],
+}, async ({ page }) => {
+  // Falla si aprobar desde la lista, que no trae los datos del contrato, calla que está a nombre de otra persona.
+  const state = buildFixture({ signerName: 'Carla Paz' });
+  state.clients.push({ id: 102, name: 'Cliente Boreal', email: 'boreal@example.test', phone: '', company: 'Boreal' });
+  await mockApproval(page, state);
+  await page.goto('/panel', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('link', { name: 'Propuestas', exact: true }).click();
+  await openInlineApproval(page);
+
+  const owner = page.getByTestId('approval-contract-owner');
+  await expect(owner).toHaveText('The contract is in the name of “Carla Paz”.');
+
+  await page.getByTestId('approval-client').fill('Cliente Boreal');
+  await page.getByTestId('client-autocomplete-option-102').click();
+  await expect(owner).toContainText('The contract is in the name of “Carla Paz” and goes as it is.');
+  expect(state.submissions).toEqual([]);
+});
+
 test('a revision restores only its previously selected annexes', {
   tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:display'],
 }, async ({ page }) => {
@@ -548,6 +577,47 @@ for (const kind of ['existing', 'new']) {
     await expectCanonicalProjectData(page, scenario.client, scenario.project);
   });
 }
+
+for (const kind of ['existing', 'new']) {
+  test(`editor lets go of the previous contact when the ${kind} approved client has no email`, {
+    tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Catches the editor saying, until reload, that the proposal still writes to the client that had it.
+    const scenario = editorApprovalScenario(kind, { email: '', phone: '', company: '' });
+    await mockApproval(page, scenario.state);
+    const modal = await openEditorApproval(page);
+    await editorApprovalActions[kind](page, modal, scenario);
+    await page.getByTestId('approval-confirm').click();
+    await expect(modal).toHaveCount(0);
+
+    expectEditorApprovalSelection(scenario);
+    await expectCanonicalProjectData(page, scenario.client, scenario.project);
+    await expect(page.getByText('las automatizaciones de correo están pausadas')).toBeVisible();
+  });
+}
+
+test('editor keeps in sight the address of a proposal whose approved client has no email', {
+  tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],
+}, async ({ page }) => {
+  // Catches the approval hiding until reload where the mail of the proposal goes, or a linked project showing the made-up address.
+  const state = buildFixture();
+  Object.assign(state.client, { email: 'cliente_101@temp.example.com', is_email_placeholder: true });
+  const shown = { ...state.client, email: 'atlas@example.test' };
+  await mockApproval(page, state);
+  const modal = await openEditorApproval(page);
+  await modal.getByRole('radio', { name: 'Seleccionar proyecto existente', exact: true }).check();
+  await modal.getByTestId('approval-project').selectOption('41');
+  await page.getByTestId('approval-confirm').click();
+  await expect(modal).toHaveCount(0);
+
+  const notice = page.getByText('los correos de esta propuesta van a atlas@example.test.');
+  await expectCanonicalProjectData(page, shown, state.project);
+  await expect(notice).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expectCanonicalProjectData(page, shown, state.project);
+  await expect(notice).toBeVisible();
+});
 
 test('retrying a confirmed closure keeps an unsaved client phone edit (PA-244)', {
   tag: ['@flow:admin-proposal-approval', '@module:admin', '@role:admin', '@outcome:success'],

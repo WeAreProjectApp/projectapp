@@ -23,11 +23,10 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
 
-from content.api_errors import error_response
+from content.api_errors import ProposalActionError, error_response, error_response_from_exc
 from content.throttles import TrackingAnonThrottle
 
 from accounts.models import UserProfile
-from accounts.services.proposal_client_service import update_client_profile
 from content.services.diagnostic_pdf_service import DiagnosticPdfService
 from content.services.pdf_utils import safe_pdf_filename
 from content.models import (
@@ -53,6 +52,7 @@ from content.serializers.diagnostic import (
 )
 from content.services import diagnostic_service
 from content.services import diagnostic_analytics_service
+from content.services.diagnostic_sections import update_sections
 from content.views._email_attachment import (
     inline_pdf_response,
     render_markdown_pdf_response,
@@ -149,22 +149,10 @@ def update_diagnostic(request, diagnostic_id):
             code='validation_error',
             errors=serializer.errors,
         )
-    propagate = serializer.validated_data.get('propagate_client_updates', False)
-    serializer.save()
-    if propagate:
-        update_client_profile(
-            diagnostic.client,
-            name=diagnostic.client_name or None,
-            email=diagnostic.client_email or None,
-            phone=diagnostic.client_phone or None,
-            company=diagnostic.client_company or None,
-        )
-    diagnostic_service.log_change(
-        diagnostic,
-        change_type=DiagnosticChangeLog.ChangeType.UPDATED,
-        description='Datos generales actualizados.',
-        actor_type=DiagnosticChangeLog.ActorType.SELLER,
-    )
+    try:
+        diagnostic_service.save_general_data(serializer, description='Datos generales actualizados.')
+    except ProposalActionError as exc:
+        return error_response_from_exc(exc)
     diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
     return Response(DiagnosticDetailSerializer(diagnostic).data)
 
@@ -246,7 +234,7 @@ def update_diagnostic_section(request, diagnostic_id, section_id):
 @permission_classes([IsAdminUser])
 @transaction.atomic
 def bulk_update_diagnostic_sections(request, diagnostic_id):
-    """Accept a list of ``{id, ...fields}`` entries and update in one call."""
+    """Accept a list of ``{id, ...fields}`` entries and save all of them, or none."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
     payload = request.data.get('sections') or []
     if not isinstance(payload, list):
@@ -254,39 +242,10 @@ def bulk_update_diagnostic_sections(request, diagnostic_id):
             'Las secciones deben ser una lista.',
             code='sections_must_be_list',
         )
-
-    validated = []
-    for entry in payload:
-        if not isinstance(entry, dict) or 'id' not in entry:
-            continue
-        section = DiagnosticSection.objects.filter(
-            pk=entry['id'], diagnostic_id=diagnostic.id,
-        ).first()
-        if section is None:
-            continue
-        serializer = DiagnosticSectionUpdateSerializer(
-            section, data=entry, partial=True,
-        )
-        if not serializer.is_valid():
-            return error_response(
-                'Datos inválidos.',
-                code='validation_error',
-                errors={'sections': {str(section.id): serializer.errors}},
-            )
-        validated.append(serializer)
-
-    updated_ids = []
-    for serializer in validated:
-        serializer.save()
-        updated_ids.append(serializer.instance.id)
-
-    if updated_ids:
-        diagnostic_service.log_change(
-            diagnostic,
-            change_type=DiagnosticChangeLog.ChangeType.SECTION_UPDATED,
-            description=f'{len(updated_ids)} secciones actualizadas en bloque.',
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
-        )
+    try:
+        update_sections(diagnostic, payload)
+    except ProposalActionError as exc:
+        return error_response_from_exc(exc)
 
     diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
     return Response(DiagnosticDetailSerializer(diagnostic).data)
@@ -454,18 +413,12 @@ def export_diagnostic_analytics_csv(request, diagnostic_id):
 # Admin — send actions
 # ──────────────────────────────────────────────────────────────────────────
 
-def _send_and_transition(diagnostic, kind: str):
+def _send_and_transition(diagnostic, kind: str, *, resend: bool = False):
     from content.services.diagnostic_email_service import (
         DiagnosticEmailService,
     )
 
-    if kind == 'initial':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_initial_to_client
-    elif kind == 'final':
-        target = WebAppDiagnostic.Status.SENT
-        email_fn = DiagnosticEmailService.send_final_to_client
-    else:
+    if kind not in ('initial', 'final'):
         return False, error_response(
             'Tipo de envío desconocido.',
             code='unknown_kind',
@@ -480,32 +433,30 @@ def _send_and_transition(diagnostic, kind: str):
             errors={'blockers': [c['key'] for c in scorecard['blockers']]},
         )
 
-    try:
-        diagnostic_service.transition_status(
-            diagnostic, target,
-            actor_type=DiagnosticChangeLog.ActorType.SELLER,
+    if DiagnosticEmailService.is_switched_off(kind):
+        return False, error_response(
+            'El correo de este envío está apagado en las plantillas de email.',
+            code='template_disabled',
+            hint='Enciéndelo en Plantillas de Email y vuelve a enviar.',
         )
+
+    try:
+        delivery = diagnostic_service.send_to_client(diagnostic, kind, resend=resend)
     except ValueError as exc:
         return False, error_response(
             'No se puede cambiar el estado del diagnóstico desde su estado actual.',
             code=str(exc).split(':')[0],
             hint='Recarga la página para ver el estado vigente.',
         )
+    return True, delivery
 
-    try:
-        email_ok = email_fn(diagnostic)
-    except Exception:
-        logger.exception('Email send failed for diagnostic %s (%s)',
-                         diagnostic.uuid, kind)
-        email_ok = False
 
-    if email_ok:
-        diagnostic_service.log_email_sent(
-            diagnostic,
-            description=f'Email «{kind}» enviado al cliente.',
-            actor_type=DiagnosticChangeLog.ActorType.SYSTEM,
-        )
-    return True, email_ok
+def _sent_response(diagnostic, delivery):
+    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
+    body = DiagnosticDetailSerializer(diagnostic).data
+    body['email_ok'] = delivery['ok']
+    body['email_delivery'] = delivery
+    return Response(body)
 
 
 @api_view(['GET'])
@@ -520,14 +471,14 @@ def diagnostic_scorecard(request, diagnostic_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_initial(request, diagnostic_id):
+    """Send the initial email; ``{"resend": true}`` repeats it without changing the status."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
-    ok, email_ok = _send_and_transition(diagnostic, 'initial')
+    ok, outcome = _send_and_transition(
+        diagnostic, 'initial', resend=request.data.get('resend') is True,
+    )
     if not ok:
-        return email_ok
-    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
-    body = DiagnosticDetailSerializer(diagnostic).data
-    body['email_ok'] = bool(email_ok)
-    return Response(body)
+        return outcome
+    return _sent_response(diagnostic, outcome)
 
 
 @api_view(['POST'])
@@ -554,14 +505,14 @@ def mark_in_analysis(request, diagnostic_id):
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def send_final(request, diagnostic_id):
+    """Send the final email; ``{"resend": true}`` repeats it without changing the status."""
     diagnostic = get_object_or_404(WebAppDiagnostic, pk=diagnostic_id)
-    ok, email_ok = _send_and_transition(diagnostic, 'final')
+    ok, outcome = _send_and_transition(
+        diagnostic, 'final', resend=request.data.get('resend') is True,
+    )
     if not ok:
-        return email_ok
-    diagnostic = _admin_qs(include_attachments=True).get(pk=diagnostic.pk)
-    body = DiagnosticDetailSerializer(diagnostic).data
-    body['email_ok'] = bool(email_ok)
-    return Response(body)
+        return outcome
+    return _sent_response(diagnostic, outcome)
 
 
 # ──────────────────────────────────────────────────────────────────────────

@@ -110,18 +110,35 @@ describe('useProposalStatusChange', () => {
     const resend = jest.fn();
     const { changeStatus } = useProposalStatusChange({ requestConfirm, resend });
     await changeStatus(
-      buildProposal({ status: 'draft', available_transitions: ['sent'] }), 'sent',
+      buildProposal({ title: 'Portal Atlas', status: 'draft', available_transitions: ['sent'] }), 'sent',
     );
 
     expect(mockNotify.warning).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Estado actualizado',
-        detail: 'SMTP caido',
+        detail: 'Portal Atlas: SMTP caido',
         action: expect.objectContaining({ label: 'Reenviar' }),
       }),
     );
     mockNotify.warning.mock.calls[0][0].action.handler();
     expect(resend).toHaveBeenCalledWith(7);
+  });
+
+  // Falla si finalizar sin a quién avisar ofrece «Reenviar»: el servidor no reenvía una finalizada, y ese botón siempre daría error.
+  it('says that finishing told nobody without offering to send the proposal again', async () => {
+    const detail = 'No salió el aviso al cliente porque la propuesta no tiene correo.';
+    mockUpdateProposalStatus.mockResolvedValue({
+      success: true, email_delivery: { ok: false, reason: 'placeholder_email', detail },
+    });
+    const { changeStatus } = useProposalStatusChange({ requestConfirm, resend: jest.fn() });
+    await changeStatus(
+      buildProposal({ title: 'Portal Atlas', status: 'accepted', available_transitions: ['finished'] }), 'finished',
+    );
+
+    expect(mockNotify.warning.mock.calls).toEqual([
+      [{ title: 'Estado actualizado', detail: `Portal Atlas: ${detail}`, action: null }],
+    ]);
+    expect(mockNotify.success).not.toHaveBeenCalled();
   });
 
   it('notifies an error when the backend rejects the change', async () => {

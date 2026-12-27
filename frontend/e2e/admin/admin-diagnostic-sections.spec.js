@@ -332,6 +332,33 @@ test.describe('Admin Diagnostic — JSON sections flow', () => {
     await expect(() => expect(logged?.description).toBe('Primer seguimiento')).toPass({ timeout: 5000 });
     // The panel-wide notification host renders confirmations in a role="alert" toast.
     await expect(page.getByRole('alert')).toContainText('Actividad registrada.', { timeout: 5000 });
+    await expect(input).toHaveValue('');
+  });
+
+  test('a note that the server does not store keeps what was written', {
+    tag: [...ADMIN_DIAGNOSTIC_ACTIVITY, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    // Bug caught: the description was erased although the note was never stored.
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'auth/check/') return authOk;
+      if (apiPath === `diagnostics/${DIAG_ID}/detail/`) {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(buildDiagnostic()) };
+      }
+      if (apiPath === `diagnostics/${DIAG_ID}/activity/create/` && method === 'POST') {
+        return { status: 500, contentType: 'application/json', body: '{}' };
+      }
+      return null;
+    });
+    await page.goto(`/panel/diagnostics/${DIAG_ID}/edit`);
+    await page.getByRole('tab', { name: 'Actividad' }).click();
+    const input = page.getByPlaceholder(/descripción de la actividad/i);
+    await expect(input).toBeVisible({ timeout: 15000 });
+    await input.fill('Llamada con el cliente');
+
+    await page.getByRole('button', { name: /registrar/i }).click();
+
+    await expect(page.getByRole('alert')).toContainText('No se pudo registrar la actividad.');
+    await expect(input).toHaveValue('Llamada con el cliente');
   });
 
   test('Analytics tab shows view-count KPI card', {

@@ -32,8 +32,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const redirectTarget = lp(`/platform/login?redirect=${encodeURIComponent(to.fullPath)}`)
 
   if (authStore.accessToken && !authStore.hasValidatedSession) {
-    const result = await authStore.fetchMe()
-    if (!result.success) {
+    // Not checked is not ended: with the server down, the page opens with the saved profile and the next one checks again.
+    const { sessionEnded } = await authStore.fetchMe()
+    if (sessionEnded) {
       authStore.logout()
       if (!isLoginPage && !isVerifyPage && !isPasswordResetPage) {
         return navigateTo(redirectTarget)

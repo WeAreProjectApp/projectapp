@@ -2,6 +2,7 @@
  * Composable for injecting JSON-LD structured data into the page head.
  * Provides helpers for common schema.org types used across the site.
  */
+import { toValue } from 'vue'
 
 const BASE_URL = 'https://projectapp.co'
 
@@ -97,13 +98,32 @@ export function useServiceJsonLd({ name, description, url }) {
 }
 
 /**
- * Inject BlogPosting JSON-LD for individual blog articles.
- * @param {object} post - The blog post object from the store
- * @param {string} locale - Current locale code
+ * Inject BlogPosting JSON-LD for individual blog articles. It follows the
+ * article of the page: while there is none, there is no structured data either.
+ * @param {object|null|import('vue').Ref} post - The blog post object, or the ref that holds it
+ * @param {string|import('vue').Ref<string>} locale - Current locale code
  */
 export function useBlogPostJsonLd(post, locale) {
-  if (!post) return
+  useHead(() => {
+    const article = toValue(post)
+    return {
+      script: article
+        ? [{
+            type: 'application/ld+json',
+            innerHTML: JSON.stringify(buildBlogPostJsonLd(article, toValue(locale))),
+          }]
+        : [],
+    }
+  })
+}
 
+/**
+ * Build the BlogPosting JSON-LD object of an article, with its breadcrumbs.
+ * @param {object} post - The blog post object
+ * @param {string} locale - Current locale code
+ * @returns {object} BlogPosting JSON-LD
+ */
+function buildBlogPostJsonLd(post, locale) {
   const isEnglish = locale.startsWith('en')
   const articleUrl = `${BASE_URL}/${locale}/blog/${post.slug}`
 
@@ -148,10 +168,10 @@ export function useBlogPostJsonLd(post, locale) {
     { name: post.title, url: `/${locale}/blog/${post.slug}` },
   ])
 
-  useJsonLd({
+  return {
     '@context': 'https://schema.org',
     '@graph': [jsonLd, breadcrumbs],
-  })
+  }
 }
 
 /**

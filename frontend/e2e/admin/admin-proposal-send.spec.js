@@ -226,6 +226,44 @@ test.describe('Admin Proposal Send', () => {
     await expect(page.getByText('Propuesta marcada como enviada')).toContainText('marcada como enviada');
   });
 
+  // Falla si el aviso de un correo que no salió, leído con otra propuesta en pantalla, no dice de cuál es o no lleva a ella.
+  test('the notice of a mail that did not leave names its proposal and opens it from another one', {
+    tag: ['@outcome:failure', ...ADMIN_PROPOSAL_SEND, '@role:admin'],
+  }, async ({ page }) => {
+    const other = { ...mockDraftProposal, id: 2, uuid: '22222222-2222-2222-2222-222222222222', title: 'Tienda Brisa' };
+    const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+    let answerSend;
+    const mailServer = new Promise((resolve) => { answerSend = resolve; });
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return json({ user: { username: 'admin', is_staff: true } });
+      if (apiPath === 'proposals/') return json([mockDraftProposal, other]);
+      if (apiPath === 'proposals/dashboard/') return json({ total_proposals: 2, by_status: { draft: 2 }, monthly_trend: [] });
+      if (apiPath === 'proposals/alerts/') return json([]);
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) return json(mockDraftProposal);
+      if (apiPath === `proposals/${other.id}/detail/`) return json(other);
+      if (apiPath === `proposals/${PROPOSAL_ID}/send/`) {
+        await mailServer;
+        return json({ ...mockDraftProposal, status: 'sent', email_delivery: { ok: false, detail: 'El buzón rechazó el mensaje.' } });
+      }
+      return null;
+    });
+
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId(`proposal-open-${PROPOSAL_ID}`).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Enviar al Cliente' }).first().click();
+    await expect(page.getByText('Scorecard pre-envío')).toBeVisible();
+    await page.locator('.fixed').getByRole('button', { name: 'Enviar al Cliente' }).click();
+    await page.getByRole('link', { name: 'Volver a propuestas' }).click();
+    await page.getByTestId(`proposal-open-${other.id}`).click();
+    await expect(page.getByRole('heading', { name: 'Tienda Brisa' })).toBeVisible();
+    answerSend();
+
+    const notice = page.getByRole('alert').filter({ hasText: 'Propuesta marcada como enviada' });
+    await expect(notice).toContainText('Send Test Proposal: El buzón rechazó el mensaje.');
+    await notice.getByRole('button', { name: 'Abrir la propuesta' }).click();
+    await expect(page.getByRole('heading', { name: 'Send Test Proposal' })).toBeVisible();
+  });
+
   test('shows a success toast when the send delivers', {
     tag: [...ADMIN_PROPOSAL_SEND, '@role:admin'],
   }, async ({ page }) => {

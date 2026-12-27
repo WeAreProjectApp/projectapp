@@ -5,6 +5,7 @@ import {
   put_request,
   delete_request,
 } from '~/stores/services/request_http';
+import { linkedInPublishError } from '~/stores/services/linkedin_publish_error';
 
 /**
  * LinkedIn integration store: OAuth connection + freeform posts
@@ -138,7 +139,7 @@ export const useLinkedInStore = defineStore('linkedin', {
         return { success: true, data: response.data };
       } catch (error) {
         console.error('Error publishing LinkedIn post:', error);
-        return { success: false, error: error.response?.data?.error };
+        return { success: false, error: linkedInPublishError(error) };
       }
     },
   },

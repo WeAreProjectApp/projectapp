@@ -17,6 +17,7 @@ export default {
   template: {
     copy: 'Copy template', copied: 'Copied', download: 'Download template',
     error: 'We could not get the template.',
+    copyError: 'We could not copy the template. You can download it.',
   },
   validation: {
     json: 'Invalid JSON: {reason}',

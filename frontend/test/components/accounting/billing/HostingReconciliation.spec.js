@@ -80,6 +80,23 @@ describe('HostingReconciliation', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
   })
 
+  // Bug caught: the paid cycles to choose from came out with their stored date («2026-01-02»).
+  it('dates each paid cycle the way the panel does', async () => {
+    const { data } = answer(4)
+    const hosting = { subscription_id: null, hosting_record_ids: [1], operational_record_id: null }
+    const cycle = { id: 10, hosting_record_id: 1, paid_at: '2026-01-02', amount: '550002.00' }
+    get_request.mockReset()
+    get_request.mockResolvedValue({ data: {
+      ...data,
+      inventory: { ...data.inventory, hosting },
+      overview: { ...data.overview, accounting_sources: [{ cycles: [cycle] }] },
+    } })
+
+    const wrapper = await mountPanel()
+
+    expect(wrapper.text()).toContain('#10 · origen #1 · Vie, 2 ene 2026 · 550002.00')
+  })
+
   // Bug caught: the link is saved, the screen keeps the old version in silence, and the next try is a conflict.
   it('refreshes the inventory when the team types while the link is being saved', async () => {
     let finish

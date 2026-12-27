@@ -68,6 +68,42 @@ class TestGetOrCreateClientForProposal:
         )
         assert second.company_name == 'OriginalCo'
 
+    @pytest.mark.parametrize(
+        ('name', 'company', 'shown'),
+        [('Acme', '', 'Acme'), ('', 'Acme SAS', 'Acme SAS')],
+        ids=['by-name', 'by-company'],
+    )
+    def test_client_reused_by_email_keeps_the_name_it_is_shown_with(self, name, company, shown):
+        """Fails if the name typed next to the email is added to the one the team knows the client by."""
+        first = proposal_client_service.get_or_create_client_for_proposal(
+            name=name, email='info@gmail.com', company=company,
+        )
+
+        second = proposal_client_service.get_or_create_client_for_proposal(
+            name='Laura Gómez', email='info@gmail.com', phone='+57 300 1111',
+        )
+
+        second.user.refresh_from_db()
+        assert second.pk == first.pk
+        assert (second.user.first_name, second.user.last_name) == (name, '')
+        assert proposal_client_service.build_client_display_name(second) == shown
+        assert second.phone == '+57 300 1111'
+
+    def test_client_shown_by_its_email_takes_the_name_and_company_typed(self):
+        """Fails if a client that has neither a name nor a company stays without them."""
+        first = proposal_client_service.get_or_create_client_for_proposal(
+            name='', email='info@gmail.com',
+        )
+
+        second = proposal_client_service.get_or_create_client_for_proposal(
+            name='Laura Gómez', email='info@gmail.com', company='Acme SAS',
+        )
+
+        second.user.refresh_from_db()
+        assert second.pk == first.pk
+        assert (second.user.first_name, second.user.last_name) == ('Laura', 'Gómez')
+        assert second.company_name == 'Acme SAS'
+
     def test_generates_placeholder_when_email_is_blank(self):
         profile = proposal_client_service.get_or_create_client_for_proposal(
             name='Sin Email', email='',
@@ -515,6 +551,19 @@ class TestGetOrCreateBareUser:
         )
         assert profile.user.pk == bare_user.pk
         assert profile.role == UserProfile.ROLE_CLIENT
+
+    def test_adopted_user_keeps_the_name_it_has(self):
+        """Fails if half of another name is added to the user that becomes a client."""
+        User.objects.create_user(
+            username='bare@example.com', email='bare@example.com', password='x', first_name='Acme',
+        )
+
+        profile = proposal_client_service.get_or_create_client_for_proposal(
+            name='Laura Gómez', email='bare@example.com',
+        )
+
+        profile.user.refresh_from_db()
+        assert profile.user.get_full_name() == 'Acme'
 
 
 # ---------------------------------------------------------------------------

@@ -145,6 +145,27 @@ test.describe('Platform Change Requests — Client', () => {
     await expect(page.getByText('Cambiar color del botón')).toBeVisible();
   });
 
+  test('a list that does not load says so and loads on retry', {
+    // Bug this catches: the failed request reads as an empty list.
+    tag: ['@outcome:failure', ...PLATFORM_CHANGE_REQUESTS, '@role:platform-client'],
+  }, async ({ page }) => {
+    await setupMocks(page, { user: mockPlatformClient });
+    let answers = false;
+    await page.route('**/api/accounts/projects/1/change-requests/**', (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
+    await page.goto('/platform/projects/1/changes', { waitUntil: 'domcontentloaded' });
+
+    const alert = page.getByRole('alert').filter({ hasText: 'No pudimos cargar las solicitudes de cambio.' });
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('No hay solicitudes de cambio aún.')).toHaveCount(0);
+
+    answers = true;
+    await alert.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('Agregar filtro de precio')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
   test('client can create a new change request', {
     tag: [...PLATFORM_CHANGE_REQUESTS, '@role:platform-client', '@outcome:success'],
   }, async ({ page }) => {

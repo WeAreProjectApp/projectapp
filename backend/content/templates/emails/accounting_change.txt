@@ -1,4 +1,4 @@
-{% load date_filters %}[Contabilidad] {{ entity_label }} {{ action_label|lower }}: {{ object_repr }}
+{% load date_filters %}{% autoescape off %}[Contabilidad] {{ entity_label }} {{ action_label|lower }}: {{ object_repr }}
 
 Registro:  {{ object_repr }}
 {{ action_label }} · {{ entity_label }}
@@ -11,4 +11,4 @@ Ver en el panel: {{ panel_url }}
 Historial completo: {{ history_url }}
 
 —
-Notificación automática del módulo contable · ProjectApp.
+Notificación automática del módulo contable · ProjectApp.{% endautoescape %}

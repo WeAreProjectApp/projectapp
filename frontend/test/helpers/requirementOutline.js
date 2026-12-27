@@ -61,6 +61,7 @@ export function library(extra = {}) {
     ],
     test_data_etag: 'v1', notices: [], previous_version: [], shared_catalog: false, text_locked: false,
     project: { id: 5, name: 'Biblioteca del Parque' },
+    client_visibility: { reason: null, client_reads_project: false, general: 0, levels: [], published: [] },
     ...extra,
   }
 }

@@ -12,8 +12,10 @@ Each entry defines:
 Note: sample_context values for monetary fields use format_cop_email()
 so previews always match the live email formatting.
 - available_variables: List of variable names the admin can use in text.
-- sample_context: Dict of sample values for preview rendering.
+- sample_context: Dict of sample values for preview rendering. A date is a date, as in the live email.
 """
+from datetime import date, datetime, timezone
+
 from content.utils import format_cop_email
 
 
@@ -298,7 +300,7 @@ EMAIL_TEMPLATE_REGISTRY = {
 
     'proposal_urgency': {
         'name': 'Urgencia con Descuento',
-        'description': 'Se envía al día 15 cuando hay descuento activo.',
+        'description': 'La oferta de descuento. No sale sola: la envía el equipo desde la propuesta.',
         'category': 'client',
         'html_template': 'emails/proposal_urgency.html',
         'txt_template': 'emails/proposal_urgency.txt',
@@ -534,18 +536,13 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': '\U0001f4ac Hablemos por WhatsApp',
             },
         ],
-        'available_variables': [
-            'client_name', 'title', 'total_investment', 'currency',
-            'discount_percent', 'discounted_investment',
-        ],
+        'available_variables': ['client_name', 'title', 'total_investment', 'currency'],
         'sample_context': {
             'client_name': 'Carlos Rodríguez',
             'title': 'Plataforma E-commerce Premium',
             'proposal_title': 'Plataforma E-commerce Premium',
             'total_investment': format_cop_email(15000000),
             'currency': 'COP',
-            'discount_percent': 10,
-            'discounted_investment': format_cop_email(13500000),
         },
     },
 
@@ -633,8 +630,8 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'label': 'Segundo párrafo',
                 'type': 'textarea',
                 'default': (
-                    '¿Qué tal si hablamos sobre opciones de pago flexibles? '
-                    'Podemos ajustar el plan de pagos a tu presupuesto y tiempos.'
+                    'Podemos revisar contigo un plan de pagos que se ajuste a tu '
+                    'flujo de caja. La inversión total no cambia.'
                 ),
             },
             {
@@ -705,6 +702,41 @@ EMAIL_TEMPLATE_REGISTRY = {
         },
     },
 
+    'diagnostic_final_sent': {
+        'name': 'Diagnóstico final',
+        'description': 'Se envía al cliente desde su diagnóstico, con el envío final.',
+        'category': 'client',
+        'html_template': 'emails/diagnostic_final_sent.html',
+        'txt_template': 'emails/diagnostic_final_sent.txt',
+        'editable_fields': [
+            {
+                'key': 'subject',
+                'label': 'Asunto del correo',
+                'type': 'text',
+                'default': '\U0001f4ca {client_name}, tu diagnóstico está listo — Project App',
+            },
+            {
+                'key': 'greeting',
+                'label': 'Saludo',
+                'type': 'text',
+                'default': 'Hola {client_name}',
+            },
+            {
+                'key': 'cta_text',
+                'label': 'Texto del botón',
+                'type': 'text',
+                'default': 'Revisar diagnóstico completo',
+            },
+        ],
+        'available_variables': ['client_name', 'title'],
+        'sample_context': {
+            **_client_sample(),
+            'diagnostic_url': 'https://projectapp.co/diagnostic/ejemplo/',
+            'investment_amount': format_cop_email(5000000),
+            'duration_label': '3 semanas',
+        },
+    },
+
     'proposal_negotiation_confirmation': {
         'name': 'Confirmación de Negociación',
         'description': 'Se envía al cliente cuando elige "Aceptar con cambios".',
@@ -731,7 +763,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 'default': (
                     'Recibimos tu solicitud para ajustar el alcance de la propuesta '
                     '"{title}". Nuestro equipo revisará tus notas y te contactará '
-                    'en las próximas horas para conversar sobre las opciones.'
+                    'para conversar sobre las opciones.'
                 ),
             },
             {
@@ -815,7 +847,7 @@ EMAIL_TEMPLATE_REGISTRY = {
         'sample_context': {
             **_internal_sample(),
             'client_email': 'carlos@empresa.com',
-            'viewed_at': '2026-03-13 14:30',
+            'viewed_at': datetime(2026, 3, 13, 19, 30, tzinfo=timezone.utc),
         },
     },
 
@@ -1053,7 +1085,7 @@ EMAIL_TEMPLATE_REGISTRY = {
                 {'client_name': 'Ana', 'title': 'App Móvil', 'days_inactive': 5},
             ],
             'expiring_soon': [
-                {'client_name': 'Luis', 'title': 'SaaS', 'expires_at': '2026-03-18'},
+                {'client_name': 'Luis', 'title': 'SaaS', 'expires_at': date(2026, 3, 18)},
             ],
         },
     },

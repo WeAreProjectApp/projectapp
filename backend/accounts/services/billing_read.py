@@ -5,6 +5,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from accounts.models import ContractAmendment, HostingSubscription, Project, ProjectContract, ProjectHosting
 from accounts.services.billing_access import billing_project, documents_for_actor, is_billing_admin
 from accounts.services.billing_context import context_data
+from accounts.services.hosting_billing import ONLINE_CURRENCY
 from content.models import Document, HostingRecord
 
 
@@ -121,15 +122,18 @@ def project_hosting_read(project_id, actor):
             for evidence in group.evidence.all():
                 if evidence.payment_id and subscription and evidence.payment.subscription_id == subscription.pk:
                     references.append({'kind': 'payment', 'id': evidence.payment_id,
-                                       'amount': evidence.payment.amount, 'status': evidence.payment.status})
+                                       'amount': evidence.payment.amount, 'currency': ONLINE_CURRENCY,
+                                       'status': evidence.payment.status})
                 elif evidence.cycle_id and evidence.cycle_id in visible_cycle_ids:
                     references.append({'kind': 'cycle', 'id': evidence.cycle_id,
-                                       'amount': evidence.cycle.amount, 'status': 'paid'})
+                                       'amount': evidence.cycle.amount, 'currency': ONLINE_CURRENCY,
+                                       'status': 'paid'})
                 elif evidence.document_id in visible_document_ids:
                     references.append({'kind': 'account', 'id': evidence.document_id,
-                                       'amount': evidence.document.total, 'status': evidence.document.commercial_status})
+                                       'amount': evidence.document.total, 'currency': evidence.document.currency,
+                                       'status': evidence.document.commercial_status})
             groups.append({'id': group.pk, 'label': group.label, 'evidence': references,
-                           'amounts_differ': len({str(row['amount']) for row in references}) > 1,
+                           'amounts_differ': len({(str(row['amount']), row['currency']) for row in references}) > 1,
                            'statuses_differ': len({row['status'] for row in references}) > 1})
     subscription_data = None
     if subscription:

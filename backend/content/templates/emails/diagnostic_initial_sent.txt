@@ -1,4 +1,4 @@
-{% load editorial %}Hola {{ client_name }},
+{% load editorial %}{% autoescape off %}Hola {{ client_name }},
 
 Recibimos tu solicitud para evaluar la plataforma actual. Antes de pasarte cualquier número, hacemos un diagnóstico técnico real.
 
@@ -10,4 +10,4 @@ Este primer paso no tiene costo. La cotización y el cronograma los definimos so
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

@@ -69,10 +69,9 @@ def test_mcp_rejects_partial_links_without_creating_a_document(runtime, project,
 
 def test_mcp_cannot_forge_deferral_audit_fields(runtime, project, income):
     tools, context = runtime
-    result = _call(tools, context, 'create_collection_account', creation_payload(
+    rejected = _call(tools, context, 'create_collection_account', creation_payload(
         project, income, document_pending=True, pending_by=999, pending_at='2020-01-01T00:00:00Z',
     ))
-    rejected = _call(tools, context, 'confirm_action', {'confirmation_id': result['confirmation_id']})
     assert rejected['error']['code'] == 'unknown_field'
     assert {error['field']: error['code'] for error in rejected['error']['details']['errors']} == {
         'pending_at': 'unknown_field',

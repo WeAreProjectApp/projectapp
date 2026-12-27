@@ -96,6 +96,24 @@ def typed_client_copy(proposal, data):
     return {name: value for name, value in typed.items() if value}
 
 
+def untouched_client_copy(proposal, data):
+    """Client data written on a proposal that a correction of its client leaves out.
+
+    ``data`` only brings what was corrected, and copying the record again would
+    replace the rest unasked. A copy that says the same as the record is not
+    here: it follows the record. Nor is that of a proposal with a project, where
+    the panel shows the record instead.
+    """
+    if proposal.client is None or proposal.deliverable_id:
+        return {}
+    _, record = client_snapshot_updates(proposal.client)[0]
+    written = {name: getattr(proposal, name) for name in record if name not in data}
+    return {
+        name: value for name, value in written.items()
+        if value and _comparable(value) != _comparable(record[name])
+    }
+
+
 def unused_client_name_warning(proposal, data):
     """Say that a JSON payload names someone else and the proposal stays with its client.
 
@@ -154,6 +172,9 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
     ``accounts.services.billing_code``) and is persisted as ``None`` when empty,
     never ``''``: the column is unique, so ``''`` would collide across clients.
 
+    ``name`` is only given to a client shown with neither a name nor a company:
+    whoever is typed next to the email of a known client does not rename it.
+
     Resolution order:
     1. If ``email`` is non-empty:
         a. Match an existing ``User`` (case-insensitive on ``email`` then
@@ -202,13 +223,16 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
                 _maybe_fill_user_names(existing_user, first_name, last_name)
                 return profile
             if existing_profile.role == UserProfile.ROLE_CLIENT:
-                # Reuse — opportunistically fill missing fields.
+                # Reuse — opportunistically fill missing fields. The name goes first:
+                # a client already shown by its company is not renamed, and a company
+                # that arrives in this same call must not count as one it had.
+                if not existing_profile.company_name:
+                    _maybe_fill_user_names(existing_user, first_name, last_name)
                 _fill_missing_fields(
                     existing_profile, company=company,
                     phone=phone if existing_profile == current else phone_for_others,
                     nit=nit, cedula=cedula, address=address, billing_code=billing_code,
                 )
-                _maybe_fill_user_names(existing_user, first_name, last_name)
                 return existing_profile
             logger.warning(
                 'proposal_client_service: refusing to reuse non-client user '
@@ -255,6 +279,45 @@ def get_or_create_client_for_proposal(*, name='', email='', phone='', company=''
         address=address,
         billing_code=billing_code,
     )
+
+
+class ClientEmailTaken(ValueError):
+    """The email typed for a new client already has an account.
+
+    ``client`` is the profile that has it, or ``None`` when it is a team account.
+    """
+
+    def __init__(self, message, *, client=None):
+        super().__init__(message)
+        self.client = client
+
+
+def _email_taken(owner):
+    """Say whose email it is, and what to do about it."""
+    if owner.role != UserProfile.ROLE_CLIENT:
+        return ClientEmailTaken('Ese correo es de una cuenta del equipo. Escribe otro o deja el campo vacío.')
+    name = build_client_display_name(owner)
+    if owner.archived_at is not None:
+        message = f'Ese correo ya es de «{name}», un cliente archivado. Desarchívalo en Clientes para usarlo.'
+    else:
+        message = f'Ese correo ya es de «{name}». Búscalo en la lista de clientes para usarlo.'
+    return ClientEmailTaken(message, client=owner)
+
+
+def create_standalone_client(*, email='', **identity):
+    """Create a client asked for as new: the panel form, the assistant and the edit of a proposal.
+
+    ``get_or_create_client_for_proposal`` reuses whoever has the email, which is
+    right while a proposal is being created. Here it would drop the name, phone
+    and company just typed and still answer "created", so a taken email is
+    refused with ``ClientEmailTaken`` and nothing is saved.
+    """
+    normalized = (email or '').strip().lower()
+    user = _resolve_existing_user(normalized) if normalized else None
+    owner = UserProfile.objects.select_related('user').filter(user=user).first() if user else None
+    if owner is not None:
+        raise _email_taken(owner)
+    return get_or_create_client_for_proposal(email=email, **identity)
 
 
 def _create_placeholder_profile(*, first_name, last_name, company, phone,
@@ -317,16 +380,16 @@ def _fill_missing_fields(profile, *, company, phone, nit='', cedula='', address=
 
 
 def _maybe_fill_user_names(user, first_name, last_name):
-    """Fill empty first/last name on the User without overwriting existing values."""
-    dirty = []
-    if first_name and not user.first_name:
-        user.first_name = first_name
-        dirty.append('first_name')
-    if last_name and not user.last_name:
-        user.last_name = last_name
-        dirty.append('last_name')
-    if dirty:
-        user.save(update_fields=dirty)
+    """Name a User that has no name at all.
+
+    One that has a name keeps it as it is: adding the missing half of another
+    name would show a client that does not exist.
+    """
+    if not first_name or user.get_full_name().strip():
+        return
+    user.first_name = first_name
+    user.last_name = last_name
+    user.save(update_fields=['first_name', 'last_name'])
 
 
 @transaction.atomic

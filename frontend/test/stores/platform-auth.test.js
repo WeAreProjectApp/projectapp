@@ -505,16 +505,46 @@ describe('usePlatformAuthStore', () => {
       expect(store.error).toBe('No pudimos cargar tu perfil.')
     })
 
-    it('clears session on fetch failure', async () => {
-      store.accessToken = 'tok'
+    it.each([401, 403])('ends the session when the server answers %i', async (status) => {
+      Object.assign(store, { accessToken: 'tok', isAuthenticated: true, user: { role: 'client' } })
       mockGet.mockRejectedValueOnce({
-        response: { status: 401, data: { detail: 'Token inválido.' } },
+        response: { status, data: { detail: 'Token inválido.' } },
       })
 
       const result = await store.fetchMe()
 
-      expect(result.success).toBe(false)
+      expect(result).toEqual({ success: false, message: 'Token inválido.', sessionEnded: true })
       expect(store.isAuthenticated).toBe(false)
+      expect(store.accessToken).toBe('')
+    })
+
+    it.each([
+      ['a dropped connection', new Error('network')],
+      ['a server that is restarting', { response: { status: 502, data: null } }],
+      ['too many requests', { response: { status: 429, data: {} } }],
+    ])('keeps the session after %s', async (_case, failure) => {
+      // Bug caught: a client who opens the portal during a deploy has to log in again.
+      const user = { role: 'client', email: 'c@d.com' }
+      Object.assign(store, { accessToken: 'tok', isAuthenticated: true, user })
+      mockGet.mockRejectedValueOnce(failure)
+
+      const result = await store.fetchMe()
+
+      expect(result).toEqual({ success: false, message: 'No pudimos cargar tu perfil.', sessionEnded: false })
+      expect(store.accessToken).toBe('tok')
+      expect(store.isAuthenticated).toBe(true)
+      expect(store.user).toEqual(user)
+      expect(store.hasValidatedSession).toBe(false)
+    })
+
+    it('ends a session with no saved profile to go on with', async () => {
+      // Bug caught: an impersonation whose profile never loaded stays open, with no role.
+      Object.assign(store, { accessToken: 'tok', isAuthenticated: true, user: null })
+      mockGet.mockRejectedValueOnce(new Error('network'))
+
+      const result = await store.fetchMe()
+
+      expect(result.sessionEnded).toBe(true)
       expect(store.accessToken).toBe('')
     })
   })

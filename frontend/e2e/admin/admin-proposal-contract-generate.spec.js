@@ -74,6 +74,24 @@ function buildApiHandler(overrides = {}) {
   };
 }
 
+const WRITTEN_CONTRACT = {
+  contract_source: 'custom',
+  custom_contract_markdown: '# Acuerdo con Acme',
+  contract_date: '2026-09-28',
+};
+
+// As the server sends it: only the detail carries the contract, the list never does.
+function sentProposalRow() {
+  const row = { ...mockProposal, status: 'sent', available_transitions: ['negotiating', 'rejected'] };
+  delete row.contract_params;
+  return row;
+}
+
+async function negotiateFromTheList(page, row = page) {
+  await row.getByLabel('Cambiar estado de la propuesta').click();
+  await page.getByRole('option', { name: 'En negociación', exact: true }).click();
+}
+
 test.describe('Admin Proposal Contract Generate', () => {
   test.setTimeout(60_000);
 
@@ -99,7 +117,7 @@ test.describe('Admin Proposal Contract Generate', () => {
         proposal = { ...proposal, status: 'negotiating', contract_params: route.request().postDataJSON().contract_params };
         return { status: 200, contentType: 'application/json', body: JSON.stringify(proposal) };
       }
-      return buildApiHandler()({ apiPath, method });
+      return buildApiHandler({ proposal })({ apiPath, method });
     });
     await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
     const status = page.getByLabel('Cambiar estado de la propuesta');
@@ -117,6 +135,122 @@ test.describe('Admin Proposal Contract Generate', () => {
     await dialog.getByRole('button', { name: 'Generar contrato y negociar', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(status).toHaveText('En negociación');
+  });
+
+  test('negotiating from the list starts from the contract that was already written', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si, desde la lista, la ventana se abre vacía y al guardar pisa el contrato que ya estaba escrito.
+    let row = sentProposalRow();
+    let negotiated = null;
+    await mockApi(page, async ({ apiPath, method, route }) => {
+      if (apiPath === 'proposals/alerts/') return { status: 200, contentType: 'application/json', body: '[]' };
+      if (apiPath === 'proposals/' && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify([row]) };
+      }
+      if (apiPath === `proposals/${PROPOSAL_ID}/contract/save-and-negotiate/` && method === 'POST') {
+        negotiated = route.request().postDataJSON().contract_params;
+        row = { ...row, status: 'negotiating' };
+        return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...row, contract_params: negotiated }) };
+      }
+      return buildApiHandler({ proposal: { ...row, contract_params: WRITTEN_CONTRACT } })({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('tab', { name: 'Contrato personalizado' })).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('button', { name: 'Generar contrato y negociar', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByLabel('Cambiar estado de la propuesta')).toHaveText('En negociación');
+    expect(negotiated).toEqual(WRITTEN_CONTRACT);
+  });
+
+  test('the contract window waits for the saved contract when the list cannot read it', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    // Falla si, al no poder leer el contrato guardado, la ventana se abre vacía como si no hubiera ninguno.
+    const row = sentProposalRow();
+    let reads = 0;
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'proposals/alerts/') return { status: 200, contentType: 'application/json', body: '[]' };
+      if (apiPath === 'proposals/' && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify([row]) };
+      }
+      if (apiPath === `proposals/${PROPOSAL_ID}/detail/`) {
+        reads += 1;
+        if (reads === 1) return { status: 503, contentType: 'application/json', body: '{}' };
+      }
+      return buildApiHandler({ proposal: { ...row, contract_params: WRITTEN_CONTRACT } })({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page);
+    await expect(page.getByText('No se pudo abrir el contrato')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    await negotiateFromTheList(page);
+    await expect(page.getByRole('dialog').getByText('Acuerdo con Acme')).toBeVisible();
+  });
+
+  test('the contract window takes the client the proposal has now, not the one on the list', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si la ventana completa los datos con la fila, que puede tener el cliente de hace horas.
+    const proposal = { ...sentProposalRow(), contract_params: null };
+    const oldRow = { ...sentProposalRow(), client_name: 'Cliente Anterior', client_email: 'anterior@example.com' };
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === 'proposals/alerts/') return { status: 200, contentType: 'application/json', body: '[]' };
+      if (apiPath === 'proposals/' && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify([oldRow]) };
+      }
+      return buildApiHandler({ proposal })({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page);
+
+    const client = page.getByRole('dialog').getByRole('group', { name: 'EL CONTRATANTE (cliente)' });
+    await expect(client.getByLabel('Nombre completo')).toHaveValue('Acme Corp');
+    await expect(client.getByLabel('Email de notificación')).toHaveValue('acme@example.com');
+  });
+
+  test('the contract goes to the last proposal chosen when the first one answers late', {
+    tag: [...ADMIN_PROPOSAL_CONTRACT_GENERATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Falla si la respuesta tardía de la primera cambia a quién se le guarda el contrato que está en pantalla.
+    const acme = { ...sentProposalRow(), proposal_source_hash: 'acme-v1' };
+    const beta = { ...acme, id: 2, uuid: '22222222-2222-2222-2222-222222222222', client_name: 'Beta SAS', proposal_source_hash: 'beta-v1' };
+    const betaContract = { ...WRITTEN_CONTRACT, custom_contract_markdown: '# Acuerdo con Beta' };
+    const reply = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    const saved = [];
+    let answerAcme;
+    const acmeHeld = new Promise((resolve) => { answerAcme = resolve; });
+    await mockApi(page, async ({ apiPath, method, route }) => {
+      if (apiPath === 'proposals/alerts/') return reply([]);
+      if (apiPath === 'proposals/' && method === 'GET') return reply([acme, beta]);
+      if (apiPath === 'proposals/1/detail/') {
+        await acmeHeld;
+        return reply({ ...acme, contract_params: WRITTEN_CONTRACT });
+      }
+      if (apiPath === 'proposals/2/detail/') return reply({ ...beta, contract_params: betaContract });
+      if (apiPath.endsWith('/contract/save-and-negotiate/')) {
+        saved.push({ to: apiPath, ...route.request().postDataJSON() });
+        return reply({ ...beta, status: 'negotiating' });
+      }
+      return buildApiHandler()({ apiPath, method });
+    });
+    await page.goto('/es-co/panel/proposals', { waitUntil: 'domcontentloaded' });
+    await negotiateFromTheList(page, page.getByRole('row').filter({ hasText: 'Acme Corp' }));
+    await negotiateFromTheList(page, page.getByRole('row').filter({ hasText: 'Beta SAS' }));
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Acuerdo con Beta')).toBeVisible();
+
+    const late = page.waitForResponse((response) => response.url().includes('/proposals/1/detail/'));
+    answerAcme();
+    await late;
+    await dialog.getByRole('button', { name: 'Generar contrato y negociar', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    expect(saved).toEqual([{ to: 'proposals/2/contract/save-and-negotiate/', contract_params: betaContract, source_hash: 'beta-v1' }]);
   });
 
   test('Documents tab visible for negotiating proposal with contract section', {

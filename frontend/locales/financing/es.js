@@ -36,7 +36,7 @@ export default {
   explainerVisibilityOff: 'El video quedó oculto en la vista pública del Programa de Alianza.',
   explainerVisibilityError: 'No pudimos guardar la visibilidad del video. Intenta de nuevo.',
   title: 'Programa de Alianza',
-  metaTitle: 'Programa de Alianza para productos de software | Project App.',
+  metaTitle: "Programa de Alianza para productos de software {'|'} Project App.",
   metaDescription: 'Programa de Alianza de Project App.: financiación a 12 meses al 0% de interés ordinario, exclusividad, custodia del código y requerimientos mensuales para tu software.',
   conditionsTitle: 'Ocho condiciones para compartir el riesgo',
   conditionsIntro: 'Cada condición protege la viabilidad del producto y mantiene transparentes las reglas de la alianza.',

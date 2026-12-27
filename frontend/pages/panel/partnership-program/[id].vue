@@ -20,10 +20,17 @@ const actionNote = ref('')
 const signedFile = ref(null)
 const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal()
 
-const agreement = computed(() => store.currentAgreement)
+const id = computed(() => Number(route.params.id))
+// The store keeps the last agreement that was open: it may be another one, or this one as it was on the last visit.
+// Under this address, only its own can be seen and changed, once it was read on this visit.
+const loaded = ref(false)
+const loadFailed = ref(false)
+const agreement = computed(() => (
+  loaded.value && store.currentAgreement?.id === id.value ? store.currentAgreement : null
+))
 const actions = computed(() => new Set(agreement.value?.allowed_actions || []))
-const draftPdfUrl = computed(() => `/api/financing/agreements/${route.params.id}/draft-pdf/`)
-const signedPdfUrl = computed(() => `/api/financing/agreements/${route.params.id}/signed-pdf/`)
+const draftPdfUrl = computed(() => `/api/financing/agreements/${id.value}/draft-pdf/`)
+const signedPdfUrl = computed(() => `/api/financing/agreements/${id.value}/signed-pdf/`)
 const usesOutdatedPolicy = computed(() => (
   agreement.value
   && store.currentPolicy
@@ -31,12 +38,20 @@ const usesOutdatedPolicy = computed(() => (
 ))
 
 onMounted(async () => {
-  await Promise.all([
-    store.fetchAgreement(route.params.id),
+  // All of it first: the form starts over when its templates or its policy arrive, and what was typed would go.
+  const [result] = await Promise.all([
+    store.fetchAgreement(id.value),
     store.fetchTemplates(),
     store.fetchSettings(),
   ])
+  loaded.value = result.success
+  loadFailed.value = !result.success
 })
+
+/** Names the agreement in a notice, because another one may be on screen when the answer comes. */
+function aboutAgreement() {
+  return [agreement.value.number, agreement.value.client_full_name].filter(Boolean).join(' · ')
+}
 
 function firstError(payload) {
   if (!payload || typeof payload !== 'object') return t('financing.agreement.detail.genericError')
@@ -50,26 +65,28 @@ function firstError(payload) {
 
 async function saveAgreement(payload) {
   errors.value = {}
-  const result = await store.updateAgreement(agreement.value.id, payload)
+  const detail = aboutAgreement()
+  const result = await store.updateAgreement(id.value, payload)
   if (!result.success) {
     errors.value = result.errors || {}
-    notify.error({ title: firstError(result.errors) })
+    notify.error({ title: firstError(result.errors), detail })
     return
   }
-  notify.success({ title: t('financing.agreement.detail.saved') })
+  notify.success({ title: t('financing.agreement.detail.saved'), detail })
 }
 
 async function runAction(action, payload = {}) {
   errors.value = {}
-  const result = await store.runAction(agreement.value.id, action, payload)
+  const detail = aboutAgreement()
+  const result = await store.runAction(id.value, action, payload)
   if (!result.success) {
     errors.value = result.errors || {}
-    notify.error({ title: firstError(result.errors) })
+    notify.error({ title: firstError(result.errors), detail })
     return null
   }
   actionMode.value = ''
   actionNote.value = ''
-  notify.success({ title: t('financing.agreement.detail.statusUpdated') })
+  notify.success({ title: t('financing.agreement.detail.statusUpdated'), detail })
   return result.data
 }
 
@@ -107,15 +124,16 @@ async function uploadSigned() {
     errors.value = { signed_document: [t('financing.agreement.detail.selectSignedPdf')] }
     return
   }
-  const result = await store.uploadSigned(agreement.value.id, signedFile.value)
+  const detail = aboutAgreement()
+  const result = await store.uploadSigned(id.value, signedFile.value)
   if (!result.success) {
     errors.value = result.errors || {}
-    notify.error({ title: firstError(result.errors) })
+    notify.error({ title: firstError(result.errors), detail })
     return
   }
   signedFile.value = null
   actionMode.value = ''
-  notify.success({ title: t('financing.agreement.detail.signedActivated') })
+  notify.success({ title: t('financing.agreement.detail.signedActivated'), detail })
 }
 
 async function submitNoteAction() {
@@ -176,11 +194,11 @@ function modalityLabel(value, fallback = '') {
       @confirm="handleConfirmed"
       @cancel="handleCancelled"
     />
-    <div v-if="store.isLoading && !agreement" class="flex min-h-80 items-center justify-center" role="status"><span class="h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-primary" /></div>
-    <div v-else-if="store.error && !agreement" class="rounded-xl bg-danger-soft p-6 text-danger-strong" role="alert">{{ t('financing.agreement.detail.loadError') }}</div>
-    <template v-else-if="agreement">
+    <NuxtLink :to="localePath('/panel/partnership-program?tab=agreements')" class="text-sm text-text-brand hover:underline">{{ t('financing.agreement.detail.back') }}</NuxtLink>
+    <div v-if="!agreement && !loadFailed" class="flex min-h-80 items-center justify-center" role="status" data-testid="financing-agreement-loading"><span class="h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-primary" /></div>
+    <div v-else-if="!agreement" class="mt-6 rounded-xl bg-danger-soft p-6 text-danger-strong" role="alert">{{ t('financing.agreement.detail.loadError') }}</div>
+    <template v-else>
       <header class="mb-6">
-        <NuxtLink :to="localePath('/panel/partnership-program?tab=agreements')" class="text-sm text-text-brand hover:underline">{{ t('financing.agreement.detail.back') }}</NuxtLink>
         <div class="mt-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div class="flex flex-wrap items-center gap-2">

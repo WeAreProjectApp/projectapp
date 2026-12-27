@@ -93,8 +93,10 @@ def test_mcp_search_rejects_the_unpublished_query_alias(canonical_call):
 
     error = canonical_call('get_project_billing_options', {'project_id': c.project.pk, 'query': 'contrato'}, error=True)
 
-    assert error['code'] == 'VALIDATION_ERROR'
-    assert error['details'] == {'unknown': ['query'], 'missing': []}
+    assert error['code'] == 'unknown_field'
+    assert error['details']['errors'] == [
+        {'field': 'query', 'code': 'unknown_field', 'message': 'Campo desconocido o de solo lectura.'},
+    ]
     assert not McpActionIntent.objects.exists()
 
 

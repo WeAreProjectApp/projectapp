@@ -230,6 +230,24 @@ test.describe('Admin Proposal Create', () => {
     await expect(page.getByPlaceholder(/general/)).toBeVisible();
   });
 
+  test('says that the JSON template could not be copied or downloaded', {
+    tag: [...ADMIN_PROPOSAL_CREATE_FROM_JSON, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    // Falla si el servidor no entrega la plantilla y los botones no dicen nada.
+    await mockCreationApi(page, async ({ apiPath }) => {
+      if (apiPath === 'auth/check/') return { status: 200, contentType: 'application/json', body: JSON.stringify({ user: { username: 'admin', is_staff: true } }) };
+      if (apiPath === 'proposals/json-template/') return { status: 503, contentType: 'application/json', body: '{}' };
+      return null;
+    });
+    await page.goto('/panel/proposals/create');
+
+    await page.getByRole('button', { name: 'Copiar', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo copiar la plantilla' })).toContainText('Intenta de nuevo o descárgala.');
+
+    await page.getByRole('button', { name: 'Descargar', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'No se pudo descargar la plantilla' })).toContainText('Intenta de nuevo.');
+  });
+
   test('successful creation redirects to the new proposal edit page', {
     tag: [...ADMIN_PROPOSAL_CREATE, '@role:admin'],
   }, async ({ page }) => {

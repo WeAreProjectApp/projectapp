@@ -27,8 +27,9 @@ def change_status(proposal, new_status, *, source='inline', acting_user_id=None)
     Change ``proposal.status`` to any known status.
 
     Returns ``(delivery, forced)`` where ``delivery`` is the email delivery
-    report when the natural draft→sent path ran (``None`` otherwise) and
-    ``forced`` says whether the jump was outside the natural flow.
+    report when the natural draft→sent path ran, or when a finished proposal
+    had nobody to write to (``None`` otherwise), and ``forced`` says whether
+    the jump was outside the natural flow.
 
     Raises :class:`ProposalActionError` on unknown status (``invalid_status``),
     no-op changes (``same_status``), or send failures propagated from
@@ -85,6 +86,13 @@ def change_status(proposal, new_status, *, source='inline', acting_user_id=None)
 
     if natural and new_status == BusinessProposal.Status.FINISHED:
         # Only reachable naturally from 'accepted'.
+        from content.services.proposal_email_service import _delivery, _is_unsendable_client_email
+
+        if _is_unsendable_client_email(proposal.client_email):
+            return _delivery(
+                False, 'placeholder_email',
+                'No salió el aviso al cliente porque la propuesta no tiene correo.',
+            ), False
         try:
             from content.services.proposal_email_service import ProposalEmailService
 

@@ -125,6 +125,13 @@ function agreementFromCreatePayload(payload) {
   })
 }
 
+/** A promise that settles when the test says so: what the page shows meanwhile is what matters. */
+function hold() {
+  const held = {}
+  held.until = new Promise((resolve) => { held.release = resolve })
+  return held
+}
+
 async function setupApi(page, scenario = {}) {
   scenario.agreement ??= financingAgreementFixture()
   scenario.createdPayload = null
@@ -143,6 +150,7 @@ async function setupApi(page, scenario = {}) {
       return json(200, scenario.settings)
     }
     if (apiPath === 'financing/agreements/templates/' && method === 'GET') {
+      await scenario.templatesHeld
       return json(200, {
         results: [financingAgreementTemplateFixture],
         known_placeholders: ['agreement_number', 'client_full_name'],
@@ -264,7 +272,8 @@ async function setupApi(page, scenario = {}) {
     const detailMatch = apiPath.match(/^financing\/agreements\/(\d+)\/$/)
     if (detailMatch && method === 'GET') {
       if (scenario.detailUnavailable) return json(503, { detail: 'Servicio no disponible.' })
-      return json(200, scenario.agreement)
+      const answer = scenario.details?.[detailMatch[1]]
+      return answer ? answer() : json(200, scenario.agreement)
     }
     return null
   })
@@ -418,6 +427,22 @@ test.describe('Admin financing agreements', () => {
     await expect(page.getByTestId('financing-installment-date-1'))
       .toHaveValue(scenario.createdPayload.first_installment_date)
     await expect(page.getByTestId('financing-installment-amount-12')).toHaveValue(/\d+\.\d{2}/)
+  })
+
+  // Falla si el formulario deja escribir antes de tener sus plantillas: cuando llegan empieza de nuevo, y lo escrito se pierde.
+  test('the form of a new agreement waits for its templates', {
+    tag: [...ADMIN_FINANCING_AGREEMENT_CREATE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const templates = hold()
+    await setupApi(page, { rows: [], templatesHeld: templates.until })
+    await openAgreementList(page)
+    await page.getByTestId('financing-new-agreement').click()
+
+    await expect(page.getByTestId('financing-agreement-loading')).toBeVisible()
+    await expect(page.getByTestId('financing-agreement-save')).toHaveCount(0)
+    templates.release()
+    await page.getByTestId('financing-original-contract').fill('Contrato PA-077')
+    await expect(page.getByTestId('financing-original-contract')).toHaveValue('Contrato PA-077')
   })
 
   test('keeps form values after validation rejection', {
@@ -610,6 +635,61 @@ test.describe('Admin financing agreements', () => {
     await openAgreementDetail(page)
 
     await expect(page.getByRole('alert')).toContainText('No fue posible cargar el otrosí')
+  })
+
+  // Falla si, mientras carga un otrosí o cuando no se puede leer, la página muestra el que se había abierto antes.
+  test('an agreement that cannot be read never shows the one opened before', {
+    tag: [...ADMIN_FINANCING_AGREEMENT_LIFECYCLE, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const first = financingAgreementFixture({ status: 'active' })
+    const second = financingAgreementFixture({ id: 502, status: 'active', number: 'OFIN-2026-002' })
+    const reading = hold()
+    await setupApi(page, {
+      agreement: first,
+      rows: [first, second],
+      details: {
+        502: async () => {
+          await reading.until
+          return json(503, { detail: 'Servicio no disponible.' })
+        },
+      },
+    })
+    await openAgreementDetail(page)
+    await expect(page.locator('h1')).toHaveText('OFIN-2026-001')
+    await page.getByRole('link', { name: 'Volver a otrosíes' }).click()
+    await page.getByTestId('financing-agreement-row-502').click()
+
+    await expect(page.getByTestId('financing-agreement-loading')).toBeVisible()
+    await expect(page.locator('h1')).toHaveCount(0)
+    reading.release()
+    await expect(page.getByRole('alert')).toContainText('No fue posible cargar el otrosí')
+    await expect(page.locator('h1')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Volver a otrosíes' })).toBeVisible()
+  })
+
+  // Falla si, al volver a un otrosí, se puede editar lo de la visita anterior antes de leerlo de nuevo: guardar lo manda todo.
+  test('an agreement opened again waits for what is stored now', {
+    tag: [...ADMIN_FINANCING_AGREEMENT_LIFECYCLE, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    const scenario = {}
+    const reading = hold()
+    await setupApi(page, scenario)
+    await openAgreementDetail(page)
+    const project = page.getByTestId('financing-project-name')
+    await expect(project).toHaveValue('Plataforma Semilla')
+    await page.getByRole('link', { name: 'Volver a otrosíes' }).click()
+    scenario.details = {
+      501: async () => {
+        await reading.until
+        return json(200, financingAgreementFixture({ project_name: 'Cambiado por otra persona' }))
+      },
+    }
+    await page.getByTestId('financing-agreement-row-501').click()
+
+    await expect(page.getByTestId('financing-agreement-loading')).toBeVisible()
+    await expect(project).toHaveCount(0)
+    reading.release()
+    await expect(project).toHaveValue('Cambiado por otra persona')
   })
 
   test('offers the second cycle after completed five-year financing', {

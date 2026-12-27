@@ -4,11 +4,8 @@ from django.urls import include, path
 from accounts.collection_account_views import (
     collection_account_detail_view,
     collection_account_issue_view,
-    collection_account_list_create_view,
-    collection_account_mark_cancelled_view,
-    collection_account_mark_paid_view,
+    collection_account_list_view,
     collection_account_pdf_view,
-    project_collection_account_list_view,
 )
 from accounts.document_views import (
     client_document_detail_view,
@@ -304,7 +301,7 @@ urlpatterns = [
     path('notifications/mark-all-read/', notification_mark_all_read_view, name='platform-notification-mark-all-read'),
 
     # Collection accounts (commercial documents)
-    path('collection-accounts/', collection_account_list_create_view, name='platform-collection-account-list'),
+    path('collection-accounts/', collection_account_list_view, name='platform-collection-account-list'),
     path(
         'collection-accounts/<int:account_id>/',
         collection_account_detail_view,
@@ -316,24 +313,9 @@ urlpatterns = [
         name='platform-collection-account-issue',
     ),
     path(
-        'collection-accounts/<int:account_id>/mark-paid/',
-        collection_account_mark_paid_view,
-        name='platform-collection-account-mark-paid',
-    ),
-    path(
-        'collection-accounts/<int:account_id>/mark-cancelled/',
-        collection_account_mark_cancelled_view,
-        name='platform-collection-account-mark-cancelled',
-    ),
-    path(
         'collection-accounts/<int:account_id>/pdf/',
         collection_account_pdf_view,
         name='platform-collection-account-pdf',
-    ),
-    path(
-        'projects/<int:project_id>/collection-accounts/',
-        project_collection_account_list_view,
-        name='platform-project-collection-accounts',
     ),
 
     # Payments & Subscriptions

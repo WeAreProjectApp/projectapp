@@ -51,6 +51,21 @@ export function clientFormPayload(form) {
   };
 }
 
+/** What the server refused of a client, as field → message, the way ClientFormFields shows it. */
+export function clientFieldErrors(errors) {
+  if (!errors || typeof errors !== 'object') return {};
+  const fields = ['name', 'email', 'phone', 'company', 'nit', 'cedula', 'address', 'billing_code'];
+  const normalized = Object.fromEntries(fields.flatMap((field) => {
+    const value = errors[field];
+    const message = Array.isArray(value) ? value[0] : value;
+    return typeof message === 'string' && message.trim() ? [[field, message]] : [];
+  }));
+  if (['invalid_billing_code', 'billing_code_taken'].includes(errors.error) && errors.message) {
+    normalized.billing_code = errors.message;
+  }
+  return normalized;
+}
+
 /** Billing data comes from the same server projection used for the PDF. */
 export function clientCustomerSnapshot(client) {
   if (client.billing_customer) return { ...client.billing_customer };

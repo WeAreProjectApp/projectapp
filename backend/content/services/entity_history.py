@@ -229,6 +229,12 @@ def history_operation(*, actor=None, source='system'):
             cleanup_rollback_files(op.rollback_files)
 
 
+def undo_operation():
+    """After a crash, roll back the whole active write: nothing stays half saved."""
+    if _operation.get() is not None:
+        transaction.set_rollback(True)
+
+
 @contextmanager
 def without_history():
     """Only for importing pre-existing evidence; never used by ordinary writers."""
@@ -285,5 +291,4 @@ class EntityHistoryMiddleware:
             return self.get_response(request)
 
     def process_exception(self, request, exception):
-        if _operation.get() is not None:
-            transaction.set_rollback(True)
+        undo_operation()

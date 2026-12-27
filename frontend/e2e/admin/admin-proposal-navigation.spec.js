@@ -365,7 +365,7 @@ test.describe('Admin proposal grouped navigation', () => {
     await page.getByTestId('edit-client-name').fill('Cliente corregido');
     await page.getByRole('button', { name: 'Guardar cliente', exact: true }).click();
     await expect.poll(() => patches.length).toBe(1);
-    expect(Object.keys(patches[0]).sort()).toEqual(['client_company', 'client_email', 'client_id', 'client_name', 'client_phone', 'create_new_client', 'propagate_client_updates']);
+    expect(Object.keys(patches[0]).sort()).toEqual(['client_name', 'create_new_client', 'propagate_client_updates']);
     expect(patches[0].discount_percent).toBeUndefined();
     await expect(page.getByTestId('proposal-unsaved-notice')).toContainText('Datos de la propuesta sin guardar');
 

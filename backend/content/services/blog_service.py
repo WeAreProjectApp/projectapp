@@ -7,11 +7,13 @@ publication (Huey), LinkedIn auto-post, and frontend rebuild never diverge.
 """
 import copy as _copy
 import logging
+from datetime import timedelta
 
 from django.utils import timezone as tz
 
 from content.models import BlogPost
 from content.services.frontend_build import schedule_rebuild_after_publish
+from content.utils import to_bogota_date
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +22,51 @@ BASE_URL = 'https://projectapp.co'
 BLOG_PUBLIC_BASE = f'{BASE_URL}/es-co/blog'
 
 
+def send_to_linkedin_once(post, send):
+    """
+    Call `send` to publish a blog post on LinkedIn unless someone else is
+    doing it, and record how it ended. Two clicks, or a click while the
+    automatic publication is on its way, send it once.
+
+    What is written before sending is what remains if the answer never comes
+    or the server is cut halfway: a date without a LinkedIn id, which reads
+    «sent, not confirmed».
+
+    Returns the result of `send`, or None when someone else took the turn.
+    """
+    before = {
+        'linkedin_published_at': post.linkedin_published_at,
+        'linkedin_post_id': post.linkedin_post_id,
+    }
+    sent = {'linkedin_published_at': tz.now(), 'linkedin_post_id': ''}
+    row = BlogPost.objects.filter(pk=post.pk)
+    if not row.filter(**before).update(**sent):
+        return None
+
+    try:
+        result = send()
+    except Exception:
+        # Raised before the post left: once it is on its way, the service always answers.
+        row.update(**before)
+        raise
+
+    outcome = before
+    if result['success']:
+        outcome = {**sent, 'linkedin_post_id': result['post_id']}
+    elif result.get('unconfirmed'):
+        outcome = sent
+    row.update(**outcome)
+    for field, value in outcome.items():
+        setattr(post, field, value)
+    return result
+
+
 def auto_publish_blog_to_linkedin(post):
     """
     Publish a blog post to LinkedIn if conditions are met:
     - Post is published (is_published=True)
     - Has a linkedin_summary (en preferred, es fallback)
-    - Has not been published to LinkedIn yet (no linkedin_post_id)
+    - Has not been sent to LinkedIn yet, confirmed or not
 
     Runs silently — logs errors but never raises.
     """
@@ -41,6 +82,9 @@ def auto_publish_blog_to_linkedin(post):
         return
     if post.linkedin_post_id:
         logger.info('[LinkedIn] skip: post "%s" already has linkedin_post_id=%s', post.slug, post.linkedin_post_id)
+        return
+    if post.linkedin_published_at:
+        logger.info('[LinkedIn] skip: post "%s" was sent at %s and never confirmed', post.slug, post.linkedin_published_at)
         return
 
     # English first: LinkedIn content targets the US market.
@@ -66,13 +110,13 @@ def auto_publish_blog_to_linkedin(post):
         from content.services.linkedin_service import publish_blog_to_linkedin
 
         try:
-            result = publish_blog_to_linkedin(
+            result = send_to_linkedin_once(post, lambda: publish_blog_to_linkedin(
                 summary=summary,
                 blog_url=blog_url,
                 title=title,
                 cover_image_url=cover_image_url,
                 description=post.excerpt_es if lang == 'es' else post.excerpt_en,
-            )
+            ))
         except ValueError as exc:
             logger.error(
                 '[LinkedIn] not connected / no credentials for blog "%s": %s',
@@ -80,10 +124,9 @@ def auto_publish_blog_to_linkedin(post):
             )
             return
 
-        if result['success']:
-            post.linkedin_post_id = result['post_id']
-            post.linkedin_published_at = tz.now()
-            post.save(update_fields=['linkedin_post_id', 'linkedin_published_at'])
+        if result is None:
+            logger.info('[LinkedIn] skip: post "%s" is already being sent', post.slug)
+        elif result['success']:
             logger.info('[LinkedIn] auto-published blog "%s": post_id=%s', post.slug, result['post_id'])
         else:
             logger.warning('[LinkedIn] publish failed for "%s": %s', post.slug, result['message'])
@@ -110,6 +153,20 @@ def enqueue_scheduled_publish_if_future(post):
         )
     except Exception:
         logger.exception('Failed to enqueue scheduled publish for post %s', post.id)
+
+
+def date_after_take_down(live_since, date):
+    """
+    The publication date of a post that stops being live: `live_since` is the
+    one it was live with, and `date` the one that its new version brings.
+
+    The first one, once past, is not a schedule. Left there, the sweep of every
+    minute takes it for an overdue one and publishes the post again. Whoever
+    saves the post may send it back as it was read, or cut to the minute. Any
+    other date was chosen for the post, and it stays.
+    """
+    same_date = date and live_since and abs(date - live_since) < timedelta(minutes=1)
+    return None if same_date and date <= tz.now() else date
 
 
 def create_post_from_json(validated_data):
@@ -148,16 +205,18 @@ def run_post_save_pipeline(post, was_published=False):
     """
     Side effects shared by every create/update path.
 
-    - LinkedIn auto-publish fires only on the transition to published
-      (auto_publish_blog_to_linkedin also guards internally).
     - A draft with a future published_at gets a one-shot Huey task.
     - Any save touching a live post schedules a frontend rebuild.
+    - LinkedIn auto-publish fires only on the transition to published
+      (auto_publish_blog_to_linkedin also guards internally). It goes last,
+      and the views run outside the transaction of the request: if the server
+      cuts it while LinkedIn answers, the post stays saved and marked as sent.
     """
-    if post.is_published and not was_published:
-        auto_publish_blog_to_linkedin(post)
     enqueue_scheduled_publish_if_future(post)
     if post.is_published or was_published:
         schedule_rebuild_after_publish(reason='blog')
+    if post.is_published and not was_published:
+        auto_publish_blog_to_linkedin(post)
 
 
 def build_blog_json_template():
@@ -197,7 +256,8 @@ def get_calendar_posts(start_dt, end_dt):
     """
     Posts with published_at in [start_dt, end_dt] plus drafts created in
     range, as calendar dicts (shape shared by the panel calendar and the
-    MCP get_blog_calendar tool).
+    MCP get_blog_calendar tool). Their days, and the range, are those of
+    Bogotá.
     """
     published_qs = BlogPost.objects.filter(
         published_at__gte=start_dt,
@@ -232,9 +292,6 @@ def get_calendar_posts(start_dt, end_dt):
             'published_at': p.published_at.isoformat() if p.published_at else None,
             'created_at': p.created_at.isoformat(),
             'calendar_status': cal_status,
-            'date': (
-                p.published_at.strftime('%Y-%m-%d') if p.published_at
-                else p.created_at.strftime('%Y-%m-%d')
-            ),
+            'date': to_bogota_date(p.published_at or p.created_at).isoformat(),
         })
     return data

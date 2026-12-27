@@ -154,6 +154,117 @@ describe('useUnsavedGuard — naming what is unsaved', () => {
   });
 });
 
+// Se puede seguir escribiendo mientras un guardado contesta. Cada caso manda algo,
+// cambia la pantalla antes de la respuesta y mira qué queda pendiente después.
+describe('useUnsavedGuard — writing while a save is answering', () => {
+  /** Una página que se vuelve a llenar con la respuesta del servidor. */
+  function setupRefilled(seed) {
+    const page = setup({
+      form: seed,
+      restore: (values) => { Object.assign(page.form, values); },
+    });
+    page.api.commit();
+    return page;
+  }
+
+  it('changes nothing until the server says it was saved', () => {
+    const { api, form } = setup();
+    api.commit();
+    form.title = 'B';
+
+    api.beginSave();
+
+    expect(api.dirtyLabels.value).toEqual(['título']);
+  });
+
+  it('leaves the form clean when nothing was written meanwhile', () => {
+    const { api, form } = setup();
+    api.commit();
+    form.title = 'B';
+    const settleSave = api.beginSave();
+
+    settleSave();
+
+    expect(api.hasChanges.value).toBe(false);
+  });
+
+  // Falla si se da por guardado lo que hay en pantalla y no lo que se mandó.
+  it('counts as saved what was sent, not what is on screen by then', () => {
+    const { api, form } = setup();
+    api.commit();
+    form.client = 2;
+    const settleSave = api.beginSave();
+    form.title = 'escrito mientras tanto';
+
+    settleSave();
+
+    expect(api.dirtyLabels.value).toEqual(['título']);
+  });
+
+  // Falla si se compara con lo de antes de guardar: en el servidor quedó el otro.
+  it('keeps pending a field that went back to its previous value meanwhile', () => {
+    const { api, form } = setup();
+    api.commit();
+    form.client = 2;
+    const settleSave = api.beginSave();
+    form.client = 1;
+
+    settleSave();
+
+    expect(api.dirtyLabels.value).toEqual(['cliente']);
+  });
+
+  // Falla si lo mandado se guarda por referencia: agregar una fila cambia la misma lista.
+  it('notices a row added to a list meanwhile', () => {
+    const { api, form } = setup({ form: { buttons: [] }, labels: { buttons: 'botones' } });
+    api.commit();
+    form.buttons.push({ label: 'Web' });
+    const settleSave = api.beginSave();
+    form.buttons.push({ label: 'Correo' });
+
+    settleSave();
+
+    expect(api.dirtyLabels.value).toEqual(['botones']);
+  });
+
+  // Falla si la respuesta pisa lo escrito, o si lo escrito tapa lo que el servidor corrigió.
+  it('refills the page with the answer and puts back on top what was written meanwhile', () => {
+    const { api, form } = setupRefilled({ title: 'A', client: 1, project: null });
+    form.title = 'B ';
+    const settleSave = api.beginSave();
+    form.client = 2;
+
+    settleSave(() => Object.assign(form, { title: 'B', client: 1, project: 9 }));
+
+    expect({ ...form }).toEqual({ title: 'B', client: 2, project: 9 });
+    expect(api.dirtyLabels.value).toEqual(['cliente']);
+  });
+
+  it('puts back a field that returned to its previous value, still pending', () => {
+    const { api, form } = setupRefilled({ title: 'A', client: 1 });
+    form.title = 'B';
+    const settleSave = api.beginSave();
+    form.title = 'A';
+
+    settleSave(() => Object.assign(form, { title: 'B', client: 1 }));
+
+    expect(form.title).toBe('A');
+    expect(api.dirtyLabels.value).toEqual(['título']);
+  });
+
+  // Falla si lo que la respuesta no trae se da por guardado con lo que hay en pantalla.
+  it('keeps pending what was written in a field the answer does not refill', () => {
+    const { api, form } = setupRefilled({ title: 'A', client: 1 });
+    const settleSave = api.beginSave();
+    form.title = 'escrito mientras tanto';
+
+    settleSave(() => { form.client = 5; });
+
+    expect({ ...form }).toEqual({ title: 'escrito mientras tanto', client: 5 });
+    expect(api.dirtyLabels.value).toEqual(['título']);
+  });
+});
+
 describe('useUnsavedGuard — the three exits', () => {
   it('lets navigation through untouched when nothing is dirty', async () => {
     const save = jest.fn();

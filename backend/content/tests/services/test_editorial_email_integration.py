@@ -206,7 +206,7 @@ def test_sent_email_escapes_unannotated_legacy_feature(
     html = email.attach_alternative.call_args.args[0]
     text = mock_email_cls.call_args.kwargs['body']
     assert '&lt;strong&gt;Literal legado&lt;/strong&gt;' in html
-    assert '&lt;strong&gt;Literal legado&lt;/strong&gt;' in text
+    assert '<strong>Literal legado</strong>' in text
 
 
 @patch('content.services.proposal_pdf_service.ProposalPdfService.generate', return_value=b'pdf')

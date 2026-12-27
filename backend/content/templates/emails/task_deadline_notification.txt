@@ -1,4 +1,4 @@
-{{ email_subject }} — ProjectApp
+{% autoescape off %}{{ email_subject }} — ProjectApp
 
 {{ header_title }}
 {{ header_subtitle }}
@@ -14,4 +14,4 @@ Fecha límite: {{ task_due_date }}{% if days_overdue %}
 Días vencida: {{ days_overdue }} día(s){% endif %}
 ---------------------------------
 
-Notificación automática — ProjectApp.co
+Notificación automática — ProjectApp.co{% endautoescape %}

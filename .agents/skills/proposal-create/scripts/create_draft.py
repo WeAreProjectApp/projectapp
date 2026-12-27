@@ -45,11 +45,16 @@ def runtime_defaults(language: str) -> dict[str, Any]:
     }
 
 
+def link_pattern(slug: str, letters: str, length: int) -> str:
+    """Match the links made from a slug: older ones are the slug alone, new ones end in random letters."""
+    return rf"^{slug}(-[{letters}]{{{length}}})?$"
+
+
 def duplicate_candidates(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     from django.db.models import Q
 
     from content.models import BusinessProposal, ProposalDefaultConfig
-    from content.utils import render_slug_pattern, safe_slug
+    from content.utils import SLUG_LETTERS, SLUG_LETTERS_LENGTH, render_slug_pattern, safe_slug
 
     proposal_data = manifest.get("proposal") or {}
     title = str(proposal_data.get("title") or "").strip()
@@ -69,7 +74,7 @@ def duplicate_candidates(manifest: dict[str, Any]) -> list[dict[str, Any]]:
 
     query = Q(title__iexact=title, client_name__iexact=client_name)
     if slug:
-        query |= Q(slug=slug)
+        query |= Q(slug__regex=link_pattern(slug, SLUG_LETTERS, SLUG_LETTERS_LENGTH))
     rows = (
         BusinessProposal.objects.filter(query)
         .order_by("-created_at")

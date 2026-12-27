@@ -14,9 +14,8 @@ export const usePlatformDocumentsStore = defineStore('platformDocuments', {
   }),
 
   getters: {
-    // The main contract the client must sign (if any).
-    signableDocument: (state) =>
-      state.documents.find((d) => d.requires_signature) || null,
+    // Every document the client signs, signed already or not, in the order the server sends them.
+    signableDocuments: (state) => state.documents.filter((d) => d.requires_signature),
     // Everything else shown as annexes.
     annexes: (state) => state.documents.filter((d) => !d.requires_signature),
   },

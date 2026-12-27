@@ -132,8 +132,8 @@ def test_two_contracts_in_one_project_remain_distinct_in_customer_filters(api_cl
     associate_account(account.pk, admin_user, contract_payload(contract))
     associate_account(second.pk, admin_user, contract_payload(other))
 
-    response = api_client.get(f'/api/accounts/projects/{account.project_id}/collection-accounts/',
-                              {'contract_id': other.pk}, **client_headers)
+    response = api_client.get('/api/accounts/collection-accounts/',
+                              {'project_id': account.project_id, 'contract_id': other.pk}, **client_headers)
 
     assert response.status_code == 200
     assert [row['id'] for row in response.json()] == [second.pk]

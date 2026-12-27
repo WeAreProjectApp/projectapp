@@ -9,7 +9,7 @@ from content.serializers.accounting import validate_project_client_match
 from content.services import accounting_service
 from content.services.accounting_settlement_service import (
     _abono_concept, _create_abono_child, _create_credit_child, _stamp_abono_ref,
-    _sync_linked_collection_accounts,
+    _sync_linked_collection_accounts, collected_accounts, reopen_uncollected,
 )
 from content.services.entity_history import historical_write
 from content.services.income_completion_notice_service import schedule_completion_notice
@@ -107,6 +107,7 @@ def update_income_abono(movement_id, data, user):
             and movement.movement_date == data['period_date'] and movement.notes == data.get('notes', '')):
         return {'movement': movement, 'incomes': [locked.incomes[pk] for pk in sorted(affected_ids)],
                 'credit': next((child for child in old_children if child.expected_income_id is None), None)}
+    collected = collected_accounts(affected_ids)
     for child in old_children:
         accounting_service.log_entity_removal(AccountingChangeLog.EntityType.INCOME, child, user)
         child.delete()
@@ -129,6 +130,7 @@ def update_income_abono(movement_id, data, user):
         _sync_linked_collection_accounts(income, user)
         accounting_service.deselect_receivable_if_closed(income, user)
         schedule_completion_notice(income, was_paid=was_paid[pk])
+    reopen_uncollected(collected, user)
     changes = accounting_service.compute_changes(
         AccountingChangeLog.EntityType.POCKET, old_values,
         accounting_service.snapshot_values(movement, AccountingChangeLog.EntityType.POCKET),

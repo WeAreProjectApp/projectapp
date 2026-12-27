@@ -7,11 +7,12 @@ import pytest
 from accounts.models import RequirementDatum
 from accounts.services import requirement_conversion as conversion
 from accounts.services import requirement_outline as outline
-from accounts.tests.delivery_helpers import RECORDED_AT, build_delivery_context
+from accounts.tests.delivery_helpers import RECORDED_AT, build_delivery_context, version
 from accounts.tests.requirement_conversion_helpers import old_text
+from accounts.tests.requirement_delivery_helpers import prepare, shelves
 from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, deliver, library, node, phase, places_with
 from content.mcp.connectors import TOOLS_BY_SLUG
-from content.models import McpActionIntent, McpCredential
+from content.models import BusinessProposal, McpActionIntent, McpCredential
 from content.services import proposal_requirements_discovery as service
 from content.tests.views.test_pa401_requirements_mcp import Connector
 from content.views.mcp_blog import McpEndpointThrottle
@@ -72,6 +73,118 @@ def test_password_never_returns_through_the_connector(c):
     assert SECRET not in json.dumps([receipt, result])
     assert places_with(SECRET) == []
     assert not McpActionIntent.objects.exists()
+
+
+def publication_preview(c):
+    c.projects = Connector(c.api, 'projects', c.admin)
+    c.proposal = shelves(c)
+    c.target = {'proposal_id': c.proposal.pk}
+    write(c, add(GENERAL, {'label': 'Piso'}, {'label': 'Sección'}))
+    stage = prepare(c)['id']
+    return c.projects.call('publish_delivery_stage', project_id=c.project.pk, expected_version=version(c),
+                           stage_id=stage, request_id=uuid4().hex)
+
+
+def test_sharing_is_previewed_first(c):
+    preview = publication_preview(c)
+    before = c.commercial.call(READ, project_id=c.project.pk, client_preview=True)
+
+    c.projects.confirm(preview)
+
+    impact = preview['impact']
+    assert (impact['requirements'], impact['test_data'], before['count']) == (3, 6, 0)
+    assert 'Publica la etapa para el cliente' in impact['summary']
+    assert 'Casos: 3. Datos de prueba: 6.' in impact['summary']
+    assert 'en cuanto se guarda' in impact['summary']
+    assert c.commercial.call(READ, project_id=c.project.pk, client_preview=True)['count'] == 3
+
+
+def test_stale_preview_does_not_share(c):
+    preview = publication_preview(c)
+    write(c, add(GENERAL, {'label': 'Sala'}))
+
+    rejected = c.projects.call('confirm_action', confirmation_id=preview['confirmation_id'], rejected=True)
+
+    assert rejected['error']['code'] == 'STALE_VERSION'
+    assert c.commercial.call(READ, project_id=c.project.pk, client_preview=True)['count'] == 0
+
+
+def test_showing_a_phase_keeps_the_preview_of_another(c):
+    preview = publication_preview(c)
+    other = library()
+    phase(c.project, other, c.admin, order=2)
+
+    deliver(other)
+    c.projects.confirm(preview)
+
+    visible = c.commercial.call(READ, project_id=c.project.pk, client_preview=True)
+    assert [row['proposal_id'] for row in visible['phases']] == [c.proposal.pk, other.pk]
+
+
+def test_confirming_case_data_keeps_the_preview_of_another_phase(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    deliver(c.proposal)
+    deliver(second)
+
+    def change(proposal):
+        reading = c.commercial.call(READ, proposal_id=proposal.pk)
+        return {'proposal_id': proposal.pk, 'if_match': reading['test_data_etag'], 'request_id': uuid4().hex,
+                'changes': [add({'req_id': 'REQ-002'}, {'label': 'Piso'})]}
+
+    first, other = change(c.proposal), change(second)
+    one, two = c.commercial.call(WRITE, **first), c.commercial.call(WRITE, **other)
+    assert (one['saved'], two['saved']) == (False, False)
+
+    c.commercial.call(WRITE, **first, confirm=True, preview_hash=one['preview_hash'])
+    result = c.commercial.call(WRITE, **other, confirm=True, preview_hash=two['preview_hash'])
+
+    assert result['added'] == 1
+    visible = c.commercial.call(READ, project_id=c.project.pk, client_preview=True)
+    assert [row['test_data'][0]['label'] for row in visible['requirements'] if row['id'] == 'REQ-002'] == ['Piso', 'Piso']
+
+
+def test_proposal_without_project_cannot_be_shared(c):
+    projects = Connector(c.api, 'projects', c.admin)
+    rejected = projects.call('prepare_delivery_from_discovery', project_id=c.project.pk, **c.target,
+                             expected_version=version(c), request_id=uuid4().hex, rejected=True)
+
+    assert rejected['error']['code'] == 'DISCOVERY_REQUIRED'
+    assert c.commercial.call(READ, **c.target)['client_visibility']['reason'] == 'no_project'
+
+
+def test_proposal_of_another_client_cannot_be_shared(c, make_client_profile):
+    phase(c.project, c.proposal, c.admin)
+    BusinessProposal.objects.filter(pk=c.proposal.pk).update(client=make_client_profile())
+
+    rejected = c.commercial.call(READ, **c.target, client_preview=True, rejected=True)
+
+    assert rejected['error']['message'] == 'La propuesta es de otro cliente: el del proyecto no la ve.'
+    assert rejected['error']['details']['client_visibility']['reason'] == 'other_client'
+
+
+def test_write_warns_that_changes_are_live(c):
+    phase(c.project, c.proposal, c.admin)
+    private = write(c, add(GENERAL, {'label': 'Sala'}))
+    deliver(c.proposal)
+    public = write(c, add(GENERAL, {'label': 'Piso'}))
+
+    assert 'live_notice' not in private
+    assert 'en cuanto se guarda' in public['live_notice']
+
+
+def test_write_warns_that_the_data_of_the_project_are_live(c):
+    second = library()
+    phase(c.project, c.proposal, c.admin)
+    phase(c.project, second, c.admin, order=2)
+    deliver(second)
+
+    general = write(c, add(GENERAL, {'label': 'Sala'}))
+    own = write(c, add({'req_id': 'REQ-003'}, {'label': 'Piso'}))
+
+    assert 'El cliente ya ve otra fase de este proyecto' in general['live_notice']
+    assert 'live_notice' not in own
 
 
 # Por proyecto se leen juntas las fases, y la vista del cliente trae sólo lo publicado.

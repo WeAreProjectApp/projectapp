@@ -220,11 +220,13 @@ describe('ProposalDefaultsPanel', () => {
       expect(wrapper.find('[data-testid="defaults-slug-pattern"]').exists()).toBe(true);
     });
 
-    it('shows maria-lopez in the slug preview for the default {client_name} pattern', async () => {
+    // Fails if the preview shows a link a new proposal would not get, or if nobody says where its letters come from.
+    it('shows maria-lopez and its letters in the slug preview for the default {client_name} pattern', async () => {
       const wrapper = mountPanel();
       await flushPromises();
 
-      expect(wrapper.text()).toContain('maria-lopez');
+      expect(wrapper.text()).toContain('Vista previa: /proposal/maria-lopez-kdtrmwbz');
+      expect(wrapper.text()).toContain('Al final se agregan unas letras al azar');
     });
   });
 
@@ -881,6 +883,29 @@ describe('ProposalDefaultsPanel', () => {
   // ── confirmResetEmailTemplate ─────────────────────────────────────────────
 
   describe('confirmResetEmailTemplate', () => {
+    it('says that the email is still off when only its texts were restored', async () => {
+      mockProposalStore.fetchEmailTemplates.mockResolvedValueOnce({
+        success: true,
+        data: [{ template_key: 'tpl-off', name: 'Off Template', category: 'client', description: '', editable_fields_count: 0, is_customized: true, is_active: false }],
+      });
+      mockProposalStore.fetchEmailTemplateDetail.mockResolvedValueOnce({
+        success: true,
+        data: { editable_fields: [], is_active: false },
+      });
+      mockProposalStore.resetEmailTemplate.mockResolvedValueOnce({ success: true, data: { is_active: false } });
+
+      const wrapper = mountPanel('emails');
+      await flushPromises();
+      await wrapper.findAll('button').find(b => b.text().includes('Off Template')).trigger('click');
+      await flushPromises();
+      await wrapper.findAll('button').find(b => b.text() === 'Restaurar').trigger('click');
+      await wrapper.vm.$nextTick();
+      await wrapper.findAll('button').find(b => b.text() === 'Sí, restaurar').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('Textos originales restaurados. El correo sigue apagado.');
+    });
+
     it('calls resetEmailTemplate and shows success message after confirming reset', async () => {
       mockProposalStore.fetchEmailTemplates.mockResolvedValueOnce({
         success: true,
@@ -1191,7 +1216,7 @@ describe('ProposalDefaultsPanel', () => {
       await wrapper.find('[data-testid="defaults-slug-pattern"]').setValue('');
       await wrapper.vm.$nextTick();
 
-      expect(wrapper.text()).toContain('maria-lopez');
+      expect(wrapper.text()).toContain('/proposal/maria-lopez-kdtrmwbz');
     });
 
     it('shows e-commerce in slug preview when pattern contains {project_type}', async () => {
@@ -1201,7 +1226,7 @@ describe('ProposalDefaultsPanel', () => {
       await wrapper.find('[data-testid="defaults-slug-pattern"]').setValue('{project_type}');
       await wrapper.vm.$nextTick();
 
-      expect(wrapper.text()).toContain('e-commerce');
+      expect(wrapper.text()).toContain('/proposal/e-commerce-kdtrmwbz');
     });
   });
 

@@ -19,6 +19,7 @@ from content.models import (
     ProposalShareLink,
     ProposalViewEvent,
 )
+from content.tests.proposal_links import name_in_link
 
 pytestmark = pytest.mark.django_db
 
@@ -37,8 +38,7 @@ class TestBusinessProposalCreation:
         assert proposal.uuid is not None
 
     def test_slug_auto_generated_from_client_name(self, proposal):
-        assert proposal.slug == 'acme-corp'
-        assert proposal.slug != ''
+        assert name_in_link(proposal.slug) == 'acme-corp'
 
     def test_slug_preserved_on_update(self, proposal):
         original_slug = proposal.slug
@@ -82,7 +82,7 @@ class TestBusinessProposalCreation:
             client=profile,
         )
 
-        assert proposal.slug == 'maria-lopez'
+        assert name_in_link(proposal.slug) == 'maria-lopez'
 
     def test_slug_uses_linked_client_email_when_full_name_missing(self, db):
         user = get_user_model().objects.create_user(
@@ -97,7 +97,7 @@ class TestBusinessProposalCreation:
             client=profile,
         )
 
-        assert proposal.slug == 'fallbackslugexamplecom'
+        assert name_in_link(proposal.slug) == 'fallbackslugexamplecom'
 
 
 class TestBusinessProposalExpiration:
@@ -211,15 +211,14 @@ class TestBusinessProposalSlug:
             title='Alpha proposal',
             client_name='María López',
         )
-        assert prop.slug == 'maria-lopez'
+        assert name_in_link(prop.slug) == 'maria-lopez'
 
-    def test_slug_collision_auto_suffixes(self, db):
+    def test_proposals_with_the_same_name_get_their_own_letters(self, db):
         a = BusinessProposal.objects.create(title='A', client_name='María López')
         b = BusinessProposal.objects.create(title='B', client_name='María López')
         c = BusinessProposal.objects.create(title='C', client_name='María López')
-        assert a.slug == 'maria-lopez'
-        assert b.slug == 'maria-lopez-2'
-        assert c.slug == 'maria-lopez-3'
+        assert [name_in_link(prop.slug) for prop in (a, b, c)] == ['maria-lopez'] * 3
+        assert len({a.slug, b.slug, c.slug}) == 3
 
     def test_user_supplied_slug_is_kept(self, db):
         prop = BusinessProposal.objects.create(

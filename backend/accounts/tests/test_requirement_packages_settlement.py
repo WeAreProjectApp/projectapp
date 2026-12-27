@@ -137,6 +137,37 @@ def test_suspended_order_rejects_authenticated_payment_verification(package_cont
 
 
 @freeze_time('2026-11-12 12:00:00+00:00')
+@pytest.mark.parametrize('gateway_status', ['PENDING', 'DECLINED'])
+def test_verification_tells_this_payment_apart_from_an_earlier_failed_one(
+    package_context, api_client, monkeypatch, gateway_status,
+):
+    """Fails if a payment on its way is answered only with the failure of the attempt before it."""
+    order = online_order(package_context, payment_link_id='second-attempt-link')
+    order.status = 'failed'
+    order.save(update_fields=['status'])
+    transaction = {
+        'id': 'second-attempt-transaction',
+        'payment_link_id': 'second-attempt-link',
+        'amount_in_cents': 10000,
+        'currency': 'COP',
+        'status': gateway_status,
+        'created_at': timezone.now().isoformat(),
+    }
+    monkeypatch.setattr('accounts.services.wompi.verify_transaction', lambda _transaction_id: transaction)
+    api_client.force_authenticate(user=package_context.client)
+
+    response = api_client.post(
+        reverse('package-order-action', args=[package_context.project.pk, order.pk, 'verify']),
+        {'request_id': '2d1f6c1e-3c57-4c0e-8a37-0a6a3f1f9b52', 'transaction_id': transaction['id']},
+        format='json',
+    )
+
+    assert response.status_code == 200
+    assert (response.json()['status'], response.json()['transaction_status']) == ('failed', gateway_status)
+    assert PackageMovement.objects.filter(order=order, kind='credit').count() == 0
+
+
+@freeze_time('2026-11-12 12:00:00+00:00')
 def test_archived_inactive_client_rejects_package_consent(package_context):
     """Fails if the trusted webhook path lets an archived client record new consent."""
     publish_calculator(package_context)

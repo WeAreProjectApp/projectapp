@@ -291,13 +291,6 @@ def _entry(catalog, data):
     return True
 
 
-def _published(catalog, level):
-    """How many published cases are in a group, for whoever is about to move it. Nothing is said when no client reads it."""
-    from accounts.services.delivery_cases import readers
-    count = readers(catalog, [level])
-    return {'published_cases': count} if count else {}
-
-
 def _archive_preview(catalog, entries):
     archived = []
     for entry_data in entries:
@@ -333,11 +326,14 @@ def merge_options(catalog, actor, data):
     if not src or not dst:
         fail('Selecciona dos subcategorías activas.')
     from accounts.services import requirement_test_data as test_data
+    from accounts.services.delivery_cases import readership
+    audience = readership(catalog)
+    source = audience['subcategory', src.pk]
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
                'assignments': in_use(subcategory=src).count(), 'categories_etag': etag(catalog),
-               **_published(catalog, ('subcategory', src.pk))}
+               **({'published_cases': len(source)} if source else {})}
     if moving := test_data.merge_summary(src, dst):
-        preview['test_data'] = moving
+        preview.update(test_data=moving, client_reads_target=bool(source or audience['subcategory', dst.pk]))
     if data.get('confirm') is not True:
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):

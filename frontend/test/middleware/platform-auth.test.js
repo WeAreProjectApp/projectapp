@@ -62,3 +62,35 @@ describe('platform-auth middleware — role-aware landing', () => {
     expect(global.navigateTo).toHaveBeenCalledWith('/es-co/platform/documents')
   })
 })
+
+describe('platform-auth middleware — a session that still has to be checked', () => {
+  const documents = { path: '/platform/documents', fullPath: '/platform/documents?from=email', meta: { platformRole: 'client' } }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    Object.assign(mockAuth, {
+      hasValidatedSession: false,
+      isAuthenticated: true,
+      isOnboarded: true,
+      needsProfileCompletion: false,
+      isClient: true,
+      role: 'client',
+    })
+  })
+
+  it('opens the page when the server does not answer', async () => {
+    // Bug caught: a deploy or a dropped connection sends the client back to the login page.
+    mockAuth.fetchMe.mockResolvedValueOnce({ success: false, sessionEnded: false })
+    const redirection = await middleware(documents)
+    expect(mockAuth.fetchMe).toHaveBeenCalledTimes(1)
+    expect(redirection).toBe(undefined)
+    expect(mockAuth.logout).not.toHaveBeenCalled()
+  })
+
+  it('goes to the login page, with the way back, when the server ends the session', async () => {
+    mockAuth.fetchMe.mockResolvedValueOnce({ success: false, sessionEnded: true })
+    await middleware(documents)
+    expect(mockAuth.logout).toHaveBeenCalledTimes(1)
+    expect(global.navigateTo).toHaveBeenCalledWith('/platform/login?redirect=%2Fplatform%2Fdocuments%3Ffrom%3Demail')
+  })
+})

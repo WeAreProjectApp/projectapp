@@ -187,6 +187,25 @@ test.describe('Platform Data Model — Admin', () => {
     await expect(page.getByRole('button', { name: /copiado/i })).toBeVisible();
   });
 
+  test('says that the template was not copied when the browser does not allow it', {
+    tag: ['@outcome:error', ...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
+  }, async ({ page }) => {
+    // Bug caught: the button did nothing, and what got pasted was whatever had been copied before.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) },
+      });
+    });
+    await setupMocks(page, { user: mockPlatformAdmin });
+    await page.goto('/es-co/platform/projects/1/data-model', { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Modelo de datos', exact: true }).waitFor({ state: 'visible', timeout: 30_000 });
+
+    await page.getByRole('button', { name: 'Copiar plantilla', exact: true }).click();
+
+    await expect(page.getByRole('alert').filter({ hasText: 'No pudimos copiar la plantilla. Puedes descargarla.' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copiar plantilla', exact: true })).toBeVisible();
+  });
+
   test('download template button triggers template API call', {
     tag: [...PLATFORM_PROJECT_DATA_MODEL, '@role:platform-admin'],
   }, async ({ page }) => {

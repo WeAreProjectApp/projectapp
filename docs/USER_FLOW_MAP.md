@@ -96,7 +96,8 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
   mensaje y requieren una verificación nueva. El botón permanece bloqueado
   mientras falta token o hay un envío en curso.
 - **Failure:** script bloqueado, timeout o respuesta inválida de Google bloquean
-  el acceso con Reintentar. No hay fallback sin CAPTCHA.
+  el acceso con Reintentar. No hay fallback sin CAPTCHA. Con una sesión ya
+  abierta, un servidor que no responde no la cierra: sólo lo hace un 401 o un 403.
 - **Display:** el formulario conserva email y contraseña; el widget informa
   carga, necesidad de verificación, expiración o indisponibilidad.
 - **E2E:** `e2e/platform/platform-login.spec.js` conserva las regresiones de
@@ -293,7 +294,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   3. Status filter tabs render: Todos, Onboarded, Pendientes, Inactivos.
   4. Search input filters clients by name, email, or company.
 - **Branches:**
-  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates client + sends invitation email → success message.
+  - [Branch A — Invite client] Admin clicks "Invitar cliente" → modal opens with email, first name, last name, company, phone fields → submit calls `POST /api/accounts/clients/` → creates an enabled client + sends invitation email → success message, and the client joins the list as "Pendiente". If the server rejects it (an email that already has an account), the modal stays open and shows the reason the server gives.
   - [Branch B — Resend invite] Admin clicks "Reenviar" on a client row → `POST .../resend-invite/` → success/error message.
   - [Branch C — Deactivate] Admin clicks "Desactivar" → confirm modal → `DELETE /api/accounts/clients/:id/` → client deactivated.
   - [Branch D — Detail link] Admin clicks "Detalle" → navigates to `/platform/clients/:id`.
@@ -318,7 +319,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Branches:**
   - [Branch A — Save changes] Admin edits fields and clicks "Guardar cambios" → `PATCH` API updates client → success message.
   - [Branch B — Reset form] Admin clicks "Restablecer" → form reverts to server values.
-  - [Branch C — Resend invite] Admin clicks "Reenviar invitación" → API resends → success/error message.
+  - [Branch C — Resend invite] The button shows only while the invitation is pending (the client has not entered yet and the access is active). Admin clicks "Reenviar invitación" → API resends → success/error message. If the access was disabled or the client got in meanwhile, the server refuses: no email goes out and the message says why.
   - [Branch D — Deactivate] Admin clicks "Desactivar acceso" → confirm modal → `DELETE` API deactivates → success message.
   - [Branch E — Reactivate] For inactive clients, admin clicks "Reactivar acceso" → `PATCH` with `is_active: true` → success message.
   - [Branch F — Not found] Invalid client ID → "No encontramos el cliente solicitado" message.
@@ -517,14 +518,13 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts`
-- **API:** `GET /api/accounts/collection-accounts/` (optional query params for admin filters)
-- **Description:** Global list of collection accounts; admin sees filters and “New collection account”; client sees “My collection accounts”. Table rows link to detail via Open.
+- **API:** `GET /api/accounts/collection-accounts/` (optional query params for the filters)
+- **Description:** Global list of collection accounts, grouped by project and context, with filters. Rows link to the detail.
 - **Steps:**
   1. User navigates to `/platform/collection-accounts`.
   2. List loads from API → table shows number, title, status, total, due date.
-  3. User clicks Open → navigates to `/platform/collection-accounts/:id`.
-  4. **[Admin]** User applies project/status filters and Apply filters → list refreshes.
-  5. **[Admin]** User clicks New collection account → modal → `POST /api/accounts/collection-accounts/` → redirect to new detail (covered in E2E).
+  3. User clicks a row → navigates to `/platform/collection-accounts/:id`.
+  4. User changes a filter → list refreshes.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -534,14 +534,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/collection-accounts/:id`
-- **API:** `GET/PATCH /api/accounts/collection-accounts/:id/`, `POST .../issue/`, `.../mark-paid/`, `.../mark-cancelled/`, `GET .../pdf/`
-- **Description:** Single document view: status, amounts, line items; Download PDF; admin actions Issue / Mark paid / Cancel by status.
+- **API:** `GET /api/accounts/collection-accounts/:id/`, `GET .../pdf/`
+- **Description:** Single document view: status, amounts, line items; Download PDF. It is issued, marked as paid or cancelled from the panel.
 - **Steps:**
   1. User opens detail from list or direct URL.
   2. Document loads → title, public number, status, totals, line items render.
   3. User clicks Download PDF → PDF downloaded (blob).
-  4. **[Admin — draft]** User clicks Issue → status becomes issued.
-  5. **[Admin — issued]** User clicks Mark paid → status becomes paid.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -551,12 +549,12 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** platform-admin, platform-client
 - **Priority:** P2
 - **Routes:** `/platform/projects/:id/collection-accounts`
-- **API:** `GET /api/accounts/projects/:id/collection-accounts/`
-- **Description:** Project-scoped list of collection accounts with Open links to shared detail route.
+- **API:** `GET /api/accounts/collection-accounts/?project_id=:id`
+- **Description:** Project-scoped list of collection accounts; rows link to the shared detail route.
 - **Steps:**
   1. User navigates from project hub or URL to `/platform/projects/:projectId/collection-accounts`.
   2. List loads → cards or rows per account with status.
-  3. User clicks Open → `/platform/collection-accounts/:id`.
+  3. User clicks a row → `/platform/collection-accounts/:id`.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-collection-accounts.spec.js`
 
@@ -636,13 +634,15 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/documents`
 - **API:** `GET /api/accounts/documents/`, `GET /api/accounts/documents/:uuid/pdf/`
-- **Description:** After first login the client lands here. The main contract (`requires_signature`) is shown first, followed by its annexes. Each document can be downloaded as a PDF. The page also surfaces the client's email-verification state to gate signing.
+- **Description:** After first login the client lands here. Every document to sign (`requires_signature`) is shown first, signed already or not, followed by the annexes. Each document can be downloaded as a PDF. The page also surfaces the client's email-verification state to gate signing.
 - **Steps:**
   1. Client logs in for the first time, sets password (onboarding), and is redirected to `/platform/documents`.
-  2. List loads from `GET /api/accounts/documents/` → main document card + annex rows render.
-  3. Client clicks Descargar PDF on the main document or an annex → PDF downloaded (blob).
+  2. List loads from `GET /api/accounts/documents/` → one card per document to sign + annex rows render.
+  3. Client clicks Descargar PDF on a document to sign or an annex → PDF downloaded (blob).
 - **Branches:**
   - [Branch A — Empty] No published documents → "Todavía no tienes documentos disponibles." empty state.
+  - [Branch B — List does not load] → "No pudimos cargar tus documentos." with Reintentar, and no empty state or email card.
+  - [Branch C — Download fails] → "No se pudo descargar el PDF. Intenta de nuevo." next to that document.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/platform/platform-client-documents.spec.js`
 
@@ -671,10 +671,10 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Priority:** P1
 - **Routes:** `/platform/documents`
 - **API:** `POST /api/accounts/documents/:uuid/sign/`
-- **Description:** Client accepts/signs the main document via click-to-accept. The Aceptar y firmar button is disabled until the email is verified. A confirmation modal with an acceptance checkbox records the signature (name, timestamp, IP, user-agent) and notifies the team.
+- **Description:** Client accepts/signs each of their documents to sign via click-to-accept, from its own card. The Aceptar y firmar button is disabled until the email is verified. A confirmation modal with an acceptance checkbox records the signature (name, timestamp, IP, user-agent) and notifies the team.
 - **Steps:**
-  1. With a verified email, the client clicks Aceptar y firmar on the main document.
-  2. Confirmation modal opens; client ticks "He leído el documento y acepto sus términos." and clicks Confirmar firma.
+  1. With a verified email, the client clicks Aceptar y firmar on the card of the document.
+  2. Confirmation modal opens and names that document; client ticks "He leído el documento y acepto sus términos." and clicks Confirmar firma.
   3. `POST /api/accounts/documents/:uuid/sign/` records the signature; the card shows "Firmado el <fecha>".
 - **Branches:**
   - [Branch A — Email not verified] Button disabled; signing blocked (backend returns 403).
@@ -802,6 +802,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch E — Cuenta emitida] Con una cuenta de cobro emitida (`collection_account_locked`) no se ofrece la salida de guardar: quedan dos, porque el backend rechazaría el PATCH.
   - [Branch F — Crear] En `/panel/documents/create` no hay versión guardada a la que volver: el aviso no ofrece guardar ni descartar, y crear con éxito desarma el guard para que la redirección al editor no interrumpa. Llegar con `?folder=` no ensucia el formulario pese a la sugerencia de cliente por carpeta, aunque el selector de carpeta ya muestre su ruta.
   - [Branch G — Buscar no es editar] Escribir en el selector de cliente o en el de carpeta sin elegir nada no levanta aviso: la selección enlazada se restaura al cerrar.
+  - [Branch H — Escribir mientras se guarda] Los campos no se bloquean durante el guardado. Lo que cambia mientras el servidor contesta queda en pantalla y sin guardar, aunque el campo vuelva a su valor anterior: el siguiente guardado lo manda.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-document-unsaved-guard.spec.js`
 
@@ -821,6 +822,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
   - [Branch A — Cambio de pestaña] Pasar a Redactar no abre ningún modal y no descarta lo pendiente; al volver, el valor editado sigue ahí. La URL suelta el `?tab=` del modo por defecto a propósito.
   - [Branch B — Guardar y salir] El botón primario dispara el PUT de `emails/defaults/` y recién entonces navega.
   - [Branch C — Campos sin guardado propio] El borrador de la pestaña Redactar (destinatario, asunto, secciones, adjuntos) queda **fuera** del aviso: ese contenido no se guarda, se envía. Es "sin enviar", no "sin guardar", y mezclarlos confundiría las dos cosas.
+  - [Branch D — Escribir mientras se guarda] Cuenta como guardado lo que se mandó, no lo que haya en pantalla cuando llega la respuesta: lo escrito mientras tanto ni se pisa ni se da por guardado.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-panel-unsaved-guard.spec.js`
 
@@ -1183,7 +1185,7 @@ La revisión sigue contrato → alcance → fases de ejecución → etapas → g
 - **Role:** admin
 - **Priority:** P1
 - **Routes:** `/panel/proposals/:id/edit` (Documents tab)
-- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`.
+- **Description:** Admin generates a development contract from the proposal edit Documents tab. Two source modes: "Contrato por defecto" (structured params form with auto-populated company settings for contractor/client info, banking details, contract date) or "Contrato personalizado" (paste or upload custom Markdown with live preview). Submit calls `POST /api/proposals/:id/contract/save-and-negotiate/`. From the list (`/panel/proposals`), choosing "En negociación" opens the same modal with the contract already saved for the last proposal chosen; if it cannot be read, a notice says so and nothing opens.
 - **Steps:**
   1. Admin navigates to `/panel/proposals/:id/edit` for a proposal with status `negotiating`/`accepted`/`rejected`.
   2. Admin clicks the "Documentos" tab.
@@ -1434,9 +1436,9 @@ durante el envío bloquea nuevos envíos y el cierre.
   5. Admin clicks "Publicar en LinkedIn" button (disabled if summary is empty or publish in progress).
   6. API call to `POST /api/blog/admin/:id/publish-linkedin/` with `{ lang }`.
   7. Success: success message "Publicado en LinkedIn correctamente." renders and auto-hides after 5s.
-  8. "Última publicación:" timestamp renders with date of last publish.
+  8. "Última publicación:" timestamp renders with date of last publish. If LinkedIn never confirmed it, the page says when it was sent and asks to check the profile.
 - **Branches:**
-  - [Branch A — API error] Publish fails → error message renders in red.
+  - [Branch A — API error] Publish fails → error message renders in red. Without an answer from LinkedIn it says that the post may be published, which cannot be sent again for 10 minutes.
   - [Branch B — Token expired] Backend auto-refreshes token; if refresh token also expired, error is returned.
   - [Branch C — Empty summary] "Publicar en LinkedIn" button is disabled until summary is filled.
 - **Coverage:** ✅ Covered
@@ -1557,6 +1559,9 @@ No active browser flow is registered for client profile editing at this time.
 - **Branches:**
   - [Branch A — New client has placeholder email] Autocomplete badge shows "Sin email real"; proposal automations are paused for this client until a real email is provided.
   - [Branch B — Client cleared without selection] Autocomplete input left empty → proposal save fails validation (client is required for existing proposals).
+  - [Branch C — "Crear nuevo" with an email that already has an owner] API returns 400 under `client_email` → the reason shows under the email field; the proposal and that client stay as they were.
+  - [Branch D — Only some contact data is corrected] The save sends just what was changed → the client's record takes the correction; what was written only for this proposal stays on it.
+  - [Branch E — The client's record has no email but the proposal does] The email field shows the address where this proposal's mail goes, and a notice names it, also right after an approval; saving other data does not send it to the record.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-update-client.spec.js`
 
@@ -1771,8 +1776,8 @@ No active browser flow is registered for client profile editing at this time.
   1. Admin opens any surface with the status select (proposals list, clients expanded row, or proposal edit header).
   2. Admin picks a status: natural non-email transitions PATCH directly; `sent`/`finished` naturals and every forced jump show a ConfirmModal first; natural `negotiating` opens the contract modal where the page supports it.
   3. `PATCH /api/proposals/:id/update-status/` is called with `{status}`.
-  4. Row/detail refreshes; toast shows "Estado actualizado correctamente" on success, or surfaces `email_delivery` failure with a "Reenviar" action when applicable.
-- **Coverage:** ✅ Covered — forced confirm + PATCH, natural no-confirm PATCH, labels/grouping, the `draft → sent` email_delivery failure toast, the edit-header select and the actions-modal "Cambiar estado" row are asserted (2026-07-23). The clients-view select shares the same unit-tested composable (`test/composables/useProposalStatusChange.test.js`) and is not separately asserted.
+  4. Row/detail refreshes; toast shows "Estado actualizado correctamente" on success, or surfaces `email_delivery` failure with a "Reenviar" action when the proposal was being sent. Finishing a proposal without a client email changes the status and says that nobody was told.
+- **Coverage:** ✅ Covered — forced confirm + PATCH, natural no-confirm PATCH, labels/grouping, the `draft → sent` email_delivery failure toast, the notice after finishing without a client email, the edit-header select and the actions-modal "Cambiar estado" row are asserted (2026-07-23). The clients-view select shares the same unit-tested composable (`test/composables/useProposalStatusChange.test.js`) and is not separately asserted.
 - **E2E Spec:** `e2e/admin/admin-proposal-inline-status.spec.js` (extend with: email_delivery `ok=false` toast, clients-view/edit-header select smoke, actions-modal "Cambiar estado" row).
 - **Backend Tests:** `content/tests/views/test_proposal_status_and_pdf.py`, `content/tests/views/test_mcp_proposals.py`.
 
@@ -1980,11 +1985,13 @@ No active browser flow is registered for client profile editing at this time.
 1. Admin navigates to `/panel/diagnostics`.
 2. Admin clicks **Edit** on a diagnostic card.
 3. Admin is taken to `/panel/diagnostics/{id}/edit`.
-4. Admin modifies one or more fields (title, status, investment amount, etc.).
+4. Admin modifies one or more fields (title, status, investment amount, etc.). The link («URL personalizada») has its own save button: «Regenerar» offers the client name and eight new random letters, and saving it empty keeps the link the diagnostic has. While nobody has it, it is made again when the diagnostic goes to another client. When it was already sent or opened, «Regenerar» first warns that the link the client has stops opening.
 5. Admin clicks **Guardar** — PATCH sent to `diagnostics/{id}/update/`.
 6. Admin sees success feedback; the updated values are reflected in the form.
 
 **Expected outcome:** Diagnostic fields are updated in the backend and reflected in the UI.
+
+**Failure:** While a diagnostic loads, or when it cannot be read, the page says so and never shows the one opened before.
 
 ---
 
@@ -2182,7 +2189,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 
 **Routes:** `/panel/diagnostics/:id/edit` → JSON tab (Importar JSON section).
 
-**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
+**Description:** Admin imports a full-diagnostic JSON blob from the JSON tab, either by pasting into the import textarea or uploading a `.json` file (FileReader → textarea). `parseImportJson` runs on every `@input`; validation requires the root to be an object (not an array) with `sections` as an array, and every section to belong to this diagnostic. When parse succeeds, a green preview strip shows Cliente (`metadata.client.name`), # Secciones (`sections.length`), and Inversión (formatted with `formatMoney` + `currency`). **Aplicar JSON** first issues `PATCH /api/diagnostics/:id/update/` with the whitelisted metadata keys (title, language, investment_amount, currency, payment_terms, duration_label, size_category, radiography, client_id from `metadata.client?.id`); if that succeeds it then `POST`s `/sections/bulk-update/` with `{sections: [...]}` using id/title/order/is_enabled/visibility/content_json per row. On success the import state is cleared and `syncForms()` refreshes the Pricing/Radiography forms; on error the apply is aborted with an inline red message.
 
 **Steps:**
 1. Admin opens the JSON tab.
@@ -2194,8 +2201,10 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 **Branches:**
 - [Invalid JSON] Parse throws → red box with `JSON inválido: {message}`; Aplicar button stays disabled.
 - [Wrong root] Root is an array or lacks `sections` → red box: "`sections` debe ser un array." or "El JSON raíz debe ser un objeto con `metadata` y `sections`."
-- [Metadata error] Metadata PATCH fails → red box with backend error, sections bulk is skipped (no partial apply).
-- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}."
+- [JSON of another diagnostic] Some section is not from this one → red box: "JSON inválido: estas secciones no son de este diagnóstico: {títulos}. Usa como base el JSON de esta pestaña." Nothing is sent, not even the metadata.
+- [Metadata error] Metadata PATCH fails → red box "No se aplicó nada. {campo}: {motivo}", or the backend error when it names no field; sections bulk is skipped (no partial apply).
+- [Cut while saving the metadata] No answer, or a 5xx → red box "No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó."
+- [Sections error — metadata not yet applied] Sections bulk fails and no metadata was sent → red box "Error al aplicar las secciones: {error}." The error names the section and why; the server saves all of them or none.
 - [Sections error — metadata already applied] Sections bulk fails after metadata succeeded → explicit partial-state red box: "Se aplicaron los datos generales, pero fallaron las secciones: {error}. Corrige el JSON y vuelve a aplicar — la metadata ya está actualizada." Admin knows exactly what persisted and what didn't.
 
 **Expected outcome:** On a valid payload, the diagnostic's metadata and all 8 sections reflect the imported JSON; the JSON export (17.1) round-trips identically.
@@ -2237,7 +2246,7 @@ Las descargas final y borrador conservan el nombre del servidor y la pantalla ac
 **Steps:**
 1. Admin abre `/panel/defaults?mode=diagnostic` desde el botón "Valores por Defecto" del header de `/panel/diagnostics` (o el ítem "Defaults" del sidebar con el switch en modo Diagnóstico).
 2. La página llama `GET /api/diagnostics/defaults/?lang=es` y popula `generalForm` + `sectionsList` + `rawConfig` vía `applyConfig(data)`.
-3. El tab General muestra los inputs precargados (60/40, COP, 21/7/14 días).
+3. El tab General muestra los inputs precargados (60/40, COP, 21/7/14 días). La vista previa del patrón de URL termina en ocho letras de ejemplo: cada diagnóstico nuevo recibe las suyas, al azar.
 4. Admin edita el % inicial — `syncPaymentFinal()` mueve el % final automáticamente para mantener suma=100.
 5. Admin presiona "Guardar cambios" → `PUT /api/diagnostics/defaults/` con language + sections_json + payment_initial_pct + payment_final_pct + default_currency + default_investment_amount + default_duration_label + reminder/urgency/expiration days.
 6. La respuesta se aplica vía `applyConfig(result.data)` (sin re-fetch). `usePanelToast` muestra "Valores guardados correctamente."
@@ -2529,7 +2538,7 @@ Two transitions that were previously bundled into other flows now have their own
 2. Client clicks the floating PDF button.
 3. `GET /api/diagnostics/public/<uuid>/pdf/` fires.
 4. On 200: blob is downloaded; button re-enables.
-5. On error: console error logged; button re-enables.
+5. On error: a notice says that the PDF could not be downloaded, in the language of the diagnostic; button re-enables. The next try clears it.
 
 **Flow tag:** `DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD`
 
@@ -2950,7 +2959,7 @@ Two transitions that were previously bundled into other flows now have their own
 - **Routes:** `/panel/linkedin`
 - **API:** `GET /api/linkedin/status/`, `GET /api/linkedin/auth-url/`, `POST /api/linkedin/callback/`, `GET /api/linkedin/posts/`, `POST /api/linkedin/posts/create/`, `PUT /api/linkedin/posts/:id/update/`, `DELETE /api/linkedin/posts/:id/delete/`, `POST /api/linkedin/posts/:id/publish/`
 - **Frontend pages involved:** `/panel/linkedin`, `/auth/linkedin/callback`
-- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
+- **Description:** Admin manages freeform LinkedIn posts: connection card (OAuth popup + token expiry date from `expires_at`), posts list with status chips (Borrador/Programado/Publicando…/Publicado/Fallido), create/edit modal (commentary ≤3000 chars, optional image, optional schedule datetime), publish-now with confirm, delete with confirm. Scheduled posts are auto-published server-side by Huey (per-post ETA task + every-minute sweep with atomic double-publish guards). A daily Huey task emails staff when the token expires in ≤7 days.
 - **Steps:**
   1. Admin opens `/panel/linkedin` (sidebar: ProjectApp content → LinkedIn).
   2. Connection card loads from `GET /api/linkedin/status/` (connect/reconnect via the same OAuth popup + postMessage flow as the blog).
@@ -2958,7 +2967,7 @@ Two transitions that were previously bundled into other flows now have their own
   4. "Nuevo post" opens the modal → save as draft, or set a future datetime → status `scheduled` + Huey ETA task enqueued.
   5. "Publicar ahora" (confirm modal) → `POST /api/linkedin/posts/:id/publish/` → chip flips to Publicado with link to the LinkedIn post.
 - **Branches:**
-  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed.
+  - [Branch A — publish failure] LinkedIn API error → status `failed`, `error_message` persisted and shown inline; manual retry allowed. Without an answer, or if the server is cut halfway, the message says that the post may be published, and the confirmation of a new attempt repeats it.
   - [Branch B — already published] second publish attempt → 409, post immutable (edit blocked).
   - [Branch C — past schedule] `scheduled_at` in the past → 400 validation error.
 - **Coverage:** ✅ Covered
@@ -3353,6 +3362,8 @@ Two transitions that were previously bundled into other flows now have their own
   4. Navigation back to blog listing is available.
 - **Branches:**
   - [Branch A — Post not found] 404 page or error message displays.
+  - [Branch B — Post could not be loaded] The page asks once more on its own; if that fails too, it says so and offers to try again. The post that was read before is never shown in its place, nor while the new one loads.
+  - [Branch C — Back to a post already read] It shows at once and the reader is left where they stopped. It is asked for again in the background: a correction takes its place, and a post that no longer exists is reported as not found.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/blog/blog-detail.spec.js`
 
@@ -3900,6 +3911,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   - [Branch C — Partial sections] Unspecified sections default to template defaults.
   - [Branch D — `_meta` key] Stripped from sections before saving.
   - [Branch E — Missing message] Draft creation remains valid, but "Crear y Enviar" stays unavailable until a message is provided.
+  - [Branch F — Template unavailable] If the JSON template cannot be copied or downloaded, a notice says so and the buttons are ready again.
 - **Coverage:** ✅ Covered — JSON flattening/persistence and direct-send gating are exercised in the create E2E spec; serializer/API persistence are pytest-covered.
 - **E2E Spec:** `e2e/admin/admin-proposal-create.spec.js`
 
@@ -3999,18 +4011,19 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Description:** Admin sets or regenerates the human-friendly slug for the public proposal URL. The slug replaces the UUID in the shared link (`/proposal/<slug>/`) making it feel personal to the client. Includes format validation, uniqueness check, and one-click regeneration from client name.
 - **Steps:**
   1. Admin opens a proposal and stays on the General tab.
-  2. The slug input shows the current slug (auto-generated on creation from default pattern or client name).
+  2. The slug input shows the current slug (auto-generated on creation from default pattern or client name, plus eight random letters). While nobody has it, it is made again when the proposal goes to another client. After that, it only changes when the team writes another one here.
   3. Admin types a new slug in the input field (lowercase, numbers, hyphens only).
   4. Client validates format with regex `/^[a-z0-9]+(?:-[a-z0-9]+)*$/`; red error shown for invalid format.
   5. Admin clicks "Guardar URL" → `PATCH /api/proposals/:id/update/` with `{ slug }`.
   6. Server validates uniqueness; 400 error surfaced in UI if taken.
   7. Success state (✓) shown; copy-link button and preview href update to use new slug. Until a draft is sent for the first time, both keep the UUID.
-  8. [Branch] Admin clicks "Regenerar" to reset slug from client name via `toSlug(clientName)`.
+  8. [Branch] Admin clicks "Regenerar" to propose a slug from the client name and eight new random letters via `toLinkWithLetters(clientName, randomLinkLetters())`. When the proposal was already sent or opened, it first warns that the link the client has stops opening.
 - **Branches:**
   - [Branch A — Valid format] Save succeeds, slug persists, public URL updates.
   - [Branch B — Invalid format] Red error message blocks save.
   - [Branch C — Duplicate slug] Server 400 → "Esa URL ya está en uso" message.
-  - [Branch D — Regenerate] Slug input pre-filled with `toSlug(clientName)`; admin can still modify before saving.
+  - [Branch D — Regenerate] Slug input pre-filled with the client name and new random letters; admin can still modify before saving. After the warning, "Cancelar" leaves the slug as it was.
+  - [Branch E — Empty field] Saving it empty writes no slug: the proposal keeps the one it has.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-slug-edit.spec.js`
 
@@ -4329,17 +4342,17 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
 - **Role:** admin
 - **Priority:** P2
 - **Routes:** `/panel/defaults?mode=proposal` (General tab)
-- **Description:** Admin configures the default slug pattern used when new proposals are created. The pattern supports `{client_name}`, `{project_type}`, and `{year}` placeholders. A live preview below the input shows the slugified result (e.g., `{client_name}` → `/proposal/empresa-demo`). Saved to `ProposalDefaultConfig.default_slug_pattern`.
+- **Description:** Admin configures the default slug pattern used when new proposals are created. The pattern supports `{client_name}`, `{project_type}`, and `{year}` placeholders. A live preview below the input shows the slugified result with eight sample letters at the end (e.g., `{client_name}` → `/proposal/maria-lopez-kdtrmwbz`); each new proposal gets its own random ones. Saved to `ProposalDefaultConfig.default_slug_pattern`.
 - **Steps:**
   1. Admin navigates to `/panel/defaults?mode=proposal`.
   2. General tab renders. Slug pattern input shows current value (default: `{client_name}`).
-  3. Live preview below input updates reactively as admin types, showing the `toSlug()` result.
+  3. Live preview below input updates reactively as admin types, showing the `toLinkWithLetters()` result.
   4. Admin edits the pattern (e.g., `{client_name}-{year}`).
   5. Admin clicks "Guardar" → `PUT /api/proposals/defaults/` with `{ default_slug_pattern }`.
-  6. Future proposals auto-generate slugs using the new pattern.
+  6. Future proposals auto-generate slugs using the new pattern, a hyphen and eight random letters. Existing ones keep theirs.
 - **Branches:**
   - [Branch A — Valid pattern] Pattern saved; new proposals use the pattern.
-  - [Branch B — Custom text] Any free-text pattern (no placeholders) works; becomes a fixed prefix with collision suffix appended.
+  - [Branch B — Custom text] Any free-text pattern (no placeholders) works; becomes a fixed prefix followed by the random letters.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-defaults-slug-pattern.spec.js`
 
@@ -4361,7 +4374,7 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   8. Success feedback displays.
 - **Branches:**
   - [Branch A — Preview] Admin clicks "Vista previa" → `GET /api/email-templates/:key/preview/` → modal with rendered HTML iframe.
-  - [Branch B — Reset] Admin clicks "Restaurar" → confirmation modal → `POST /api/email-templates/:key/reset/` → template reverts to defaults.
+  - [Branch B — Reset] Admin clicks "Restaurar" → confirmation modal → `POST /api/email-templates/:key/reset/` → the original texts come back; a template that is off stays off.
   - [Branch C — Disable] Admin toggles template off → emails of this type stop being sent.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-email-templates.spec.js`
@@ -4487,14 +4500,15 @@ En escritorio, desplegar la alerta de dos pagos recurrentes muestra dos tarjetas
   2. Modal opens with name, email, phone, company, identification type (NIT / C.C.), identification number, address and billing code. Short fields share rows when space permits.
   3. Admin fills the form (email is optional).
   4. Admin clicks "Crear cliente" (data-testid: `clients-new-submit`).
-  5. API call to `POST /api/proposals/client-profiles/create/` — backend calls `proposal_client_service.get_or_create_client_for_proposal`.
+  5. API call to `POST /api/proposals/client-profiles/create/` — backend calls `proposal_client_service.create_standalone_client`.
   6. New client appears at the top of the list (store prepends it).
 - **Branches:**
   - [Branch A — With email] Client created with real email, no badge.
   - [Branch B — Without email] Backend generates `cliente_<id>@temp.example.com`; client row shows 📧 placeholder badge.
+  - [Branch C — Email that already has an account] Nobody is created and the modal stays open: the reason under the email says which client has it, if that client is archived, or that it is a team account.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-mini-crm-clients.spec.js`
-- **Backend Tests:** `content/tests/views/test_proposal_clients_views.py::TestCreateProposalClient`
+- **Backend Tests:** `content/tests/views/test_proposal_clients_views.py::TestCreateProposalClient`, `content/tests/views/test_client_create_email_taken.py`
 
 La ficha guarda por separado NIT y cédula: una cédula no se convierte en NIT.
 La cuenta nueva toma nombre legal, identificación y tipo, contacto, correo y
@@ -4603,14 +4617,15 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Role:** admin
 - **Priority:** P2
 - **Routes:** `/panel/clients/`
-- **Description:** Reassign a proposal or diagnostic to a different client by dragging its row (from an expanded client card) and dropping it on another client's card header, or on the matching zone of another expanded client: proposals on the proposals zone, diagnostics on the diagnostics zone (zones are type-matched — a zone of the other type ignores the drop; the header accepts both types). Native HTML5 DnD; every drop target highlights on hover. The drop PATCHes `client_id` on the item's update endpoint, then refreshes both affected clients + the list silently and in place (no loading skeleton — the page does not visually "reload"), and shows a success toast with a "Deshacer" action (reverse PATCH). Diagnostics also rebuild their client snapshot (`sync_diagnostic_snapshot`). Touch devices are not supported — fallback is the client picker on the edit pages.
+- **Description:** Reassign a proposal or diagnostic to a different client by dragging its row (from an expanded client card) and dropping it on another client's card header, or on the matching zone of another expanded client: proposals on the proposals zone, diagnostics on the diagnostics zone (zones are type-matched — a zone of the other type ignores the drop; the header accepts both types). Native HTML5 DnD; every drop target highlights on hover. The drop PATCHes `client_id` on the item's update endpoint, then refreshes both affected clients + the list silently and in place (no loading skeleton — the page does not visually "reload"), and shows a success toast with a "Deshacer" action (reverse PATCH). Diagnostics also rebuild their client snapshot (`sync_diagnostic_snapshot`). On small screens each row has a «Mover» button instead (data-testid: `client-proposal-move-<id>` / `client-diagnostic-move-<id>`), which asks for the client in a dialog.
 - **Steps:**
   1. Admin expands a client card to reveal its proposals/diagnostics tables.
   2. Admin drags a row (data-testid: `client-proposal-row-<id>` / `client-diagnostic-row-<id>`).
   3. Hovering another client header (data-testid: `client-header-<id>`) highlights it; on an expanded client, the matching zone (data-testid: `client-proposals-zone-<id>` / `client-diagnostics-zone-<id>`) also highlights and accepts the drop. Dropping on the source client, or on a zone of the other item type, is a no-op.
   4. Drop → `PATCH /api/proposals/:id/update/` or `PATCH /api/diagnostics/:id/update/` with `{client_id}`.
   5. Both clients' expanded details refetch and overwrite in place, and the list refreshes silently (`fetchClients({silent:true})`, no skeleton) respecting the active tab; the toast offers "Deshacer".
-- **Coverage:** ✅ Covered — proposal/diagnostic drops on headers and zones, same-client and type-mismatch no-ops, and the "Deshacer" toast action reassigning the item back to its source client (2026-07-23).
+  6. A proposal that has a project (`linked_project`) stays: trying to drag it, or «Mover», only shows a notice saying that its client is the one of the project and that it is changed from Proyectos. When the server refuses any other move, the notice shows its reason.
+- **Coverage:** ✅ Covered — proposal/diagnostic drops on headers and zones, same-client and type-mismatch no-ops, and the "Deshacer" toast action reassigning the item back to its source client (2026-07-23); a proposal that stays with its project, by dragging and by «Mover», and the reason of a move that the server refuses (2026-12-24).
 - **E2E Spec:** `e2e/admin/admin-clients-drag-reassign.spec.js`
 - **Backend Tests:** `content/tests/views/test_diagnostic_views_gaps.py::test_update_diagnostic_with_client_id_reassigns_and_resyncs_snapshot`, `content/tests/views/test_proposal_clients_views.py::TestProposalCreateWithClientId::test_proposal_update_with_client_id_switches_profile_and_resyncs_snapshot`
 
@@ -4628,7 +4643,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   4. The scorecard checks client data, commercial readiness, and a nonblank personalized message. A missing message appears as a blocker with "Completar en Correos"; no send request is made.
   5. Once all checks pass, admin confirms → `POST /api/proposals/:id/send/`.
   6. Backend validates the message again before snapshots or state changes, changes status to `sent`, renders predefined body → personalized message → commercial blocks, attaches the PDF, sends, and returns `email_delivery`.
-  7. `email_delivery.ok=true` shows "Propuesta enviada al cliente"; a delivery failure shows its detail/reason instead of false success.
+  7. `email_delivery.ok=true` shows "Propuesta enviada al cliente"; a delivery failure shows its detail/reason instead of false success. Both name the proposal, because the mail may leave when another one is on screen; from there the failure offers to open it, not to resend.
 - **Branches:**
   - [Error — Missing message] The scorecard and backend return the `missing_email_intro` blocker before any send side effect.
   - [Failure — Delivery] SMTP/template failure leaves an explicit warning even if the proposal state was advanced.
@@ -5005,6 +5020,8 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   2. Client opens the comment modal from the closing panel.
   3. Client types a comment and submits.
   4. Comment is recorded; confirmation feedback shown.
+- **Branches:**
+  - [Branch A — The comment does not get through] The modal stays open with the text and says that it was not registered.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/proposal/proposal-comment-flow.spec.js`
 
@@ -5109,6 +5126,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin enters a description.
   6. Admin clicks "Registrar" → API call to `POST /api/proposals/:id/log-activity/`.
   7. Success: modal closes, proposal list refreshes with updated `last_activity_at`.
+- **Branches:**
+  - [Branch A — The activity is not stored] The modal stays open with the description and says so under the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-quick-log.spec.js`
 
@@ -5278,7 +5297,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   6. API call to `POST /api/blog/admin/create/`.
   7. On success, admin is redirected to blog list.
 - **Branches:**
-  - [Branch A — Validation error] Form shows errors, admin corrects and resubmits.
+  - [Branch A — Validation error] The page names each rejected field and the reason; admin corrects and resubmits.
+  - [Branch B — No answer] The page says that nobody knows whether the post was created, and asks to check the list in another tab before creating it again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`
 
@@ -5299,6 +5319,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   5. Admin saves changes.
   6. API call to `PATCH /api/blog/admin/:id/update/`.
   7. Success feedback displays.
+- **Error:** The page names each rejected field and the reason. Without an answer, it says that nobody knows whether the changes were saved, and asks to save again.
+- **Failure:** While a post loads, or when it cannot be read, the page says so, offers to try again and never shows the one opened before. If it cannot be read again, what is on screen stays and a notice says so.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-edit.spec.js`
 
@@ -5332,9 +5354,11 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   1. Admin navigates to `/panel/blog/create`.
   2. Admin clicks "Importar JSON" tab.
   3. Admin pastes or uploads a valid JSON payload.
-  4. Admin submits.
+  4. Admin submits. A rejected import names each key and the reason; without an answer, the page asks to check the list in another tab before creating it again.
   5. API call to `POST /api/blog/admin/create/` with structured content_json.
   6. On success, admin is redirected to blog list.
+- **Branches:**
+  - [Branch A — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-blog-create.spec.js`
 
@@ -5366,11 +5390,12 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   2. Page loads with Manual / Importar JSON tab toggle.
   3. Manual tab is active by default — form renders with ES/EN fieldsets.
   4. Admin fills title, tagline, project URL, cover image, content JSON, SEO fields.
-  5. Admin submits.
+  5. Admin submits. A rejected work names each field and the reason; without an answer, the page asks to check the portfolio in another tab before creating it again.
   6. API call to `POST /api/portfolio/admin/create/`.
   7. On success, admin is redirected to portfolio list.
 - **Branches:**
   - [Branch A — JSON import] Admin switches to "Importar JSON" tab, pastes JSON, submits via `POST /api/portfolio/admin/create-from-json/`.
+  - [Branch B — Template unavailable] If the JSON template cannot be downloaded, a notice says so and the button is ready again.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-create.spec.js`
 
@@ -5392,6 +5417,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Branches:**
   - [Branch A] Admin uploads a new cover image via `POST /api/portfolio/admin/:id/upload-cover/`.
   - [Branch B] "Ver en público" link opens the public page in a new tab.
+  - [Error] The page names each rejected field and the reason. Without an answer, it says that nobody knows whether the changes were saved, and asks to save again.
+  - [Failure] A work that cannot be read says so and offers nothing to edit, not even the one opened before; a failed refresh says so and keeps what it had.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-portfolio-edit.spec.js`
 
@@ -5532,6 +5559,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   2. Revisar cupos por talla y mercado, vigencia, descuento, ahorro y precio más impuestos.
   3. Realizar la acción del flujo; verificar el resultado guardado o el mensaje de error.
 - **Branches:** La compra tiene vigencia inicial de 12 meses desde el pago, sin intercambio de tallas. L/XL requieren levantamiento independiente. Configuración permite ajustar cantidades y valores. Alianza tiene cupo mensual separado, no acumulable. Los documentos emitidos y las condiciones históricas no se convierten automáticamente.
+- **Escribir mientras se guarda:** Al guardar, la página vuelve sola al catálogo; si algo cambió mientras el servidor contestaba, pregunta antes de irse.
 - **Coverage:** Ver auditoría y resultados de ejecución de esta rama; la existencia del spec no certifica ejecución.
 - **E2E Spec:** `e2e/admin/admin-hour-packages-edit.spec.js`
 
@@ -5594,7 +5622,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `display` | Abrir un otrosí → ver estado, ciclo, revisión de política congelada, resumen, calendario, acciones permitidas e historial de responsables. |
 | `success` | En un borrador anterior, confirmar la adopción de la política vigente → validar valores y reemplazar plantilla/calendario; marcar listo → congelar número/texto; descargar borrador marcado **BORRADOR · SIN FIRMA**; registrar PDF firmado → activar; certificar pago o cancelar con nota; archivar/restaurar sólo estados terminales. |
 | `error` | Omitir PDF o nota obligatoria, subir un archivo inválido o intentar una transición no permitida → conservar el estado y mostrar validación. |
-| `failure` | Fallar la carga o una mutación → mostrar el problema sin simular que el estado cambió. |
+| `failure` | Fallar la carga o una mutación → mostrar el problema sin simular que el estado cambió. Mientras carga un otrosí, o si no se puede leer, no se muestra el que se había abierto antes. |
 
 - **Privacidad:** el PDF firmado no tiene URL pública; sólo se descarga desde un endpoint autenticado y no se publica bajo `/media/`.
 - **Cobranza:** la cláusula de mora queda documentada y auditable, pero este flujo no modifica automáticamente Hosting ni contabilidad.
@@ -5646,6 +5674,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   - [Error — nota incompleta] Una nota personalizada sin título o contenido no se puede aplicar y muestra validación inline.
   - [Display — preview] **Vista previa** reemplaza al editor en su misma caja y **Editar** vuelve al texto sin perder el markdown.
   - [Success — asociación] El payload siempre lleva `client`/`project`, incluido `null`; una asociación heredada o sugerida nunca bloquea la edición manual.
+  - [Error — cliente nuevo] Si el servidor no deja crear el cliente, la caja queda abierta con lo escrito y el motivo sale bajo su campo: un correo que ya es de otro cliente, un código de facturación en uso.
   - [Display — selector de carpeta] Cada resultado muestra ubicación · dueño · estado del proyecto (p. ej. «Kore · Kore SAS · Suspendido»); las carpetas automáticas (Cuentas de cobro, Propuestas y sus niveles) no aparecen.
   - [Success — búsqueda por ruta] Buscar «vastago entre» separa la «Entregables» de Vástago de la de Kore y el payload lleva su `folder_id`. La ✕ del selector quita la carpeta y retira el cliente que había heredado.
   - [Success — enlace desde carpeta automática] Un `?folder=` que apunta a una carpeta automática o archivada propone la carpeta manual más cercana hacia arriba y lo avisa con **Carpeta ajustada**; así el guardado no termina en 409.
@@ -5690,6 +5719,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   - [Success — copiar Markdown] **Copiar** escribe todo `content_markdown` al portapapeles y muestra **Copiado** temporalmente.
   - [Success — pegar Markdown] **Pegar** inserta el texto en el cursor (o al final si no hay foco) y muestra **Pegado** temporalmente; desde **Vista previa** vuelve primero al editor para mostrar lo pegado.
   - [Error — validación] Un rechazo 400 mantiene el modal abierto, conserva el borrador y muestra el error del campo.
+  - [Error — cliente nuevo] Si el servidor no deja crear el cliente, el motivo sale bajo su campo, igual que en `admin-document-create`.
   - [Failure — servidor] Un fallo 5xx mantiene el modal abierto con toda la colección editada para reintentar.
 - **Coverage:** ✅ Covered (las notas privadas satisfacen display/success/error/failure; el retorno cubre salida explícita, Back nativo y fallback no confiable; el breadcrumb ejecuta navegación real; asociaciones, Markdown, previews proporcionales, PDF archivado y guard tienen cobertura propia o compartida en los specs).
 - **E2E Spec:** `e2e/admin/admin-document-edit.spec.js`, `e2e/admin/admin-document-return-navigation.spec.js`
@@ -5780,7 +5810,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 - **Steps:**
   1. Admin navigates to `/panel/diagnostics/:id/edit` (status: DRAFT).
   2. Clicks "Enviar envío inicial" → POST `/api/diagnostics/:id/send-initial/`.
-  3. Status transitions to SENT; `initial_sent_at` stamped; client email dispatched; response body carries `email_ok` flag.
+  3. Status transitions to SENT; `initial_sent_at` stamped; client email dispatched; response body carries `email_ok` flag. When the email did not leave, the diagnostic goes back to the status it had and the notice "El correo no salió" asks to try again. Only when the connection is cut while the message is being handed over it stays SENT, and the warning "Envío sin confirmar" asks to check with the client before resending.
   4. After client confirmation, admin clicks "Marcar en análisis" → POST `/api/diagnostics/:id/mark-in-analysis/`.
   5. Status transitions to NEGOTIATING.
 - **Coverage:** ✅ Covered
@@ -5834,6 +5864,8 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
   1. Admin navigates to the Actividad tab.
   2. Selects a change_type, types a description, clicks "Registrar" → POST `/activity/create/`.
   3. New entry appears at the top of the timeline with icon + color + timestamp.
+- **Branches:**
+  - [Branch A — The entry is not stored] A notice says so and the description stays in the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-diagnostic-sections.spec.js`
 
@@ -6090,7 +6122,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-accounting-hosting-billing` | admin | P1 | display,success,error,failure | 7 |
 | `admin-accounting-hosting-client` | admin | P1 | display,success,failure | 4 |
 | `admin-accounting-hosting-cycles` | admin | P2 | display,success,error,failure | 4 |
-| `admin-accounting-hosting-inline-edit` | admin | P3 | — | 0 |
+| `admin-accounting-hosting-inline-edit` | admin | P3 | success | 1 |
 | `admin-accounting-hosting-link` | admin | P1 | display,success,error,failure | — |
 | `admin-accounting-hosting-next-income` | admin | P2 | display,success,error,failure | 4 |
 | `admin-accounting-hostings` | admin | P2 | display,success,error | 4 |
@@ -6123,9 +6155,9 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-auto-archive-zombie` | admin | P3 | — | 0 |
 | `admin-blog-calendar` | admin | P2 | display | 1 |
 | `admin-blog-create` | admin | P2 | display,success,error | 1 |
-| `admin-blog-create-from-json` | admin | P2 | display,success,error | 1 |
+| `admin-blog-create-from-json` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-delete` | admin | P3 | success | 1 |
-| `admin-blog-edit` | admin | P2 | display,success,error | 1 |
+| `admin-blog-edit` | admin | P2 | display,success,error,failure | 1 |
 | `admin-blog-linkedin-connect` | admin | P2 | display,success,error | 1 |
 | `admin-blog-linkedin-publish` | admin | P2 | display,success,failure | 1 |
 | `admin-blog-list` | admin | P2 | display | 1 |
@@ -6147,7 +6179,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-client-delete-orphan` | admin | P2 | display,success | 1 |
 | `admin-client-delete-protected` | admin | P2 | error | 1 |
 | `admin-client-document-signed-notification` | admin | P2 | — | 0 |
-| `admin-client-drag-reassign` | admin | P2 | success,failure | 1 |
+| `admin-client-drag-reassign` | admin | P2 | success,error,failure | 1 |
 | `admin-client-edit` | admin | P2 | display,success,error | 1 |
 | `admin-client-email-copy-history` | admin | P2 | display | 1 |
 | `admin-client-email-copy-settings` | admin | P1 | display,success,error,failure | 7 |
@@ -6176,7 +6208,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-data-integrity-history` | admin | P1 | display,success,error,failure | — |
 | `admin-data-integrity-review` | admin | P1 | display,success,error,failure | — |
 | `admin-defaults-unified` | admin | P2 | success,display | 1 |
-| `admin-diagnostic-activity` | admin | P2 | success | 1 |
+| `admin-diagnostic-activity` | admin | P2 | success,failure | 1 |
 | `admin-diagnostic-advanced-filters` | admin | P2 | display,success | 1 |
 | `admin-diagnostic-analytics` | admin | P2 | display,failure | 2 |
 | `admin-diagnostic-attach-from-documents` | admin | P2 | display,success | 1 |
@@ -6189,12 +6221,12 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-diagnostic-delete` | admin | P2 | success | 1 |
 | `admin-diagnostic-document-preview` | admin | P3 | — | 0 |
 | `admin-diagnostic-documents` | admin | P2 | display,success,error,failure | 1 |
-| `admin-diagnostic-edit` | admin | P2 | success,error | 1 |
+| `admin-diagnostic-edit` | admin | P2 | success,error,failure | 1 |
 | `admin-diagnostic-email` | admin | P2 | display,success,error | 1 |
 | `admin-diagnostic-engagement-score` | admin | P2 | display | 1 |
 | `admin-diagnostic-filters` | admin | P2 | display | 1 |
 | `admin-diagnostic-json-export` | admin | P2 | display | 1 |
-| `admin-diagnostic-json-import` | admin | P2 | success,error | 1 |
+| `admin-diagnostic-json-import` | admin | P2 | success,error,failure | 1 |
 | `admin-diagnostic-list` | admin | P1 | display | 1 |
 | `admin-diagnostic-list-error-retry` | admin | P3 | failure,display | 1 |
 | `admin-diagnostic-mark-in-analysis` | admin | P1 | success | 1 |
@@ -6280,9 +6312,9 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-platform-guided-tour-authoring` | admin | P2 | success,error,failure,display | 1 |
 | `admin-platform-help-settings` | admin | P1 | success,error,failure,display | 1 |
 | `admin-platform-help-videos` | admin | P2 | display,success,error,failure | — |
-| `admin-portfolio-create` | admin | P2 | display,success,error | 1 |
+| `admin-portfolio-create` | admin | P2 | display,success,error,failure | 1 |
 | `admin-portfolio-delete` | admin | P2 | display,success | 1 |
-| `admin-portfolio-edit` | admin | P2 | display,success,error | 1 |
+| `admin-portfolio-edit` | admin | P2 | display,success,error,failure | 1 |
 | `admin-portfolio-list` | admin | P2 | display | 1 |
 | `admin-procurement-alerts` | procurement | P1 | display,success,error,failure | — |
 | `admin-procurement-classification` | procurement | P1 | display,success,error,failure | — |
@@ -6305,7 +6337,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-project-fly-create` | admin | P2 | success,error | 4 |
 | `admin-project-idea-collection` | admin | P1 | success,error,failure,display | — |
 | `admin-project-inline-assign-offer` | admin | P2 | success | 1 |
-| `admin-project-lifecycle-states` | admin | P1 | display,success,error,failure | 7 |
+| `admin-project-lifecycle-states` | admin | P1 | display,success,error,failure | 8 |
 | `admin-project-requirement-calculator-approve` | projects | P1 | display,success,error,failure | — |
 | `admin-project-requirement-calculator-draft` | projects | P1 | display,success,error,failure | — |
 | `admin-project-state-catalog` | admin | P1 | display,success,error,failure | 9 |
@@ -6326,7 +6358,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-contract-terms-visibility` | admin | P2 | success,failure | 1 |
 | `admin-proposal-create` | admin | P1 | success,error | 1 |
 | `admin-proposal-create-and-send` | admin | P2 | success,error | 1 |
-| `admin-proposal-create-from-json` | admin | P1 | success,error | 1 |
+| `admin-proposal-create-from-json` | admin | P1 | success,error,failure | 1 |
 | `admin-proposal-create-preview` | admin | P2 | success,display | 1 |
 | `admin-proposal-dashboard` | admin | P2 | display | 1 |
 | `admin-proposal-dashboard-auto-refresh` | admin | P3 | display | 1 |
@@ -6367,7 +6399,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-project-reassignment` | admin | P1 | success,error,failure | — |
 | `admin-proposal-project-schedule` | admin | P1 | success,error | 1 |
 | `admin-proposal-prompt` | admin | P3 | success | 1 |
-| `admin-proposal-quick-log` | admin | P2 | success | 1 |
+| `admin-proposal-quick-log` | admin | P2 | success,failure | 1 |
 | `admin-proposal-quick-send` | admin | P2 | success,failure | 1 |
 | `admin-proposal-reopen-from-expired` | admin | P1 | success,error | 1 |
 | `admin-proposal-requirements-discovery` | admin | P1 | display,success,error,failure | — |
@@ -6419,7 +6451,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `blog-list` | blog | P2 | display | 1 |
 | `diagnostic-public-dark-mode` | diagnostic | P3 | success | 1 |
 | `diagnostic-public-onboarding` | diagnostic | P3 | — | 0 |
-| `diagnostic-public-pdf-download` | diagnostic | P2 | success | 1 |
+| `diagnostic-public-pdf-download` | diagnostic | P2 | success,failure | 1 |
 | `diagnostic-public-phase-visibility` | diagnostic | P2 | — | 0 |
 | `diagnostic-public-respond` | diagnostic | P1 | success,failure | 1 |
 | `diagnostic-public-share` | diagnostic | P2 | success | 1 |
@@ -6441,7 +6473,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-appi-shared-quota-audio` | platform | P1 | display,success,error,failure | 1 |
 | `platform-bug-reports` | platform | P2 | success,error,failure,display | 1 |
 | `platform-change-requests` | platform | P2 | success,error,failure,display | 1 |
-| `platform-client-document-portal` | platform | P1 | success,display | 1 |
+| `platform-client-document-portal` | platform | P1 | success,display,failure | 1 |
 | `platform-client-document-sign` | platform | P1 | success,error | 1 |
 | `platform-client-email-validation` | platform | P1 | success,error | 1 |
 | `platform-collection-account-detail` | platform | P1 | display,success,error | 0 |
@@ -6484,7 +6516,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-project-detail` | platform | P2 | success,display,error | 1 |
 | `platform-project-hosting-context` | platform | P1 | display,success,error | — |
 | `platform-project-ideas` | platform | P1 | success,error,failure,display | — |
-| `platform-project-list` | platform | P2 | success,display | 1 |
+| `platform-project-list` | platform | P2 | success,display,failure | 1 |
 | `platform-proposal-auto-onboarding` | platform | P1 | — | 0 |
 | `platform-requirement-package-decision` | platform | P1 | display,success,error,failure | — |
 | `platform-requirement-packages-access` | platform | P1 | display,success,error,failure | — |
@@ -6497,7 +6529,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-verify-onboarding` | platform | P1 | success,error | 1 |
 | `platform-voice-report` | platform | P1 | success,error,failure,display | — |
 | `proposal-closing-contact` | proposal | P2 | display | 1 |
-| `proposal-comment-from-closing` | proposal | P2 | success | 1 |
+| `proposal-comment-from-closing` | proposal | P2 | success,failure | 1 |
 | `proposal-conditional-acceptance` | proposal | P2 | — | 0 |
 | `proposal-contract-draft-download` | proposal | P2 | success | 1 |
 | `proposal-contract-terms` | proposal | P1 | display,success,error,failure | 1 |
@@ -6511,7 +6543,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `proposal-gateway-guide` | proposal | P2 | display,success | 1 |
 | `proposal-hosting-plan-terms` | proposal | P2 | display | 2 |
 | `proposal-kickoff-disclosure` | proposal | P2 | display | 1 |
-| `proposal-magic-link-request` | proposal | P1 | success | 1 |
+| `proposal-magic-link-request` | proposal | P1 | success,failure | 1 |
 | `proposal-module-interests` | proposal | P1 | display,success,failure | 1 |
 | `proposal-negotiate` | proposal | P1 | success | 1 |
 | `proposal-og-meta-personalized` | proposal | P3 | display | 1 |
@@ -6823,6 +6855,10 @@ Los gastos nuevos empiezan con IVA del 19%, tanto en contabilidad de empresa com
 
 IVA editable del pago por ciclo, 19% al crear y null histórico. Total incluido por defecto o base antes del impuesto; las siguientes cuentas heredan el porcentaje y muestran el desglose sin recalcular ciclos históricos.
 
+#### Pago por ciclo al editar (2026-12-25)
+
+Si cambia el valor por mes o la modalidad, el formulario calcula el pago por ciclo, dice de cuánto a cuánto pasa y deja corregirlo antes de guardar. Un valor por mes escrito en la tabla abre ese mismo formulario. Un pago escrito a mano se conserva y el calculado se ofrece al lado. Con el mismo valor y la misma modalidad, el pago guardado no se toca. Los ciclos ya registrados no cambian.
+
 ### FLOW: `admin-accounting-pocket`
 
 - **Module:** admin
@@ -7027,6 +7063,21 @@ previa y registra por el contrato compartido, también para un solo ingreso.
 La confirmación al cliente se revisa dentro del diálogo y se envía después
 del registro; el período opcional de hosting se conserva.
 
+## Cuenta con una parte en otra fecha (2026-12-25)
+
+Una cuenta sigue Emitida hasta que entra todo lo que cobra. Si al liquidar se
+pasa una parte a otra fecha, la cuenta espera ese pago, aunque se registre sobre
+el ingreso nuevo o esa parte vuelva a dividirse. Deshacer o corregir el pago que
+la completó la devuelve a Emitida. Mientras falte esa parte, «Marcar pagada»
+se niega y explica el motivo. Si esa parte tiene su propia cuenta, la cobra esa
+cuenta y la primera no la espera: se cierra al emitirla, si ya no le falta nada,
+y vuelve a esperarla si se anula o se elimina. Una cuenta emitida después de
+pasar la parte a otra fecha cobra sólo lo que quedó en su ingreso. No figura
+Vencida si ya no le falta nada, ni mientras lo único que falte tenga una fecha
+acordada que no llegó: entre varias manda la más próxima, y un mes acordado dura
+hasta que termina. El pago de esa parte se puede confirmar al cliente con la
+cuenta original.
+
 ## Documento vinculado pendiente
 
 El filtro Documento vinculado muestra decisiones explícitas y su conteo dentro del conjunto filtrado. La exclamación amarilla tiene tooltip «Hace falta el documento vinculado» por foco o toque. La acción «Completar documento vinculado» abre el detalle; no se confunde con históricos sin contexto.
@@ -7183,9 +7234,9 @@ Para una cuenta de hosting, el formulario toma las fechas y el saldo del períod
 - **Role:** superuser admin
 - **Priority:** P3
 - **Routes:** `/panel/accounting/hostings`
-- **Description:** Inline edits without opening the modal: double-click on cliente, dominio or valor/mes swaps the cell for an input (`AccountingInlineCell`; money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched so the cell falls back. The estado column is `AccountingStatusSelect` (badge-styled select, snap-back + spinner) PATCHing `is_active` directly.
+- **Description:** Inline edits without opening the modal: double-click on cliente, dominio or valor/mes swaps the cell for an input (`AccountingInlineCell`; money cells use BaseCurrencyInput), Enter/blur PATCHes only when the value changed, Esc cancels; a failed PATCH leaves the row untouched so the cell falls back. A changed valor/mes is not PATCHed alone: the edit form opens with it and with the payment per cycle it leaves, which can be corrected before saving; only those terms and what is edited there are PATCHed, never the rest of a row that may be out of date. The estado column is `AccountingStatusSelect` (badge-styled select, snap-back + spinner) PATCHing `is_active` directly.
 - **Coverage:** ✅ Covered
-- **E2E Spec:** `e2e/admin/admin-blog-publish-mode.spec.js` (mode reveal + overdue banner + hydration + publish-now payload; added 2026-07-22)
+- **E2E Spec:** `e2e/admin/admin-accounting-expenses-hostings.spec.js`
 
 ### FLOW: `admin-accounting-settings-reset-tabs`
 
@@ -7245,7 +7296,7 @@ Para una cuenta de hosting, el formulario toma las fechas y el saldo del períod
 | `admin-accounting-collection-detail` | admin | superuser | P1 | ✅ Covered | `e2e/admin/admin-accounting-collections.spec.js` |
 | `admin-accounting-collection-create` | admin | superuser | P1 | ✅ Covered | `e2e/admin/admin-accounting-collections.spec.js`, `e2e/admin/admin-accounting-incomes.spec.js` |
 | `admin-accounting-hosting-cycles` | admin | superuser | P2 | ✅ Covered | `e2e/admin/admin-accounting-hosting-billing-cycles.spec.js` |
-| `admin-accounting-hosting-inline-edit` | admin | superuser | P3 | ❌ Missing | — |
+| `admin-accounting-hosting-inline-edit` | admin | superuser | P3 | ✅ Covered | `e2e/admin/admin-accounting-expenses-hostings.spec.js` |
 | `admin-accounting-settings-reset-tabs` | admin | superuser | P3 | ❌ Missing | — |
 | `admin-accounting-list-error-retry` | admin | superuser | P3 | ✅ Covered | `e2e/admin/admin-accounting-error-retry.spec.js` |
 | `admin-accounting-empty-state-cta` | admin | superuser | P4 | ✅ Covered | `e2e/admin/admin-accounting-empty-state.spec.js` |
@@ -9250,7 +9301,7 @@ Los siete filtros muestran sus etiquetas, se distribuyen según el ancho real y 
 - **Outcomes:** `success`, `error`, `failure`
 - **Evidence:** frontend/pages/panel/documents/[id]/edit.vue; frontend/composables/useProgramContractRefresh.js; PATCH /api/documents/:id/update/; frontend/e2e/admin/admin-module-contract-document-editor.spec.js.
 
-El guardado exige la versión leída. Motivo ausente impide guardar. Ante conflicto o fallo del servicio se conserva la fuente local; los metadatos contractuales permanecen protegidos. Los contratos de propuestas siguen en sólo lectura. Los casos parametrizados cubren ambos módulos sin atribuir aprobación o firma al documento.
+El guardado exige la versión leída. Motivo ausente impide guardar. El motivo que se escribe mientras un guardado contesta queda para el siguiente. Ante conflicto o fallo del servicio se conserva la fuente local; los metadatos contractuales permanecen protegidos. Los contratos de propuestas siguen en sólo lectura. Los casos parametrizados cubren ambos módulos sin atribuir aprobación o firma al documento.
 
 # Marca y recursos del proyecto
 
@@ -9307,13 +9358,14 @@ El guardado exige la versión leída. Motivo ausente impide guardar. Ante confli
 - **Priority:** P1
 - **Routes:** `/panel/projects`
 - **API:** `POST /api/projects/<id>/state-transitions/preview/`, `POST /api/projects/<id>/state-transitions/`, `GET /api/projects/<id>/state-history/`
-- **Description:** El cambio de estado es una operación de negocio en dos pasos: primero explica el significado y calcula las consecuencias, después aplica exactamente ese impacto mediante token. En evolución distingue un producto en producción con una siguiente versión en desarrollo y conserva el efecto operativo de Activo. Suspendido detiene nueva facturación y avisos sin borrar deuda causada; Completado exige cierre limpio; Dado de baja cancela futuro y obliga a decidir conservar o castigar cada saldo causado. Una baja directa requiere nota. Un cambio financiero entre preview y confirmación invalida el token y deja el modal abierto. El histórico conserva episodios, fechas efectivas, actores y notas.
+- **Description:** El cambio de estado es una operación de negocio en dos pasos: primero explica el significado y calcula las consecuencias, después aplica exactamente ese impacto mediante token. En evolución distingue un producto en producción con una siguiente versión en desarrollo y conserva el efecto operativo de Activo. Suspendido detiene nueva facturación y avisos sin borrar deuda causada; al reactivar, la vista previa cuenta los ingresos esperados que siguen cancelados y los cobros de hosting que siguen archivados, porque ninguno vuelve solo; Completado exige cierre limpio; Dado de baja cancela futuro y obliga a decidir conservar o castigar cada saldo causado. Una baja directa requiere nota. Un cambio financiero entre preview y confirmación invalida el token y deja el modal abierto. El histórico conserva episodios, fechas efectivas, actores y notas.
 - **Interaction matrix:**
 
 | Interaction | Outcome | Start → end state |
 |---|---|---|
 | Abrir histórico desde la fila | display | Proyectos → Histórico → episodios reales con fecha, actor y nota |
 | Suspender después de revisar consecuencias | success | Activo → preview → confirmación → fila Suspendido y nuevo episodio |
+| Reactivar un proyecto suspendido que tenía cobros por venir | success | Suspendido → preview con los cobros que no vuelven solos → confirmación → fila Activo |
 | Registrar trabajo evolutivo sin apagar la operación | success | Activo → ayuda En evolución → preview → fila En evolución con efecto operativo |
 | Intentar baja directa incompleta | error | Preview de baja → falta decisión o nota → confirmar permanece bloqueado |
 | Confirmar un preview financiero obsoleto | failure | Preview → cambian cobros → HTTP 409 visible y modal conserva el contexto |
@@ -9356,6 +9408,7 @@ El guardado exige la versión leída. Motivo ausente impide guardar. Ante confli
 | success | Aprobar desde una propuesta expandida en Clientes | Modal compartido antes de guardar; al completar se refresca la ficha correspondiente |
 | success | Confirmar cliente y proyecto existentes | Propuesta vinculada al proyecto elegido, sin crear otro |
 | success | Crear cliente y proyecto al confirmar | El vínculo conserva ambos registros y el paquete documental; Proyecto > Datos muestra inmediatamente el cliente confirmado y conserva borradores de otras áreas |
+| success | Confirmar con otro cliente, existente o nuevo, que no tiene correo | La propuesta queda con el nombre y el teléfono de ese cliente y sin correo; Datos, el saludo y el «Para» de Correos lo muestran sin recargar, y lo que alguien ya escribió en ese correo se queda. Con el mismo cliente conserva su propia dirección |
 | success | Desactivar contratos de la propuesta y adjuntar varios archivos | El nuevo paquete usa los personalizados y conserva detalle comercial/técnico |
 | success | Volver a aprobar después de una corrección administrativa de estado | Revisar condiciones del borrador y confirmar otro paquete sin alterar los archivos previos |
 | success | Cancelar antes de confirmar | Estado previo conservado sin crear proyecto ni documentos |

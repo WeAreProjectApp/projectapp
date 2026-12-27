@@ -18,13 +18,13 @@
       </div>
     </div>
 
-    <!-- Loading -->
-    <div v-if="blogStore.isLoading" class="flex items-center justify-center py-32">
+    <!-- Loading: as tall as the screen, so what goes under the article does not show up first -->
+    <div v-if="!post && !loadError" data-testid="article-loading" class="article-loading min-h-screen flex items-start justify-center py-32">
       <div class="w-8 h-8 border-2 border-esmerald/30 border-t-esmerald rounded-full animate-spin" />
     </div>
 
     <!-- Not found -->
-    <div v-else-if="blogStore.error === 'not_found'" class="min-h-screen flex items-center justify-center px-6">
+    <div v-else-if="loadError === 'not_found'" class="min-h-screen flex items-center justify-center px-6">
       <div class="text-center">
         <h1 class="text-4xl font-light text-text-brand mb-4">
           {{ isEnglish ? 'Article not found' : 'Artículo no encontrado' }}
@@ -38,6 +38,22 @@
           </svg>
           {{ isEnglish ? 'Back to blog' : 'Volver al blog' }}
         </NuxtLink>
+      </div>
+    </div>
+
+    <!-- Could not be loaded -->
+    <div v-else-if="loadError" role="alert" class="min-h-screen flex items-center justify-center px-6">
+      <div class="text-center">
+        <h1 class="text-4xl font-light text-text-brand mb-4">
+          {{ isEnglish ? "We couldn't load this article." : 'No pudimos cargar este artículo.' }}
+        </h1>
+        <BaseButton
+          unstyled
+          class="inline-flex items-center gap-2 px-8 py-4 rounded-full transition-all hover:scale-105 bg-primary text-white"
+          @click="loadArticle"
+        >
+          {{ isEnglish ? 'Try again' : 'Reintentar' }}
+        </BaseButton>
       </div>
     </div>
 
@@ -257,7 +273,7 @@
 
 <script setup>
 import { resolveEditorialContent } from '~/utils/editorialMetadata';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeMount, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ContactSection from '~/components/sections/ContactSection.vue';
 import FooterSection from '~/components/sections/FooterSection.vue';
 import BlogContentRenderer from '~/components/blog/BlogContentRenderer.vue';
@@ -295,27 +311,46 @@ const route = useRoute();
 const { locale } = useI18n();
 const localePath = useLocalePath();
 const blogStore = useBlogStore();
-const post = computed(() => blogStore.currentPost);
 const isEnglish = computed(() => locale.value.startsWith('en'));
 const blogLang = computed(() => isEnglish.value ? 'en' : 'es');
 
+// The article belongs to this page and not to the store, so the one that was
+// read before never takes the place of one that is loading or did not load.
+// With neither an article nor an error, it is loading.
+const post = ref(null);
+const loadError = ref(''); // 'not_found', or 'unknown' when it could not be loaded
+
+// The last articles read since the site was opened, in memory. Going back shows
+// them at once, as tall as they were, so the reader is left where they stopped.
+// They are asked for all the same: loadArticle puts in place what has changed.
+const readArticles = useState('blog-read-articles', () => []);
+const articleKey = computed(() => `${blogLang.value}/${route.params.slug}`);
+
+/** Keep the article just read, among the last 20, or forget it when there is none any more. */
+function remember(key, article) {
+  const others = readArticles.value.filter((read) => read.key !== key);
+  readArticles.value = article ? [{ key, article }, ...others].slice(0, 20) : others;
+}
+
 // Fetch the post during SSR/prerender so the generated HTML carries the full
 // article + metas (crawlers and link previews never run onMounted). On the
-// server, relative /api URLs have no origin, so we hit Django directly.
+// server, relative /api URLs have no origin, so we hit Django directly. The
+// browser has nothing to wait for here: Nuxt would leave the article that was
+// being read on screen until this one arrives, so loadArticle asks for it.
 const runtimeConfig = useRuntimeConfig();
 const { data: ssrPost, error: ssrError } = await useAsyncData(
   `blog-post-${route.params.slug}-${locale.value}`,
-  () => {
-    const base = import.meta.server ? runtimeConfig.apiInternalOrigin : '';
-    return $fetch(`${base}/api/blog/${route.params.slug}/?lang=${isEnglish.value ? 'en' : 'es'}`);
-  },
+  () => (import.meta.server
+    ? $fetch(`${runtimeConfig.apiInternalOrigin}/api/blog/${route.params.slug}/?lang=${isEnglish.value ? 'en' : 'es'}`)
+    : null),
 );
 
 if (ssrPost.value) {
-  blogStore.currentPost = ssrPost.value;
-  blogStore.error = null;
+  post.value = ssrPost.value;
 } else if (ssrError.value) {
-  blogStore.error = ssrError.value.statusCode === 404 ? 'not_found' : 'fetch_failed';
+  // Only "not found" is an answer: after any other failure of the server, the
+  // page is still loading, because the browser asks again.
+  if (ssrError.value.statusCode === 404) loadError.value = 'not_found';
   if (import.meta.server) {
     setResponseStatus(useRequestEvent(), ssrError.value.statusCode === 404 ? 404 : 500);
   }
@@ -388,11 +423,7 @@ useHead({
   ],
 });
 
-watch(post, (newPost) => {
-  if (newPost) {
-    useBlogPostJsonLd(newPost, locale.value);
-  }
-}, { immediate: true });
+useBlogPostJsonLd(post, locale);
 
 const CATEGORY_LABELS = {
   technology: { es: 'Tecnología', en: 'Technology' },
@@ -433,21 +464,62 @@ function runArticleAnimations() {
   });
 }
 
-onMounted(async () => {
-  // The post itself is hydrated from the SSR payload; only refetch if missing.
-  if (!post.value) {
-    await blogStore.fetchPost(route.params.slug, blogLang.value);
+let latestRequest = 0;
+
+async function loadArticle() {
+  latestRequest += 1;
+  const request = latestRequest;
+  // Taken once: the language of the site can change before the answer comes.
+  const key = articleKey.value;
+  const { slug } = route.params;
+  const lang = blogLang.value;
+  post.value = readArticles.value.find((read) => read.key === key)?.article || null;
+  loadError.value = '';
+
+  let result = await blogStore.fetchPost(slug, lang);
+  // The server can fail just once, as when it restarts: ask again before saying so.
+  if (result.error === 'unknown' && !post.value && request === latestRequest) {
+    result = await blogStore.fetchPost(slug, lang);
   }
-  // A search can leave this article alone in the list, with none to offer next.
-  if (!blogStore.error && !blogStore.posts.some((item) => item.id !== post.value?.id)) {
-    blogStore.fetchPosts(blogLang.value);
-  }
-  runArticleAnimations();
+  // Another article was asked for, or the reader left, while this one was on its way.
+  if (request !== latestRequest) return;
+  // The one read before stays when the server cannot tell whether it has changed.
+  if (!result.data && result.error !== 'not_found' && post.value) return;
+  remember(key, result.data);
+  post.value = result.data || null;
+  loadError.value = post.value ? '' : result.error || 'unknown';
+}
+
+onBeforeMount(() => {
+  // The page was opened from another one, or served without the article.
+  if (!post.value && !ssrError.value) loadArticle();
+});
+
+onMounted(() => {
+  // Not before: the first render has to match what the server left on screen.
+  if (ssrError.value) loadArticle();
+  if (ssrPost.value) remember(articleKey.value, ssrPost.value);
+
+  // Runs for the article of the server and for the one that loads later, but not
+  // for a correction of the one on screen.
+  watch(() => post.value?.id, (id) => {
+    if (!id) return;
+    // A search can leave this article alone in the list, with none to offer next.
+    if (!blogStore.posts.some((item) => item.id !== id)) {
+      blogStore.fetchPosts(blogLang.value);
+    }
+    runArticleAnimations();
+  }, { immediate: true });
+});
+
+onBeforeUnmount(() => {
+  // Whatever is still on its way belongs to a page that the reader has left.
+  latestRequest += 1;
 });
 
 watch(() => route.params.slug, (newSlug) => {
   if (newSlug) {
-    blogStore.fetchPost(newSlug, blogLang.value);
+    loadArticle();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 });
@@ -468,3 +540,15 @@ function handleShare() {
   }
 }
 </script>
+
+<style scoped>
+/* The wheel only shows up in a wait worth noticing: when the next article comes
+   soon, going from one to another does not make the screen blink. */
+.article-loading {
+  animation: article-loading 0s 0.4s backwards;
+}
+
+@keyframes article-loading {
+  from { visibility: hidden; }
+}
+</style>

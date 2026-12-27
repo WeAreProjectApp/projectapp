@@ -62,11 +62,16 @@ async function expectUsableClientEditor(page) {
   await expect.poll(() => page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
 
-function setupClientDetailMocks(page, { client = mockClientDetail } = {}) {
+const invitationResent = { status: 200, detail: 'Invitación reenviada.' };
+
+const pendingClient = { ...mockClientDetail, is_onboarded: false };
+
+function setupClientDetailMocks(page, { client = mockClientDetail, resend = invitationResent, clientAfterResend = client } = {}) {
+  let current = client;
   return mockApi(page, async ({ apiPath, method }) => {
     if (apiPath === 'accounts/me/' && method === 'GET') return meResponse(mockPlatformAdmin);
     if (apiPath === `accounts/clients/${client.user_id}/` && method === 'GET') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(client) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(current) };
     }
     if (apiPath === `accounts/clients/${client.user_id}/` && method === 'PATCH') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ ...client, company_name: 'Updated Corp' }) };
@@ -75,7 +80,8 @@ function setupClientDetailMocks(page, { client = mockClientDetail } = {}) {
       return { status: 200, contentType: 'application/json', body: JSON.stringify({ detail: 'Cliente desactivado.' }) };
     }
     if (apiPath === `accounts/clients/${client.user_id}/resend-invite/` && method === 'POST') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify({ detail: 'Invitación reenviada.' }) };
+      current = clientAfterResend;
+      return { status: resend.status, contentType: 'application/json', body: JSON.stringify({ detail: resend.detail }) };
     }
     if (apiPath.startsWith('accounts/clients/')) {
       return { status: 200, contentType: 'application/json', body: JSON.stringify([client]) };
@@ -116,6 +122,63 @@ test.describe('Platform Admin Client Detail', () => {
       });
     }
   }
+
+  test('keeps on screen why a client disabled meanwhile gets no invitation', {
+    tag: [...PLATFORM_ADMIN_CLIENT_DETAIL, '@role:platform-admin', '@outcome:error'],
+  }, async ({ page }) => {
+    // Fails if the reload that follows the action erases the reason of the refusal.
+    const reason = 'Su acceso está desactivado. Reactívalo antes de reenviar la invitación.';
+    // The page loaded with the invitation pending; the access was disabled before the click.
+    await setupClientDetailMocks(page, {
+      client: pendingClient,
+      resend: { status: 400, detail: reason },
+      clientAfterResend: { ...pendingClient, is_active: false },
+    });
+    await page.goto('/es-co/platform/clients/9002', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: 'Reenviar invitación', exact: true }).click();
+
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reactivar acceso', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reenviar invitación', exact: true })).toHaveCount(0);
+  });
+
+  test('sends a pending invitation again', {
+    tag: [...PLATFORM_ADMIN_CLIENT_DETAIL, '@role:platform-admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Fails if a client who has not entered yet loses the button, or the confirmation does not stay.
+    await setupClientDetailMocks(page, { client: pendingClient });
+    await page.goto('/es-co/platform/clients/9002', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: 'Reenviar invitación', exact: true }).click();
+
+    await expect(page.getByText('Invitación reenviada.', { exact: true })).toBeVisible();
+  });
+
+  test('offers no new invitation to a client who already entered', {
+    tag: [...PLATFORM_ADMIN_CLIENT_DETAIL, '@role:platform-admin', '@outcome:display'],
+  }, async ({ page }) => {
+    // Fails if the button shows again: sending it replaces the client's own password with a temporary one.
+    // quality: allow-no-interaction (display — which quick actions a client who already entered gets)
+    // quality: allow-deep-link (the detail page is where the action lives; the list covers reaching it)
+    await setupClientDetailMocks(page);
+    await page.goto('/es-co/platform/clients/9002', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('button', { name: 'Desactivar acceso', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reenviar invitación', exact: true })).toHaveCount(0);
+  });
+
+  test('confirms on screen that a client got the access back', {
+    tag: [...PLATFORM_ADMIN_CLIENT_DETAIL, '@role:platform-admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // Fails if the reload that follows the action erases the confirmation.
+    await setupClientDetailMocks(page, { client: { ...mockClientDetail, is_active: false } });
+    await page.goto('/es-co/platform/clients/9002', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: 'Reactivar acceso', exact: true }).click();
+
+    await expect(page.getByText('Cliente reactivado correctamente.', { exact: true })).toBeVisible();
+  });
 
   test('renders client detail page with profile card and edit form', {
     tag: ['@outcome:display', ...PLATFORM_ADMIN_CLIENT_DETAIL, '@role:platform-admin'],

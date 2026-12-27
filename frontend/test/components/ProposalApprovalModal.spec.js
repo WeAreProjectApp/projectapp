@@ -102,6 +102,37 @@ describe('ProposalApprovalModal',()=>{
     expect(wrapper.get('[data-testid="approval-project"]').element.value).toBe('');
     expect(wrapper.get('[data-testid="approval-project"]').text()).not.toContain('Proyecto del cliente');
   });
+  const contractsOf = (data) => ({available:true,modality:'single',documents:[{id:10,title:'Contrato de producto y servicio'}],signer_name:'',has_own_text:false,...data});
+  // Falla si la revisión adjunta el contrato sin decir a nombre de quién está, se abra desde donde se abra.
+  test.each([
+    ['the list, which does not carry the contract data',undefined],
+    ['the editor, which may hold an earlier copy',{client_full_name:'Nombre anterior',contract_source:'custom'}],
+  ])('says who signs the contract that goes in the packet when it opens from %s',async(_from,contract_params)=>{
+    preview=createPreview({contracts:contractsOf({signer_name:'Ana Vega'})});
+    await open({proposal:{id:3,title:'Sitio',contract_params}});
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('El contrato está a nombre de «Ana Vega».');
+  });
+  // Falla si se aprueba con otro cliente sin saber que el contrato adjunto no cambia, o si se nombra a alguien sin saberlo.
+  test.each([
+    ['another client is chosen','approval-client','Ana Vega','El contrato está a nombre de «Ana Vega» y se adjunta'],
+    ['a new client is created','approval-toggle-client','','El contrato se adjunta tal como está.'],
+  ])('warns that the contract goes as it is when %s',async(_case,trigger,signer_name,expected)=>{
+    preview=createPreview({contracts:contractsOf({signer_name})});
+    await open();
+    await wrapper.get(`[data-testid="${trigger}"]`).trigger('click');
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toContain(expected);
+
+    await wrapper.get('[role="switch"]').trigger('click');
+    expect(wrapper.find('[data-testid="approval-contract-owner"]').exists()).toBe(false);
+  });
+  // Falla si el aviso nombra al del formulario cuando el contrato lo escribió una persona: ahí puede decir otro nombre.
+  it('asks to check the file when a contract of the packet has its own text',async()=>{
+    preview=createPreview({contracts:contractsOf({signer_name:'Ana Vega',has_own_text:true})});
+    await open();
+
+    expect(wrapper.get('[data-testid="approval-contract-owner"]').text()).toBe('Hay un contrato con texto propio. Comprueba en el archivo a nombre de quién está; si no es de quien firma, corrige el texto o adjunta aquí el correcto.');
+  });
   it('stages a new client until the final confirmation',async()=>{
     await open();await wrapper.get('[data-testid="approval-toggle-client"]').trigger('click');
     await wrapper.get('[data-testid="new-client-name"]').setValue('Cliente nuevo');

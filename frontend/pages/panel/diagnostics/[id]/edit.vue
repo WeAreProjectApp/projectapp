@@ -22,7 +22,7 @@
       :diagnostic="store.current || {}"
       @close="showActionsModal = false"
       @send="onSendInitial"
-      @resend="onSendInitial"
+      @resend="onResend"
       @analyze="onMarkAnalysis"
       @send-final="onSendFinal"
       @delete="onDelete"
@@ -33,7 +33,7 @@
       <div class="p-6" data-testid="diagnostic-scorecard-modal">
         <div class="flex items-center justify-between gap-3">
           <h3 class="text-lg font-semibold text-text-default">
-            {{ scorecardKind === 'final' ? 'Enviar diagnóstico final' : 'Enviar envío inicial' }}
+            {{ scorecardTitle }}
           </h3>
           <BaseBadge v-if="scorecard" :variant="scorecard.can_send ? 'success' : 'warning'">
             {{ scorecard.score }}/10
@@ -85,28 +85,28 @@
             data-testid="scorecard-send-btn"
             @click="confirmScorecardSend"
           >
-            {{ scorecardKind === 'final' ? 'Enviar diagnóstico final' : 'Enviar envío inicial' }}
+            {{ scorecardTitle }}
           </BaseButton>
         </BaseModalActions>
       </template>
     </BaseModal>
 
-    <div v-if="store.isLoading && !store.current" class="py-16 text-center text-text-subtle text-sm">
+    <div class="mb-8">
+      <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
+        <BaseActionIcon action="back" />
+        Volver a diagnósticos
+      </BaseButton>
+    </div>
+
+    <div v-if="!isOpen && !loadError" class="py-16 text-center text-text-subtle text-sm">
       Cargando…
     </div>
 
-    <div v-else-if="!store.current" class="py-16 text-center text-danger-strong text-sm">
-      No se encontró el diagnóstico.
+    <div v-else-if="!isOpen" class="py-16 text-center text-danger-strong text-sm">
+      {{ loadError }}
     </div>
 
     <template v-else>
-      <div class="mb-8">
-        <BaseButton as="NuxtLink" :to="localePath('/panel/diagnostics')" variant="link" size="sm">
-          <BaseActionIcon action="back" />
-          Volver a diagnósticos
-        </BaseButton>
-      </div>
-
       <!-- Sticky header: title + investment + status -->
       <div
         class="sticky top-0 z-30 -mx-4 px-4 py-3 mb-6 sm:-mx-6 sm:px-6 panel-desktop:-mx-8 panel-desktop:px-8
@@ -527,7 +527,7 @@
               <p class="text-xs text-text-subtle mt-0.5">Representación JSON completa — se actualiza al guardar cambios en otras pestañas.</p>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
-              <BaseButton variant="secondary" size="sm" @click="refreshExportJson">
+              <BaseButton variant="secondary" size="sm" data-testid="diagnostic-json-refresh" @click="refreshExportJson">
                 <BaseActionIcon action="refresh" />
                 Actualizar
               </BaseButton>
@@ -653,11 +653,13 @@ import { useConfirmModal } from '~/composables/useConfirmModal';
 import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { useClientLinkNotice } from '~/composables/useClientLinkNotice';
 import { useClipboardFeedback } from '~/composables/useClipboardFeedback';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
 import { clientContactFields } from '~/utils/clientContact';
+import { isLinkShared } from '~/utils/clientLink';
 import { getDiagnosticNextAction } from '~/utils/diagnosticNextAction';
-import { toSlug } from '~/utils/slugify';
+import { randomLinkLetters, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 
@@ -671,6 +673,7 @@ const {
   confirmState, requestConfirm, handleConfirmed, handleSecondaryAction, handleCancelled,
 } = useConfirmModal();
 const notify = usePanelNotify();
+useClientLinkNotice(() => store.current);
 const clipboardFeedback = useClipboardFeedback();
 const publicUrlFeedback = computed(() => clipboardFeedback.feedbackFor('public-url'));
 
@@ -691,6 +694,12 @@ function formatDate(iso) {
 }
 
 const id = computed(() => Number(route.params.id));
+// The store keeps the last diagnostic that was open: it may be another one, or this one as it was on the last visit.
+// Under this address, only its own can be seen and saved, once it was read on this visit.
+const loaded = ref(false);
+const loadError = ref('');
+const isOpen = computed(() => loaded.value && store.current?.id === id.value);
+let pageLeft = false;
 const status = computed(() => store.current?.status);
 
 const hasEmailsTab = computed(() =>
@@ -756,15 +765,31 @@ const slugSaving = ref(false);
 const slugSaved = ref(false);
 let slugSavedTimer = null;
 const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+let regeneratedSlug = null;
 
 watch(
   () => store.current?.slug,
-  (value) => { slugDraft.value = value || ''; },
+  (value, previous) => {
+    // Saving another client can make the link again: an address typed and not saved yet stays.
+    // The one that «Regenerar» wrote does not: it names the client the diagnostic had.
+    if ([previous || '', regeneratedSlug].includes(slugDraft.value)) slugDraft.value = value || '';
+  },
   { immediate: true },
 );
 
-function regenerateSlugFromName() {
-  slugDraft.value = toSlug(store.current?.client_name, { fallback: 'diagnostico' });
+async function regenerateSlugFromName() {
+  if (isLinkShared(store.current)) {
+    const confirmed = await requestConfirm({
+      title: 'Regenerar URL personalizada',
+      message: 'Este diagnóstico ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.',
+      variant: 'warning',
+      confirmText: 'Regenerar',
+      cancelText: 'Cancelar',
+    });
+    if (!confirmed) return;
+  }
+  regeneratedSlug = toLinkWithLetters(store.current?.client_name, randomLinkLetters(), { fallback: 'diagnostico' });
+  slugDraft.value = regeneratedSlug;
   slugError.value = '';
 }
 
@@ -890,7 +915,8 @@ function syncFormGeneral() {
   form.expires_at = toLocalDatetime(c.expires_at);
   // El watcher del slug se declara ANTES que éste, así que para cuando corre
   // esto `slugDraft` ya refleja lo guardado y la baseline sale consistente.
-  commitBaseline();
+  // Después se fija sólo lo general: una URL a medio escribir sigue sin guardar.
+  commitBaseline(Object.keys(form));
 }
 
 const isSavingGeneral = ref(false);
@@ -973,6 +999,8 @@ async function handleUpdate() {
   if (form.client_id && form.client_id !== store.current?.client?.id) {
     payload.client_id = form.client_id;
   }
+  // Se puede seguir escribiendo mientras el servidor contesta.
+  const sent = { ...form };
   isSavingGeneral.value = true;
   try {
     const result = await store.update(id.value, payload);
@@ -980,17 +1008,29 @@ async function handleUpdate() {
     // syncFormGeneral no vuelve a correr acá (su watcher va por id), así que la
     // baseline se re-fija a mano. Sólo en éxito: un guardado fallido deja el
     // aviso puesto.
-    if (result?.success) commitBaseline();
+    if (result?.success) {
+      // Lo escrito mientras tanto se compara con lo que se mandó, no con lo de
+      // antes: un dato devuelto a su valor anterior también está sin guardar.
+      const typed = Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== sent[key]));
+      const sameClient = form.client_id === sent.client_id;
+      Object.assign(form, sent);
+      // Con otro cliente, el servidor completa los datos con los de su ficha:
+      // se muestra lo que quedó guardado, que puede no ser lo que se mandó.
+      if (payload.client_id && sameClient) Object.assign(form, savedClientFields());
+      commitBaseline(Object.keys(form));
+      Object.assign(form, typed);
+    }
   } finally {
     isSavingGeneral.value = false;
   }
 }
 
-function notifyResult(result, successTitle, failTitle) {
+/** `about` names the diagnostic when the answer takes long, because another one may be on screen by then. */
+function notifyResult(result, successTitle, failTitle, about = '') {
   if (result?.success) {
-    notify.success(successTitle);
+    notify.success({ title: successTitle, detail: about });
   } else {
-    notify.error({ title: result?.message || failTitle, detail: result?.hint || '' });
+    notify.error({ title: result?.message || failTitle, detail: [about, result?.hint].filter(Boolean).join(': ') });
   }
 }
 
@@ -1079,8 +1119,23 @@ function repaintSection(sectionId) {
  * on top of it would overwrite whatever changed since.
  */
 async function loadDiagnostic() {
+  // Refreshing over changes asks first, and says that they are replaced. What is written while it answers stays.
+  const replaced = hasChanges.value;
+  loadError.value = '';
   const result = await store.fetchDetail(id.value);
-  if (result.success) store.current.sections?.forEach((section) => repaintSection(section.id));
+  if (!result.success) {
+    if (!isOpen.value) loadError.value = result.status === 404 ? 'No se encontró el diagnóstico.' : result.message;
+    // The notices belong to the whole panel: after leaving, this one would speak over the next page.
+    else if (!pageLeft) notify.error({ title: 'No se pudo volver a leer el diagnóstico', detail: 'La pantalla no cambió.' });
+    return;
+  }
+  loaded.value = true;
+  if (replaced || !hasChanges.value) {
+    // Its watcher only runs when the stored one changes, and a refresh usually brings the same.
+    slugDraft.value = store.current?.slug || '';
+    syncFormGeneral();
+  }
+  result.data.sections?.forEach((section) => repaintSection(section.id));
 }
 
 /** Take away the edits waiting to be saved, because other content replaces them. */
@@ -1165,7 +1220,7 @@ onBeforeUnmount(() => {
   // Leaving the page saves the edits that were waiting, instead of dropping them.
   sectionPendingPayload.forEach((edits, sectionId) => {
     if (store.current && edits !== sectionSentPayload.get(sectionId)) {
-      store.updateSection(store.current.id, sectionId, edits);
+      store.updateSection(id.value, sectionId, edits);
     }
   });
 });
@@ -1240,7 +1295,8 @@ let jsonCopiedTimer = null;
 
 async function refreshExportJson() {
   // Pull a fresh copy from the server; store mutation re-renders the computed.
-  await loadDiagnostic();
+  // It replaces the General tab too, so it asks first when something there is not saved.
+  await guardedReload();
 }
 
 async function copyExportJson() {
@@ -1304,6 +1360,13 @@ function parseImportJson() {
     if (!Array.isArray(parsed.sections)) {
       throw new Error('`sections` debe ser un array.');
     }
+    // Checked before anything is sent: the general data is saved first, on its own request.
+    const own = new Set((store.current?.sections || []).map((s) => String(s.id)));
+    const foreign = parsed.sections.filter((s) => !own.has(String(s?.id)));
+    if (foreign.length) {
+      const names = foreign.map((s) => s?.title || s?.section_type || 'sin título').join(', ');
+      throw new Error(`estas secciones no son de este diagnóstico: ${names}. Usa como base el JSON de esta pestaña.`);
+    }
     jsonImportParsed.value = parsed;
     jsonImportError.value = '';
   } catch (err) {
@@ -1338,6 +1401,21 @@ async function handleApplyImportJson() {
   }
 }
 
+/**
+ * Fill General with what is stored now. What was typed there stays, still as not saved; the
+ * contact data, only with the client they were typed for.
+ */
+function refillGeneral() {
+  const before = { ...form };
+  const typed = Object.keys(before).filter((key) => isFieldDirty(key));
+  const ofClient = ['propagate_client_updates', ...Object.keys(savedClientFields())];
+  syncFormGeneral();
+  let kept = typed;
+  if (typed.includes('client_id')) kept = [...typed, ...ofClient];
+  else if (form.client_id !== before.client_id) kept = typed.filter((key) => !ofClient.includes(key));
+  kept.forEach((key) => { form[key] = before[key]; });
+}
+
 async function _applyImportJson() {
   const { metadata = {}, sections = [] } = jsonImportParsed.value;
 
@@ -1351,10 +1429,20 @@ async function _applyImportJson() {
   if (Object.keys(metaPayload).length) {
     const metaResult = await store.update(id.value, metaPayload);
     if (!metaResult.success) {
-      jsonImportMsg.value = { type: 'error', text: metaResult.error || 'Error al actualizar metadata. Las secciones no se aplicaron.' };
+      const reasons = Object.entries(metaResult.fieldErrors || {}).map(([field, reason]) => `${field}: ${reason}`);
+      // Only a refusal says that nothing was saved: after a cut, the answer is what got lost.
+      const refused = metaResult.status >= 400 && metaResult.status < 500;
+      jsonImportMsg.value = {
+        type: 'error',
+        text: refused
+          ? `No se aplicó nada. ${reasons.join(' ') || metaResult.error}`
+          : 'No sabemos si los datos generales se guardaron. Las secciones no se enviaron. Actualiza la página para ver cómo quedó.',
+      };
       return;
     }
     metaApplied = true;
+    // They are stored whatever happens to the sections: General saves all its fields, and must not send the previous ones.
+    refillGeneral();
   }
 
   const sectionsPayload = sections.map((s) => ({
@@ -1380,27 +1468,33 @@ async function _applyImportJson() {
   jsonImportRaw.value = '';
   jsonImportParsed.value = null;
   jsonImportFileName.value = '';
-  syncFormGeneral();
 }
 
 // ── Activity ──────────────────────────────────────────────────────────
-async function onLogActivity(payload) {
+async function onLogActivity(payload, answer) {
   const r = await store.logActivity(id.value, payload.change_type, payload.description);
+  answer(r.success);
   notifyResult(r, 'Actividad registrada.', 'Error al registrar.');
 }
 
 // ── Transitions ───────────────────────────────────────────────────────
 const scorecard = ref(null);
 const scorecardKind = ref(null); // 'initial' | 'final'
+const scorecardResend = ref(false); // repeats an email that already went
 const scorecardLoading = ref(false);
 const scorecardSending = ref(false);
 const scorecardOpen = computed({
   get: () => scorecardKind.value !== null,
   set: (open) => { if (!open) scorecardKind.value = null; },
 });
+const scorecardTitle = computed(() => {
+  const verb = scorecardResend.value ? 'Reenviar' : 'Enviar';
+  return scorecardKind.value === 'final' ? `${verb} diagnóstico final` : `${verb} envío inicial`;
+});
 
-async function openSendFlow(kind) {
+async function openSendFlow(kind, { resend = false } = {}) {
   if (!(await guardedExport('send'))) return;
+  scorecardResend.value = resend;
   scorecardKind.value = kind;
   scorecardLoading.value = true;
   scorecard.value = null;
@@ -1418,16 +1512,15 @@ async function confirmScorecardSend() {
   const kind = scorecardKind.value;
   if (!kind) return;
   scorecardSending.value = true;
+  const { title } = store.current;
+  const resend = scorecardResend.value;
   try {
-    const r = kind === 'final'
-      ? await store.sendFinal(id.value)
-      : await store.sendInitial(id.value);
-    notifyResult(
-      r,
-      kind === 'final' ? 'Diagnóstico final enviado.' : 'Envío inicial entregado.',
-      'Error al enviar.',
-    );
-    if (r?.success) {
+    let r;
+    if (kind === 'final') r = resend ? await store.resendFinal(id.value) : await store.sendFinal(id.value);
+    else r = resend ? await store.resendInitial(id.value) : await store.sendInitial(id.value);
+    notifySend(r, kind, resend, title);
+    // An email that did not leave keeps the modal open to try again, as an error does.
+    if (r?.success && r.data?.email_delivery?.reason !== 'send_failed') {
       if (kind === 'initial') {
         const pendingExpiry = isFieldDirty('expires_at') ? form.expires_at : null;
         form.expires_at = toLocalDatetime(r.data.expires_at);
@@ -1441,8 +1534,27 @@ async function confirmScorecardSend() {
   }
 }
 
+/** A send that reached no inbox is a warning, never «entregado». */
+function notifySend(result, kind, resend, about) {
+  const delivery = result?.data?.email_delivery;
+  if (result?.success && delivery?.ok === false) {
+    // Without an answer of the mail server nobody knows whether it left.
+    const title = delivery.reason === 'unconfirmed' ? 'Envío sin confirmar' : 'El correo no salió';
+    notify.warning({ title, detail: [about, delivery.detail].filter(Boolean).join(': ') });
+    return;
+  }
+  let sent = resend ? 'Envío inicial reenviado.' : 'Envío inicial entregado.';
+  if (kind === 'final') sent = resend ? 'Diagnóstico final reenviado.' : 'Diagnóstico final enviado.';
+  notifyResult(result, sent, 'Error al enviar.', about);
+}
+
 function onSendInitial() {
   openSendFlow('initial');
+}
+
+/** Repeats the last email that went out: the final one once it was sent. */
+function onResend() {
+  openSendFlow(store.current?.final_sent_at ? 'final' : 'initial', { resend: true });
 }
 
 function onMarkAnalysis() {
@@ -1483,11 +1595,11 @@ function onDelete() {
 }
 
 onMounted(loadDiagnostic);
-// El refresh pisa el borrador del slug (su watcher sigue a store.current.slug);
-// los datos generales sobreviven porque su watcher va por id. Se pregunta igual
-// antes de recargar.
+// El refresh reemplaza el borrador del slug y los datos generales. Si hay cambios
+// sin guardar, se pregunta antes de recargar.
 usePanelRefresh(guardedReload);
 onUnmounted(() => {
+  pageLeft = true;
   if (jsonCopiedTimer) clearTimeout(jsonCopiedTimer);
 });
 </script>

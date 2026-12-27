@@ -5,14 +5,23 @@ periodic sweep, with an atomic status transition as the double-publish
 guard.
 """
 import logging
+from datetime import timedelta
 
 from django.utils import timezone
 
-from content.services.linkedin_service import publish_post_to_linkedin
+from content.services.linkedin_service import (
+    NOT_SENT_MESSAGE,
+    publish_post_to_linkedin,
+    unconfirmed_message,
+)
 
 logger = logging.getLogger(__name__)
 
 LINKEDIN_MEDIA_BASE = 'https://projectapp.co'
+
+# A publication that waits its whole timeout at every step takes 145 seconds. Later than this,
+# nobody is sending the post anymore: the process that claimed it was killed or restarted.
+ABANDONED_AFTER = timedelta(minutes=5)
 
 
 def publish_linkedin_post_now(post) -> dict:
@@ -20,17 +29,25 @@ def publish_linkedin_post_now(post) -> dict:
     Publish a freeform post with an atomic double-publish guard.
 
     Claims the post by flipping status to 'published' first (0 rows updated
-    means someone else already published it); on API failure reverts to
-    'failed' and persists the error message.
+    means that it is published or that someone else is sending it). The claim
+    has no publication date: that comes with the answer of LinkedIn. Any
+    other end leaves it 'failed', with a message that says what to do.
     """
     from content.models import LinkedInPost
 
-    claimed = LinkedInPost.objects.filter(pk=post.id).exclude(
+    row = LinkedInPost.objects.filter(pk=post.id)
+    claimed = row.exclude(status=LinkedInPost.STATUS_PUBLISHED).update(
         status=LinkedInPost.STATUS_PUBLISHED,
-    ).update(status=LinkedInPost.STATUS_PUBLISHED)
+        published_at=None,
+        linkedin_post_id='',
+        updated_at=timezone.now(),
+    )
     if not claimed:
         return {'success': False, 'already': True,
-                'message': 'Este post ya fue publicado en LinkedIn.'}
+                'message': 'Este post ya se publicó en LinkedIn o se está enviando.'}
+
+    def fail(message):
+        row.update(status=LinkedInPost.STATUS_FAILED, error_message=message)
 
     image_url = ''
     if post.image:
@@ -39,24 +56,45 @@ def publish_linkedin_post_now(post) -> dict:
     try:
         result = publish_post_to_linkedin(post.commentary, image_url=image_url)
     except ValueError as exc:
-        LinkedInPost.objects.filter(pk=post.id).update(
-            status=LinkedInPost.STATUS_FAILED, error_message=str(exc),
-        )
+        fail(str(exc))
         return {'success': False, 'not_connected': True, 'message': str(exc)}
+    except Exception:
+        # Raised before the post left: once it is on its way, the service always answers.
+        fail(NOT_SENT_MESSAGE)
+        raise
 
     if result['success']:
-        LinkedInPost.objects.filter(pk=post.id).update(
+        row.update(
             status=LinkedInPost.STATUS_PUBLISHED,
             linkedin_post_id=result['post_id'],
             published_at=timezone.now(),
             error_message='',
         )
     else:
-        LinkedInPost.objects.filter(pk=post.id).update(
-            status=LinkedInPost.STATUS_FAILED,
-            error_message=result['message'],
-        )
+        fail(result['message'])
     return result
+
+
+def release_abandoned_posts():
+    """
+    Stop showing as published the posts whose publication was cut halfway.
+
+    Nobody knows whether LinkedIn got them, so they fail with that warning
+    and are not sent again on their own.
+    """
+    from content.models import LinkedInPost
+
+    released = LinkedInPost.objects.filter(
+        status=LinkedInPost.STATUS_PUBLISHED,
+        published_at__isnull=True,
+        linkedin_post_id='',
+        updated_at__lt=timezone.now() - ABANDONED_AFTER,
+    ).update(
+        status=LinkedInPost.STATUS_FAILED,
+        error_message=unconfirmed_message('El envío a LinkedIn se cortó'),
+    )
+    if released:
+        logger.warning('%d LinkedIn post(s) were cut halfway and may be published', released)
 
 
 def schedule_linkedin_post_eta(post):

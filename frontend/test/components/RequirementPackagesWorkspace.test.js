@@ -24,6 +24,8 @@ const translations = {
   'requirementPackages.none': 'Sin registros',
   'requirementPackages.movements': 'Historial de cupos',
   'requirementPackages.noMovements': 'Todavía no hay movimientos.',
+  'requirementPackages.saved': 'La operación quedó registrada.',
+  'requirementPackages.paymentNotApproved': 'El pago no fue aprobado.',
 };
 const originalUseI18n = global.useI18n;
 const originalUseRoute = global.useRoute;
@@ -109,6 +111,29 @@ describe('RequirementPackages Workspace examples', () => {
     expect(wrapper.get('[data-testid="package-size-S"]').text()).toContain(
       'Agregar una confirmación a una acción existente.',
     );
+  });
+
+  // Falla si un pago que el banco no aprobó se anuncia como registrado, o si uno en camino se da por rechazado porque
+  // la compra guarda la falla de un intento anterior: el cliente pagaría 2 veces.
+  it.each([
+    ['DECLINED', 'failed', 'alert', 'El pago no fue aprobado.', 'status'],
+    ['PENDING', 'failed', 'status', 'La operación quedó registrada.', 'alert'],
+    ['APPROVED', 'paid', 'status', 'La operación quedó registrada.', 'alert'],
+  ])('tells a client who comes back from the bank with a %s payment what happened', async (payment, status, role, text, other) => {
+    global.useRoute = () => ({ query: { order: 'order-1', id: 'tx-9' } });
+    const api = {
+      overview: jest.fn().mockResolvedValue(overview()),
+      verify: jest.fn().mockResolvedValue({ id: 'order-1', status, transaction_status: payment }),
+    };
+    wrapper = mount(Workspace, {
+      props: { api },
+      global: { stubs: { BaseButton: true, ExampleEditor: true, RequestDetail: true } },
+    });
+    await flushPromises();
+
+    expect(api.verify).toHaveBeenCalledWith('order-1', 'tx-9');
+    expect(wrapper.get(`[role="${role}"]`).text()).toBe(text);
+    expect(wrapper.find(`[role="${other}"]`).exists()).toBe(false);
   });
 
   // Falla si una segunda notificación del proyecto conserva abierta la solicitud anterior.

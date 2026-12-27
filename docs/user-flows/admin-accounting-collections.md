@@ -17,6 +17,21 @@ previa y registra por el contrato compartido, también para un solo ingreso.
 La confirmación al cliente se revisa dentro del diálogo y se envía después
 del registro; el período opcional de hosting se conserva.
 
+## Cuenta con una parte en otra fecha (2026-12-25)
+
+Una cuenta sigue Emitida hasta que entra todo lo que cobra. Si al liquidar se
+pasa una parte a otra fecha, la cuenta espera ese pago, aunque se registre sobre
+el ingreso nuevo o esa parte vuelva a dividirse. Deshacer o corregir el pago que
+la completó la devuelve a Emitida. Mientras falte esa parte, «Marcar pagada»
+se niega y explica el motivo. Si esa parte tiene su propia cuenta, la cobra esa
+cuenta y la primera no la espera: se cierra al emitirla, si ya no le falta nada,
+y vuelve a esperarla si se anula o se elimina. Una cuenta emitida después de
+pasar la parte a otra fecha cobra sólo lo que quedó en su ingreso. No figura
+Vencida si ya no le falta nada, ni mientras lo único que falte tenga una fecha
+acordada que no llegó: entre varias manda la más próxima, y un mes acordado dura
+hasta que termina. El pago de esa parte se puede confirmar al cliente con la
+cuenta original.
+
 ## Documento vinculado pendiente
 
 El filtro Documento vinculado muestra decisiones explícitas y su conteo dentro del conjunto filtrado. La exclamación amarilla tiene tooltip «Hace falta el documento vinculado» por foco o toque. La acción «Completar documento vinculado» abre el detalle; no se confunde con históricos sin contexto.

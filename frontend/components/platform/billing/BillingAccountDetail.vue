@@ -2,11 +2,13 @@
 import { computed, ref, watch } from 'vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import { usePlatformBillingStore } from '~/stores/platform-billing'
+import { formatDate } from '~/utils/formatDate'
 import { usePlatformCollectionAccountsStore } from '~/stores/platform-collection-accounts'
 const props = defineProps({ accountId: { type: [String, Number], required: true } })
 const store = usePlatformBillingStore()
 const pdfStore = usePlatformCollectionAccountsStore()
 const { t, locale } = useI18n()
+const day = value => formatDate(value, { locale: locale.value.startsWith('en') ? 'en' : 'es' })
 const localePath = useLocalePath()
 const pdfError = ref('')
 const downloading = ref(false)
@@ -49,12 +51,12 @@ watch(() => props.accountId, () => { pdfError.value = ''; downloading.value = fa
         </dd></div>
         <div><dt class="text-sm text-text-muted">{{ t('platformBilling.state') }}</dt><dd>{{ t(`platformBilling.states.${account.commercial_status}`) }}<span v-if="account.is_overdue"> · {{ t('platformBilling.states.overdue') }}</span></dd></div>
         <div><dt class="text-sm text-text-muted">{{ t('platformBilling.total') }}</dt><dd class="font-semibold">{{ money(account.total) }}</dd></div>
-        <div><dt class="text-sm text-text-muted">{{ t('platformBilling.issued') }}</dt><dd>{{ account.issue_date || '—' }}</dd></div>
-        <div><dt class="text-sm text-text-muted">{{ t('platformBilling.due') }}</dt><dd>{{ account.due_date || '—' }}</dd></div>
+        <div><dt class="text-sm text-text-muted">{{ t('platformBilling.issued') }}</dt><dd>{{ day(account.issue_date) }}</dd></div>
+        <div><dt class="text-sm text-text-muted">{{ t('platformBilling.due') }}</dt><dd>{{ day(account.due_date) }}</dd></div>
       </dl>
       <p v-if="account.collection_account?.billing_concept" class="text-text-default">{{ account.collection_account.billing_concept }}</p>
       <ul class="space-y-2">
-        <li v-for="item in account.items" :key="item.id" class="flex flex-wrap justify-between gap-3 rounded-xl border border-border-default p-4"><span>{{ item.description }}<span v-if="item.period_start" class="block text-sm text-text-muted">{{ item.period_start }} — {{ item.period_end }}</span></span><span>{{ money(item.line_total) }}</span></li>
+        <li v-for="item in account.items" :key="item.id" class="flex flex-wrap justify-between gap-3 rounded-xl border border-border-default p-4"><span>{{ item.description }}<span v-if="item.period_start" class="block text-sm text-text-muted">{{ day(item.period_start) }} — {{ day(item.period_end) }}</span></span><span>{{ money(item.line_total) }}</span></li>
       </ul>
       <div v-if="account.payment_methods?.length" class="space-y-2 rounded-xl border border-border-default p-4">
         <h2 class="font-semibold">{{ t('platformBilling.paymentInstructions') }}</h2>

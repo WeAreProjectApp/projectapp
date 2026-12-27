@@ -156,7 +156,7 @@ def test_folder_on_another_clients_project_points_to_the_client_change_preview(c
 
     assert finding.fix_kinds == ('existing_tool',)
     assert finding.tool == {'connector': 'documents', 'name': 'preview_folder_client_change',
-                            'arguments': {'folder_id': folder.pk, 'query': {'client_profile_id': clients['beto'].pk}}}
+                            'arguments': {'folder_id': folder.pk, 'client_profile_id': clients['beto'].pk}}
 
 
 def test_consistent_documents_and_folders_raise_no_association_finding(clients):

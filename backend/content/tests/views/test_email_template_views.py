@@ -224,6 +224,17 @@ class TestEmailTemplatePreview:
         assert response.status_code == 200
         assert 'CUSTOM_GREETING_MARKER' in response.json()['html_preview']
 
+    @pytest.mark.parametrize('key, written', [
+        ('proposal_first_view_notification', 'Vie, 13 mar 2026, 14:30'),
+        ('daily_pipeline_digest', 'expira Mié, 18 mar 2026'),
+    ])
+    def test_a_preview_writes_the_date_of_its_sample(self, admin_client, key, written):
+        """Fails if a sample gives its date as text: the email leaves it blank, or cannot be shown at all."""
+        response = admin_client.get(reverse('email-template-preview', kwargs={'template_key': key}))
+
+        assert response.status_code == 200
+        assert written in response.json()['html_preview']
+
     def test_returns_404_for_unknown_key(self, admin_client):
         url = reverse('email-template-preview', kwargs={'template_key': 'nonexistent'})
         response = admin_client.get(url)

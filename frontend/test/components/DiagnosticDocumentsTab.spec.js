@@ -29,6 +29,7 @@ jest.mock('../../stores/services/request_http', () => ({
 
 import { mount } from '@vue/test-utils';
 import { get_request } from '../../stores/services/request_http';
+import { usePanelNotify } from '../../composables/usePanelNotify';
 import DiagnosticDocumentsTab from '../../components/WebAppDiagnostic/DiagnosticDocumentsTab.vue';
 
 async function flushPromises() {
@@ -264,6 +265,34 @@ describe('DiagnosticDocumentsTab', () => {
       await flushPromises();
 
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith('# Informe\nContenido.');
+    });
+  });
+
+  // Catches a button that goes back to normal without saying that nothing was copied, downloaded or opened.
+  describe('when a template cannot be read', () => {
+    const { notifications, clearAll } = usePanelNotify();
+
+    afterEach(() => clearAll());
+
+    it.each([
+      ['copying', 'Copiar contenido', 'No se pudo copiar la plantilla'],
+      ['downloading', 'Descargar .md', 'No se pudo descargar la plantilla'],
+      ['previewing', 'Vista previa de Informe', 'No se pudo abrir la plantilla'],
+    ])('says so when %s it', async (_action, label, title) => {
+      get_request
+        .mockResolvedValueOnce({
+          data: [{ slug: 'tpl-1', title: 'Informe', filename: 'informe.md', size_bytes: 100 }],
+        })
+        .mockRejectedValueOnce(new Error('503'));
+      const wrapper = mountTab();
+      await flushPromises();
+
+      await wrapper.findAll('button')
+        .find((btn) => btn.text().includes(label) || btn.attributes('aria-label') === label)
+        .trigger('click');
+      await flushPromises();
+
+      expect(notifications.value.map((notice) => notice.title)).toEqual([title]);
     });
   });
 

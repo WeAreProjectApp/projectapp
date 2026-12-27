@@ -5,8 +5,10 @@
  * @flow:admin-panel-unsaved-guard
  * Covers: the shared guard on a page whose state lives in loose refs rather
  *         than a form object; that switching tabs — a same-route query
- *         navigation — does NOT trip the leave guard; and that leaving the
- *         page with pending changes offers to save, discard or stay.
+ *         navigation — does NOT trip the leave guard; that leaving the page
+ *         with pending changes offers to save, discard or stay; and that what
+ *         is written while a save is answering is neither lost nor counted as
+ *         saved.
  */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
@@ -109,5 +111,29 @@ test.describe('Admin Panel — Unsaved Changes Guard', () => {
     // propia URL de partida y el test pasaría aunque no se hubiera navegado.
     await expect(page).toHaveURL(/\/panel\/?$/, { timeout: 60_000 });
     expect(saved).toBe(true);
+  });
+
+  // Falla si la respuesta de un guardado pisa lo que se corrigió mientras venía, o lo da por guardado.
+  test('what is written while a save is answering stays on screen, still not saved', {
+    tag: [...ADMIN_PANEL_UNSAVED_GUARD, '@role:admin', '@outcome:success'],
+  }, async ({ page }) => {
+    let answer;
+    const held = new Promise((resolve) => { answer = resolve; });
+    // quality: allow-deep-link (la pestaña de valores por defecto se alcanza por query)
+    await mockApi(page, baseHandler(async ({ apiPath, method }) => {
+      if (apiPath !== 'emails/defaults/' || method !== 'PUT') return null;
+      await held;
+      return json({ ...defaultsPayload, config: { ...defaultsPayload.config, greeting: 'Buenas' } });
+    }));
+    await page.goto('/panel/emails?tab=defaults');
+    await greetingField(page).fill('Buenas');
+    await page.getByRole('button', { name: 'Guardar valores' }).click();
+
+    await greetingField(page).fill('Buenas tardes');
+    answer();
+
+    await expect(page.getByText('Valores por defecto guardados')).toBeVisible();
+    await expect(greetingField(page)).toHaveValue('Buenas tardes');
+    await expect(notice(page)).toContainText('Saludo sin guardar');
   });
 });

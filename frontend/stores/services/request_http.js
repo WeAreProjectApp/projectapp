@@ -1,5 +1,8 @@
 import axios from "axios";
+import { pageLanguage } from "~/utils/requestLanguage";
 import { dropErrorPage } from "./normalize_api_error";
+
+const CARRIES_SECRETS = /^(secure-links|platform\/ai|auth)\/|^projects\/\d+\/access\/|\/requirements-discovery\/(test-data|versions)\//;
 
 export function getCookie(name) {
   /* c8 ignore next */
@@ -29,8 +32,10 @@ export function getCookie(name) {
 async function makeRequest(method, url, params = {}, config = {}) {
   const csrfToken = getCookie('csrftoken');
   const isFormData = typeof FormData !== 'undefined' && params instanceof FormData;
+  const language = pageLanguage();
   const headers = {
     "X-CSRFToken": csrfToken,
+    ...(language && { "Accept-Language": language }),
     ...(config.headers || {}),
   };
   if (!isFormData) {
@@ -68,8 +73,8 @@ async function makeRequest(method, url, params = {}, config = {}) {
   } catch (error) {
     dropErrorPage(error);
     // Axios errors contain request bodies (secrets and reveal tokens). The
-    // secure-links caller renders a safe message; never log its raw error.
-    if (!url.startsWith('secure-links/') && !url.startsWith('platform/ai/') && !url.startsWith('auth/')) console.error(error);
+    // caller of these routes renders a safe message; never log its raw error.
+    if (!CARRIES_SECRETS.test(url)) console.error(error);
     throw error;
   }
 }

@@ -360,7 +360,7 @@ def detect_folder_foreign_project(scope):
             arguments = {'folder_id': folder.pk}
             profile = getattr(project.client, 'profile', None)
             if profile is not None and profile.role == profile.ROLE_CLIENT:
-                arguments['query'] = {'client_profile_id': profile.pk}
+                arguments['client_profile_id'] = profile.pk
             finding.fix_kinds = (EXISTING_TOOL,)
             finding.tool = {'connector': 'documents', 'name': 'preview_folder_client_change', 'arguments': arguments}
             finding.message += ' Se corrige con «Cambiar cliente…» de la carpeta, que primero muestra qué se mueve.'

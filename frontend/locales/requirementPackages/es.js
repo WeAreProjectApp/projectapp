@@ -58,6 +58,7 @@ export default {
   reverse: "Revertir consumo",
   reason: "Motivo de la corrección",
   saved: "La operación quedó registrada.",
+  paymentNotApproved: "El pago no fue aprobado.",
   examples: "Administrar ejemplos",
   generic: "Genéricos",
   custom: "De este proyecto",
