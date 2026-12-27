@@ -66,6 +66,24 @@ def guide(content):
             'expected_result': content['expected_result']}
 
 
+_BY_HAND = {'es': ('Empieza cuando', 'Puede hacer', 'Puede ver'), 'en': ('Starts when', 'Can do', 'Can see')}
+
+
+def _guide_by_hand(content, lang):
+    """A case as somebody would have written its guide: it also has a field for when it starts, and for what each role does and sees."""
+    starts, does, sees = _BY_HAND.get(lang, _BY_HAND['es'])
+
+    def said(*lines):
+        return '\n'.join(f'{name}: {text}' if name else text for name, text in lines if text)
+
+    more = {
+        'preparation': [said((starts, flow.get('trigger')), ('', flow.get('note'))) for flow in content['workflows']],
+        'allowed_actions': [said(('', role.get('name')), (does, role.get('actions')), (sees, role.get('visibility')))
+                            for role in content['roles'] if role.get('actions') or role.get('visibility')],
+    }
+    return {**guide(content), **{name: '\n\n'.join(filter(None, texts)) for name, texts in more.items() if any(texts)}}
+
+
 def payload(requirement, version=None):
     """One requirement with its text, by hand or from its case. A publication and an answer keep exactly this."""
     text = {'title': requirement.title, 'description': requirement.description, 'guide': requirement.guide}
@@ -384,7 +402,7 @@ def write_by_hand(**where):
     It is for a delivery that goes on without its discovery: nothing joins them again, and their cases can be delivered
     another time.
     """
-    rows = list(Requirement.objects.filter(case__isnull=False, **where))
+    rows = list(Requirement.objects.filter(case__isnull=False, **where).select_related('case__proposal'))
     current = versions(rows)
     labels = cat.Assignment.objects.filter(case__in=[row.case_id for row in rows]).order_by('pk').values_list('case_id', 'subcategory_id', 'source')
     places = {row.case_id: row.pk for row in rows}
@@ -393,7 +411,8 @@ def write_by_hand(**where):
     for row in rows:
         content = content_of(current[row.pk])
         Requirement.objects.filter(pk=row.pk).update(
-            case=None, approved_version=None, title=content['title'], description=content['description'], guide=guide(content))
+            case=None, approved_version=None, title=content['title'], description=content['description'],
+            guide=_guide_by_hand(content, row.case.proposal.language))
     return len(rows)
 
 

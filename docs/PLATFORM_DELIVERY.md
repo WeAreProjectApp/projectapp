@@ -185,7 +185,8 @@ el cliente y el texto exacto por el que respondió.
 - **Sacar del borrador** se puede con un caso o con un grupo entero, mientras el
   cliente no lo vea. Quedan por entregar.
 - **Al borrar un proyecto,** la entrega que se conserva guarda su propio texto, su
-  estado, sus respuestas y sus categorías. Los casos se pueden entregar en otro.
+  estado, sus respuestas y sus categorías. En la guía quedan también cuándo empieza el
+  caso y qué puede hacer y ver cada rol. Los casos se pueden entregar en otro.
 - **El interruptor de antes ya no enseña nada.** Donde estaba encendido, el cliente
   deja de ver lo no publicado y Entregas se lo explica.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera

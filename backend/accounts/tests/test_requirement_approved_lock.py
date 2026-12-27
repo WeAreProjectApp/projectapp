@@ -304,6 +304,20 @@ def test_going_back_leaves_a_guide_that_the_previous_version_can_read(c):
     assert (row.review_status, row.reviews.count()) == ('approved', 1)
 
 
+# La guía escrita a mano tiene sitio para todo lo que decía el caso.
+@pytest.mark.parametrize(('lang', 'starts', 'does'), [
+    ('es', 'Empieza cuando: El lector pulsa «Reservar».', 'Lector\nPuede hacer: Reservar\nPuede ver: Su lugar en la fila'),
+    ('en', 'Starts when: El lector pulsa «Reservar».', 'Lector\nCan do: Reservar\nCan see: Su lugar en la fila'),
+])
+def test_going_back_keeps_when_it_starts_and_what_each_role_does(c, lang, starts, does):
+    type(c.proposal).objects.filter(pk=c.proposal.pk).update(language=lang)
+
+    conversion.restore()
+
+    guide = place_by_key(c).guide
+    assert (guide['preparation'], guide['allowed_actions']) == (starts, does)
+
+
 def place_by_key(c, code='REQ-002'):
     from accounts.models import Requirement
     return Requirement.objects.get(stage__phase__scope__contract__project=c.project, key=code)
