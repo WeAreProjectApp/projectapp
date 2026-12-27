@@ -241,9 +241,6 @@ EXEMPT_MODELS = {
     'accounts.RequirementCatalog', 'accounts.RequirementCategory', 'accounts.RequirementSubcategory',
     'accounts.RequirementAssignment', 'accounts.RequirementCategoryEvent', 'accounts.RequirementCategoryRequest',
     'accounts.DiscoveryReference', 'accounts.RequirementTestData',
-    # What was agreed, tested and signed is written by its author, never by a demo seed.
-    'accounts.RequirementCase', 'accounts.RequirementCaseVersion', 'accounts.RequirementDatum',
-    'accounts.RequirementSection', 'accounts.RequirementSignedCopy',
     'accounts.PlatformFeatureEvent',
     # Provider ingestion receipts and real authentication material are not
     # evidence that a fake monitoring source actually delivered an event.

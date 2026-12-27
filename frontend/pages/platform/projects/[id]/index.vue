@@ -1,10 +1,6 @@
 <template>
   <ProjectShell>
     <section v-if="project" class="space-y-8">
-      <BaseAlert v-if="project.cases_to_test_count" variant="info" role="status" data-testid="project-cases-to-test">
-        {{ t('platformDelivery.cases.summary', { n: project.cases_to_test_count }, project.cases_to_test_count) }}
-        <NuxtLink :to="localePath(`/platform/projects/${project.id}/delivery`)" class="font-semibold underline">{{ t('platformDelivery.cases.summaryGo') }}</NuxtLink>
-      </BaseAlert>
       <!-- KPIs -->
       <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-2xl border border-border-default bg-surface p-4">

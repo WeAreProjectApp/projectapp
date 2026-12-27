@@ -17,9 +17,11 @@ def revoke_project_source(sender, instance, created, **kwargs):
     if created or not previous:
         return
     from accounts.services.project_client_access import revoke_grants
+    from accounts.services.requirement_visibility import withdraw
     updated = kwargs.get('update_fields')
     if (updated is None or 'client' in updated or 'client_id' in updated) and previous['client_id'] != instance.client_id:
         revoke_grants(instance)
+        withdraw(instance)
         return
     changed = [f'{environment}.site_url' for environment, name in [('production', 'production_url'), ('staging', 'staging_url')]
                if (updated is None or name in updated) and previous[name] != getattr(instance, name)]
@@ -73,9 +75,11 @@ def revoke_historical_sources(sender, instance, created, **kwargs):
     if not project:
         return
     from accounts.services.project_client_access import revoke_grants
+    from accounts.services.requirement_visibility import withdraw
     changed = {entry['field'] for entry in instance.changed_fields}
     if 'client' in changed:
         revoke_grants(project)
+        withdraw(project)
         return
     targets = []
     for name in changed:

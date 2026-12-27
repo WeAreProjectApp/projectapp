@@ -6,7 +6,7 @@
     "admin"
   ],
   "priority": "P1",
-  "description": "The team writes the discovery case by case: creates one inside its group, changes its parts, orders it, and withdraws it after reading what leaves with it. It edits the test data of every level, points each case to the ones it uses, previews what the client reads, is told before saving when a change reaches a delivery, and keeps the draft when somebody else saved first. An approved requirement is only replaced by another version with its internal note, and a whole document says what it changes before it is saved.",
+  "description": "The team reads the discovery by category, edits the test data of every level without touching the text, previews what the client reads, shares or hides it, and keeps the draft when somebody else saved first.",
   "outcomes": [
     "display",
     "success",

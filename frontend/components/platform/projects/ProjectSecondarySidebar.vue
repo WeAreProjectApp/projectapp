@@ -75,6 +75,9 @@ const items = computed(() => {
     { label: 'Modelo de datos',   href: localePath(`${base}/data-model`), disabled: true },
   ]
   const loadedProject = String(projectStore.currentProject?.id) === String(props.projectId) ? projectStore.currentProject : null
+  if (loadedProject?.can_view_discovery) {
+    navigationItems.splice(2, 0, { label: t('requirementOutline.navigation'), href: localePath(`${base}/requirements`) })
+  }
   if (authStore.isClient) {
     navigationItems.push({
       label: t('platformSecureLinks.navigation'),

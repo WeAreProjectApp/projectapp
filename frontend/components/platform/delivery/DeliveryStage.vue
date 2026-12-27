@@ -11,8 +11,6 @@ import DeliveryReviewHistory from './DeliveryReviewHistory.vue'
 const props = defineProps({
   stage: { type: Object, required: true }, projectId: { type: [String, Number], required: true },
   isAdmin: { type: Boolean, default: false }, busy: { type: Boolean, default: false },
-  /** Its cases are read and answered above, in their categories. Here only its documents and messages are left. */
-  brief: { type: Boolean, default: false },
 })
 const emit = defineEmits(['author', 'remove', 'publish', 'review', 'historical', 'report', 'prepare-reply', 'prompt-context', 'attach', 'download', 'unlink', 'copy'])
 const { t, locale } = useI18n()
@@ -31,7 +29,7 @@ const formattedDate = (value) => value ? new Intl.DateTimeFormat(locale.value, {
 </script>
 
 <template>
-  <section :id="brief ? undefined : `stage-${stage.id}`" class="min-w-0 space-y-5 rounded-xl border border-border-default bg-surface-raised p-4 sm:p-5" :data-testid="`delivery-stage-${brief ? 'rest-' : ''}${stage.id}`" :aria-current="String(route.query.stage) === String(stage.id) ? 'location' : undefined">
+  <section :id="`stage-${stage.id}`" class="min-w-0 space-y-5 rounded-xl border border-border-default bg-surface-raised p-4 sm:p-5" :data-testid="`delivery-stage-${stage.id}`" :aria-current="String(route.query.stage) === String(stage.id) ? 'location' : undefined">
     <header class="space-y-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
@@ -48,20 +46,20 @@ const formattedDate = (value) => value ? new Intl.DateTimeFormat(locale.value, {
         <template v-if="isAdmin && !isFrozen()">
           <BaseButton variant="secondary" size="sm" @click="edit('stages', stage)">{{ t('platformDelivery.edit') }}</BaseButton>
           <BaseButton variant="danger-ghost" size="sm" @click="emit('remove', { entity: 'stages', node: stage })">{{ t('platformDelivery.remove') }}</BaseButton>
-          <BaseButton v-if="!brief" variant="secondary" size="sm" :data-testid="`delivery-add-requirement-${stage.id}`" @click="add">{{ t('platformDelivery.addRequirement') }}</BaseButton>
-          <BaseButton v-if="!brief && (stage.editorial_status !== 'published' || canReopen())" size="sm" :loading="busy" :data-testid="`delivery-publish-${stage.id}`" @click="emit('publish', stage)">{{ t(stage.editorial_status === 'published' ? 'platformDelivery.reopenRound' : 'platformDelivery.publish') }}</BaseButton>
-          <BaseButton v-if="!brief && stage.publication_id" variant="secondary" size="sm" @click="emit('historical', stage)">{{ t('platformDelivery.historical') }}</BaseButton>
+          <BaseButton variant="secondary" size="sm" :data-testid="`delivery-add-requirement-${stage.id}`" @click="add">{{ t('platformDelivery.addRequirement') }}</BaseButton>
+          <BaseButton v-if="stage.editorial_status !== 'published' || canReopen()" size="sm" :loading="busy" :data-testid="`delivery-publish-${stage.id}`" @click="emit('publish', stage)">{{ t(stage.editorial_status === 'published' ? 'platformDelivery.reopenRound' : 'platformDelivery.publish') }}</BaseButton>
+          <BaseButton v-if="stage.publication_id" variant="secondary" size="sm" @click="emit('historical', stage)">{{ t('platformDelivery.historical') }}</BaseButton>
         </template>
-        <BaseButton v-if="!brief && !isAdmin && reviewAvailable()" size="sm" :data-testid="`delivery-review-open-${stage.id}`" @click="emit('review', stage)">{{ t('platformDelivery.review') }}</BaseButton>
+        <BaseButton v-if="!isAdmin && reviewAvailable()" size="sm" :data-testid="`delivery-review-open-${stage.id}`" @click="emit('review', stage)">{{ t('platformDelivery.review') }}</BaseButton>
         <BaseButton v-if="isAdmin || stage.publication_id" variant="secondary" size="sm" :data-testid="`delivery-report-open-${stage.id}`" @click="emit('report', stage)">{{ t('platformDelivery.report') }}</BaseButton>
         <BaseButton v-if="isAdmin && stage.publication_id" variant="secondary" size="sm" :data-testid="`delivery-prepare-reply-${stage.id}`" @click="emit('prepare-reply', stage)">{{ t('platformDelivery.promptAuthoring.prepareReply') }}</BaseButton>
-        <BaseButton v-if="!brief && closureEmailAvailable" variant="secondary" size="sm" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :data-testid="`delivery-closure-email-open-${stage.id}`" @click="closureEmailOpen = true">{{ t('platformDelivery.closureEmail.open') }}</BaseButton>
+        <BaseButton v-if="closureEmailAvailable" variant="secondary" size="sm" :disabled="busy" :disabled-reason="t('platformDelivery.closureEmail.busy')" :data-testid="`delivery-closure-email-open-${stage.id}`" @click="closureEmailOpen = true">{{ t('platformDelivery.closureEmail.open') }}</BaseButton>
         <BaseButton variant="ghost" size="sm" @click="emit('copy', stage)">{{ t('platformDelivery.copyLink') }}</BaseButton>
       </div>
     </header>
     <DeliveryDocuments :documents="stage.documents" :can-edit="isAdmin && !isFrozen()" @attach="emit('attach', { level: 'stage', node: stage })" @download="emit('download', $event)" @unlink="emit('unlink', $event)" />
     <p v-if="!stage.requirements.length" class="text-sm text-text-muted">{{ t('platformDelivery.emptyStage') }}</p>
-    <DeliveryRequirementGuide v-for="requirement in brief ? [] : stage.requirements" :key="requirement.id" :requirement="requirement">
+    <DeliveryRequirementGuide v-for="requirement in stage.requirements" :key="requirement.id" :requirement="requirement">
       <DeliveryDocuments :documents="requirement.documents" :can-edit="isAdmin && !isFrozen() && requirement.review_status !== 'approved'" @attach="emit('attach', { level: 'requirement', node: requirement })" @download="emit('download', $event)" @unlink="emit('unlink', $event)" />
       <div class="flex flex-wrap gap-2 border-t border-border-muted pt-3">
         <BaseButton v-if="isAdmin && requirement.context_id" variant="secondary" size="sm" :data-testid="`delivery-guide-sources-${requirement.id}`" @click="emit('prompt-context', requirement.context_id)">{{ t('platformDelivery.promptSources.viewGuideSources') }}</BaseButton>

@@ -105,7 +105,7 @@ def remove_phase(project, phase_id: int) -> None:
         message = 'Esta fase tiene entrega o hosting asociado. Conserva esas relaciones antes de desvincularla.'
         raise PhaseError('phase_bound', extra={'code': 'phase_bound', 'detail': message, 'phase_id': message})
     from accounts.models import RequirementAssignment
-    if RequirementAssignment.objects.filter(case__proposal=phase.business_proposal).exists():
+    if RequirementAssignment.objects.filter(proposal=phase.business_proposal).exists():
         raise PhaseError('phase_bound', extra={'detail': 'Reasigna la propuesta con sus categorías antes de desvincularla.'})
     phase.delete()
     for new_order, ph in enumerate(project.phases.select_for_update().order_by('order'), start=1):

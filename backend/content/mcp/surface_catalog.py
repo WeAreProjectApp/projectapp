@@ -113,6 +113,7 @@ OWNERS = (
     ('/platform/projects/:id/collection-accounts', 'accounting'),
     ('/platform/projects/:id/payments', 'accounting'),
     ('/platform/projects/:id/secure-links', 'communications'),
+    ('/platform/projects/:id/requirements', 'commercial'),
     ('/platform/projects', 'projects'), ('/platform/board', 'projects'),
     ('/platform/dashboard', 'projects'), ('/platform/bugs', 'projects'),
     ('/platform/changes', 'projects'), ('/platform/deliverables', 'projects'),

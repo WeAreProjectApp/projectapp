@@ -15,9 +15,6 @@ const plain = tokens => (tokens || []).map(token => (
 const hasTarget = tokens => (tokens || []).some(token => (
   ['codespan', 'link'].includes(token.type) || hasTarget(token.tokens)
 ))
-/** The box of an email already sets it apart. When it goes to the next row, a dot before it would be left alone. */
-const DOT_BEFORE = /\s+[·•|–—-]\s*$/
-const DOT_AFTER = /^\s*[·•|–—-]\s+/
 /** A long email breaks after its «@» before breaking a word. */
 const breakable = (text) => {
   const domain = text.indexOf('@') + 1
@@ -76,15 +73,9 @@ export default defineComponent({
       },
     }
     function inline(list) {
-      const boxed = token => props.copyable && ['codespan', 'link'].includes(token?.type)
-      return (list || []).map((token, index) => {
+      return (list || []).map(token => {
         const render = inlineRenderers[token.type]
-        if (render) return render(token)
-        if (token.tokens) return inline(token.tokens)
-        let text = token.text ?? token.raw
-        if (boxed(list[index + 1])) text = text.replace(DOT_BEFORE, ' ')
-        if (boxed(list[index - 1])) text = text.replace(DOT_AFTER, ' ')
-        return text
+        return render ? render(token) : token.tokens ? inline(token.tokens) : token.text ?? token.raw
       })
     }
     /** A line of its own: it offers one copy when nothing inside it has one. */
@@ -115,8 +106,7 @@ export default defineComponent({
         const cell = (tag, item) => h(tag, {
           class: 'border border-border-default px-2 py-1 text-left align-top', style: item.align ? { textAlign: item.align } : undefined,
         }, inline(item.tokens))
-        // A narrow table keeps its words whole and slides inside its own box.
-        return h('div', { class: 'max-w-full overflow-x-auto', tabindex: 0 }, [h('table', { class: 'w-full border-collapse [overflow-wrap:break-word]' }, [
+        return h('div', { class: 'max-w-full overflow-x-auto', tabindex: 0 }, [h('table', { class: 'w-full border-collapse' }, [
           h('thead', [h('tr', token.header.map(item => cell('th', item)))]),
           h('tbody', token.rows.map(row => h('tr', row.map(item => cell('td', item))))),
         ])])

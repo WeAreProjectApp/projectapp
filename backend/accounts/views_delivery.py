@@ -41,30 +41,6 @@ def delivery_node(request, project_id, kind, node_id=None):
     return Response(result, status=201 if request.method == 'POST' else 200)
 
 
-@delivery_endpoint(['POST'])
-def delivery_prepare(request, project_id):
-    """Leave in a draft what the discovery of a phase still has to deliver."""
-    return Response(delivery.prepare_from_discovery(project_id, request.user, request.data), status=201)
-
-
-@delivery_endpoint(['POST'])
-def delivery_leave_out(request, project_id):
-    """Take several cases out of their draft. They stay in the discovery, waiting for another delivery."""
-    return Response(delivery.remove_requirements(project_id, request.user, request.data))
-
-
-@delivery_endpoint(['GET'])
-def delivery_reach(request, project_id, stage_id):
-    return Response(delivery.publication_reach(project_id, request.user, stage_id))
-
-
-@delivery_endpoint(['GET'])
-def delivery_case_versions(request, project_id, requirement_id):
-    response = Response(delivery.case_versions(project_id, request.user, requirement_id))
-    response['Cache-Control'] = 'private, no-store'
-    return response
-
-
 @delivery_endpoint(['GET', 'POST'])
 def delivery_prompt(request, project_id):
     if request.method == 'POST':
@@ -262,10 +238,10 @@ def delivery_closure_email_attachment(request, project_id, preparation_id, file_
 
 @delivery_endpoint(['GET'])
 def delivery_discovery(request, project_id):
-    """The cases of the deliveries in reading order. A client only finds the ones that were published to him."""
+    """Everybody reads here what the client reads: the team works in the Panel."""
     from accounts.services import requirement_outline
     from accounts.services.delivery_access import project_for_actor
-    response = Response(requirement_outline.for_actor(project_for_actor(project_id, request.user), request.user))
+    response = Response(requirement_outline.for_client(project_for_actor(project_id, request.user)))
     response['Cache-Control'] = 'private, no-store'
     return response
 
@@ -276,8 +252,7 @@ def delivery_discovery_password(request, project_id):
     from accounts.services import requirement_outline
     from accounts.services.delivery_access import project_for_actor
     require_personal_session(request)
-    response = Response(requirement_outline.reveal(
-        request.data, project=project_for_actor(project_id, request.user), actor=request.user))
+    response = Response(requirement_outline.reveal(request.data, project=project_for_actor(project_id, request.user)))
     response['Cache-Control'] = 'private, no-store'
     return response
 

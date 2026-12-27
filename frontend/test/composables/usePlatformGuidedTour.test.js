@@ -188,35 +188,6 @@ describe('usePlatformGuidedTour', () => {
     expect(tour.activeTour.value.id).toBe(17)
   })
 
-  it('lets the page open what its steps point to before looking for them', async () => {
-    // Fails if the steps about the data and the answer are dropped because the case was still closed.
-    addTarget('delivery-progress')
-    store.tours = [{ ...tourFixture([step('delivery-progress'), step('delivery-result')]), context: 'delivery' }]
-    mountHarness()
-    tour.prepareFor('delivery', async () => { addTarget('delivery-result') })
-
-    await tour.start(17, { projectId: 71 })
-
-    expect(globalThis.__platformDriverFactory.mock.calls[0][0].steps.map((item) => item.targetKey)).toEqual(['delivery-progress', 'delivery-result'])
-  })
-
-  it('forgets how to prepare a page that was left, and keeps the one of the page that followed', async () => {
-    // Fails if leaving a page removes the preparation of the next one, or opens something that is no longer there.
-    addTarget('delivery-progress')
-    store.tours = [{ ...tourFixture([step('delivery-progress')]), context: 'delivery' }]
-    mountHarness()
-    const [before, after] = [jest.fn(), jest.fn()]
-    const forgetBefore = tour.prepareFor('delivery', before)
-    const forgetAfter = tour.prepareFor('delivery', after)
-    forgetBefore()
-    await tour.start(17, { projectId: 71 })
-    forgetAfter()
-    await tour.start(17, { projectId: 71 })
-
-    expect(before).not.toHaveBeenCalled()
-    expect(after).toHaveBeenCalledTimes(1)
-  })
-
   it('keeps the visible menu destination across repeated breakpoint measurements', async () => {
     // Driver returns a resolved active-step copy but re-reads configured steps on drive().
     const desktopTarget = addTarget('projects')
@@ -331,60 +302,6 @@ describe('usePlatformGuidedTour', () => {
 
     expect(driver.drive).toHaveBeenCalledTimes(1)
     expect(store.acknowledge).toHaveBeenLastCalledWith(expect.objectContaining({ id: 17 }), 'paused', 'welcome', null, true)
-  })
-
-  describe('with the real card on the page', () => {
-    // The first event of a touch, as the browser gives it: whoever cancels it leaves some versions of Safari without a click.
-    const touch = (element) => {
-      const event = new Event('pointerdown', { bubbles: true, cancelable: true })
-      element.dispatchEvent(event)
-      return event
-    }
-    const card = (part) => document.querySelector(`[data-testid="platform-tour-${part}"]`)
-    const around = () => document.querySelector('.driver-overlay path')
-
-    beforeEach(async () => {
-      globalThis.__platformDriverFactory = jest.requireActual('driver.js').driver
-      store.tours = [tourFixture([step('welcome'), step('welcome')])]
-      window.matchMedia = jest.fn().mockReturnValue({ matches: true })
-      mountHarness()
-      await tour.start(17)
-      // Driver draws what surrounds the card in the next frame.
-      await new Promise((resolve) => window.requestAnimationFrame(resolve))
-    })
-
-    it.each([['the button to go on', () => card('next')], ['the button to leave', () => card('skip')], ['the page around it', around]])(
-      'never cancels the first event of a touch on %s', async (_name, where) => {
-        // Fails if a touch that lands on the guide is cancelled before the browser turns it into a click.
-        expect(touch(where()).defaultPrevented).toBe(false)
-      })
-
-    it.each([
-      ['a touch around the card', () => around().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))],
-      ['Escape', () => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' }))],
-    ])('leaves it with %s, like the button that skips', async (_name, leave) => {
-      // Fails if somebody can stay inside a guide that opened by itself.
-      leave()
-      await flushPromises()
-
-      expect(card('popover')).toBeNull()
-      expect(store.acknowledge).toHaveBeenLastCalledWith(expect.objectContaining({ id: 17 }), 'skipped', 'welcome', null, true)
-    })
-
-    it('lets go of the touches of the page once it closes', async () => {
-      // Fails if the guide keeps listening to the page after it left.
-      const seen = jest.fn()
-      const leftover = document.createElement('div')
-      leftover.className = 'platform-guided-tour'
-      document.body.append(leftover)
-      document.addEventListener('pointerdown', seen)
-      touch(leftover)
-      await tour.cancel()
-      touch(leftover)
-      document.removeEventListener('pointerdown', seen)
-
-      expect(seen).toHaveBeenCalledTimes(1)
-    })
   })
 
   it('acknowledges welcome when cancellation precedes Driver highlighting', async () => {

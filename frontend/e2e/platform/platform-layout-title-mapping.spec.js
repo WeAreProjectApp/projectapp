@@ -57,6 +57,6 @@ test.describe('Platform Layout — Browser Tab Title', () => {
       return null;
     });
     await page.goto('/platform/projects/1/board', { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveTitle('Deliveries | Project App', { timeout: 10_000 });
+    await expect(page).toHaveTitle('Scope and deliveries | Project App', { timeout: 10_000 });
   });
 });

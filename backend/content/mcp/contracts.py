@@ -547,15 +547,10 @@ MCP_MODEL_CONTRACTS = {
                 'is_active automations_paused show_contract_terms show_explainer_video project_type market_type '
                 'project_type_custom market_type_custom client_phone email_intro '
                 'email_features email_method_phases email_signed_by selected_modules '
-                'contract_params contract_modality service_contract_approved'
+                'contract_params contract_modality service_contract_approved requirements_discovery'
             ),
             excluded=(
                 _excluded(
-                    'Forma anterior del levantamiento. Nadie la lee: los casos tienen sus herramientas y esto sólo '
-                    'sirve para volver a la versión anterior.',
-                    'requirements_discovery',
-                )
-                | _excluded(
                     _AUTOMATION_STATE,
                     'revisit_alert_sent_at '
                     'abandonment_email_sent_at investment_interest_email_sent_at '
@@ -785,8 +780,8 @@ PROJECT_CONTRACTS = (
         read_write='order hosting_start_date',
         excluded=(
             _excluded('Contexto interno de datos conservados; no editable por MCP.', 'retention_context')
-            | _excluded('Permiso anterior de lectura del levantamiento. Nadie lo lee ni lo escribe: el cliente ve lo que se publica.',
-                        'discovery_share')
+            | _excluded('Permiso ligado al proyecto y a su cliente: sólo lo escribe '
+                        'set_requirement_discovery_visibility, con vista previa.', 'discovery_share')
         ),
     ),
     _contract(
@@ -900,7 +895,7 @@ PROJECT_COLLABORATION_CONTRACTS = (
 
 DELIVERY_CONTRACTS = (
     _contract('accounts.DeliveryNotificationEvent',
-        read_only='id project event_type audience recipients subject text_body status version error_code send_after created_at updated_at',
+        read_only='id project event_type audience recipients subject text_body status version error_code created_at updated_at',
         excluded=_excluded('Captura privada y propiedad del servidor; no admite CRUD por MCP.',
                            'actor client operation_key from_email html_body public_context retention_context')),
     _contract('accounts.DeliveryNotificationAttempt',
@@ -943,7 +938,7 @@ DELIVERY_CONTRACTS = (
     ),
     _contract(
         'accounts.Requirement',
-        read_only='id version review_status case approved_version created_at updated_at',
+        read_only='id version review_status created_at updated_at',
         read_write='key title stage description guide order context source_references',
     ),
     _contract('accounts.RequirementCatalog', read_only='id project proposal revision'),
@@ -951,23 +946,13 @@ DELIVERY_CONTRACTS = (
               read_write='name name_es name_en description aliases order archived selection required client_visible derive_from'),
     _contract('accounts.RequirementSubcategory', read_only='id category key',
               read_write='name name_es name_en description aliases order archived'),
-    _contract('accounts.RequirementAssignment', read_only='id case proposal req_id delivery_requirement source author created_at',
+    _contract('accounts.RequirementAssignment', read_only='id proposal req_id delivery_requirement source author created_at',
               read_write='subcategory'),
     _contract('accounts.RequirementCategoryEvent', read_only='id catalog author created_at action detail'),
     _contract('accounts.RequirementCategoryRequest', read_only='id actor request_id digest',
               excluded=_excluded('Respuesta privada para reintentos del mismo actor.', 'result')),
-    _contract('accounts.RequirementTestData', excluded=_excluded(
-        'Forma anterior de los datos de prueba. Nadie la lee; sólo sirve para volver a la versión anterior.',
-        'id catalog category subcategory proposal req_id entries')),
-    _contract('accounts.RequirementCase', read_only='id proposal code withdrawn_at',
-              read_write='position module priority scope verification internal_notes pointed_data'),
-    _contract('accounts.RequirementCaseVersion', read_only='id case number edition created_by created_at changed_at',
-              read_write='title description roles workflows expected_result change_note'),
-    _contract('accounts.RequirementDatum', read_only='id catalog category subcategory case_version position',
-              read_write='group label value',
-              excluded=_excluded('Contraseña cifrada: se escribe con password y ninguna herramienta la devuelve.', 'password_encrypted')),
-    _contract('accounts.RequirementSection', read_only='id proposal', read_write='position level title body'),
-    _contract('accounts.RequirementSignedCopy', read_only='id proposal signed_at schema_version markdown revision created_at'),
+    _contract('accounts.RequirementTestData', read_only='id catalog category subcategory proposal req_id',
+              read_write='entries'),
     _contract('accounts.DiscoveryReference', read_only='id requirement proposal req_id revision'),
     _contract(
         'accounts.DeliveryPublication',
@@ -1005,7 +990,7 @@ DELIVERY_CONTRACTS = (
     _contract(
         'accounts.RequirementReview',
         read_only=(
-            'id publication requirement case_version actor requirement_version '
+            'id publication requirement actor requirement_version '
             'content_snapshot decision message environment is_external '
             'client_statement original_reviewer reviewed_at source_message '
             'source_snapshot evidence_document_ids created_at'

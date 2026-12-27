@@ -320,47 +320,34 @@ function handleApplyImportJson() {
         sections,
       };
 
-      await applyImport(payload);
+      const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
+      if (result.success) {
+        notify.success({ title: 'Propuesta actualizada desde JSON.' });
+        jsonImportRaw.value = '';
+        jsonImportParsed.value = null;
+        jsonImportFileName.value = '';
+        jsonImportLegacyIssues.value = [];
+
+        // Let the page sync its local form with the updated proposal.
+        emit('applied');
+
+        // Refresh the export JSON view
+        await refreshExportJson();
+      } else {
+        const errors = result.errors;
+        const discovery = errors?.sections?.requirementsDiscovery;
+        notify.error({
+          title: 'Error al aplicar el JSON.',
+          detail: discovery || result.code === 'stale_requirements_discovery'
+            ? result.message
+            : errors
+            ? (typeof errors === 'object'
+              ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
+              : String(errors))
+            : '',
+        });
+      }
     },
-  });
-}
-
-async function applyImport(payload) {
-  const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
-  if (result.success) {
-    notify.success({ title: 'Propuesta actualizada desde JSON.' });
-    jsonImportRaw.value = '';
-    jsonImportParsed.value = null;
-    jsonImportFileName.value = '';
-    jsonImportLegacyIssues.value = [];
-
-    // Let the page sync its local form with the updated proposal.
-    emit('applied');
-
-    // Refresh the export JSON view
-    await refreshExportJson();
-    return;
-  }
-  const errors = result.errors;
-  if (result.code === 'cases_confirmation_required') {
-    const discovery = { ...payload.sections.requirementsDiscovery, confirm: true, preview_hash: errors.preview_hash };
-    requestConfirm({
-      // The server names what leaves the discovery and what the client is about to read.
-      title: 'El JSON cambia el levantamiento', message: errors.detail, variant: errors.preview.withdrawn ? 'danger' : 'warning', confirmText: 'Aplicar de todas formas',
-      onConfirm: () => applyImport({ ...payload, sections: { ...payload.sections, requirementsDiscovery: discovery } }),
-    });
-    return;
-  }
-  const discovery = errors?.sections?.requirementsDiscovery;
-  notify.error({
-    title: 'Error al aplicar el JSON.',
-    detail: discovery || typeof errors?.detail === 'string' || result.code === 'stale_requirements_discovery'
-      ? result.message
-      : errors
-      ? (typeof errors === 'object'
-        ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
-        : String(errors))
-      : '',
   });
 }
 

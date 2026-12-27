@@ -20,15 +20,11 @@ const props = defineProps({
   forceOpen: Boolean,
   /** What these data are for, when the page explains itself. */
   help: { type: String, default: '' },
-  /** For which requirements they work, in words. */
-  note: { type: String, default: '' },
-  /** A box with more data than these starts folded. */
-  foldAfter: { type: Number, default: FOLD_AFTER },
 })
 const { t } = useI18n()
 const id = useId()
 const chosen = ref(null)
-const foldable = computed(() => props.entries.length > props.foldAfter)
+const foldable = computed(() => props.entries.length > FOLD_AFTER)
 const open = computed(() => !foldable.value || (chosen.value ?? props.forceOpen))
 const groups = computed(() => dataGroups(props.entries))
 const copyable = label => (label && !isPasswordName(label) ? 'all' : 'targets')
@@ -54,7 +50,7 @@ const copyable = label => (label && !isPasswordName(label) ? 'all' : 'targets')
       </div>
       <slot name="actions" />
     </header>
-    <p v-if="note" class="pt-1 text-text-muted" data-testid="requirement-data-note">{{ note }}</p>
+    <slot name="note" />
     <BaseCollapse :id="id" :open="open">
       <div v-if="open" class="divide-y divide-border-default pt-3">
         <dl v-for="group in groups" :key="group.group" class="space-y-3 py-3 first:pt-0 last:pb-0" data-testid="requirement-data-group">

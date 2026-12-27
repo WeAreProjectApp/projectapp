@@ -1,4 +1,4 @@
-import { hasPersonalPlatformSession, isBorrowedPlatformSession } from '../../services/projectCollaborationSession'
+import { hasPersonalPlatformSession } from '../../services/projectCollaborationSession'
 
 function tokenFor(payload) {
   const encoded = btoa(JSON.stringify(payload)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
@@ -19,15 +19,5 @@ describe('hasPersonalPlatformSession', () => {
   it('rejects a malformed session token', () => {
     // Falla si un token inválido habilita acciones sensibles desde una interfaz que no puede validar su procedencia.
     expect(hasPersonalPlatformSession('not-a-jwt')).toBe(false)
-  })
-})
-
-// Falla si el equipo gasta la primera visita del cliente, o si a él se le quitan sus guías por un token ilegible.
-describe('isBorrowedPlatformSession', () => {
-  it.each([
-    ['the client', tokenFor({ sub: 17, role: 'client' }), false], ['somebody of the team as him', tokenFor({ sub: 17, impersonated_by: 2 }), true],
-    ['a session without a readable token', undefined, false],
-  ])('for %s', (_who, token, borrowed) => {
-    expect(isBorrowedPlatformSession(token)).toBe(borrowed)
   })
 })

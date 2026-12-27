@@ -31,7 +31,7 @@ class TourContentSerializer(serializers.Serializer):
 
 class TourWriteSerializer(serializers.Serializer):
     slug = serializers.SlugField(max_length=80, required=False)
-    context = serializers.ChoiceField(choices=['general', 'project', 'delivery', 'voice'], required=False)
+    context = serializers.ChoiceField(choices=['general', 'project', 'voice'], required=False)
     kind = serializers.ChoiceField(choices=['onboarding', 'novelty'], required=False)
     priority = serializers.IntegerField(min_value=0, max_value=32767, required=False)
     is_active = serializers.BooleanField(required=False)

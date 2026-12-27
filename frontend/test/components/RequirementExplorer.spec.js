@@ -123,13 +123,6 @@ it('explains what a merge does with test data', () => {
   expect(text).toContain('con distinta contraseña: Cuenta')
 })
 
-// Fusionar cambia de grupo casos que el cliente ya lee: se dice cuántos, y si no lee ninguno no se dice nada.
-it.each([[1, 'El cliente ya ve 1 de esos casos: cambia de grupo para él al confirmar.'], [4, 'El cliente ya ve 4 de esos casos: cambian de grupo para él al confirmar.'], [undefined, null]])('with %s published requirements a merge says so', (count, text) => {
-  const preview = { from: option, into: { name: 'Estudiante' }, assignments: 4, published_cases: count }
-  wrapper = mount(RequirementCatalog, { props: { catalog, preview }, global: { stubs } })
-  expect(wrapper.findAll('aside p').map(line => line.text()).find(line => line.startsWith('El cliente')) ?? null).toBe(text)
-})
-
 // El botón accesible identifica la etiqueta y sólo retira esa asignación.
 it('removes a single label from the named requirement', async () => {
   await render({ admin: true })

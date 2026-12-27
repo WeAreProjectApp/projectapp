@@ -18,10 +18,6 @@ TARGETS = {
                            ('project-ideas', '/ideas'), ('project-changes', '/changes'),
                            ('project-bugs', '/bugs'), ('project-resources', '/deliverables'),
                            ('project-access', '/access'), ('project-secure-links', '/secure-links')]},
-    # Inside «Entregas», in the order in which somebody meets them the first time.
-    **{key: {'context': 'delivery', 'route': '/platform/projects/{project_id}/delivery'}
-       for key in ('delivery-progress', 'delivery-general-data', 'delivery-group-by', 'delivery-group-data',
-                   'delivery-case', 'delivery-case-data', 'delivery-result')},
     'voice-report': {'context': 'voice', 'capability': 'voice_reporting'},
 }
 

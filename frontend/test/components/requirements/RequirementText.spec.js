@@ -52,13 +52,6 @@ it('draws a heading as a caption', () => {
   expect(wrapper.get('p').text()).toBe('Condiciones')
 })
 
-// En un celular el correo pasa al renglón siguiente: el punto que lo separaba del nombre quedaba suelto. Al leer sin copiar, sigue ahí.
-it.each([['targets', false], ['', true]])('with copy buttons «%s», the dot beside an email stays: %s', (copyable, stays) => {
-  render('Ana Ruiz · `ana@example.test` · Lectores', copyable)
-  expect(wrapper.text()).toMatch(/^Ana Ruiz .*ana@example\.test.*Lectores$/s)
-  expect(wrapper.text().includes('·')).toBe(stays)
-})
-
 // Cada correo, enlace o código se copia solo, sin lo que lleva al lado.
 it.each([
   ['Ana Ruiz · `ana@example.test` · Lectores', [['email', 'ana@example.test']]],

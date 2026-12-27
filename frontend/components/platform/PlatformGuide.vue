@@ -1,9 +1,9 @@
 <script setup>
 /**
  * A few lines at the top of a page about how to use it. It covers nothing, opens the
- * first time and stays closed for whoever closes it, or already took the tour of that page.
+ * first time and stays closed for whoever closes it. The tours of «Ayuda» are apart.
  */
-import { ref, useId, watch } from 'vue'
+import { ref, useId } from 'vue'
 import { ChevronDownIcon, QuestionMarkCircleIcon } from '@heroicons/vue/24/outline'
 import BaseButton from '~/components/base/BaseButton.vue'
 import BaseCollapse from '~/components/base/BaseCollapse.vue'
@@ -16,8 +16,6 @@ const props = defineProps({
   /** Lines in order: { name?, text }. */
   lines: { type: Array, required: true },
   numbered: Boolean,
-  /** Whoever reads it already took the tour of this page. */
-  known: Boolean,
   level: { type: Number, default: 3 },
 })
 const id = useId()
@@ -27,8 +25,7 @@ const key = `platform_guide_closed:${props.name}:${usePlatformAuthStore().user?.
 function memory(action) {
   try { return action(localStorage) } catch { return null }
 }
-const open = ref(!props.known && memory(storage => storage.getItem(key)) === null)
-watch(() => props.known, known => { if (known) open.value = false })
+const open = ref(memory(storage => storage.getItem(key)) === null)
 function toggle() {
   open.value = !open.value
   memory(storage => (open.value ? storage.removeItem(key) : storage.setItem(key, '1')))

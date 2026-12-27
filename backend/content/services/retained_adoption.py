@@ -17,10 +17,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import CASCADE, Q
 from rest_framework.exceptions import ValidationError
 
-from accounts.deletion import CASCADES
 from content.models import (
     CommunicationFolder, CommunicationThread, Document, DocumentFolder, HostingRecord,
     IncomeRecord, ProjectRetentionContext, ProjectRetentionOperation,
@@ -170,7 +169,7 @@ def cascade_followers(model, ids):
     while frontier:
         current, pks = frontier.pop()
         for relation in current._meta.related_objects:
-            if relation.many_to_many or relation.on_delete not in CASCADES:
+            if relation.many_to_many or relation.on_delete is not CASCADE:
                 continue
             related = relation.related_model
             children = set(related._base_manager.filter(**{f'{relation.field.name}__in': pks})

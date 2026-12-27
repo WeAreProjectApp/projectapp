@@ -33,7 +33,6 @@ from accounts.serializers_delivery_email import (
     SendStageEmailSerializer,
 )
 from accounts.services.delivery_access import DeliveryConflict, fail, project_for_actor, require_admin
-from accounts.services.delivery_cases import IN_FORCE, payloads
 from accounts.services.delivery_documents import DeliveryDocumentIndex, artifact_scope, store_private_pdf
 from accounts.services.delivery_workflow import _level_visible, _stage_approved
 from content.services.diagnostic_privacy import (
@@ -102,15 +101,10 @@ def _safe_text(user):
     return user.get_full_name() or user.email
 
 
-def _named(row):
-    """A case is named with its code, which is how everybody finds it later. A guide keeps only its title."""
-    return f"{row['key']} · {row['title']}" if 'edition' in row else row.get('title')
-
-
 def _public_requirement_snapshot(snapshot):
     """Keep only the guide fields a client could read in a publication."""
     return {
-        field: _named(snapshot) if field == 'title' else snapshot.get(field)
+        field: snapshot.get(field)
         for field in (
             'id', 'key', 'title', 'description', 'created_at', 'updated_at',
             'guide', 'order', 'version', 'review_status',
@@ -139,9 +133,7 @@ def _closure_cutoff(project, stage, final_reviews):
 
 def _closure_history(project, stage):
     """Freeze public rounds, decisions and discussion through the final approval."""
-    # A case that was withdrawn needs no approval to close its stage.
-    in_force = list(stage.requirements.filter(IN_FORCE).order_by('order', 'id'))
-    current_versions, texts = {requirement.pk: requirement.version for requirement in in_force}, payloads(in_force)
+    current_versions = dict(stage.requirements.values_list('pk', 'version'))
     reviews = RequirementReview.objects.filter(
         requirement__stage=stage, decision='approved',
     ).select_related('actor', 'publication').order_by('requirement_id', '-reviewed_at', '-id')
@@ -156,7 +148,7 @@ def _closure_history(project, stage):
         {
             'requirement_id': requirement.pk,
             'requirement_key': requirement.key,
-            'requirement_title': _named(texts[requirement.pk]),
+            'requirement_title': requirement.title,
             'requirement_version': review.requirement_version,
             'publication_id': review.publication_id,
             'publication_round': review.publication.round,
@@ -164,7 +156,7 @@ def _closure_history(project, stage):
             'reviewer': review.original_reviewer or _safe_text(review.actor),
             'channel': _review_channel(review),
         }
-        for requirement in in_force
+        for requirement in stage.requirements.order_by('order', 'id')
         for review in [final[requirement.pk]]
     ]
     closed_at = _closure_cutoff(project, stage, final.values())

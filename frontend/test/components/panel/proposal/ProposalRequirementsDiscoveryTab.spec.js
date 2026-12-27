@@ -3,21 +3,19 @@ import PromptSubTabsPanel from '~/components/panel/PromptSubTabsPanel.vue';
 import ProposalRequirementsDiscoveryTab from '~/components/panel/proposal/ProposalRequirementsDiscoveryTab.vue';
 
 const mockFetch = jest.fn();
-const mockSigned = jest.fn();
-const mockNotify = { success: jest.fn(), error: jest.fn() };
 const mockDownload = jest.fn();
 const mockCopy = jest.fn();
 const mockRoute = { query: {} };
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute }));
-jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn(), patch_request: jest.fn() }));
+jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn() }));
 jest.mock('~/stores/proposals', () => ({
-  useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch, fetchSignedDiscovery: mockSigned }),
+  useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch }),
 }));
 jest.mock('~/utils/downloadFile', () => ({
   downloadBlob: (...args) => mockDownload(...args),
 }));
 jest.mock('~/composables/usePanelNotify', () => ({
-  usePanelNotify: () => mockNotify,
+  usePanelNotify: () => ({ success: jest.fn(), error: jest.fn() }),
 }));
 
 const MARKDOWN = '\r\n### REQ-001 — Consultar\r\nUn resultado **visible**.  \r\n<script>no-renderizar</script>\r\n';
@@ -28,9 +26,8 @@ function render() {
     global: {
       stubs: {
         BaseButton: { template: '<button><slot /></button>' },
-        ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify', 'document'], template: '<div data-testid="outline" />' },
+        ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify'], template: '<div data-testid="outline" />' },
         RequirementExplorer: { template: '<div data-testid="explorer" />' },
-        RequirementDocumentReplace: { name: 'RequirementDocumentReplace', props: ['api', 'current', 'categoriesEtag'], emits: ['close', 'saved'], template: '<div />' },
         BaseSegmented: {
           props: ['options', 'modelValue'],
           emits: ['update:modelValue'],
@@ -100,71 +97,6 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     wrapper.unmount();
   });
 
-  // Lo firmado se baja byte por byte, y sólo se nombra si hay algo firmado.
-  it('downloads the exact text that was signed', async () => {
-    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN }, signed_copies: [{ id: 7, signed_at: '2026-03-02T15:00:00Z', revision: 'a' }] });
-    mockSigned.mockResolvedValue({ markdown: 'Texto  \r\nfirmado' });
-    const wrapper = render();
-    await openDocument(wrapper);
-    const signed = wrapper.get('[data-testid="proposal-discovery-signed"]');
-    expect(signed.text()).toContain('Firmado o anexo el 2 de marzo de 2026');
-    await signed.get('button').trigger('click');
-    await flushPromises();
-    const [file, filename] = mockDownload.mock.calls.at(-1);
-    expect(mockSigned).toHaveBeenCalledWith(241, 7);
-    expect(filename).toBe('levantamiento-firmado-241-2026-03-02.md');
-    expect(await blobContent(file)).toBe('Texto  \r\nfirmado');
-    wrapper.unmount();
-  });
-
-  // Se reemplaza el texto que se está viendo. Al guardar se lee otra vez, y se dice lo que no se reconoció.
-  it('replaces the document that is on the page', async () => {
-    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN, revision: 'r1' }, categories_etag: 'c1' });
-    const wrapper = render();
-    await openDocument(wrapper);
-    await wrapper.get('[data-testid="proposal-discovery-replace"]').trigger('click');
-    const dialog = wrapper.getComponent({ name: 'RequirementDocumentReplace' });
-    expect(dialog.props()).toMatchObject({ current: { revision: 'r1' }, categoriesEtag: 'c1' });
-    dialog.vm.$emit('saved', { notes_added: ['REQ-001'], notices: [{ message: 'El documento traía datos de prueba.' }] });
-    await flushPromises();
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(mockNotify.success).toHaveBeenCalledWith({ title: 'Levantamiento actualizado con el documento.',
-      detail: 'Lo que no se reconoció quedó en las notas internas de REQ-001. El documento traía datos de prueba.' });
-    expect(wrapper.findComponent({ name: 'RequirementDocumentReplace' }).exists()).toBe(false);
-    wrapper.unmount();
-  });
-
-  it('loads the first document of a proposal', async () => {
-    mockFetch.mockResolvedValue({ document: null });
-    const wrapper = render();
-    await openDocument(wrapper);
-    expect(wrapper.get('[data-testid="proposal-discovery-replace"]').text()).toBe('Cargar un documento');
-    await wrapper.get('[data-testid="proposal-discovery-replace"]').trigger('click');
-    expect(wrapper.getComponent({ name: 'RequirementDocumentReplace' }).props('current')).toBeNull();
-    wrapper.unmount();
-  });
-
-  // El aviso de la firma lleva hasta el documento, donde está lo firmado.
-  it('goes from the outline to the document', async () => {
-    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN } });
-    const wrapper = render();
-    wrapper.findComponent({ name: 'ProposalRequirementOutline' }).vm.$emit('document');
-    await flushPromises();
-    expect(wrapper.get('[data-testid="proposal-discovery-rendered"]').text()).toContain('Consultar');
-    wrapper.unmount();
-  });
-
-  it('says that a signed copy could not be read', async () => {
-    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN }, signed_copies: [{ id: 7, signed_at: '2026-03-02T15:00:00Z', revision: 'a' }] });
-    mockSigned.mockRejectedValue(new Error('sin red'));
-    const wrapper = render();
-    await openDocument(wrapper);
-    await wrapper.get('[data-testid="proposal-discovery-signed"] button').trigger('click');
-    await flushPromises();
-    expect(mockNotify.error).toHaveBeenCalledWith({ title: 'No se pudo descargar la copia firmada.' });
-    wrapper.unmount();
-  });
-
   it('recovers an unavailable request and shows a historical proposal without a document', async () => {
     mockFetch.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({ document: null });
     const wrapper = render();
@@ -211,7 +143,7 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     await wrapper.get('[data-testid="proposal-discovery-classify"]').trigger('click');
     await openDocument(wrapper);
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).toContain('Se arma con los casos, siempre con lo último.');
+    expect(wrapper.text()).toContain('Los datos de prueba guardados aparte');
     wrapper.unmount();
   });
 });

@@ -9,14 +9,6 @@ export function visibleTourTarget(key) {
     .find((element) => element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden')
 }
 
-/**
- * Driver cancels the first event of a touch on its card and around it, and some versions of Safari then never send the
- * click that it waits for: nobody could go on or leave. It does not need that event, so it never gets to see it.
- */
-function keepTheTouch(event) {
-  if (event.target.closest?.('.platform-guided-tour, .driver-overlay')) event.stopImmediatePropagation()
-}
-
 /** Driver is client-only and loaded on demand. Copy always enters through textContent. */
 export function usePlatformGuidedTour() {
   const store = usePlatformHelpStore()
@@ -38,15 +30,7 @@ export function usePlatformGuidedTour() {
   let layoutFrame = null
   let observedTarget = null
 
-  const preparations = new Map()
-
   const language = computed(() => locale.value.startsWith('en') ? 'en' : 'es')
-
-  /** What a page has to open before the steps of its tour are looked for. It returns how to forget it. */
-  function prepareFor(context, prepare) {
-    preparations.set(context, prepare)
-    return () => { if (preparations.get(context) === prepare) preparations.delete(context) }
-  }
 
   function restore() {
     if (!snapshot) return
@@ -66,7 +50,6 @@ export function usePlatformGuidedTour() {
     if (status === 'completed') completedTour.value = tour
     activeTour.value = null
     stopTrackingLayout()
-    window.removeEventListener('pointerdown', keepTheTouch, true)
     driver?.destroy()
     driver = null
     surface.releaseSurface('tour')
@@ -161,8 +144,6 @@ export function usePlatformGuidedTour() {
       focus: document.activeElement, scrollX: window.scrollX, scrollY: window.scrollY }
     manualRun = manual
     runProject = projectId
-    await preparations.get(tour.context)?.()
-    if (token !== runToken) return false
     // Global navigation is opened before measuring, while project tabs already exist.
     const steps = []
     for (const step of tour.content.steps) {
@@ -206,11 +187,9 @@ export function usePlatformGuidedTour() {
       if (direction > 0) await finish('completed')
     }
 
-    window.addEventListener('pointerdown', keepTheTouch, true)
     driver = createDriver({
       animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-      // It opens by itself, so there is always a way out: Escape and a touch around the card leave it, like «Saltar».
-      showProgress: true, allowClose: true, overlayClickBehavior: 'close',
+      showProgress: true, allowClose: true, overlayClickBehavior: 'none',
       disableActiveInteraction: true, popoverClass: 'platform-guided-tour',
       nextBtnText: t('platformHelp.next'), prevBtnText: t('platformHelp.previous'),
       doneBtnText: t('platformHelp.done'), progressText: t('platformHelp.progress', { current: '{{current}}', total: '{{total}}' }),
@@ -233,9 +212,6 @@ export function usePlatformGuidedTour() {
         closeButton.setAttribute('data-testid', 'platform-tour-skip')
         closeButton.textContent = t('platformHelp.skip')
         closeButton.setAttribute('aria-label', t('platformHelp.skip'))
-        // Leaving comes last, for the eyes and for the keyboard. Driver gives the focus to the first button, right after this.
-        wrapper.append(closeButton)
-        window.requestAnimationFrame(() => nextButton.focus({ preventScroll: true }))
       },
     })
     const resumeIndex = ['paused', 'in_progress'].includes(tour.status) ? steps.findIndex((step) => step.targetKey === tour.last_step) : 0
@@ -251,5 +227,5 @@ export function usePlatformGuidedTour() {
 
   function cancel() { return finish('skipped') }
   onBeforeUnmount(() => { void pause(); runToken += 1 })
-  return { start, pause, cancel, prepareFor, activeTour, completedTour, isTourActive: surface.isTourActive }
+  return { start, pause, cancel, activeTour, completedTour, isTourActive: surface.isTourActive }
 }

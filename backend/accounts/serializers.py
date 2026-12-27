@@ -346,10 +346,11 @@ class ProjectListSerializer(serializers.ModelSerializer):
                                'phases_total_amount': 'platform.delivery',
                                'hosting_tiers': 'platform.hosting',
                                'has_subscription': 'platform.hosting',
-                               'cases_to_test_count': 'platform.delivery',
-                               'can_view_client_access': 'platform.project_access'}.items():
+                               'can_view_client_access': 'platform.project_access',
+                               'can_view_discovery': 'platform.delivery'}.items():
                 if field in data and not values[key]:
-                    data[field] = False if field in ('has_subscription', 'can_view_client_access') else None
+                    data[field] = False if field in (
+                        'has_subscription', 'can_view_client_access', 'can_view_discovery') else None
         return data
 
     def _business_proposal(self, obj):
@@ -446,24 +447,20 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
 class ProjectDetailSerializer(ProjectListSerializer):
     can_view_client_access = serializers.SerializerMethodField()
-    cases_to_test_count = serializers.SerializerMethodField()
-
-    def _is_its_client(self, obj):
-        request = self.context.get('request')
-        return request is not None and request.user.pk == obj.client_id
 
     def get_can_view_client_access(self, obj):
-        if not self._is_its_client(obj):
+        request = self.context.get('request')
+        if request is None or request.user.pk != obj.client_id:
             return False
         from accounts.services.project_client_access import can_view_client_access
         return can_view_client_access(obj)
 
-    def get_cases_to_test_count(self, obj):
-        """What waits for the client in «Entregas». Nobody else tests it."""
-        if not self._is_its_client(obj):
-            return None
-        from accounts.services.delivery_cases import waiting
-        return waiting(obj.pk)
+    can_view_discovery = serializers.SerializerMethodField()
+
+    def get_can_view_discovery(self, obj):
+        """Platform shows the discovery only when the team shares a phase with this client."""
+        from accounts.services.requirement_visibility import is_readable
+        return is_readable(obj)
 
     _ADMIN_ONLY_FIELDS = (
         'payment_milestones',
@@ -480,8 +477,7 @@ class ProjectDetailSerializer(ProjectListSerializer):
 
     class Meta(ProjectListSerializer.Meta):
         fields = ProjectListSerializer.Meta.fields + [
-            'payment_milestones', 'hosting_tiers', 'has_subscription', 'can_view_client_access',
-            'cases_to_test_count',
+            'payment_milestones', 'hosting_tiers', 'has_subscription', 'can_view_client_access', 'can_view_discovery',
             'production_url', 'staging_url', 'repository_url',
             'has_admin_password',
         ]
@@ -703,29 +699,16 @@ class RequirementListSerializer(serializers.ModelSerializer):
             'order', 'version', 'review_status', 'created_at', 'updated_at',
         ]
 
-    def to_representation(self, instance):
-        """The text of a requirement that comes from a discovery is in its case."""
-        from accounts.services.delivery_cases import payload
-        data = super().to_representation(instance)
-        if instance.case_id:
-            row = payload(instance)
-            data.update({name: row[name] for name in ('title', 'description', 'guide')})
-        return data
-
 
 class _SourceRequirementSerializer(serializers.Serializer):
     """Published context for bugs and change requests, separate from commercial phases."""
     id = serializers.IntegerField()
-    title = serializers.SerializerMethodField()
+    title = serializers.CharField()
     review_status = serializers.CharField()
     stage_id = serializers.IntegerField()
     stage_title = serializers.CharField(source='stage.title')
     phase_id = serializers.IntegerField(source='stage.phase_id')
     phase_title = serializers.CharField(source='stage.phase.title')
-
-    def get_title(self, obj):
-        from accounts.services.delivery_cases import title
-        return title(obj)
 
 
 def published_requirement_rows(project_id, actor):

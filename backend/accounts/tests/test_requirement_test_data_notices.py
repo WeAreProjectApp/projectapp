@@ -4,10 +4,8 @@ import pytest
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels
 from accounts.tests.requirement_test_data_helpers import (
-    LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, write,
+    LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
 )
-from content.models import BusinessProposal
-from content.services.proposal_requirements_discovery import document, save
 
 pytestmark = pytest.mark.django_db
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
@@ -76,12 +74,14 @@ def test_links_are_compared_as_written(admin_user, proposal):
 
 
 def field_names(markdown):
-    proposal = BusinessProposal.objects.create(title='Biblioteca del Río', client_name='Biblioteca ficticia')
-    result = save(proposal, {'schema_version': 1, 'markdown': markdown}, creating_proposal=True)
-    return [(notice['requirement_ids'], notice['message']) for notice in result['notices']]
+    proposal = library()
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown}
+    proposal.save(update_fields=['requirements_discovery'])
+    return [(notice['requirement_ids'], notice['message']) for notice in reading(proposal)['notices']
+            if notice['rule'] == 'test_data_field_name']
 
 
-# Al llegar un documento, una viñeta del primer nivel con nombre de campo termina la lista sin error: se dice cuál y en qué caso.
+# Una viñeta del primer nivel con nombre de campo termina la lista sin error: se dice cuál y en qué caso.
 @pytest.mark.parametrize('name', [
     'Descripción', 'Resultado esperado', 'Módulo', 'Alcance', 'Prioridad', 'Verificación', 'Evento desencadenante',
 ])
@@ -102,27 +102,17 @@ def test_field_name_out_of_the_list_is_silent(markdown):
     assert field_names(markdown) == []
 
 
-def returned(proposal, actor):
-    """Send the library again as it was written, with its data inside, and tell which cases it gave data to."""
-    result = save(proposal, {**document(proposal), 'markdown': LIBRARY}, actor=actor)
-    return [notice['requirement_ids'] for notice in result['notices'] if notice['rule'] == 'test_data_from_document']
-
-
-# Un documento viejo puede devolver los datos que el equipo había quitado. Se guardan, y se dice en qué casos.
-def test_data_that_an_old_document_brings_back_are_noticed(admin_user, proposal):
-    write(admin_user, proposal, {'req_id': 'REQ-001', 'mode': 'replace', 'entries': []})
-
-    assert returned(proposal, admin_user) == [['REQ-001']]
-
-
-# Si trae los mismos que ya están, no hay nada que avisar.
-def test_data_that_were_already_there_are_silent(admin_user, proposal):
-    assert returned(proposal, admin_user) == []
-
-
 # Un dato en un solo caso no se avisa.
 def test_unique_datum_is_silent(proposal):
     assert reading(proposal)['notices'] == []
+
+
+# Los dos sitios de un caso se señalan sin mostrar sus datos.
+def test_case_with_two_sources_is_noticed(admin_user, proposal):
+    write(admin_user, proposal, add({'req_id': 'REQ-001'}, {'label': 'Sala'}))
+
+    assert [(n['rule'], n['requirement_ids']) for n in reading(proposal)['notices']] == [
+        ('test_data_saved_prevails', ['REQ-001'])]
 
 
 # Una contraseña a la vista se avisa, se guarda igual y no se repite.
@@ -163,5 +153,6 @@ def test_client_reading_has_no_notices():
     proposal = library()
     phase(c.project, proposal, c.admin)
     write(c.admin, proposal, add({'req_id': 'REQ-002'}, MAIL))
+    share(c.admin, proposal)
 
     assert 'notices' not in reading(proposal, client_preview=True)

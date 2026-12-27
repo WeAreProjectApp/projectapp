@@ -38,7 +38,7 @@ const props = defineProps({ tour: { type: Object, required: true }, targets: { t
 defineEmits(['save', 'publish', 'preview', 'revisions'])
 const { t } = useI18n()
 const tr = (key) => t(`platformHelp.${key}`)
-const contexts = ['general', 'project', 'delivery', 'voice']
+const contexts = ['general', 'project', 'voice']
 const form = ref(JSON.parse(JSON.stringify(props.tour)))
 watch(() => props.tour, (value) => { form.value = JSON.parse(JSON.stringify(value)) })
 const targetOptions = computed(() => Object.keys(props.targets).filter((key) => props.targets[key].context === form.value.context))

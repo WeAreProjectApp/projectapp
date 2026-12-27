@@ -50,10 +50,9 @@ def test_panel_catalog_exposes_editable_guides(panel):
 
     assert response.status_code == 200
     assert [item['slug'] for item in response.data['results']] == [
-        'platform-general', 'platform-delivery', 'platform-project', 'platform-voice',
+        'platform-general', 'platform-project', 'platform-voice',
     ]
     assert response.data['targets']['voice-report']['context'] == 'voice'
-    assert response.data['targets']['delivery-result']['context'] == 'delivery'
 
 
 def test_creating_novelty_keeps_it_unpublished(panel):

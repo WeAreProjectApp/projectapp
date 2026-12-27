@@ -73,15 +73,6 @@ describe('Published delivery stage', () => {
     expect(wrapper.emitted('prepare-reply')[0][0].id).toBe(11)
   })
 
-  // Detecta que los casos que se leen y se responden arriba se repitan aquí, o que se pierdan sus documentos y mensajes.
-  it.each([['the team', true], ['the client', false]])('keeps only documents and messages of a delivery read by cases, for %s', (_who, isAdmin) => {
-    const wrapper = renderStage({ isAdmin, brief: true, stage: createStage({ from_discovery: true }) })
-    expect(wrapper.find('[data-testid="delivery-stage-rest-11"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="delivery-requirement-20"]').exists()).toBe(false)
-    expect(wrapper.findAll('[data-testid^="delivery-publish-"], [data-testid^="delivery-add-requirement-"], [data-testid^="delivery-review-open-"]')).toHaveLength(0)
-    expect(wrapper.find('[data-testid="delivery-report-open-11"]').exists()).toBe(true)
-  })
-
   it('keeps response preparation out of client actions', () => {
     const wrapper = renderStage()
     expect(wrapper.find('[data-testid="delivery-prepare-reply-11"]').exists()).toBe(false)

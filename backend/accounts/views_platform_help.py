@@ -45,9 +45,6 @@ def client_help(request):
 @authentication_classes([SessionJWTAuthentication])
 @permission_classes([IsAuthenticated])
 def client_progress(request, tour_id):
-    if request.auth and request.auth.get('impersonated_by'):
-        # Somebody of the team is looking as this client. The guides that he has seen are his own.
-        return _response({'status': ''})
     return _response(service.record_progress(request.user, tour_id, request.data))
 
 

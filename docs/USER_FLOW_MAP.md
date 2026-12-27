@@ -4705,8 +4705,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   - [Branch A — happy path] Valid JSON → 200 with refreshed proposal payload.
   - [Branch B — unknown section keys] Payload includes unrecognized keys → 200 + `warnings` listing them.
   - [Branch C — invalid `expires_at`] New value in the past → 400 from `validate_expires_at` (unless the value matches the proposal's stored `expires_at`).
-  - [Branch D — cases that leave or that the client reads] The `requirementsDiscovery` block drops cases or test data, or changes a case that was already published → 409 `cases_confirmation_required`. A second modal shows the sentence of the server, which names them and the delivery they reach, and accepting it sends the same payload with `confirm` and `preview_hash`. A case that the client approved is refused with its code, and nothing is saved.
-- **Coverage:** ✅ Covered (happy path, the confirmation of cases that leave, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
+- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
 - **E2E Spec:** `e2e/admin/admin-proposal-update-from-json.spec.js`
 
 ### FLOW: `admin-proposal-prompt`
@@ -4815,7 +4814,6 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
-  - [Branch C — Protected proposal] (Dic 2026) Si una propuesta del grupo tiene proyecto, contratos conservados o una copia firmada de su levantamiento, no se elimina ninguna. El aviso dice cuáles lo impiden y por qué, y la selección se conserva.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-batch-actions.spec.js`
 
@@ -6301,7 +6299,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-analytics` | admin | P2 | display | 1 |
 | `admin-proposal-approval` | admin | P1 | success,error,failure,display | — |
 | `admin-proposal-attach-from-documents` | admin | P1 | success | 1 |
-| `admin-proposal-batch-actions` | admin | P2 | success,error,display | 1 |
+| `admin-proposal-batch-actions` | admin | P2 | success,display | 1 |
 | `admin-proposal-change-history` | admin | P1 | display,success,failure | — |
 | `admin-proposal-client-autocomplete` | admin | P1 | display | 1 |
 | `admin-proposal-client-no-email` | admin | P2 | success | 1 |
@@ -6438,9 +6436,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-deliverable-detail` | platform | P2 | success | 1 |
 | `platform-deliverables` | platform | P2 | success,error,display,failure | 1 |
 | `platform-delivery-authoring` | platform | P1 | success,error,failure,display | 1 |
-| `platform-delivery-cases` | platform | P1 | display,success,error,failure | — |
 | `platform-delivery-closure-email` | platform | P1 | success,error,failure,display | — |
-| `platform-delivery-from-discovery` | platform | P1 | display,success,error | — |
 | `platform-delivery-guide-prompt` | platform | P1 | success,error,failure,display | 1 |
 | `platform-delivery-import` | platform | P1 | success,error,failure | 1 |
 | `platform-delivery-notices` | platform | P1 | display,success,error,failure | 1 |
@@ -6448,7 +6444,6 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-delivery-responses` | platform | P1 | success,error,failure | 1 |
 | `platform-delivery-review` | platform | P1 | display,success,error,failure | 1 |
 | `platform-feature-availability` | platform | P1 | success,error,failure,display | — |
-| `platform-guided-tour-delivery` | platform | P1 | success,display | — |
 | `platform-guided-tour-general` | platform | P1 | success,error,failure,display | 1 |
 | `platform-guided-tour-project` | platform | P1 | success,error,failure,display | 1 |
 | `platform-guided-tour-voice` | platform | P2 | success,error,failure,display | 1 |
@@ -6472,6 +6467,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `platform-project-hosting-context` | platform | P1 | display,success,error | — |
 | `platform-project-ideas` | platform | P1 | success,error,failure,display | — |
 | `platform-project-list` | platform | P2 | success,display | 1 |
+| `platform-project-requirements` | platform | P1 | display,success,error,failure | — |
 | `platform-proposal-auto-onboarding` | platform | P1 | — | 0 |
 | `platform-requirement-package-decision` | platform | P1 | display,success,error,failure | — |
 | `platform-requirement-packages-access` | platform | P1 | display,success,error,failure | — |
@@ -7645,11 +7641,11 @@ The coherence ticket's rule made executable: cliente y proyecto se registran una
 - **Module:** platform
 - **Role:** platform-admin / platform-client
 - **Priority:** P2
-- **Routes:** `/platform`, `/platform/dashboard`, `/platform/board`, `/platform/bugs`, `/platform/changes`, `/platform/deliverables`, `/platform/payments`, `/platform/access`, `/platform/collection-accounts`, `/platform/collection-accounts/:id`, `/platform/projects/:id/board`, `/platform/projects/:id/requirements`
-- **Description:** Authenticated users opening a compatibility alias for a retired platform surface land on `/platform/projects`, or on the deliveries of their project, without returning to the legacy route or entering a redirect loop. A link to a requirement of the former discovery page opens that same requirement in the deliveries.
+- **Routes:** `/platform`, `/platform/dashboard`, `/platform/board`, `/platform/bugs`, `/platform/changes`, `/platform/deliverables`, `/platform/payments`, `/platform/access`, `/platform/collection-accounts`, `/platform/collection-accounts/:id`
+- **Description:** Authenticated users opening a compatibility alias for a retired platform surface land on `/platform/projects` without returning to the legacy route or entering a redirect loop.
 - **Outcome:** `success`
 - **Coverage:** ✅ Covered in the five canonical responsive profiles.
-- **E2E Spec:** `e2e/responsive/catalog-matrix.spec.js` and, for the link to a requirement, `e2e/delivery/delivery-cases.spec.js`
+- **E2E Spec:** `e2e/responsive/catalog-matrix.spec.js`
 
 
 ## Section 31 — Project Access Detail (Sep 5, 2026)
@@ -7855,9 +7851,7 @@ El administrador copia el prompt, redacta fuera de la aplicación y pega un JSON
 
 `delivery-authoring.spec.js` prueba JSON inválido y la secuencia previsualizar → aplicar → consultar el borrador persistido. Las reglas de importación atómica y protección se verifican también por API y MCP.
 
-### Platform: validar una entrega escrita a mano
-
-Las entregas que salen del levantamiento se leen y se responden caso por caso: `platform-delivery-cases`.
+### Platform: validar una entrega
 
 Fuente: `DeliveryWorkspace.vue`, `DeliveryStage.vue`, `DeliveryReviewForm.vue` y `DeliveryReviewHistory.vue`.
 
@@ -8183,7 +8177,7 @@ La edición compartida y sus errores se registran en `admin-program-contract-edi
 - **Rol:** platform-client
 - **E2E:** `frontend/e2e/platform/platform-guided-tour.spec.js`
 
-Orientación general por usuario, descarte persistente, finalización y repetición desde Ayuda. Como sale sola, siempre hay salida: «Saltar», Escape o tocar alrededor de la tarjeta. En celular, repetirla cierra el menú, y al terminar queda la página. Se omiten destinos sin disponibilidad o sin control visible. Al cambiar de tamaño conserva el paso y selecciona el enlace visible de escritorio o del cajón móvil. El anclaje se conserva en mediciones posteriores sobre el destino visible, tras asentarse la distribución y la tarjeta. La tarjeta queda junto al control al concluir la transición del resaltado.
+Orientación general por usuario, descarte persistente, finalización y repetición desde Ayuda. Se omiten destinos sin disponibilidad o sin control visible. Al cambiar de tamaño conserva el paso y selecciona el enlace visible de escritorio o del cajón móvil. El anclaje se conserva en mediciones posteriores sobre el destino visible, tras asentarse la distribución y la tarjeta. La tarjeta queda junto al control al concluir la transición del resaltado.
 
 | Resultado | Interacción y evidencia |
 |---|---|
@@ -9540,13 +9534,13 @@ el anexo comercial separado, rechazo de datos incompletos y de adjuntos obsoleto
 - **Rol:** admin
 - **Prioridad:** P1
 - **Ruta:** `/panel/proposals/:id/edit` → Propuesta → Levantamiento de requerimientos
-- **Recorrido:** abrir «Por categorías»; crear un caso arriba o dentro de un grupo; editar sus partes; subirlo, bajarlo o retirarlo; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; elegir los datos de otros niveles que usa un caso; leer los avisos; comprobar la vista del cliente; crear una versión nueva de un caso aprobado y leer las anteriores; pasar a «Clasificar» o a «Documento», donde está la copia firmada y se puede reemplazar todo con un documento.
-- **Display:** la misma lectura ordenada de Plataforma, con cuántos casos ve el cliente y el enlace a sus entregas, los avisos y un botón donde aún no hay datos. Un caso a medias dice qué partes le faltan. Un caso sin módulo propio enseña el del título que tiene encima. Si la versión anterior y ésta cambiaron el mismo levantamiento, se dice qué casos esperan una decisión. Un caso aprobado dice quién lo aprobó y cuándo, y sólo ofrece una versión nueva. Con firma o anexo, los casos sin aprobar se pueden corregir, los textos que no son casos no, y se llega a lo firmado.
-- **Success:** un caso nuevo nace en su grupo y se abre; al editar sólo viaja lo que cambió; retirar uno dice antes cuántos datos se van con él. Los datos se guardan en su nivel, también con el documento bloqueado, y un caso enseña los que usa sin copiarlos; elegirlos sólo se ofrece si hay datos en otro nivel. Un cambio en lo que el cliente ya ve dice antes a qué entrega llega y se confirma. La versión nueva lleva su nota interna, que el cliente no ve, y vuelve a revisión. Un documento dice qué entra, qué vuelve, qué cambia y qué se retira antes de reemplazar.
-- **Error:** si otra persona guardó antes el mismo caso o los datos, el borrador se conserva y se dice qué cambió; cancelar con cambios sin guardar lo pregunta junto al botón; quitar un dato que otros casos usan pide confirmación con sus códigos; una versión nueva sin su nota lleva hasta ella; un documento que toca lo aprobado no se puede guardar y nombra el caso.
+- **Recorrido:** abrir «Por categorías»; leer los avisos; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; comprobar la vista del cliente; mostrar u ocultar el levantamiento en Plataforma; pasar a «Clasificar» o a «Documento».
+- **Display:** la misma lectura ordenada de Plataforma, con quién la ve, los avisos y los sitios que aún no tienen datos.
+- **Success:** los datos se guardan en su nivel sin cambiar el texto, también con el documento bloqueado; antes de mostrarlo se confirma cuántos casos y datos verá el cliente.
+- **Error:** si otra persona guardó antes, el borrador se conserva junto a lo que hay ahora; sin proyecto, el interruptor queda apagado y dice por qué.
 - **Failure:** un fallo de red conserva el borrador y repite el mismo intento sin duplicar.
 - **Límites:** 40 datos por nivel. La contraseña se escribe, nunca vuelve en la lectura y no queda en el historial.
-- **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js` y, contra la API real, `frontend/e2e/delivery/requirement-cases.spec.js`.
+- **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js`.
 
 # Documentos compartidos de una propuesta
 
@@ -9800,19 +9794,6 @@ biblioteca y las descargas. El rechazo conserva una respuesta real de permisos;
 el fallo de conexión sólo interrumpe el transporte HTTP. Mientras el spec tenga
 el marcador `draft-unvalidated`, todavía no acredita una ejecución en vivo.
 
-### FLOW: `platform-delivery-cases`
-
-- **Module:** platform
-- **Roles:** platform-client
-- **Priority:** P1
-- **Route:** `/platform/projects/:id/delivery`
-- **Interaction:** entrar desde «Entregas», o desde la línea del resumen del proyecto que dice cuántos casos esperan, leer el avance y la guía breve, ir al siguiente caso, seguir sus pasos con los datos que trae, responderlo ahí mismo y pasar al siguiente. También buscar, compartir el enlace de un caso y reportar un problema con él.
-- **Display:** sólo lo publicado. Abierto queda el grupo del siguiente caso; cada caso dice cómo va y a quién le toca. Un caso se lee siempre igual: título, descripción, quién lo hace, pasos, resultado esperado, sus datos y los que también le sirven, con su nivel. Un nivel sin datos no se muestra. Un caso de dos grupos está completo en uno, y en el otro hay un enlace que lleva a él. Si el equipo cambió el texto o creó una versión nueva, se dice qué cambió y se puede leer, aparte y en gris, lo que se había aprobado. Un caso que vuelve a revisión empieza con lo que el cliente dijo la última vez y lo que le respondió el equipo.
-- **Success:** aprobar, dejar observaciones o rechazar guarda sólo ese caso, mueve el avance y lleva el foco al resultado. La contraseña se copia tapada, se ve con el ojo y se tapa sola. Al volver de reportar, el caso sigue abierto con lo que se había escrito. Lo escrito a mano se responde como antes, en «Otras entregas».
-- **Error:** sin motivo no se guarda una observación ni un rechazo; si el equipo cambió el caso mientras se leía, llega el texto nuevo, se pide elegir otra vez y las palabras se conservan; si ya lo había respondido en otra pestaña, o el equipo lo retiró, se dice y la página se pone al día; un enlace a un caso sin publicar lleva hasta el aviso; sin nada publicado se dice que habrá un aviso; otro cliente recibe «no existe»; una sesión prestada no destapa contraseñas.
-- **Failure:** si el servidor falla se dice y se puede reintentar; si no se puede copiar, el botón lo dice.
-- **Coverage:** `frontend/e2e/delivery/delivery-cases.spec.js`, con API y JWT reales sobre una base temporal, `frontend/e2e/delivery/delivery-touch.webkit.spec.js`, con el dedo y en el navegador de un iPhone, y los cinco anchos en `frontend/e2e/responsive/clients.spec.js`.
-
 ### Platform: enviar una constancia de etapa aprobada
 
 Fuente: `DeliveryStage.vue`, `DeliveryClosureEmail.vue` y las acciones del store `platform-delivery.js`.
@@ -9839,19 +9820,6 @@ Cambiar el mensaje o los adjuntos después de preparar invalida la vista y exige
 prepararla y confirmarla de nuevo; este bloqueo se verifica en las pruebas del componente.
 
 `delivery-closure-email.spec.js` ejecuta estas interacciones contra Django y JWT reales, una base temporal y correo en memoria. El fallo se introduce únicamente en la frontera SMTP del servidor de pruebas.
-
-### FLOW: `platform-delivery-from-discovery`
-
-- **Module:** platform
-- **Roles:** platform-admin
-- **Priority:** P1
-- **Route:** `/platform/projects/:id/delivery`
-- **Interaction:** «Preparar entrega» deja en un borrador los casos de una fase que nadie ha entregado; «Publicar para revisión» dice antes cuánto va a recibir el cliente; después, leer cada respuesta en su caso, contestarla, registrar una aprobación recibida por fuera, quitar del borrador lo que no se ha publicado o ir al levantamiento a cambiar el caso.
-- **Display:** una línea por entrega con sus casos, lo nuevo sin publicar, lo que cambió después de publicarse y lo que se retiró. En un caso aprobado sólo se ofrece crear una versión nueva.
-- **Success:** preparar no le muestra nada al cliente; publicar sí. Con una sola fase y un solo contrato se prepara de una vez; si hay varios, se pregunta.
-- **Error:** un caso sin descripción, pasos o resultado esperado detiene la publicación y se nombra con lo que le falta; sin contrato se pide registrarlo primero.
-- **Límites:** el texto y los datos se cambian en el levantamiento, nunca en la entrega.
-- **Coverage:** `frontend/e2e/delivery/delivery-cases-team.spec.js`, con API y JWT reales sobre una base temporal.
 
 ### Platform: crear guías con fuentes conservadas
 
@@ -9939,20 +9907,6 @@ PA-263. Contrato: [Feature flags](../PLATFORM_FEATURE_FLAGS.md).
 
 Las pruebas automatizadas se ejecutan sólo en CI. La pausa de QA manual y servicios continúa; este registro no acredita aprobación.
 
-### FLOW: `platform-guided-tour-delivery`
-
-- **Módulo:** platform
-- **Prioridad:** P1
-- **Rol:** platform-client
-- **E2E:** `frontend/e2e/platform/platform-guided-tour.spec.js` y, con el dedo y en el navegador de un iPhone, `frontend/e2e/delivery/delivery-touch.webkit.spec.js`
-
-Guía de la primera visita a una entrega que sale del levantamiento, paso a paso: el avance, los datos generales, cómo agrupar, los datos del grupo, un caso, con qué probarlo y cómo responder. La página abre antes el siguiente caso, para que haya qué señalar. Va primero que las demás guías y es la única de esa visita. La invitación al video, que taparía el botón del siguiente caso, espera a que el cliente cambie de página.
-
-| Resultado | Interacción y evidencia |
-|---|---|
-| display | Un paso cuya parte no está en la página se omite: si un nivel no tiene datos, no se habla de ellos. Sin entregas en la página, Ayuda no la ofrece. |
-| success | Avanzar hasta el final, comprobar que no vuelve al recargar y repetirla desde Ayuda. Una sesión del equipo en nombre del cliente no la gasta. |
-
 ### FLOW: `platform-help-videos`
 
 - **Module:** platform
@@ -10003,7 +9957,6 @@ Guía de la primera visita a una entrega que sale del levantamiento, paso a paso
 - **Rol:** administrador o cliente autorizado.
 - **Ruta:** `/platform/projects/:id`.
 - **Interacción:** abrir un espacio por ID. Un administrador puede volver a su ficha comercial del Panel en otra pestaña.
-- **Vista del cliente:** si hay casos por probar, el resumen lo dice arriba y lleva a Entregas.
 - **Error:** 403 o 404 muestra una explicación sin datos ni navegación interna del proyecto; un error recuperable ofrece reintentar. Una sesión sin autenticación se dirige al inicio de sesión.
 - **Validación:** automatizada exclusivamente en CI; acceso real por roles en Chrome coordinado con dev-qa.
 
@@ -10053,6 +10006,19 @@ DevQA confirmó en el dataset del corte `b01448a2` un nombre sin espacios de
 177 caracteres (proyecto 77) y otro con espacios de 165 (proyecto 1). Se
 conservan para la reprueba; CI añade esas longitudes a las dos variantes de
 175 caracteres. No se requiere renombrar los proyectos del DEV activo.
+
+### FLOW: `platform-project-requirements`
+
+- **Module:** platform
+- **Roles:** platform-client, platform-admin
+- **Priority:** P1
+- **Route:** `/platform/projects/:id/requirements`
+- **Interaction:** entrar desde el menú del proyecto, que sólo aparece si el equipo muestra alguna fase; leer la guía breve y los iconos de ayuda, leer los datos generales, elegir la categoría, abrir un caso, copiar el correo y la contraseña por separado, buscar, compartir el enlace de un caso y reportar un problema con él.
+- **Display:** las sub-categorías llegan abiertas y los casos cerrados, con su código, su título y su fase. Cada caso y cada dato salen una vez; lo demás son referencias que se abren ahí mismo. La guía «Cómo revisar un caso» se pliega y recuerda si la cerraron. El equipo ve lo mismo que el cliente.
+- **Success:** se copia sólo el correo; la contraseña se copia tapada, se ve con el ojo y se tapa sola; la búsqueda abre lo que coincide; el enlace de un caso lo abre y lleva el foco a su título; «Reportar un problema» abre el formulario de Bugs con el código y el título del caso y, mientras el proyecto no esté entregado, el entorno de pruebas; al volver atrás, el caso sigue abierto y a la vista. Lo que coincide no se marca aquí: los resultados se registran en Entregas.
+- **Error:** una sesión prestada no destapa contraseñas; otro cliente recibe «no existe», igual que un proyecto sin nada que mostrar.
+- **Failure:** si el servidor falla se dice y se puede reintentar; si no se puede copiar, el botón lo dice.
+- **Coverage:** `frontend/e2e/delivery/project-requirements.spec.js`, con API y JWT reales sobre una base temporal, y los cinco anchos en `frontend/e2e/responsive/clients.spec.js`.
 
 ### FLOW: `platform-secure-link-create`
 

@@ -10,9 +10,7 @@ import { setPlatformAuth, mockPlatformClient } from '../helpers/platform-auth.js
 import { waitForNuxtApp } from '../helpers/navigation.js'
 import { textContrast } from '../helpers/text-contrast.js'
 import { viewportUse, VIEWPORTS } from '../helpers/viewports.js'
-import { clientLibrary, delivered, deliveredStage } from '../helpers/requirement-outline.js'
 import {
-  PLATFORM_GUIDED_TOUR_DELIVERY,
   PLATFORM_GUIDED_TOUR_GENERAL,
   PLATFORM_GUIDED_TOUR_PROJECT,
   PLATFORM_GUIDED_TOUR_VOICE,
@@ -35,22 +33,6 @@ const project = {
   client_company: mockPlatformClient.company_name,
   current_state: { id: 1, name: 'Activo', system_key: 'active', operational_effect: 'operating', color: 'emerald' },
 }
-
-/** «Entregas» of that project, with one requirement approved, one that waits and one with comments. */
-const deliveryPages = (library = delivered(clientLibrary())) => ({
-  [`accounts/projects/${project.id}/delivery/`]: {
-    version: 1, is_admin: false, project: { id: project.id, name: project.name, documents: [] },
-    contracts: [{ id: 1, key: 'contrato', title: 'Contrato de la biblioteca', signature_status: 'portal', documents: [], amendments: [] }],
-    scopes: [{ id: 2, key: 'alcance', title: 'Alcance', contract_id: 1, is_current: true, status: 'in_review', documents: [], phases: [
-      { id: 3, key: 'fase-1', title: 'Catálogo y préstamos', status: 'in_review', documents: [], stages: [deliveredStage()] }] }],
-  },
-  [`accounts/projects/${project.id}/delivery/discovery/`]: library,
-})
-const DELIVERY_TARGETS = ['delivery-progress', 'delivery-general-data', 'delivery-group-by', 'delivery-group-data', 'delivery-case', 'delivery-case-data', 'delivery-result']
-const deliveryTour = (id) => tour({
-  id, slug: 'platform-delivery', context: 'delivery', title: 'Cómo revisar tus entregas',
-  steps: DELIVERY_TARGETS.map((target) => ({ target, title_es: `Paso ${target}`, title_en: `Step ${target}`, description_es: 'Explicación.', description_en: 'Explanation.' })),
-})
 
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -78,7 +60,7 @@ function tour({ id, slug, context, status = '', lastStep = '', kind = 'onboardin
 }
 
 async function setupClient(page, {
-  globalTours = [], projectTours = [], helpStatus = 200, progressStatus = 200, prohibitedRequests = [], voiceAvailable = true, pages = {}, videos = [],
+  globalTours = [], projectTours = [], helpStatus = 200, progressStatus = 200, prohibitedRequests = [], voiceAvailable = true,
 } = {}) {
   const progress = []
   const terminal = new Set(['completed', 'skipped'])
@@ -101,7 +83,6 @@ async function setupClient(page, {
     if (apiPath === `accounts/projects/${project.id}/bug-reports/` && method === 'GET') return json([])
     if (apiPath === `accounts/projects/${project.id}/issue-reports/context-options/` && method === 'GET') return json({ requirements: [] })
     if (apiPath === 'accounts/notifications/unread-count/' && method === 'GET') return json({ unread_count: 0 })
-    if (pages[apiPath] && method === 'GET') return json(pages[apiPath])
     if (apiPath === 'platform/ai/capabilities/' && method === 'GET') {
       return json({
         chatbot: { enabled: false, available: false, voice_available: false },
@@ -112,9 +93,8 @@ async function setupClient(page, {
     if (apiPath === 'platform/help/' && method === 'GET') {
       if (helpStatus >= 400) return json({ detail: 'Ayuda no disponible.' }, helpStatus)
       const hasProject = new URL(route.request().url()).searchParams.has('project_id')
-      return json({ tour_enabled: true, video_enabled: Boolean(videos.length), tours: catalog(hasProject ? projectTours : globalTours) })
+      return json({ tour_enabled: true, video_enabled: false, tours: catalog(hasProject ? projectTours : globalTours) })
     }
-    if (apiPath === 'platform/help/videos/' && method === 'GET') return json({ enabled: Boolean(videos.length), videos })
     const progressMatch = apiPath.match(/^platform\/help\/tours\/(\d+)\/progress\/$/)
     if (progressMatch && method === 'POST') {
       const id = Number(progressMatch[1])
@@ -232,16 +212,6 @@ function completedProjectGuide() {
   return tour({ id: 418, slug: 'project-overview', context: 'project', status: 'completed', target: 'project-summary', title: 'Resumen del proyecto' })
 }
 
-/** A guide that nobody asked for. Leaving it is like skipping it: it stays away until somebody repeats it in Help. */
-const leavable = tour({ id: 423, slug: 'general', context: 'general', target: 'welcome', title: 'Conoce tu plataforma' })
-async function expectLeftForGood(page, progress) {
-  await expect(page.getByTestId('platform-tour-popover')).toHaveCount(0)
-  await expect.poll(() => latestProgress(progress, leavable.id)?.body.status).toBe('skipped')
-  await page.reload({ waitUntil: 'domcontentloaded' })
-  await expect(page.getByTestId('platform-help-trigger')).toBeVisible()
-  await expect(page.getByTestId('platform-tour-popover')).toHaveCount(0)
-}
-
 test.describe('Platform guided tour', () => {
   test.setTimeout(60_000)
 
@@ -318,33 +288,6 @@ test.describe('Platform guided tour', () => {
     await expect(popover).toHaveCount(0)
   })
 
-  test('a click around the card leaves the guide for good', {
-    tag: [...PLATFORM_GUIDED_TOUR_GENERAL, '@role:platform-client', '@outcome:success'],
-  }, async ({ page }) => {
-    // Bug caught: a guide that opens by itself keeps the page covered, or comes back after somebody left it.
-    const progress = await setupClient(page, { globalTours: [leavable] })
-    await openProjects(page)
-    await expect(page.getByTestId('platform-tour-popover')).toContainText('Conoce tu plataforma')
-    await waitForTourLayout(page)
-
-    await page.mouse.click(5, 5)
-
-    await expectLeftForGood(page, progress)
-  })
-
-  test('Escape leaves the guide for good', {
-    tag: [...PLATFORM_GUIDED_TOUR_GENERAL, '@role:platform-client', '@outcome:success'],
-  }, async ({ page }) => {
-    // Bug caught: whoever uses the keyboard cannot leave a guide that opens by itself.
-    const progress = await setupClient(page, { globalTours: [leavable] })
-    await openProjects(page)
-    await expect(page.getByTestId('platform-tour-popover')).toContainText('Conoce tu plataforma')
-
-    await page.keyboard.press('Escape')
-
-    await expectLeftForGood(page, progress)
-  })
-
   test('an unseen project guide starts after the completed general guide', {
     tag: [...PLATFORM_GUIDED_TOUR_PROJECT, '@role:platform-client', '@outcome:success'],
   }, async ({ page }) => {
@@ -355,74 +298,6 @@ test.describe('Platform guided tour', () => {
 
     await openOwnedProject(page)
     await expect(page.getByTestId('platform-tour-popover')).toContainText('Resumen del proyecto')
-  })
-
-  test('the first visit to a delivery is guided through its next requirement', {
-    tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:success'],
-  }, async ({ page }) => {
-    // Bug caught: another guide starts first, a step points to a requirement that is still closed, or the guide comes back by itself.
-    const contextual = tour({ id: 419, slug: 'project-overview', context: 'project', status: 'completed', target: 'project-summary', title: 'Resumen del proyecto' })
-    const delivery = deliveryTour(420)
-    const progress = await setupClient(page, { projectTours: [contextual, delivery], pages: deliveryPages() })
-
-    await openOwnedProject(page)
-    await page.getByRole('link', { name: 'Entregas', exact: true }).click()
-    const popover = page.getByTestId('platform-tour-popover')
-    for (const target of DELIVERY_TARGETS) {
-      await expect(popover).toContainText(`Paso ${target}`)
-      await expectHighlightedTarget(page, target)
-      await page.getByTestId('platform-tour-next').click()
-    }
-    await expect.poll(() => latestProgress(progress, delivery.id)?.body.status).toBe('completed')
-
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await expect(page.getByTestId('delivery-progress')).toBeVisible()
-    await expect(popover).toHaveCount(0)
-    await openHelp(page)
-    await page.getByTestId('platform-help-tour-platform-delivery').click()
-    await expect(popover).toContainText('Paso delivery-progress')
-  })
-
-  test('the invitation to the video waits until the client leaves the deliveries', {
-    tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:display'],
-  }, async ({ page }) => {
-    // quality: allow-deep-link (the authenticated project list is the client entry point; the delivery is reached through its project)
-    // Bug caught: the invitation covers the button of the next requirement, just when the guide has ended on it.
-    const contextual = tour({ id: 424, slug: 'project-overview', context: 'project', status: 'completed', target: 'project-summary', title: 'Resumen del proyecto' })
-    const [first] = deliveryTour(425).content.steps
-    const progress = await setupClient(page, {
-      projectTours: [contextual, { ...deliveryTour(425), content: { title_es: 'Tus entregas', title_en: 'Your deliveries', steps: [first] } }], pages: deliveryPages(),
-      videos: [{ topic: 'general', module: 'platform-overview', language: 'es', resource: { mode: 'default', video: null } }],
-    })
-    await openOwnedProject(page)
-    await page.getByRole('link', { name: 'Entregas', exact: true }).click()
-    await page.getByTestId('platform-tour-next').click()
-    await expect.poll(() => latestProgress(progress, 425)?.body.status).toBe('completed')
-    const invitation = page.getByRole('status').filter({ hasText: 'También puedes ver un video para conocer la plataforma.' })
-    await expect(page.getByTestId('delivery-next-case')).toBeInViewport()
-    await expect(invitation).toHaveCount(0)
-
-    await page.getByRole('link', { name: 'Bugs', exact: true }).click()
-    await expect(invitation).toBeVisible()
-  })
-
-  test('a level without data is not explained', {
-    tag: [...PLATFORM_GUIDED_TOUR_DELIVERY, '@role:platform-client', '@outcome:display'],
-  }, async ({ page }) => {
-    // quality: allow-deep-link (the authenticated project list is the client entry point; the delivery is reached through its project)
-    // Bug caught: the guide points to data that this delivery does not have, or Help offers it where there is no delivery.
-    const contextual = tour({ id: 421, slug: 'project-overview', context: 'project', status: 'completed', target: 'project-summary', title: 'Resumen del proyecto' })
-    await setupClient(page, { projectTours: [contextual, deliveryTour(422)], pages: deliveryPages({ ...delivered(clientLibrary()), general: [] }) })
-
-    await openOwnedProject(page)
-    await openHelp(page)
-    await expect(page.getByTestId('platform-help-menu')).toContainText('Resumen del proyecto')
-    await expect(page.getByTestId('platform-help-tour-platform-delivery')).toHaveCount(0)
-    await page.getByRole('link', { name: 'Entregas', exact: true }).click()
-    const popover = page.getByTestId('platform-tour-popover')
-    await expect(popover).toContainText('Paso delivery-progress')
-    await page.getByTestId('platform-tour-next').click()
-    await expect(popover).toContainText('Paso delivery-group-by')
   })
 
   test('Help resumes a paused guide at its saved step', {
@@ -602,7 +477,7 @@ test.describe('Platform guided tour on compact screens', () => {
   test('Help replays a completed guide on compact screens', {
     tag: [...PLATFORM_GUIDED_TOUR_GENERAL, '@role:platform-client', '@outcome:success'],
   }, async ({ page }) => {
-    // Bug caught: the mobile Help entry disappears after a completed guide, cannot start a manual replay, or leaves its menu over the page.
+    // Bug caught: the mobile Help entry disappears after a completed guide or cannot start a manual replay.
     const general = tour({ id: 417, slug: 'general', context: 'general', status: 'completed', target: 'welcome', title: 'Repetir guía móvil' })
     const progress = await setupClient(page, { globalTours: [general] })
 
@@ -614,8 +489,7 @@ test.describe('Platform guided tour on compact screens', () => {
     await page.getByTestId('platform-tour-skip').click()
 
     await expect.poll(() => latestProgress(progress, general.id)?.body.manual).toBe(true)
-    await expect(page.getByTestId('platform-tour-popover')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Cerrar navegación', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Cerrar navegación', exact: true })).toBeVisible()
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Mis proyectos', exact: true })).toBeVisible()
     await expect(page.getByTestId('platform-tour-popover')).toHaveCount(0)
@@ -745,7 +619,7 @@ for (const viewport of ['compact', 'portrait', 'landscape', 'desktop', 'wide']) 
           const popover = page.getByTestId('platform-tour-popover')
           const skip = page.getByTestId('platform-tour-skip')
           await expect(popover).toHaveAttribute('data-theme', theme)
-          await expect(page.getByTestId('platform-tour-next')).toBeFocused()
+          await expect(skip).toBeFocused()
           expect(await textContrast(skip)).toBeGreaterThanOrEqual(4.5)
 
           await popover.getByText(current.content.title_es, { exact: true }).click()

@@ -3,21 +3,16 @@ from uuid import uuid4
 
 import pytest
 
-from rest_framework.exceptions import ValidationError
-
-from accounts.models import Project, ProjectPhase, Requirement, RequirementAssignment, RequirementDatum, RequirementSubcategory
-from accounts.services import requirement_categories as cat
+from accounts.models import Project, ProjectPhase, RequirementTestData
 from accounts.services import requirement_outline as outline
+from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import DeliveryConflict
 from accounts.services.requirement_catalog_link import link, preview
 from accounts.tests.delivery_helpers import build_delivery_context
 from accounts.tests.requirement_category_helpers import send
-from accounts.tests.requirement_conversion_helpers import entry, label, old_data
 from accounts.tests.requirement_test_data_helpers import (
-    SECRET, add, case, classified, deliver, library, node, phase, reading, roles, write,
+    SECRET, add, case, classified, library, node, phase, reading, roles, share, write,
 )
-
-from content.services.proposal_requirements_discovery import document
 
 pytestmark = pytest.mark.django_db
 GENERAL, ROLES = {'general': True}, {'category': 'roles'}
@@ -164,13 +159,13 @@ def test_linking_ignores_the_level_limit(c):
 
 
 # La previa dice si el cliente ya lee el catálogo que va a recibir los datos.
-def test_link_preview_tells_who_reads_the_target(c, proposal):
+@pytest.mark.parametrize('shared', [False, True])
+def test_link_preview_tells_who_reads_the_target(c, proposal, shared):
     first = library()
     phase(c.project, first, c.admin)
-    before = preview(proposal, c.project)['client_reads_target']
-    deliver(first)
+    sharing.set_visibility(c.admin, {'shared': shared}, first)
 
-    assert (before, preview(proposal, c.project)['client_reads_target']) == (False, True)
+    assert preview(proposal, c.project)['client_reads_target'] is shared
 
 
 # Un catálogo sin datos conserva la previa que ya se conocía.
@@ -180,11 +175,12 @@ def test_link_preview_without_data_is_unchanged(c):
     assert not {'test_data', 'client_reads_target'} & report.keys()
 
 
-# Al corregir el proyecto se copia lo que la propuesta usa y el origen conserva lo suyo.
+# Al corregir el proyecto se copia lo que la propuesta usa, el origen conserva lo suyo y nada queda a la vista.
 def test_reassignment_copies_what_the_proposal_uses(c, proposal):
     join(c, proposal)
     send(c.admin, c.target, 'upsert', entries=[{'key': 'visitante', 'category': 'roles', 'name': 'Visitante'}])
     write(c.admin, proposal, add({**ROLES, 'subcategory': 'visitante'}, PLACE))
+    share(c.admin, proposal)
     other = Project.objects.create(name='Otra biblioteca', client=c.client)
 
     reassign(c, proposal, other)
@@ -193,52 +189,40 @@ def test_reassignment_copies_what_the_proposal_uses(c, proposal):
     assert (values(result['general']), values(node(result, 'roles')['test_data'])) == ([ADDRESS['value']], ['Catálogo'])
     assert values(node(result, 'roles', 'lector')['test_data']) == [ACCOUNT['value']]
     assert [sub['key'] for sub in node(result, 'roles')['subcategories']] == ['lector', 'bibliotecario']
-    assert RequirementDatum.objects.filter(catalog__project=c.project).exists()
+    assert RequirementTestData.objects.filter(catalog__project=c.project).exists()
+    assert not sharing.is_readable(other)
 
 
-# Un cliente que ya lee la entrega la conserva: su propuesta no pasa a otro proyecto.
-def test_a_delivered_proposal_does_not_change_project(c, proposal):
+# Volver al proyecto anterior no enciende otra vez la vista del cliente.
+def test_returning_to_a_project_stays_private(c, proposal):
     join(c, proposal)
-    deliver(proposal)
+    share(c.admin, proposal)
     other = Project.objects.create(name='Otra biblioteca', client=c.client)
 
-    with pytest.raises((ValidationError, DeliveryConflict)):
-        reassign(c, proposal, other)
+    reassign(c, proposal, other)
+    reassign(c, proposal, c.project)
 
-    assert ProjectPhase.objects.get(business_proposal=proposal).project == c.project
+    assert ProjectPhase.objects.get(business_proposal=proposal).discovery_share is None
+    assert values(reading(proposal)['general']) == [ADDRESS['value']]
 
 
-# Tras eliminar el proyecto los datos que compartía se conservan sin mostrarse, y vuelven al reasignar. Los de cada caso siguen con él.
+# Tras eliminar el proyecto los datos se conservan sin mostrarse, y vuelven al reasignar.
 def test_retained_project_returns_its_data(c, proposal):
     from content.services.project_force_deletion import force_delete_project, forced_deletion_preview
     from content.services.project_retention_service import retained_record_payload
     source = Project.objects.create(name='Origen', client=c.client)
     join(c, proposal, source)
+    share(c.admin, proposal)
     impact = forced_deletion_preview(source, actor=c.admin)
 
     force_delete_project(source.pk, actor=c.admin, confirmation='DELETE', impact_token=impact['impact_token'], delete_keys=[])
-    kept = [str(retained_record_payload(row)) for row in RequirementDatum.objects.filter(case_version=None)]
+    kept = [str(retained_record_payload(row)) for row in RequirementTestData.objects.all()]
     reassign(c, proposal, c.project)
 
-    assert len(kept) == 3
+    assert len(kept) == 4
     assert 'example.test' not in ''.join(kept)
     assert values(node(reading(proposal), 'roles', 'lector')['test_data']) == [ACCOUNT['value']]
-    assert values(case(reading(proposal), 'REQ-003')['test_data']) == ['Catálogo']
-
-
-# Lo entregado se conserva aparte, con su texto y sus categorías. El levantamiento queda entero, y sus casos otra vez por entregar.
-def test_a_deleted_project_leaves_its_cases(c, proposal):
-    from content.services.project_force_deletion import force_delete_project, forced_deletion_preview
-    join(c, proposal)
-    deliver(proposal)
-    impact = forced_deletion_preview(c.project, actor=c.admin)
-
-    force_delete_project(c.project.pk, actor=c.admin, confirmation='DELETE', impact_token=impact['impact_token'], delete_keys=[])
-
-    assert [row['delivery'] for row in reading(proposal)['requirements']] == [None, None, None]
-    kept = Requirement.objects.get(stage__phase__scope__contract__project=None, key='REQ-001')
-    assert (kept.title, kept.review_status) == ('Buscar un libro', 'in_review')
-    assert sorted(kept.requirementassignment_set.values_list('subcategory__key', flat=True)) == ['lector', 'soporte']
+    assert ProjectPhase.objects.get(business_proposal=proposal).discovery_share is None
 
 
 # Fusionar sub-categorías suma sus datos a la que queda y lo dice antes.
@@ -253,7 +237,7 @@ def test_subcategory_merge_moves_its_data(c, proposal):
     moved = report['preview']['test_data']
     assert (moved['moved'], moved['repeated'], moved['only_password_differs']) == (1, 1, [])
     assert values(node(reading(proposal), 'roles', 'lector')['test_data']) == [ACCOUNT['value'], 'Catálogo']
-    assert not RequirementDatum.objects.filter(subcategory__key='bibliotecario').exists()
+    assert not RequirementTestData.objects.filter(subcategory__key='bibliotecario').exists()
 
 
 def test_subcategory_merge_rejects_changed_data(c, proposal):
@@ -282,13 +266,14 @@ def test_renamed_level_keeps_its_data(c, proposal):
 # Reclasificar un caso no mueve ni copia ningún dato.
 def test_reclassified_requirement_changes_only_what_it_inherits(c, proposal):
     from accounts.tests.requirement_category_helpers import classify, labels
-    stored = list(RequirementDatum.objects.order_by('pk').values())
-    text = document(proposal)
+    stored = list(RequirementTestData.objects.order_by('pk').values())
+    text = proposal.requirements_discovery
 
     classify(c.admin, {'proposal': proposal}, 'REQ-003', labels(('roles', 'lector')))
 
-    assert list(RequirementDatum.objects.order_by('pk').values()) == stored
-    assert document(proposal) == text
+    proposal.refresh_from_db()
+    assert list(RequirementTestData.objects.order_by('pk').values()) == stored
+    assert proposal.requirements_discovery == text
 
 
 # Una copia de la propuesta nace sin levantamiento y sin datos.
@@ -296,67 +281,21 @@ def test_duplicate_starts_empty(c, proposal):
     from content.services.proposal_service import duplicate_proposal
     copy = duplicate_proposal(proposal)
 
-    assert document(copy) is None
-    assert not copy.requirement_sections.exists()
+    assert not copy.requirements_discovery
+    assert not RequirementTestData.objects.filter(proposal=copy).exists()
 
 
-# Al fusionar dos clientes, el que queda sigue leyendo lo que ya se había entregado.
-def test_client_merge_keeps_what_was_delivered(c, proposal):
+# Al fusionar dos clientes los datos siguen a su proyecto y hay que volver a mostrarlo.
+def test_client_merge_keeps_data_private(c, proposal):
     from content.tests.data_integrity_merge_factories import client_pair, make_client_project, run_client_merge
     survivor, duplicate = client_pair()
     project = make_client_project(duplicate)
     join(c, proposal, project)
+    share(c.admin, proposal)
 
     run_client_merge(c.admin, survivor, duplicate)
 
     project.refresh_from_db()
     assert project.client == survivor.user
     assert values(reading(proposal)['general']) == [ADDRESS['value']]
-
-
-# ── Una etiqueta que dura más que su caso ──
-
-def subcategory(key):
-    return RequirementSubcategory.objects.get(key=key)
-
-
-# El caso ya no está, pero su etiqueta sigue anotada. Vincular la propuesta la lleva consigo en vez de fallar.
-def test_a_label_without_its_case_does_not_stop_the_link(c, proposal):
-    label(proposal, 'REQ-077', subcategory('lector'))
-
-    join(c, proposal)
-
-    row = RequirementAssignment.objects.get(req_id='REQ-077')
-    assert (row.subcategory.key, row.subcategory.category.catalog.project) == ('lector', c.project)
-
-
-@pytest.mark.parametrize('already', [False, True], ids=['moves', 'was already there'])
-def test_a_label_without_its_case_does_not_stop_a_merge(c, proposal, already):
-    label(proposal, 'REQ-077', subcategory('lector'))
-    if already:
-        label(proposal, 'REQ-077', subcategory('bibliotecario'))
-    fields = {'category': 'roles', 'from': 'lector', 'into': 'bibliotecario'}
-
-    report = send(c.admin, {'proposal': proposal}, 'merge', **fields)
-    send(c.admin, {'proposal': proposal}, 'merge', **fields, confirm=True, preview_hash=report['preview_hash'])
-
-    assert list(RequirementAssignment.objects.filter(req_id='REQ-077').values_list('subcategory__key', flat=True)) == ['bibliotecario']
-
-
-# No clasifica nada, así que tampoco cuenta.
-def test_a_label_without_its_case_is_not_counted(proposal):
-    label(proposal, 'REQ-077', subcategory('lector'))
-
-    axis = next(axis for axis in cat.brief(cat.catalog_for(cat.owner(proposal)))['categories'] if axis['key'] == 'roles')
-    assert [(sub['key'], sub['count']) for sub in axis['subcategories']] == [('lector', 2), ('bibliotecario', 2)]
-
-
-# Lo que escribió la versión anterior en su catálogo se iría con él. Antes de vincular, alguien elige.
-def test_a_proposal_that_waits_for_a_decision_is_not_linked(c, proposal):
-    old_data(entry('Cuenta', 'Leo Paz'), subcategory=subcategory('lector'))
-
-    with pytest.raises(ValidationError) as refused:
-        join(c, proposal)
-
-    assert refused.value.detail['code'] == 'previous_version_waiting'
-    assert cat.catalog_for({'proposal_id': proposal.pk}).pk
+    assert ProjectPhase.objects.get(business_proposal=proposal).discovery_share is None

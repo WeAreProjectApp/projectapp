@@ -35,8 +35,6 @@ class DeliveryNotificationEvent(RetainedProjectModel):
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
     version = models.PositiveIntegerField(default=1)
     error_code = models.CharField(max_length=80, blank=True)
-    # Until then, what happens next joins this notice instead of sending another one. Empty: it leaves right away.
-    send_after = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

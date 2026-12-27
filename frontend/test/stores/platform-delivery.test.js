@@ -113,53 +113,6 @@ describe('Platform delivery actions', () => {
     expect(store.workspace).toEqual(createWorkspace())
   })
 
-  // Detecta que lo escrito sobre un caso se pierda al cerrarlo o al leer otra vez la página.
-  it('keeps the words about a case until they are sent', async () => {
-    store.caseDraft(20).message = 'No dice cuánto dura.'
-    api.get.mockResolvedValue({ data: createWorkspace({ version: 6 }) })
-    await store.fetchDelivery(7)
-    expect(store.caseDraft(20).message).toBe('No dice cuánto dura.')
-  })
-
-  // Detecta que responder un caso descargue o reemplace todo lo demás, o que conserve un borrador ya enviado.
-  it('answers one case and keeps the rest of the page', async () => {
-    Object.assign(store.caseDraft(20), { decision: 'objected', message: '  Falta el plazo.  ', seen: { version: 2, edition: 3 } })
-    store.workspace = createWorkspace({ contracts: [{ id: 3 }] })
-    api.request.mockResolvedValue({ data: { version: 5, result: { cases: [{ requirement_id: 20, status: 'objected' }] } } })
-    const result = await store.answerCase({ stage_id: 11, requirement_id: 20 }, store.caseDraft(20))
-    expect(api.request.mock.calls[0][0]).toMatchObject({ url: 'projects/7/delivery/stages/11/review/', data: {
-      expected_version: 4, decisions: [{ requirement_id: 20, version: 2, edition: 3, decision: 'objected', message: 'Falta el plazo.' }] } })
-    expect(result.data.result.cases[0].status).toBe('objected')
-    expect(store.workspace).toEqual(createWorkspace({ contracts: [{ id: 3 }], version: 5 }))
-    expect(api.get).not.toHaveBeenCalled()
-    expect(store.caseDrafts).toEqual({})
-  })
-
-  it('approves without the words of another choice', async () => {
-    api.request.mockResolvedValue({ data: { version: 5, result: { cases: [] } } })
-    await store.answerCase({ stage_id: 11, requirement_id: 20 }, { decision: 'approved', message: 'Falta el plazo.', seen: { version: 2, edition: 3 } })
-    expect(api.request.mock.calls[0][0].data.decisions[0]).toMatchObject({ decision: 'approved', message: '' })
-  })
-
-  // Detecta que el cambio de un solo caso se anuncie como si toda la página estuviera desactualizada.
-  it('a case that changed does not ask to load the whole page again', async () => {
-    store.caseDraft(20).message = 'Falta el plazo.'
-    api.request.mockRejectedValue({ response: { status: 409, data: { detail: 'El equipo cambió este caso.', code: 'case_changed' } } })
-    const result = await store.answerCase({ stage_id: 11, requirement_id: 20 }, { ...store.caseDraft(20), decision: 'objected' })
-    expect(result.code).toBe('case_changed')
-    expect(store.hasConflict).toBe(false)
-    expect(store.caseDraft(20).message).toBe('Falta el plazo.')
-  })
-
-  // Detecta que una respuesta que sólo trae su resultado deje la página sin contratos ni alcances.
-  it('reads the page again when an action answers only with its result', async () => {
-    api.request.mockResolvedValue({ data: { version: 5, result: { cases: [] } } })
-    api.get.mockResolvedValue({ data: createWorkspace({ version: 5, contracts: [{ id: 3 }] }) })
-    await store.recordHistoricalApprovals(11, { decisions: [] })
-    expect(store.version).toBe(5)
-    expect(store.contracts).toEqual([{ id: 3 }])
-  })
-
   it('preserves the hierarchy when previewing a response', async () => {
     api.request.mockResolvedValue({ data: { valid: true, response_text: 'We will attend the request.' } })
     await store.previewReply({ context_id: 'retained-context', response_text: 'We will attend the request.' })

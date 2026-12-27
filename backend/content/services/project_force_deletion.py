@@ -13,9 +13,7 @@ from django.db import models, transaction
 from django.utils.crypto import constant_time_compare, salted_hmac
 from rest_framework.exceptions import PermissionDenied
 
-from accounts.deletion import CASCADES
 from accounts.models import Project
-from accounts.services import delivery_cases as deliveries
 from content.api_errors import ProposalActionError
 from content.models import AccountingChangeLog, DocumentThread, DocumentThreadItem, IncomeRecord, PocketMovement
 from content.services import accounting_service
@@ -30,8 +28,6 @@ from content.services.project_service import log_project_event, project_snapshot
 # These are independent commercial/audit/catalog roots, never project-owned.
 RETAINED_MODELS = {
     'content.businessproposal', 'content.emailattachmentsnapshot',
-    # The discovery stays with its proposal, also when the project that shared its test data leaves.
-    'accounts.requirementcase', 'accounts.requirementcaseversion', 'accounts.requirementsection', 'accounts.requirementsignedcopy',
     'content.linktreetemplate', 'content.contracttemplate',
     'content.entityhistory', 'content.entityrevision', 'content.accountingchangelog',
     'content.proposalapprovalfile', 'content.proposalapprovalpackage',
@@ -249,7 +245,7 @@ class ProjectDeletionPlan:
                     if parent_id != expected_id:
                         self._conflict(row, 'Hay información de otro cliente dentro de las dependencias. Resuelve ese vínculo antes de eliminar.')
                 is_owner = field.name in owner_names or (
-                    field.remote_field.on_delete in CASCADES
+                    field.remote_field.on_delete is models.CASCADE
                     and parent in included_models
                 )
                 if is_owner and (parent, parent_id) not in self.rows:
@@ -432,7 +428,4 @@ def force_delete_project(project_id, *, actor, confirmation, impact_token, delet
                 grouped[model].append(pk)
             for model, ids in grouped.items():
                 model._base_manager.filter(pk__in=ids).delete()
-    if retained:
-        # A delivery that stays without its project keeps a text of its own, and its cases can be delivered in another one.
-        deliveries.write_by_hand(stage__phase__scope__contract__retention_context=retained)
     schedule_project_files(files)

@@ -1,8 +1,4 @@
-"""One persisted notice per public operation, with an after-commit SMTP claim.
-
-What happens in the cases of a discovery comes in bursts, one case after another. Those notices wait a few
-minutes, and whatever the same person does meanwhile joins the one that is waiting.
-"""
+"""One persisted notice per public operation, with an after-commit SMTP claim."""
 import hashlib
 import json
 import logging
@@ -18,7 +14,6 @@ from content.services.email_delivery_service import (
 )
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -28,7 +23,6 @@ from accounts.models import (
     DeliveryStage,
     Notification,
     Project,
-    Requirement,
     UserProfile,
 )
 from accounts.models_delivery_notifications import (
@@ -46,18 +40,6 @@ from accounts.services.delivery_access import (
 logger = logging.getLogger(__name__)
 STATUS = DeliveryNotificationEvent.Status
 CLAIM_TIMEOUT = timedelta(minutes=15)
-QUIET, AT_MOST = timedelta(minutes=5), timedelta(minutes=30)
-# What happens in a case: who hears about it, with which template and how it reads for one case and for several.
-CASE_KINDS = {
-    'attention': ('team', 'delivery_reviewed_team', '{result}: {title}', '{count} casos por corregir · {place}'),
-    'approved': ('team', None, '{by} aprobó: {title}', '{by} aprobó {count} casos · {place}'),
-    'question': ('team', 'delivery_message_team', 'Nueva respuesta: {title}', 'Nuevas respuestas en {count} casos · {place}'),
-    'reply': ('client', 'delivery_message_client', 'Respuesta del equipo: {title}', 'El equipo respondió en {count} casos · {place}'),
-    'new_version': ('client', 'delivery_published_client', 'Versión nueva: {title}', '{count} casos con versión nueva · {place}'),
-}
-CASE_RESULTS = {'approved': 'Aprobado', 'objected': 'Con observaciones', 'rejected': 'Rechazado',
-                'question': 'Respuesta', 'reply': 'Respuesta', 'new_version': 'Versión nueva'}
-NEW_VERSION = 'El equipo lo actualizó y necesita que lo revise otra vez. La versión que aprobó queda guardada.'
 
 
 def _client_active(client):
@@ -122,143 +104,7 @@ def _queue(attempt_id):
         logger.error('Delivery notice queue unavailable attempt_id=%s code=queue_unavailable', attempt_id)
 
 
-def _audience(project, actor, audience):
-    """Addresses and accounts of a notice. None: its client cannot receive anything now."""
-    client = project.client
-    if audience == 'client':
-        if not _client_active(client):
-            return None
-        return [client.email] if client.email else [], [client.pk] if client.pk != actor.pk else []
-    from content.services.proposal_email_service import ProposalEmailService
-    return sorted(set(ProposalEmailService._get_notification_recipients())), sorted(
-        UserProfile.objects.filter(role='admin', user__is_active=True).exclude(user_id=actor.pk).values_list('user_id', flat=True))
-
-
-def _credential():
-    from content.mcp.context import current_mcp_context
-    mcp = current_mcp_context()
-    return mcp.credential if mcp else None
-
-
-def _case_notices(project, actor, result, data):
-    """The notices of an operation about cases, or None when it is about something written by hand."""
-    kind = (result or {}).get('kind')
-    if kind == 'reviews' and 'cases' in result:
-        rows = {row.pk: row for row in Requirement.objects.filter(
-            pk__in=[case['requirement_id'] for case in result['cases']]).select_related('case', 'stage')}
-        answers = [(rows[case['requirement_id']], case['answer']) for case in result['cases']]
-        return [(name, [(row, answer['decision'], answer['message'], answer['by']) for row, answer in answers if wanted(answer['decision'])])
-                for name, wanted in (('attention', lambda decision: decision != 'approved'), ('approved', lambda decision: decision == 'approved'))]
-    if kind != 'messages':
-        return None
-    message = DeliveryMessage.objects.get(pk=result['id'])
-    row = Requirement.objects.filter(pk=message.target_id, case__isnull=False).select_related(
-        'case', 'stage').first() if message.level == 'requirement' else None
-    if row is None:
-        return None
-    if message.is_internal:
-        return []
-    name = 'reply' if is_admin(actor) else 'question'
-    return [(name, [(row, name, message.message, message.actor.get_full_name() or message.actor.email)])]
-
-
-def record_case_notice(project, actor, kind, rows, *, key):
-    """Tell what happened in some cases: in the bell right away, and by email once the person stops for a while.
-
-    ``rows`` are named fields, one by one. Whatever else somebody sent, such as an internal note, never gets here.
-    """
-    from accounts.services import delivery_cases
-    audience, event_type, one, many = CASE_KINDS[kind]
-    reached = _audience(project, actor, audience) if rows and _project_active(project) else None
-    if reached is None:
-        return
-    recipients, users = reached
-    versions = delivery_cases.versions([row for row, *_ in rows])
-    items = [{'code': row.key, 'requirement_id': row.pk, 'case': f'{row.case.proposal_id}-{row.key}', 'title': versions[row.pk].title,
-              'stage_id': row.stage_id, 'stage_title': row.stage.title, 'result': CASE_RESULTS[outcome], 'message': message, 'by': by}
-             for row, outcome, message, by in rows]
-    for stage_id in dict.fromkeys(item['stage_id'] for item in items):
-        _ring(project, users, kind, stage_id, [item for item in items if item['stage_id'] == stage_id], one, many)
-    if event_type:
-        _wait(project, actor, kind, items, audience, event_type, recipients, (one, many), key)
-
-
-def _title(items, one, many, project):
-    # Two phases of a project can repeat a code, so each case is named with its phase.
-    if len({item['case'] for item in items}) == 1:
-        return one.format(result=items[-1]['result'], title=items[-1]['title'], by=items[-1]['by'])
-    stages = {item['stage_title'] for item in items}
-    return many.format(count=len({item['case'] for item in items}), place=stages.pop() if len(stages) == 1 else project.name, by=items[-1]['by'])
-
-
-def _ring(project, users, kind, stage_id, items, one, many):
-    """One unread line per person, stage and kind. What happens next is written in it and takes it to the top."""
-    siblings = Requirement.objects.filter(stage_id=stage_id).values_list('pk', flat=True)
-    mine = Q(related_object_type=f'delivery_cases_{kind}', related_object_id=stage_id) | Q(
-        related_object_type=f'delivery_case_{kind}', related_object_id__in=list(siblings))
-    waiting = {row.user_id: row for row in Notification.objects.select_for_update().filter(
-        mine, project=project, user__in=users, is_read=False).order_by('created_at', 'pk')}
-    for user_id in users:
-        row = waiting.get(user_id) or Notification(user_id=user_id, project=project)
-        lines = dict(line.split(' · ', 1) for line in row.message.split('\n') if ' · ' in line)
-        for item in items:
-            lines.pop(item['code'], None)
-            said = ' '.join(item['message'].split())
-            lines[item['code']] = f"{item['title']}{': ' if said else ''}{said}"[:300]
-        single = len(lines) == 1
-        last = items[-1]
-        row.title = (one.format(result=last['result'], title=last['title'], by=last['by']) if single
-                     else many.format(count=len(lines), place=last['stage_title'], by=last['by']))[:300]
-        row.message = '\n'.join(f'{code} · {text}' for code, text in lines.items())
-        row.related_object_type = f"delivery_{'case' if single else 'cases'}_{kind}"
-        row.related_object_id = last['requirement_id'] if single else stage_id
-        row.save()
-        Notification.objects.filter(pk=row.pk).update(created_at=timezone.now())
-
-
-def _wait(project, actor, kind, items, audience, event_type, recipients, titles, key):
-    """Join the notice that is waiting or leave another one. Both sides lock it, so nothing is lost nor sent twice."""
-    now, credential = timezone.now(), _credential()
-    event = next((event for event in DeliveryNotificationEvent.objects.select_for_update().filter(
-        project=project, actor=actor, client=project.client, audience=audience, event_type=event_type,
-        status=STATUS.PENDING, send_after__isnull=False).order_by('-created_at')
-        if event.recipients == recipients and event.public_context.get('kind') == kind
-        and [attempt.credential_id for attempt in event.attempts.all()] == [getattr(credential, 'pk', None)]), None)
-    if event:
-        items = [*event.public_context['decisions'], *items]
-    path = f'/es-co/platform/projects/{project.pk}/delivery'
-    if len({item['case'] for item in items}) == 1:
-        path += f"?caso={items[0]['case']}"
-    elif len({item['stage_id'] for item in items}) == 1:
-        path += f"?stage={items[0]['stage_id']}"
-    stages = {item['stage_title'] for item in items}
-    context = {
-        'kind': kind, 'event_type': event_type, 'audience': audience, 'title': _title(items, *titles, project),
-        'project_name': project.name, 'stage_id': items[-1]['stage_id'], 'stage_title': stages.pop() if len(stages) == 1 else '',
-        'message': '', 'decisions': items, 'url': getattr(settings, 'FRONTEND_URL', 'https://projectapp.co').rstrip('/') + path,
-    }
-    values = {'subject': context['title'][:500], 'text_body': render_to_string('emails/delivery_activity.txt', context),
-              'html_body': render_to_string('emails/delivery_activity.html', context), 'public_context': context,
-              'send_after': min(now + QUIET, (event.created_at if event else now) + AT_MOST)}
-    if event:
-        for name, value in values.items():
-            setattr(event, name, value)
-        event.version += 1
-        event.save(update_fields=[*values, 'version', 'updated_at'])
-        return
-    event = DeliveryNotificationEvent.objects.create(
-        project=project, operation_key=key[:100], actor=actor, client=project.client, event_type=event_type, audience=audience,
-        recipients=recipients, from_email=settings.DEFAULT_FROM_EMAIL, **values)
-    # Nobody queues it here: the dispatcher sends it when its time comes.
-    DeliveryNotificationAttempt.objects.create(event=event, request_id='initial', requested_by=actor, credential=credential)
-
-
 def record_operation_notice(project, actor, operation, result, data):
-    about_cases = _case_notices(project, actor, result, data)
-    if about_cases is not None:
-        for kind, rows in about_cases:
-            record_case_notice(project, actor, kind, rows, key=data['request_id'])
-        return None
     context = _operation_context(project, actor, operation, result, data)
     if context is None and _project_active(project) and (result or {}).get('kind') == 'reviews':
         # Keep the existing in-app receipt for approvals/historical entries without email.
@@ -267,10 +113,17 @@ def record_operation_notice(project, actor, operation, result, data):
         _notify(project, actor, f'Revisión recibida: {stage.title}', stage_id=stage.pk)
     if context is None or not _project_active(project):
         return None
-    reached = _audience(project, actor, context['audience'])
-    if reached is None:
-        return None
-    client, (recipients, users) = project.client, reached
+    client = project.client
+    if context['audience'] == 'client':
+        if not _client_active(client):
+            return None
+        recipients = [client.email] if client.email else []
+        users = [client.pk] if client.pk != actor.pk else []
+    else:
+        from content.services.proposal_email_service import ProposalEmailService
+        recipients = ProposalEmailService._get_notification_recipients()
+        users = list(UserProfile.objects.filter(role='admin', user__is_active=True)
+                     .exclude(user_id=actor.pk).values_list('user_id', flat=True))
     event, created = DeliveryNotificationEvent.objects.get_or_create(
         project=project, operation_key=data['request_id'], defaults={
             'actor': actor, 'client': client, 'event_type': context['event_type'],
@@ -289,8 +142,10 @@ def record_operation_notice(project, actor, operation, result, data):
                      related_object_id=context['stage_id'] or project.pk)
         for user_id in sorted(set(users))
     ])
+    from content.mcp.context import current_mcp_context
+    mcp = current_mcp_context()
     attempt = DeliveryNotificationAttempt.objects.create(event=event, request_id='initial', requested_by=actor,
-                                                         credential=_credential())
+                                                         credential=mcp.credential if mcp else None)
     transaction.on_commit(partial(_queue, attempt.pk))
     return event
 
@@ -331,8 +186,6 @@ def send_attempt(attempt_id):
         if event.retention_context_id:
             return False
         if attempt.status != STATUS.PENDING or event.status != STATUS.PENDING:
-            return False
-        if event.send_after and event.send_after > timezone.now():
             return False
         project = Project.objects.select_related('client__profile', 'current_state').filter(pk=event.project_id).first()
         attempt.status, attempt.claimed_at = STATUS.SENDING, timezone.now()
@@ -376,8 +229,7 @@ def dispatch_pending():
                                                        claimed_at__lt=timezone.now() - CLAIM_TIMEOUT)
     for attempt_id in stale.values_list('pk', flat=True)[:50]:
         _finish(attempt_id, STATUS.UNKNOWN, 'worker_result_unknown')
-    due = Q(event__send_after__isnull=True) | Q(event__send_after__lte=timezone.now())
-    for attempt_id in DeliveryNotificationAttempt.objects.filter(due, status=STATUS.PENDING, event__project__isnull=False).values_list('pk', flat=True)[:50]:
+    for attempt_id in DeliveryNotificationAttempt.objects.filter(status=STATUS.PENDING, event__project__isnull=False).values_list('pk', flat=True)[:50]:
         _queue(attempt_id)
 
 
@@ -398,7 +250,6 @@ def event_data(event):
             'status': event.status, 'version': event.version, 'error_code': event.error_code,
             'subject': event.subject, 'recipients': event.recipients, 'text_body': event.text_body,
             'created_at': event.created_at.isoformat(),
-            'send_after': event.send_after.isoformat() if event.send_after else None,
             'attempts': [{'id': row.pk, 'status': row.status, 'error_code': row.error_code,
                           'created_at': row.created_at.isoformat(),
                           'finished_at': row.finished_at.isoformat() if row.finished_at else None}

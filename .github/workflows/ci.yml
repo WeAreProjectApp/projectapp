@@ -515,9 +515,9 @@ jobs:
         run: npm --prefix frontend ci
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - name: Install Chromium and WebKit
+      - name: Install Chromium
         working-directory: frontend
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium
       - name: Exercise contractual delivery with real admin and client APIs
         working-directory: frontend
         run: npm run e2e:delivery -- --reporter=blob

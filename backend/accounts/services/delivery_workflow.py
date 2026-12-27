@@ -22,9 +22,8 @@ from accounts.models import (
 )
 from accounts.serializers_delivery import (
     GuideSerializer, LinkSerializer, MessageSerializer, NODE_SERIALIZERS, guide_publication_fields,
-    PrepareSerializer, PublishSerializer, RequirementIdsSerializer, ReviewSerializer, SignatureSerializer, VersionedSerializer,
+    PublishSerializer, ReviewSerializer, SignatureSerializer, VersionedSerializer,
 )
-from accounts.services import delivery_cases
 from accounts.services.delivery_access import (
     DeliveryConflict, fail, is_admin, project_for_actor, require_admin,
 )
@@ -83,12 +82,8 @@ def _workspace_version(project):
     return DeliveryWorkspace.objects.filter(project=project).values_list('version', flat=True).first() or 0
 
 
-def _perform(project_id, actor, operation, data, change, *, idempotent=False, content_change=True, versioned=True, whole=True):
-    """Serialize writes; retries check their receipt before checking the version.
-
-    An answer about a case is checked against the text of that case, so another change of the project does not
-    stop it (``versioned``), and its receipt keeps only what it did instead of the whole workspace (``whole``).
-    """
+def _perform(project_id, actor, operation, data, change, *, idempotent=False, content_change=True):
+    """Serialize writes; retries check their receipt before checking the version."""
     fingerprint = hashlib.sha256(json.dumps(
         {'operation': operation, 'data': data}, sort_keys=True, default=str,
     ).encode()).hexdigest()
@@ -109,7 +104,7 @@ def _perform(project_id, actor, operation, data, change, *, idempotent=False, co
                         raise DeliveryConflict('El identificador ya pertenece a otra operación.')
                     return receipt.response
             expected = data.get('expected_version')
-            if versioned and (isinstance(expected, bool) or not isinstance(expected, int) or expected != workspace.version):
+            if isinstance(expected, bool) or not isinstance(expected, int) or expected != workspace.version:
                 raise DeliveryConflict()
             result = change(project)
             if content_change:
@@ -117,7 +112,7 @@ def _perform(project_id, actor, operation, data, change, *, idempotent=False, co
                 record_operation_notice(project, actor, operation, result, data)
                 workspace.version += 1
                 workspace.save(update_fields=['version'])
-            response = overview(project.pk, actor) if whole else {'version': workspace.version}
+            response = overview(project.pk, actor)
             if result:
                 response['result'] = result
             if request_id:
@@ -131,7 +126,8 @@ def _perform(project_id, actor, operation, data, change, *, idempotent=False, co
 
 
 def _stage_approved(stage):
-    return delivery_cases.closed(stage)
+    statuses = list(stage.requirements.values_list('review_status', flat=True))
+    return bool(statuses) and all(status == 'approved' for status in statuses) and stage.publications.exists()
 
 
 def _phase_approved(phase):
@@ -140,8 +136,6 @@ def _phase_approved(phase):
 
 
 def _has_publication(kind, node):
-    if kind == 'requirements' and node.case_id:
-        return node.review_status != delivery_cases.PENDING
     if kind == 'requirements':
         return any(item['id'] == node.pk for publication in node.stage.publications.all() for item in publication.payload.get('requirements', []))
     if kind == 'stages':
@@ -156,8 +150,6 @@ def _has_publication(kind, node):
 
 
 def _editable(kind, node, *, delete=False):
-    if kind == 'requirements' and delete and node.case_id and _has_publication(kind, node):
-        fail(f'{node.key} ya está publicado. Si ya no aplica, retíralo en el levantamiento.', 'published_frozen')
     if kind == 'requirements' and node.review_status == 'approved':
         fail('Un requerimiento aprobado está congelado. Registra una ampliación.', 'approved_frozen')
     if kind == 'stages' and _stage_approved(node):
@@ -239,7 +231,6 @@ def _validate_relations(project, kind, values, node):
         validate_stage_destination(node, parent)
     if kind == 'requirements':
         parent = _node(project, 'stages', values.get('stage_id', getattr(node, 'stage_id', None)))
-        delivery_cases.refuse_by_hand(parent)
         if _stage_approved(parent):
             fail('La etapa aprobada está congelada.', 'approved_frozen')
         from accounts.services.delivery_authoring import requirement_provenance
@@ -256,59 +247,8 @@ def _validate_relations(project, kind, values, node):
             if changed:
                 fail('El contexto contractual publicado se conserva. Registra una ampliación.', 'published_frozen')
     if kind in ('scopes', 'phases', 'stages'):
-        from accounts.services.delivery_integrity import validate_ancestor_change, validate_commercial_tie
-        validate_commercial_tie(project, kind, node, values)
+        from accounts.services.delivery_integrity import validate_ancestor_change
         validate_ancestor_change(project, kind, node, values)
-
-
-def _remove(project, actor, kind, node):
-    result = {'kind': kind, 'id': node.pk, 'deleted': True}
-    stage = node.stage if kind == 'requirements' else None
-    if kind in ('contracts', 'amendments') and node.signature_evidence.exists():
-        fail('No puedes eliminar evidencia de firma.')
-    from accounts.services.requirement_categories import record_removals
-    record_removals(project, actor, kind, node)
-    try:
-        node.delete()
-    except ProtectedError:
-        fail('Este contenido sustenta un contexto o evidencia que debe conservarse.', 'context_retained')
-    if stage and not node.case_id:
-        _mark_draft(stage)
-    return result
-
-
-def remove_requirements(project_id, actor, data):
-    """Take several requirements out of their drafts, all or none. A case only leaves the delivery, not its discovery."""
-    require_admin(actor)
-    values = _validate(RequirementIdsSerializer, data)
-
-    def change(project):
-        for requirement_id in values['requirement_ids']:
-            node = _node(project, 'requirements', requirement_id)
-            _editable('requirements', node, delete=True)
-            _remove(project, actor, 'requirements', node)
-        return {'kind': 'requirements', 'ids': values['requirement_ids'], 'deleted': True}
-
-    return _perform(project_id, actor, 'remove-requirements', values, change)
-
-
-def removable_requirements(project_id, actor, requirement_ids):
-    """Name the ones that somebody is about to take out, or say why one of them cannot leave."""
-    require_admin(actor)
-    project = project_for_actor(project_id, actor)
-    nodes = [_node(project, 'requirements', requirement_id) for requirement_id in requirement_ids]
-    for node in nodes:
-        _editable('requirements', node, delete=True)
-    texts = delivery_cases.payloads(nodes)
-    return [{name: texts[node.pk][name] for name in ('id', 'key', 'title')} for node in nodes]
-
-
-def prepare_from_discovery(project_id, actor, data):
-    """Leave in one draft every case that a phase still has to deliver."""
-    require_admin(actor)
-    values = _validate(PrepareSerializer, data)
-    return _perform(project_id, actor, 'prepare', values, lambda project: delivery_cases.prepare(
-        project, proposal_id=values.get('proposal_id'), contract_id=values.get('contract_id')), idempotent=True)
 
 
 def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
@@ -327,8 +267,6 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
 
     def change(project):
         node = _node(project, kind, node_id) if node_id else None
-        if kind == 'requirements' and node and not delete:
-            delivery_cases.refuse_joined(node)
         if metadata_only:
             from accounts.services.requirement_import import update_metadata
             update_metadata(project, actor, node, metadata)
@@ -336,7 +274,19 @@ def mutate_node(project_id, actor, kind, data, node_id=None, delete=False):
         if node:
             _editable(kind, node, delete=delete)
         if delete:
-            return _remove(project, actor, kind, node)
+            result = {'kind': kind, 'id': node.pk, 'deleted': True}
+            stage = node.stage if kind == 'requirements' else None
+            if kind in ('contracts', 'amendments') and node.signature_evidence.exists():
+                fail('No puedes eliminar evidencia de firma.')
+            from accounts.services.requirement_categories import record_removals
+            record_removals(project, actor, kind, node)
+            try:
+                node.delete()
+            except ProtectedError:
+                fail('Este contenido sustenta un contexto o evidencia que debe conservarse.', 'context_retained')
+            if stage:
+                _mark_draft(stage)
+            return result
         _validate_relations(project, kind, fields, node)
         if kind in ('contracts', 'amendments') and fields.get('approval_file_id') and (
                 node is None or node.approval_file_id != fields['approval_file_id']):
@@ -411,6 +361,15 @@ def _contract_ready(scope):
         fail('El cliente debe poder consultar el contrato y sus modificaciones.')
 
 
+def _requirement_payload(req):
+    return {'id': req.pk, 'key': req.key, 'title': req.title, 'description': req.description,
+            'created_at': req.created_at.isoformat(), 'updated_at': req.updated_at.isoformat(),
+            'guide': req.guide, 'order': req.order, 'version': req.version,
+            'review_status': req.review_status,
+            'context_id': str(req.context_id) if req.context_id else None,
+            'source_references': req.source_references}
+
+
 def _validate_guide(req):
     guide = _validate(GuideSerializer, req.guide)
     labels = guide_publication_fields(
@@ -432,38 +391,6 @@ def _notify(project, actor, title, message='', *, client=False, stage_id=None):
     ])
 
 
-def open_round(project, stage, actor, requirements):
-    """Keep what the client can read from now on. ``requirements`` are the texts of the round, already as they are kept."""
-    previous = stage.publications.first()
-    publication = DeliveryPublication.objects.create(
-        stage=stage, round=(previous.round + 1 if previous else 1), published_by=actor,
-        payload={'id': stage.pk, 'key': stage.key, 'title': stage.title,
-                 'description': stage.description, 'version': stage.version, 'requirements': requirements,
-                 'contract_signature': signature_state(stage.phase.scope.contract),
-                 'amendment_signature': signature_state(stage.phase.scope.amendment) if stage.phase.scope.amendment_id else None},
-    )
-    from accounts.services.delivery_documents import capture_publication_documents
-    capture_publication_documents(project, stage, publication)
-    return publication
-
-
-def publication_reach(project_id, actor, stage_id):
-    """How much a client is about to receive with a stage, and what still stops it from being published."""
-    require_admin(actor)
-    project = project_for_actor(project_id, actor)
-    return delivery_cases.reach(project, _node(project, 'stages', stage_id))
-
-
-def case_versions(project_id, actor, requirement_id):
-    """Every version of a delivered case, with the note that says why it changed. A client never gets here."""
-    from accounts.services import requirement_versions
-    require_admin(actor)
-    place = _node(project_for_actor(project_id, actor), 'requirements', requirement_id)
-    if not place.case_id:
-        fail('Una guía escrita a mano no tiene versiones de caso.', 'not_from_discovery')
-    return requirement_versions.history(actor, place.case.proposal, place.case.code)
-
-
 def publish_stage(project_id, actor, stage_id, data):
     require_admin(actor)
     values = _validate(PublishSerializer, data)
@@ -472,17 +399,15 @@ def publish_stage(project_id, actor, stage_id, data):
         stage = _node(project, 'stages', stage_id)
         _editable('stages', stage)
         _contract_ready(stage.phase.scope)
-        requirements = list(stage.requirements.filter(delivery_cases.IN_FORCE).select_related('case'))
+        requirements = list(stage.requirements.all())
         if not requirements:
             fail('Agrega al menos un requerimiento antes de publicar.', 'empty_stage')
         from accounts.services.delivery_integrity import validate_requirement_contexts
         validate_requirement_contexts(project, requirements)
         from accounts.services.requirement_import import check_required
         check_required(project, requirements)
-        delivery_cases.check_publishable(requirements)
         for req in requirements:
-            if not req.case_id:
-                _validate_guide(req)
+            _validate_guide(req)
         stage.editorial_status = 'published'
         stage.version += 1
         stage.save(update_fields=['editorial_status', 'version', 'updated_at'])
@@ -490,8 +415,17 @@ def publish_stage(project_id, actor, stage_id, data):
             if req.review_status != 'approved':
                 req.review_status = 'in_review'
                 req.save(update_fields=['review_status', 'updated_at'])
-        texts = delivery_cases.payloads(requirements)
-        publication = open_round(project, stage, actor, [texts[req.pk] for req in requirements])
+        previous = stage.publications.first()
+        publication = DeliveryPublication.objects.create(
+            stage=stage, round=(previous.round + 1 if previous else 1), published_by=actor,
+            payload={'id': stage.pk, 'key': stage.key, 'title': stage.title,
+                     'description': stage.description, 'version': stage.version,
+                     'requirements': [_requirement_payload(req) for req in requirements],
+                     'contract_signature': signature_state(stage.phase.scope.contract),
+                     'amendment_signature': signature_state(stage.phase.scope.amendment) if stage.phase.scope.amendment_id else None},
+        )
+        from accounts.services.delivery_documents import capture_publication_documents
+        capture_publication_documents(project, stage, publication)
         return {'kind': 'publications', 'id': publication.pk}
 
     return _perform(project_id, actor, f'publish:{stage_id}', values, change, idempotent=True)
@@ -512,8 +446,6 @@ def _level_visible(project, actor, level, target):
         return _level_visible(project, actor, 'scope', target.scope) and DeliveryPublication.objects.filter(stage__phase=target).exists()
     if level == 'stage':
         return target.phase.scope.contract.client_visible and (not target.phase.scope.amendment_id or target.phase.scope.amendment.client_visible) and target.publications.exists()
-    if target.case_id:
-        return target.review_status != delivery_cases.PENDING and _level_visible(project, actor, 'stage', target.stage)
     return _level_visible(project, actor, 'stage', target.stage) and any(
         req['id'] == target.pk for req in target.stage.publications.first().payload.get('requirements', [])
     )
@@ -533,7 +465,7 @@ def visible_requirements(project_id, actor):
         latest.setdefault(pub.stage_id, pub)
     for pub in latest.values():
         ids.extend(req['id'] for req in pub.payload.get('requirements', []))
-    return qs.filter(Q(pk__in=ids) | delivery_cases.READABLE)
+    return qs.filter(pk__in=ids)
 
 
 def _accessible_evidence_docs(project, actor, ids, *, allow_private=False):
@@ -609,7 +541,6 @@ def review_stage(project_id, actor, stage_id, data, historical=False):
         fail('Transcribe la aprobación explícita del cliente y confirma su procedencia.', 'client_evidence_required')
     if historical and any(decision['decision'] != 'approved' for decision in values['decisions']):
         fail('El registro histórico solo admite aprobaciones expresas.')
-    about_cases = delivery_cases.is_joined(stage_id)
 
     def change(project):
         stage = _node(project, 'stages', stage_id)
@@ -627,18 +558,12 @@ def review_stage(project_id, actor, stage_id, data, historical=False):
             'original_reviewer': actor.get_full_name() or actor.email, 'reviewed_at': timezone.now(),
             'source_message': None, 'source_snapshot': {'channel': 'platform', 'client_user_id': actor.pk},
         }
-        answered = list(stage.requirements.filter(pk__in=decision_ids, case__isnull=False).select_related('case'))
-        texts = delivery_cases.versions(answered)
         for decision in values['decisions']:
             req = _node(project, 'requirements', decision['requirement_id'])
-            text = texts.get(req.pk)
-            # Whoever answers read the case as it is now, not as it was when the round was opened.
-            snapshot = delivery_cases.payload(req, text) if text else snapshots.get(req.pk)
+            snapshot = snapshots.get(req.pk)
             if req.stage_id != stage.pk or snapshot is None:
                 fail('El requerimiento no pertenece a esta publicación.')
-            if text:
-                delivery_cases.check_answer(req, text, decision, reviewed_at=evidence['reviewed_at'] if historical else None)
-            elif req.version != decision['version'] or snapshot['version'] != decision['version']:
+            if req.version != decision['version'] or snapshot['version'] != decision['version']:
                 raise DeliveryConflict('La guía cambió. Espera su nueva publicación antes de revisarla.')
             if req.review_status == 'approved':
                 fail('La aprobación previa se conserva.', 'approved_frozen')
@@ -647,7 +572,7 @@ def review_stage(project_id, actor, stage_id, data, historical=False):
             if decision['decision'] != 'approved' and not decision.get('message', '').strip():
                 fail('Describe el motivo de la objeción o rechazo.', 'decision_reason_required')
             review = RequirementReview.objects.create(
-                publication=publication, requirement=req, case_version=text, actor=actor,
+                publication=publication, requirement=req, actor=actor,
                 requirement_version=req.version, content_snapshot=snapshot,
                 decision=decision['decision'], message=decision.get('message', ''),
                 environment=decision.get('environment', ''), is_external=historical,
@@ -658,18 +583,15 @@ def review_stage(project_id, actor, stage_id, data, historical=False):
                 from accounts.services.delivery_review_evidence import capture_review_documents
                 capture_review_documents(review, evidence_docs)
             req.review_status = decision['decision']
-            if text and req.review_status == 'approved':
-                req.approved_version = req.version
-            req.save(update_fields=['review_status', 'approved_version', 'updated_at'])
+            req.save(update_fields=['review_status', 'updated_at'])
         message_text = values.get('message') or values.get('evidence_message')
         if message_text:
             _message(project, actor, {'level': 'stage', 'target_id': stage.pk,
                                      'requirement_ids': decision_ids, 'message': message_text,
                                      'document_ids': values.get('document_ids', [])})
-        return {'kind': 'reviews', 'stage_id': stage.pk, **({'cases': delivery_cases.answered(decision_ids)} if about_cases else {})}
+        return {'kind': 'reviews', 'stage_id': stage.pk}
 
-    return _perform(project_id, actor, f'review:{stage_id}:{historical}', values, change, idempotent=True,
-                    versioned=not about_cases, whole=not about_cases)
+    return _perform(project_id, actor, f'review:{stage_id}:{historical}', values, change, idempotent=True)
 
 
 def attest_signature(project_id, actor, kind, node_id, data, file):
@@ -797,20 +719,11 @@ def overview(project_id, actor):
     scopes = list(DeliveryScope.objects.filter(contract__project=project))
     phases = list(DeliveryPhase.objects.filter(scope__contract__project=project))
     stages = list(DeliveryStage.objects.filter(phase__scope__contract__project=project))
-    requirements = list(Requirement.objects.filter(stage__phase__scope__contract__project=project).select_related('case', 'stage'))
+    requirements = list(Requirement.objects.filter(stage__phase__scope__contract__project=project))
     from accounts.services import requirement_categories as categories
     catalog = categories.catalog_for({'project_id': project.pk})
     requirement_ids = [req.pk for req in requirements]
-    tags = delivery_cases.tags(categories.axes(catalog, client=not admin), requirements)
-    texts = delivery_cases.payloads(requirements)
-    cases_by_stage = defaultdict(list)
-    for req in requirements:
-        if req.case_id:
-            texts[req.pk]['case'] = {'key': f'{req.case.proposal_id}-{req.key}', 'proposal_id': req.case.proposal_id,
-                                     'withdrawn': req.case.withdrawn_at is not None}
-            cases_by_stage[req.stage_id].append(req)
-    moves = delivery_cases.moves([req for req in requirements if req.case_id]) if admin else {}
-    closure_emails = delivery_cases.closure_emails(cases_by_stage, actor) if admin and cases_by_stage else {}
+    tags = categories.tags(categories.axes(catalog, client=not admin), delivery_requirement_id__in=requirement_ids)
     discovery_refs = {row.pop('requirement_id'): row for row in DiscoveryReference.objects.filter(
         requirement_id__in=requirement_ids,
     ).values('requirement_id', 'proposal_id', 'req_id', 'revision')} if admin else {}
@@ -907,10 +820,9 @@ def overview(project_id, actor):
     requirement_map = defaultdict(list)
     all_stage_states = defaultdict(list)
     for req in requirements:
-        if not req.case_id or req.case.withdrawn_at is None:
-            all_stage_states[req.stage_id].append(req.review_status)
+        all_stage_states[req.stage_id].append(req.review_status)
         if admin:
-            result = texts[req.pk]
+            result = _requirement_payload(req)
             result['categories'] = tags[req.pk]
             result['discovery_ref'] = discovery_refs.get(req.pk)
             result['stage_id'] = req.stage_id
@@ -926,18 +838,8 @@ def overview(project_id, actor):
         all_phase_states[stage.phase_id].append(state)
         if not admin and publication is None:
             continue
-        cases = cases_by_stage[stage.pk]
-        result = _base(stage) if admin else copy.deepcopy({
-            key: value for key, value in publication.payload.items() if not cases or key != 'requirements'})
-        if cases and not admin:
-            # The state of a case is its own, not the one of the round: another round may be only for another case.
-            result['requirements'] = [add_attachments(
-                {**texts[req.pk], 'categories': tags[req.pk], 'reviews': review_records[req.pk]}, 'requirement', req.pk,
-            ) for req in cases if req.review_status != 'pending' and (req.case.withdrawn_at is None or review_records[req.pk])]
-            state = _status([req.review_status for req in cases if req.case.withdrawn_at is None and req.review_status != 'pending'])
-            if state == 'approved' and any(status != 'approved' for status in statuses):
-                state = 'in_review'
-        elif not admin:
+        result = _base(stage) if admin else copy.deepcopy(publication.payload)
+        if not admin:
             client_requirements = []
             for snapshot in result.get('requirements', []):
                 snapshot.pop('context_id', None)
@@ -956,11 +858,7 @@ def overview(project_id, actor):
         else:
             result['requirements'] = requirement_map[stage.pk]
         result.update({'phase_id': stage.phase_id, 'publication_id': publication.pk if publication else None,
-                       'editorial_status': stage.editorial_status if admin else 'published', 'status': state,
-                       'from_discovery': bool(cases)})
-        if cases and admin:
-            # Another version of a case opens its stage again, and what was already sent is still there to read.
-            result.update(moves=moves[stage.pk], closure_emails=closure_emails[stage.pk])
+                       'editorial_status': stage.editorial_status if admin else 'published', 'status': state})
         stage_map[stage.phase_id].append(add_attachments(result, 'stage', stage.pk))
     phase_map = defaultdict(list)
     all_scope_states = defaultdict(list)
@@ -987,7 +885,7 @@ def overview(project_id, actor):
         scope_results.append(add_attachments(result, 'scope', scope.pk))
     return {'project': add_attachments({'id': project.pk, 'name': project.name}, 'project', project.pk),
             'version': _workspace_version(project), 'is_admin': admin,
-            **({'categories_etag': categories.etag(catalog), 'undelivered': delivery_cases.undelivered(project)} if admin else {}),
+            **({'categories_etag': categories.etag(catalog)} if admin else {}),
             'contracts': list(contract_map.values()), 'scopes': scope_results}
 
 
@@ -1030,14 +928,10 @@ def _validate_import(project, payload, *, allow_provenance=False):
             elif parent:
                 query = NODE_MODELS[kind].objects.filter(**{parent_field: parent.pk, 'key': validated['key']})
             node = query.first() if query is not None else None
-            if kind == 'requirements':
-                delivery_cases.refuse_by_hand(parent)
             if node:
                 from accounts.services.delivery_integrity import (
                     validate_ancestor_change,
-                    validate_commercial_tie,
                 )
-                validate_commercial_tie(project, kind, node, validated)
                 validate_ancestor_change(project, kind, node, validated)
             if node and kind == 'requirements' and node.context_id and not allow_provenance:
                 fail('La guía conserva sus fuentes. Usa JSON v2 con contexto y citas para actualizarla.', 'context_required')
