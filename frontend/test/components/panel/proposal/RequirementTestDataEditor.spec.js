@@ -195,24 +195,41 @@ it('closes at once without changes', async () => {
 })
 
 it('explains the reach of the change', () => {
-  render({ live: true, sharedCatalog: true })
-  expect(wrapper.text()).toContain('Verá estos cambios en cuanto los guardes.')
+  render({ live: 'El cliente los verá al guardar: 2 casos publicados los usan.', sharedCatalog: true })
+  expect(wrapper.get('[data-testid="requirement-data-live"]').text()).toBe('El cliente los verá al guardar: 2 casos publicados los usan.')
   expect(wrapper.text()).toContain('Este nivel lo comparten todas las fases del proyecto.')
 })
 
 // Quitar un dato que otros casos usan se pregunta con sus códigos, y se confirma justo eso.
 it('asks before removing a datum that is in use', async () => {
   const save = jest.fn().mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', preview_hash: 'h1',
-    preview: { removed: [{ id: 'r1', label: 'Cuenta', used_by: ['REQ-002', 'REQ-005'] }] } } } }).mockResolvedValue({})
+    detail: 'Hay casos que usan un dato que se va a quitar. Revísalo y confirma.', preview: { removed: [{ id: 'r1', label: 'Cuenta', used_by: ['REQ-002', 'REQ-005'] }] } } } }).mockResolvedValue({})
   render({ save })
   await wrapper.get('form').trigger('submit')
   await flushPromises()
-  expect(wrapper.get('[data-testid="requirement-data-in-use"]').text()).toContain('Cuenta · REQ-002, REQ-005')
-  await wrapper.get('[data-testid="requirement-data-remove-used"]').trigger('click')
+  expect(wrapper.get('[data-testid="requirement-reach"]').text()).toContain('Cuenta · REQ-002, REQ-005')
+  expect(wrapper.get('[data-testid="requirement-reach-confirm"]').text()).toBe('Quitar de todas formas')
+  await wrapper.get('[data-testid="requirement-reach-confirm"]').trigger('click')
   await flushPromises()
   expect(save.mock.calls[1][0]).toMatchObject({ confirm: true, preview_hash: 'h1' })
   expect(save.mock.calls[1][0].request_id).not.toBe(save.mock.calls[0][0].request_id)
   expect(wrapper.emitted('saved')).toHaveLength(1)
+})
+
+// Si el cliente ya ve ese caso, se dice antes de guardar. Seguir editando no guarda nada.
+it('says what the client is about to read before saving', async () => {
+  const detail = 'Este cambio llega a la entrega «Préstamos». El cliente verá lo nuevo en REQ-002, en revisión. Revísalo y confirma.'
+  save.mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', detail, preview_hash: 'h1', preview: { delivery: [] } } } })
+  render({ target: { req_id: 'REQ-002' } })
+  await send()
+  const reach = wrapper.get('[data-testid="requirement-reach"]')
+  expect(reach.text()).toContain(detail)
+  expect(document.activeElement).toBe(reach.element)
+  await wrapper.get('[data-testid="requirement-reach-stay"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[data-testid="requirement-reach"]').exists()).toBe(false)
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(wrapper.emitted('saved')).toBeUndefined()
 })
 
 it('stops at the limit of a level', () => {

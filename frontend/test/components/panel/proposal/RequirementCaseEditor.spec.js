@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import RequirementCaseEditor from '~/components/panel/proposal/RequirementCaseEditor.vue'
-import { requirement } from '../../../helpers/requirementOutline'
+import { datum, requirement } from '../../../helpers/requirementOutline'
 
 let wrapper
 const existing = () => requirement('REQ-002', 'Reservar un libro', {
@@ -151,4 +151,52 @@ it('retries the same write with the same identifier', async () => {
   await submit()
   await submit()
   expect(save.mock.calls[0][0].request_id).toBe(save.mock.calls[1][0].request_id)
+})
+
+// ── Un caso aprobado: sólo una versión nueva cambia lo que dice ──
+
+const askedFirst = () => jest.fn().mockRejectedValueOnce({ response: { status: 409, data: {
+  code: 'cases_confirmation_required', detail: 'REQ-002 vuelve a «En revisión».', preview_hash: 'h1', preview: {} } } }).mockResolvedValue({ version: 2 })
+
+// Lleva su nota y sólo lo que cambió. Primero se ve qué va a pasar, y después se crea.
+it('creates a new version in two steps', async () => {
+  const save = askedFirst()
+  render({ mode: 'version', save })
+  await byId('requirement-version-note').setValue('La biblioteca bajó el plazo.')
+  await byId('requirement-case-expected').setValue('Dura dos días.')
+  await submit()
+  expect(byId('requirement-reach').text()).toContain('REQ-002 vuelve a «En revisión».')
+  expect(wrapper.emitted('saved')).toBeUndefined()
+  await byId('requirement-reach-confirm').trigger('click')
+  await flushPromises()
+  const version = { code: 'REQ-002', if_match: 'e-REQ-002', change_note: 'La biblioteca bajó el plazo.', content: { expected_result: 'Dura dos días.' } }
+  expect(save.mock.calls.map(([payload]) => payload)).toEqual([
+    { request_id: expect.any(String), ...version }, { request_id: expect.any(String), ...version, confirm: true, preview_hash: 'h1' }])
+  expect(wrapper.emitted('saved')).toEqual([[{ version: 2 }]])
+})
+
+// Los datos de la versión aprobada se quedan con ella; la nueva puede cambiar sólo los suyos.
+it('a new version may change only its data', async () => {
+  render({ mode: 'version', requirement: requirement('REQ-002', 'Reservar un libro', { test_data: [datum('d1', 'Libro', 'LIB-0101')] }) })
+  await byId('requirement-version-note').setValue('Ese libro ya no está.')
+  await byId('requirement-version-data').get('textarea').setValue('LIB-0999')
+  await submit()
+  expect(wrapper.props('save').mock.calls[0][0]).toMatchObject({
+    content: {}, test_data: [{ mode: 'replace', entries: [{ id: 'd1', group: 1, label: 'Libro', value: 'LIB-0999' }] }] })
+})
+
+it('asks before losing the note of a new version', async () => {
+  render({ mode: 'version' })
+  await byId('requirement-version-note').setValue('La biblioteca bajó el plazo.')
+  await cancel().trigger('click')
+  expect(byId('requirement-unsaved').exists()).toBe(true)
+  expect(wrapper.emitted('close')).toBeUndefined()
+})
+
+it('opens only the notes of the team in an approved case', async () => {
+  render({ mode: 'team' })
+  expect(wrapper.find('[data-testid="requirement-case-title"]').exists()).toBe(false)
+  await byId('requirement-case-notes').setValue('Acta del 20')
+  await submit()
+  expect(change()).toEqual({ mode: 'update', code: 'REQ-002', if_match: 'e-REQ-002', internal_notes: 'Acta del 20' })
 })

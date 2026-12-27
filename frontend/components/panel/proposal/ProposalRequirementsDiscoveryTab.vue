@@ -15,14 +15,15 @@
         <p>No se pudo cargar el levantamiento.</p>
         <BaseButton variant="secondary" size="sm" @click="retry += 1">Reintentar</BaseButton>
       </div>
-      <p v-else-if="!markdown" class="text-sm text-text-muted">
-        Esta propuesta aún no tiene un levantamiento de requerimientos.
-      </p>
+      <BaseEmptyState v-else-if="!markdown" title="Esta propuesta aún no tiene un levantamiento de requerimientos." description="Carga el documento completo, o escribe el primer caso en «Por categorías».">
+        <template #actions><BaseButton size="sm" data-testid="proposal-discovery-replace" @click="replacing = true">Cargar un documento</BaseButton></template>
+      </BaseEmptyState>
       <template v-else>
         <div class="flex flex-wrap items-center gap-2">
           <BaseSegmented v-model="view" :options="options" />
           <BaseButton variant="secondary" size="sm" @click="copyMarkdown">Copiar Markdown</BaseButton>
           <BaseButton variant="secondary" size="sm" @click="downloadMarkdown">Descargar .md</BaseButton>
+          <BaseButton variant="secondary" size="sm" data-testid="proposal-discovery-replace" @click="replacing = true">Reemplazar con un documento</BaseButton>
         </div>
         <p class="text-sm text-text-muted">Se arma con los casos, siempre con lo último. Los datos de prueba, sus contraseñas y las notas internas no salen aquí.</p>
         <section v-if="copies.length" class="space-y-2 rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" aria-labelledby="proposal-discovery-signed" data-testid="proposal-discovery-signed">
@@ -47,18 +48,21 @@
           data-testid="proposal-discovery-source"
         >{{ markdown }}</pre>
       </template>
+      <RequirementDocumentReplace v-if="replacing" :api="outlineApi" :current="current" :categories-etag="etag" @close="replacing = false" @saved="replaced" />
     </template>
   </section>
 </template>
 
 <script setup>
+import BaseEmptyState from '~/components/base/BaseEmptyState.vue';
 import ProposalRequirementOutline from '~/components/panel/proposal/ProposalRequirementOutline.vue';
+import RequirementDocumentReplace from '~/components/panel/proposal/RequirementDocumentReplace.vue';
 import RequirementExplorer from '~/components/requirements/RequirementExplorer.vue';
 import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
-import { create_request, get_request } from '~/stores/services/request_http';
+import { create_request, get_request, patch_request } from '~/stores/services/request_http';
 import { useProposalStore } from '~/stores/proposals';
 import { downloadBlob } from '~/utils/downloadFile';
 import { sourceToHtml } from '~/utils/editorialFormat';
@@ -70,6 +74,10 @@ const store = useProposalStore();
 const query = useRoute()?.query || {};
 const markdown = ref('');
 const copies = ref([]);
+/** What the server needs to know which text somebody is replacing. */
+const current = ref(null);
+const etag = ref('');
+const replacing = ref(false);
 const opening = ref(null);
 const loading = ref(true);
 const failed = ref(false);
@@ -88,11 +96,11 @@ const options = [
   { value: 'rendered', label: 'Vista', testId: 'proposal-discovery-view' },
   { value: 'source', label: 'Markdown', testId: 'proposal-discovery-show-source' },
 ];
-const outlineApi = computed(() => createPanelOutlineApi({ get: get_request, post: create_request }, props.proposalId));
+const outlineApi = computed(() => createPanelOutlineApi({ get: get_request, post: create_request, patch: patch_request }, props.proposalId));
 
 // The document carries the category lines, so it is read again every time it is opened.
-watch([() => props.proposalId, retry, section], async ([proposalId, , current], _old, onCleanup) => {
-  if (current !== 'document') return;
+watch([() => props.proposalId, retry, section], async ([proposalId, , shown], _old, onCleanup) => {
+  if (shown !== 'document') return;
   let active = true;
   onCleanup(() => { active = false; });
   loading.value = true;
@@ -102,6 +110,8 @@ watch([() => props.proposalId, retry, section], async ([proposalId, , current], 
     const response = await store.fetchRequirementsDiscovery(proposalId);
     if (active) {
       markdown.value = response.document?.markdown ?? '';
+      current.value = response.document;
+      etag.value = response.categories_etag ?? '';
       copies.value = response.signed_copies ?? [];
     }
   } catch {
@@ -110,6 +120,14 @@ watch([() => props.proposalId, retry, section], async ([proposalId, , current], 
     if (active) loading.value = false;
   }
 }, { immediate: true });
+
+/** The answer says what nobody recognized and what came back with the document. */
+function replaced({ notes_added: notes = [], notices = [] }) {
+  replacing.value = false;
+  retry.value += 1;
+  const said = [notes.length ? `Lo que no se reconoció quedó en las notas internas de ${notes.join(', ')}.` : '', ...notices.map((notice) => notice.message)].filter(Boolean);
+  notify.success({ title: 'Levantamiento actualizado con el documento.', detail: said.join(' ') });
+}
 
 const categories = (op, payload) => store.requirementCategories(props.proposalId, op, payload);
 

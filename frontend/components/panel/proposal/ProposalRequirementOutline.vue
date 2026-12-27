@@ -14,19 +14,16 @@
     </BaseEmptyState>
     <template v-else>
       <section class="grid min-w-0 gap-4 rounded-xl border border-border-default bg-surface p-4 text-sm text-text-default lg:grid-cols-2" aria-label="Quién ve el levantamiento">
-        <div class="flex min-w-0 items-start gap-3">
-          <BaseToggle :model-value="access.shared" aria-label="Mostrar al cliente en Plataforma" :disabled="!access.can_share || sharing"
-            :disabled-reason="reason" data-testid="requirement-share" @update:model-value="changeVisibility" />
-          <div class="min-w-0">
-            <p class="font-semibold">Mostrar al cliente en Plataforma</p>
-            <p class="text-text-muted" data-testid="requirement-share-state">{{ accessText }}</p>
-          </div>
+        <div class="min-w-0 space-y-1">
+          <p class="font-semibold">Lo que ve el cliente</p>
+          <p class="text-text-muted" data-testid="requirement-published">{{ publishedText }}</p>
+          <NuxtLink v-if="outline.project" :to="localePath(`/platform/projects/${outline.project.id}/delivery`)" class="font-medium text-text-brand underline" data-testid="requirement-open-delivery">Ir a las entregas de «{{ outline.project.name }}»</NuxtLink>
         </div>
         <div class="flex min-w-0 items-start gap-3">
           <BaseToggle :model-value="asClient" aria-label="Vista del cliente" data-testid="requirement-client-view" @update:model-value="showAsClient" />
           <div class="min-w-0">
             <p class="font-semibold">Vista del cliente</p>
-            <p class="text-text-muted">{{ asClient ? 'Así lo ve el cliente. Para editar, apágala.' : 'Compruébalo como lo verá el cliente, también antes de mostrarlo.' }}</p>
+            <p class="text-text-muted">{{ asClient ? 'Así lo verá cuando todo esté publicado. Para editar, apágala.' : 'Compruébalo como lo leerá el cliente, también antes de publicarlo.' }}</p>
           </div>
         </div>
       </section>
@@ -47,12 +44,12 @@
       </details>
 
       <p v-if="!asClient && outline.text_locked" class="rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" data-testid="requirement-signed">
-        <strong>Este levantamiento está firmado o anexo a un contrato.</strong> El texto de sus casos no se cambia. Los datos de prueba y las categorías sí.
+        <strong>Este levantamiento está firmado o anexo a un contrato.</strong> Los casos que el cliente no ha aprobado se pueden corregir. Los textos que no son casos, no. De lo firmado queda una copia exacta.
         <BaseButton variant="link" size="sm" data-testid="requirement-open-document" @click="emit('document')">Ver el documento y lo firmado</BaseButton>
       </p>
-      <div v-else-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
+      <div v-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
-      <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient">
+      <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient" :team="!asClient">
         <template v-if="!asClient" #level-actions="{ target, entries, label }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
@@ -63,20 +60,26 @@
         </template>
         <template v-if="!asClient" #case-tools="{ requirement, siblings }">
           <p v-if="requirement.missing.length" class="text-text-muted" data-testid="requirement-missing">{{ missingText(requirement.missing) }}</p>
-          <div v-if="editable" class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
-            <BaseButton size="sm" variant="secondary" :aria-label="'Editar ' + requirement.id" data-testid="requirement-edit-text" @click="writeCase(requirement)">Editar</BaseButton>
+          <p v-if="requirement.delivery" class="text-text-muted" data-testid="requirement-stage">{{ requirement.delivery.status === 'pending' ? 'Está en el borrador de la entrega' : 'Está en la entrega' }} «{{ requirement.delivery.stage }}».</p>
+          <div v-if="locked(requirement)" class="space-y-2 rounded-xl border border-border-default bg-surface-raised p-3" data-testid="requirement-locked">
+            <p><strong>{{ approvedText(requirement.delivery) }}</strong> No se puede cambiar. Para reemplazarlo, crea una versión nueva y anota por qué.</p>
+            <BaseButton size="sm" :aria-label="'Nueva versión de ' + requirement.id" data-testid="requirement-new-version" @click="writeCase(requirement, null, null, 'version')">Nueva versión</BaseButton>
+          </div>
+          <div class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
+            <BaseButton size="sm" variant="secondary" :aria-label="(locked(requirement) ? 'Notas del equipo en ' : 'Editar ') + requirement.id" data-testid="requirement-edit-text" @click="writeCase(requirement, null, null, locked(requirement) ? 'team' : 'case')">{{ locked(requirement) ? 'Notas del equipo' : 'Editar' }}</BaseButton>
+            <BaseButton v-if="requirement.number > 1 || locked(requirement)" size="sm" variant="ghost" :aria-label="'Versiones de ' + requirement.id" data-testid="requirement-versions-open" @click="history = requirement">Versiones</BaseButton>
             <BaseActionButton action="move-up" :label="'Subir ' + requirement.id" :disabled="!neighbour(siblings, requirement, -1) || moving" disabled-reason="Ya es el primero de su grupo."
               @click="move(requirement, { before: neighbour(siblings, requirement, -1).id })" />
             <BaseActionButton action="move-down" :label="'Bajar ' + requirement.id" :disabled="!neighbour(siblings, requirement, 1) || moving" disabled-reason="Ya es el último de su grupo."
               @click="move(requirement, { after: neighbour(siblings, requirement, 1).id })" />
-            <BaseActionButton action="remove" :label="'Retirar ' + requirement.id" data-testid="requirement-withdraw" @click="withdraw(requirement, siblings)" />
+            <BaseActionButton v-if="!locked(requirement)" action="remove" :label="'Retirar ' + requirement.id" data-testid="requirement-withdraw" @click="withdraw(requirement, siblings)" />
           </div>
         </template>
         <template v-if="!asClient" #case-actions="{ requirement }">
-          <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + requirement.id" data-testid="requirement-edit-case" @click="editCase(requirement)" />
+          <BaseActionButton v-if="!locked(requirement)" action="edit" :label="'Editar datos de prueba de ' + requirement.id" data-testid="requirement-edit-case" @click="editCase(requirement)" />
         </template>
         <template v-if="!asClient" #empty-case="{ requirement }">
-          <div><BaseButton size="sm" variant="secondary" :aria-label="'Agregar datos de prueba a ' + requirement.id" data-testid="requirement-add-case" @click="editCase(requirement)">
+          <div v-if="!locked(requirement)"><BaseButton size="sm" variant="secondary" :aria-label="'Agregar datos de prueba a ' + requirement.id" data-testid="requirement-add-case" @click="editCase(requirement)">
             <BaseActionIcon action="create" />Datos de prueba de este caso
           </BaseButton></div>
         </template>
@@ -99,7 +102,7 @@
             </dl>
           </section>
         </template>
-        <template v-if="editable" #node-end="{ category, node }">
+        <template v-if="!asClient" #node-end="{ category, node }">
           <div v-if="node.key"><BaseButton size="sm" variant="ghost" :aria-label="'Nuevo caso en ' + node.name" data-testid="requirement-new-in-node" @click="writeCase(null, category, node)">
             <BaseActionIcon action="create" />Nuevo caso en {{ node.name }}
           </BaseButton></div>
@@ -107,10 +110,11 @@
       </RequirementOutline>
     </template>
 
-    <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag" :live="access.shared"
+    <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag" :live="liveText(editing.target)"
       :shared-catalog="outline.shared_catalog" :save="save" :reload="currentLevel" @close="editing = null" @saved="editing = null" />
     <RequirementCaseEditor v-if="writing" :key="writing.key" :requirement="writing.requirement" :place="writing.place" :place-name="writing.placeName" :module-place="writing.modulePlace"
-      :live="access.shared" :save="saveCases" :reload="currentCase" @close="writing = null" @saved="afterWriting" />
+      :live="published(writing.requirement)" :mode="writing.mode" :save="writing.mode === 'version' ? saveVersion : saveCases" :reload="currentCase" @close="writing = null" @saved="afterWriting" />
+    <RequirementVersions v-if="history" :key="history.key" :requirement="history" :read="api.versions" @close="history = null" />
     <RequirementUsedDataEditor v-if="choosing" :key="choosing.key" :requirement="choosing" :outline="outline" :save="save" :reload="refresh" @close="choosing = null" @saved="choosing = null" />
     <ConfirmModal v-model="confirmState.open" :title="confirmState.title" :message="confirmState.message" :confirm-text="confirmState.confirmText"
       :cancel-text="confirmState.cancelText" :variant="confirmState.variant" @confirm="handleConfirmed" @cancel="handleCancelled" />
@@ -131,17 +135,14 @@ import RequirementText from '~/components/requirements/outline/RequirementText.v
 import RequirementCaseEditor from '~/components/panel/proposal/RequirementCaseEditor.vue';
 import RequirementTestDataEditor from '~/components/panel/proposal/RequirementTestDataEditor.vue';
 import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUsedDataEditor.vue';
+import RequirementVersions from '~/components/panel/proposal/RequirementVersions.vue';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 import { create_request, get_request } from '~/stores/services/request_http';
+import { formatDate } from '~/utils/formatDate';
 import { upperLevels } from '~/utils/requirementOutline';
-
-const REASONS = {
-  no_document: 'Carga primero el levantamiento.',
-  no_project: 'Podrás mostrarlo cuando la propuesta tenga un proyecto.',
-};
 
 const props = defineProps({
   proposalId: { type: Number, required: true },
@@ -149,6 +150,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['classify', 'document']);
 const notify = usePanelNotify();
+const localePath = useLocalePath();
 const { confirmState, requestConfirm, handleConfirmed, handleCancelled } = useConfirmModal();
 const api = computed(() => createPanelOutlineApi({ get: get_request, post: create_request }, props.proposalId));
 const outline = ref(null);
@@ -156,22 +158,37 @@ const clientOutline = ref(null);
 const asClient = ref(false);
 const loading = ref(true);
 const failed = ref(false);
-const sharing = ref(false);
 const editing = ref(null);
 const writing = ref(null);
 const choosing = ref(null);
+const history = ref(null);
 const moving = ref(false);
 const reading = ref(null);
 const create = ref(null);
 let request = 0;
 
-const access = computed(() => outline.value.client_visibility);
-const editable = computed(() => !asClient.value && !outline.value.text_locked);
-const reason = computed(() => REASONS[access.value.reason] || '');
-const accessText = computed(() => {
-  if (access.value.shared) return `${access.value.client} lo ve en «${access.value.project.name}», con cada cambio en cuanto se guarda.`;
-  return reason.value || 'Sólo lo ve el equipo.';
+/** The client reads what the team publishes in «Entregas», and each change of it as soon as it is saved. */
+const published = (row) => Boolean(row?.delivery && row.delivery.status !== 'pending');
+const locked = (row) => Boolean(row.delivery?.locked);
+const publishedRows = computed(() => outline.value.requirements.filter(published));
+const publishedText = computed(() => {
+  if (!outline.value.project) return 'Nada todavía: la propuesta aún no tiene proyecto.';
+  if (!publishedRows.value.length) return 'Nada todavía. Lo verá cuando publiques una entrega.';
+  return `${publishedRows.value.length} de ${outline.value.count} casos, publicados en Entregas. Cada cambio en ellos le llega al guardarlo.`;
 });
+const approvedText = ({ answer }) => (answer ? `Lo aprobó ${answer.by} (${formatDate(answer.at)}).` : 'El cliente ya lo aprobó.');
+/** How many published cases read the data of a level, because they are in it or because they point to one of them. */
+function readersOf({ general, category, subcategory, req_id: code }) {
+  const reads = (row) => (code ? row.id === code : general || [...row.categories, ...row.uses.map((entry) => entry.from)]
+    .some((tag) => tag.category === category && (!subcategory || tag.subcategory === subcategory)));
+  return publishedRows.value.filter(reads).length;
+}
+function liveText(target) {
+  const count = readersOf(target);
+  if (!count) return '';
+  return target.req_id ? 'El cliente ya ve este caso. Verá los datos nuevos en cuanto los guardes.'
+    : `El cliente los verá al guardar: ${count === 1 ? '1 caso publicado los usa' : `${count} casos publicados los usan`}.`;
+}
 
 async function load() {
   const current = ++request;
@@ -189,7 +206,7 @@ async function load() {
 
 watch(() => props.proposalId, () => {
   asClient.value = false;
-  editing.value = writing.value = choosing.value = null;
+  editing.value = writing.value = choosing.value = history.value = null;
   outline.value = null;
   load();
 }, { immediate: true });
@@ -201,36 +218,6 @@ async function showAsClient(value) {
     if (value) clientOutline.value = await api.value.readAsClient();
     asClient.value = value;
   } catch (error) { failure(error, 'No se pudo abrir la vista del cliente.'); }
-}
-
-/** «3 casos y 1 dato de prueba» */
-const amounts = (cases, data) => `${cases} ${cases === 1 ? 'caso' : 'casos'} y ${data} ${data === 1 ? 'dato' : 'datos'} de prueba`;
-
-function countOf(reading) {
-  const boxes = [reading.general, ...reading.requirements.map((row) => row.test_data)];
-  for (const axis of reading.dimensions) boxes.push(axis.test_data, ...axis.subcategories.map((sub) => sub.test_data));
-  return boxes.reduce((total, entries) => total + entries.length, 0);
-}
-
-async function changeVisibility(shared) {
-  sharing.value = true;
-  try {
-    if (shared) {
-      const reading = await api.value.readAsClient();
-      const accepted = await requestConfirm({
-        title: 'Mostrar el levantamiento al cliente',
-        message: `${access.value.client} verá en Plataforma ${amounts(reading.count, countOf(reading))}. `
-          + 'También verá cada cambio en cuanto lo guardes.',
-        confirmText: 'Mostrar',
-      });
-      if (!accepted) return;
-    }
-    outline.value = { ...outline.value, client_visibility: await api.value.share(shared) };
-  } catch (error) {
-    failure(error, 'No se pudo cambiar quién ve el levantamiento.');
-  } finally {
-    sharing.value = false;
-  }
 }
 
 function edit(target, name, entries) {
@@ -271,10 +258,10 @@ function missingText(names) {
 }
 
 /** A new case is born where it was asked for: already classified and below the others of its group. */
-function writeCase(row = null, category = null, node = null) {
+function writeCase(row = null, category = null, node = null, mode = 'case') {
   const last = node && outline.value.requirements.find((item) => item.key === node.requirements.at(-1)?.key);
   writing.value = {
-    key: row?.key || `new-${node?.key || ''}`, requirement: row, placeName: node ? node.name : '',
+    key: `${mode}-${row?.key || `new-${node?.key || ''}`}`, mode, requirement: row, placeName: node ? node.name : '',
     modulePlace: (row || last || { module_place: outline.value.phases[0]?.end_place }).module_place || '',
     place: node ? { categories: [{ category: category.key, subcategory: node.key }], ...(last ? { after: last.id } : {}) } : {},
   };
@@ -283,6 +270,12 @@ function writeCase(row = null, category = null, node = null) {
 async function saveCases(payload) {
   const result = await api.value.writeCases(payload);
   await load();
+  return result;
+}
+async function saveVersion(payload) {
+  const result = await api.value.createVersion(payload);
+  await load();
+  notify.success({ title: `${result.req_id} volvió a revisión`, detail: `Es la versión ${result.version}. El cliente recibirá un aviso.` });
   return result;
 }
 
@@ -333,7 +326,10 @@ async function withdraw(row, siblings) {
     const data = answer.preview.withdrawn[0].test_data;
     const accepted = await requestConfirm({
       title: `Retirar ${row.id}`, variant: 'danger', confirmText: 'Retirar',
-      message: `«${row.title}» sale del levantamiento${data ? `, con ${data === 1 ? 'su dato' : `sus ${data} datos`} de prueba` : ''}. No se puede deshacer.`,
+      message: [`«${row.title}» sale del levantamiento${data ? `, con ${data === 1 ? 'su dato' : `sus ${data} datos`} de prueba` : ''}.`,
+        published(row) ? 'El cliente deja de verlo entre lo que tiene que probar.' : '',
+        answer.preview.signed ? 'El contrato ya está firmado: el levantamiento dejará de decir lo mismo que lo firmado.' : '',
+        'No se puede deshacer.'].filter(Boolean).join(' '),
     });
     if (!accepted) return;
     try {

@@ -9,7 +9,7 @@ const mockDownload = jest.fn();
 const mockCopy = jest.fn();
 const mockRoute = { query: {} };
 jest.mock('vue-router', () => ({ useRoute: () => mockRoute }));
-jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn() }));
+jest.mock('~/stores/services/request_http', () => ({ get_request: jest.fn(), create_request: jest.fn(), patch_request: jest.fn() }));
 jest.mock('~/stores/proposals', () => ({
   useProposalStore: () => ({ fetchRequirementsDiscovery: mockFetch, fetchSignedDiscovery: mockSigned }),
 }));
@@ -30,6 +30,7 @@ function render() {
         BaseButton: { template: '<button><slot /></button>' },
         ProposalRequirementOutline: { name: 'ProposalRequirementOutline', props: ['focus'], emits: ['classify', 'document'], template: '<div data-testid="outline" />' },
         RequirementExplorer: { template: '<div data-testid="explorer" />' },
+        RequirementDocumentReplace: { name: 'RequirementDocumentReplace', props: ['api', 'current', 'categoriesEtag'], emits: ['close', 'saved'], template: '<div />' },
         BaseSegmented: {
           props: ['options', 'modelValue'],
           emits: ['update:modelValue'],
@@ -113,6 +114,33 @@ describe('ProposalRequirementsDiscoveryTab', () => {
     expect(mockSigned).toHaveBeenCalledWith(241, 7);
     expect(filename).toBe('levantamiento-firmado-241-2026-03-02.md');
     expect(await blobContent(file)).toBe('Texto  \r\nfirmado');
+    wrapper.unmount();
+  });
+
+  // Se reemplaza el texto que se está viendo. Al guardar se lee otra vez, y se dice lo que no se reconoció.
+  it('replaces the document that is on the page', async () => {
+    mockFetch.mockResolvedValue({ document: { markdown: MARKDOWN, revision: 'r1' }, categories_etag: 'c1' });
+    const wrapper = render();
+    await openDocument(wrapper);
+    await wrapper.get('[data-testid="proposal-discovery-replace"]').trigger('click');
+    const dialog = wrapper.getComponent({ name: 'RequirementDocumentReplace' });
+    expect(dialog.props()).toMatchObject({ current: { revision: 'r1' }, categoriesEtag: 'c1' });
+    dialog.vm.$emit('saved', { notes_added: ['REQ-001'], notices: [{ message: 'El documento traía datos de prueba.' }] });
+    await flushPromises();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockNotify.success).toHaveBeenCalledWith({ title: 'Levantamiento actualizado con el documento.',
+      detail: 'Lo que no se reconoció quedó en las notas internas de REQ-001. El documento traía datos de prueba.' });
+    expect(wrapper.findComponent({ name: 'RequirementDocumentReplace' }).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('loads the first document of a proposal', async () => {
+    mockFetch.mockResolvedValue({ document: null });
+    const wrapper = render();
+    await openDocument(wrapper);
+    expect(wrapper.get('[data-testid="proposal-discovery-replace"]').text()).toBe('Cargar un documento');
+    await wrapper.get('[data-testid="proposal-discovery-replace"]').trigger('click');
+    expect(wrapper.getComponent({ name: 'RequirementDocumentReplace' }).props('current')).toBeNull();
     wrapper.unmount();
   });
 
