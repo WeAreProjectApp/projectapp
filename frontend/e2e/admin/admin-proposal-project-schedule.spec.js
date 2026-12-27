@@ -217,4 +217,25 @@ test.describe('Admin Proposal Project Schedule (Cronograma)', () => {
     // The Project group is unavailable before acceptance.
     await expect(page.getByTestId('proposal-primary-navigation').getByRole('tab', { name: 'Proyecto', exact: true })).toHaveCount(0);
   });
+
+  // Una fecha sin hora se leía en UTC: en Colombia, una etapa ya salía vencida en su último día.
+  test.describe('in Colombia', () => {
+    test.use({ timezoneId: 'America/Bogota' });
+
+    test('a stage is not overdue on its last day', {
+      tag: [...ADMIN_PROPOSAL_PROJECT_SCHEDULE, '@role:admin', '@outcome:display'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the schedule is a tab of the proposal, and its siblings start from the same address)
+      // quality: allow-no-interaction (what matters is what each stage says by itself that day)
+      await page.clock.setFixedTime(new Date('2026-04-30T15:00:00Z'));
+      const [design, development] = buildAcceptedProposal().project_stages;
+      await mockApi(page, buildApiHandler({ proposal: buildAcceptedProposal({ project_stages: [
+        { ...design, start_date: '2026-04-20', end_date: '2026-04-30' }, { ...development, start_date: '2026-04-20', end_date: '2026-04-29' },
+      ] }) }));
+      await page.goto(`/es-co/panel/proposals/${PROPOSAL_ID}/edit?tab=schedule`, { waitUntil: 'domcontentloaded' });
+
+      await expect(page.getByTestId('stage-status-design')).toContainText('Faltan hoy');
+      await expect(page.getByTestId('stage-status-development')).toContainText('Vencida hace 1 día');
+    });
+  });
 });

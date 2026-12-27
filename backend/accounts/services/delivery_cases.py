@@ -251,7 +251,7 @@ def states(proposal, codes):
 
 
 def waiting(project_id):
-    """How many requirements the client can test and has not answered, from a discovery or written by hand."""
+    """How many cases of a discovery the client can test and has not answered. What was written by hand is not counted."""
     return Requirement.objects.filter(READABLE, IN_FORCE, stage__phase__scope__contract__project_id=project_id, review_status='in_review').count()
 
 

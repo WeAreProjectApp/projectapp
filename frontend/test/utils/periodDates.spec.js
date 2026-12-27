@@ -1,4 +1,17 @@
-import { addMonths, nextPeriodEnd, previousDay, sameDay } from '~/utils/periodDates';
+import { addMonths, localDay, nextPeriodEnd, previousDay, sameDay } from '~/utils/periodDates';
+
+describe('localDay', () => {
+  it('starts the day that somebody chose where he is', () => {
+    // Fails west of Greenwich if the day is read in UTC: in Colombia it would start the evening before.
+    const day = localDay('2026-03-10');
+
+    expect([day.getFullYear(), day.getMonth() + 1, day.getDate(), day.getHours()]).toEqual([2026, 3, 10, 0]);
+  });
+
+  it.each(['2026-03-11T01:30:00Z', new Date('2026-03-11T01:30:00Z')])('keeps the instant of %s', (value) => {
+    expect(localDay(value).toISOString()).toBe('2026-03-11T01:30:00.000Z');
+  });
+});
 
 describe('sameDay', () => {
   it('treats a month as its first day', () => {

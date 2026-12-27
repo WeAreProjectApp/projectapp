@@ -17,6 +17,9 @@ function keepTheTouch(event) {
   if (event.target.closest?.('.platform-guided-tour, .driver-overlay')) event.stopImmediatePropagation()
 }
 
+/** How long a quick second touch can come after the first one, or land where the card was before it moved. */
+const SECOND_TOUCH = 500
+
 /** Driver is client-only and loaded on demand. Copy always enters through textContent. */
 export function usePlatformGuidedTour() {
   const store = usePlatformHelpStore()
@@ -31,6 +34,8 @@ export function usePlatformGuidedTour() {
   let snapshot = null
   let ending = false
   let manualRun = false
+  let moving = false
+  let lastMove = -Infinity
   let runProject = null
   let runToken = 0
   let unregister = null
@@ -47,6 +52,9 @@ export function usePlatformGuidedTour() {
     preparations.set(context, prepare)
     return () => { if (preparations.get(context) === prepare) preparations.delete(context) }
   }
+
+  /** Just after a touch on «Siguiente», while the card moves and just after it, another touch was not meant to leave. */
+  const strayTouch = () => performance.now() - lastMove < SECOND_TOUCH
 
   function restore() {
     if (!snapshot) return
@@ -161,6 +169,8 @@ export function usePlatformGuidedTour() {
       focus: document.activeElement, scrollX: window.scrollX, scrollY: window.scrollY }
     manualRun = manual
     runProject = projectId
+    moving = false
+    lastMove = -Infinity
     await preparations.get(tour.context)?.()
     if (token !== runToken) return false
     // Global navigation is opened before measuring, while project tabs already exist.
@@ -184,7 +194,9 @@ export function usePlatformGuidedTour() {
 
     async function advance(direction) {
       const currentId = activeTour.value?.id
-      if (!currentId) return
+      if (!currentId || moving) return
+      moving = true
+      lastMove = performance.now()
       const loaded = await store.fetchHelp(projectId)
       if (token !== runToken || !driver) return
       if (!loaded || !store.tourEnabled || !store.tours.some((item) => item.id === currentId)) { await pause(); return }
@@ -198,11 +210,13 @@ export function usePlatformGuidedTour() {
           steps[index].element = element || undefined
           currentStep.value = key
           observeTarget(element)
+          lastMove = performance.now()
           driver.drive(index)
           return
         }
         index += direction
       }
+      moving = false
       if (direction > 0) await finish('completed')
     }
 
@@ -210,12 +224,12 @@ export function usePlatformGuidedTour() {
     driver = createDriver({
       animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       // It opens by itself, so there is always a way out: Escape and a touch around the card leave it, like «Saltar».
-      showProgress: true, allowClose: true, overlayClickBehavior: 'close',
+      showProgress: true, allowClose: true, overlayClickBehavior: () => { if (!strayTouch()) void finish('skipped') },
       disableActiveInteraction: true, popoverClass: 'platform-guided-tour',
       nextBtnText: t('platformHelp.next'), prevBtnText: t('platformHelp.previous'),
       doneBtnText: t('platformHelp.done'), progressText: t('platformHelp.progress', { current: '{{current}}', total: '{{total}}' }),
       steps, onDoneClick: () => { void finish('completed') }, onNextClick: () => { void advance(1) }, onPrevClick: () => { void advance(-1) },
-      onCloseClick: () => { void finish('skipped') },
+      onCloseClick: () => { if (!strayTouch()) void finish('skipped') },
       onDestroyStarted: () => { if (!ending) void finish('skipped') },
       onHighlighted: (_element, step) => {
         if (token !== runToken || !activeTour.value) return
@@ -224,6 +238,7 @@ export function usePlatformGuidedTour() {
         void store.acknowledge(tour, 'in_progress', step.targetKey, projectId, manual)
       },
       onPopoverRender: ({ wrapper, closeButton, nextButton, previousButton }) => {
+        if (moving) { moving = false; lastMove = performance.now() }
         wrapper.setAttribute('data-testid', 'platform-tour-popover')
         wrapper.setAttribute('role', 'dialog')
         wrapper.setAttribute('data-theme', isDark.value ? 'dark' : 'light')
