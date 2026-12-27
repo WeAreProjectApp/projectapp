@@ -55,7 +55,12 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 | Sólo los casos | Se quedan, y `restore` los escribe en la forma anterior |
 | Las dos | No se toca ninguna. Se nombran la propuesta y los casos |
 
-Un choque no detiene el despliegue ni a los demás levantamientos. Se dice en la salida de `migrate` y en el registro del servidor, y sigue a la vista en la integridad de datos (`PR10`) y en el propio levantamiento hasta que alguien elige. `requirement_cases check --texts` enseña las dos, y `requirement_cases keep --form previous|cases --proposal N`, o `--catalog N`, deja una en ambas y muestra lo que no se queda. La huella depende de la llave del servidor: nadie puede adivinar con ella una contraseña.
+Un choque no detiene el despliegue ni a los demás levantamientos. Se dice en la salida de `migrate` y en el registro del servidor, y sigue a la vista en la integridad de datos (`PR10`) y en el propio levantamiento hasta que alguien elige. `requirement_cases check --texts` enseña las dos, con sus notas internas, etiquetas y datos señalados. Para dejar una en ambas:
+
+1. `requirement_cases keep --form previous|cases --proposal N`, o `--catalog N`, sólo enseña lo que se borraría y qué contraseñas no se podrán recuperar.
+2. La misma orden con `--confirm` y la marca que salió al final lo borra. Si algo cambió entre medio, no borra: lo vuelve a enseñar, con otra marca.
+
+La huella depende de la llave del servidor: nadie puede adivinar con ella una contraseña. **Al cambiar esa llave, deja la anterior en `DJANGO_SECRET_KEY_FALLBACKS`.** Sin ella ninguna huella coincide, y todo lo editado parecería haber cambiado en las dos versiones.
 
 Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_requirement_test_data.py`. Sólo lee archivos y deja una propuesta para revisar.
 
