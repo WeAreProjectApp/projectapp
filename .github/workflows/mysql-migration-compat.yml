@@ -14,6 +14,14 @@ on:
       - 'backend/accounts/models_requirement_cases.py'
       - 'backend/accounts/services/requirement_cases.py'
       - 'backend/accounts/services/requirement_conversion.py'
+      - 'backend/accounts/services/requirement_forms.py'
+      - 'backend/accounts/services/requirement_categories.py'
+      - 'backend/accounts/services/requirement_catalog_link.py'
+      - 'backend/accounts/services/requirement_test_data.py'
+      - 'backend/accounts/migration_hooks.py'
+      - 'backend/accounts/deletion.py'
+      - 'backend/content/services/discovery_document.py'
+      - 'backend/content/services/proposal_requirements_grammar.py'
       - '.github/workflows/mysql-migration-compat.yml'
   push:
     branches: [main, master]
@@ -28,6 +36,14 @@ on:
       - 'backend/accounts/models_requirement_cases.py'
       - 'backend/accounts/services/requirement_cases.py'
       - 'backend/accounts/services/requirement_conversion.py'
+      - 'backend/accounts/services/requirement_forms.py'
+      - 'backend/accounts/services/requirement_categories.py'
+      - 'backend/accounts/services/requirement_catalog_link.py'
+      - 'backend/accounts/services/requirement_test_data.py'
+      - 'backend/accounts/migration_hooks.py'
+      - 'backend/accounts/deletion.py'
+      - 'backend/content/services/discovery_document.py'
+      - 'backend/content/services/proposal_requirements_grammar.py'
       - '.github/workflows/mysql-migration-compat.yml'
 
 permissions:

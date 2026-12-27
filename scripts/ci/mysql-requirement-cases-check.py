@@ -111,7 +111,11 @@ def together(*jobs):
 
 
 def checks():
+    from contextlib import redirect_stderr
+    from io import StringIO
+
     from django.contrib.auth import get_user_model
+    from django.core.management import call_command
     from django.db import IntegrityError, OperationalError, transaction
 
     from accounts.models import (
@@ -124,7 +128,7 @@ def checks():
     from accounts.services.delivery_workflow import mutate_node
     from accounts.tests.delivery_helpers import build_delivery_context, version
     from accounts.tests.requirement_category_helpers import classify, labels
-    from accounts.tests.requirement_conversion_helpers import seen_before
+    from accounts.tests.requirement_conversion_helpers import entry, keep, label, old_data, old_label, old_library, old_text, seen_before
     from accounts.tests.requirement_test_data_helpers import LIBRARY, classified, library, roles
     from content.models import BusinessProposal
     from content.services import discovery_document as document
@@ -182,6 +186,68 @@ def checks():
             self.assertEqual(said(proposal), before)
             self.assertEqual(data(case_version=before['REQ-001']['version']), rows)
             self.assertEqual(list(RequirementCase.objects.get(proposal=proposal, code='REQ-002').pointed_data.all()), [account])
+
+        def converted(self):
+            """A discovery that became cases with everything that a deployment can find: data and labels at every level."""
+            proposal = old_library()
+            roles(actor, {'proposal': proposal})
+            groups = {row.key: row for row in RequirementCatalog.objects.get(proposal=proposal).categories.get(key='roles').subcategories.all()}
+            keep(entry('Cuenta', 'ana 📚', password=CIPHERTEXT), subcategory=groups['lector'])
+            label(proposal, 'REQ-002', groups['lector'])
+            conversion.convert()
+            return proposal, groups
+
+        def deploy(self):
+            told = StringIO()
+            with redirect_stderr(told):
+                call_command('migrate', verbosity=0, interactive=False)
+            return told.getvalue()
+
+        def test_what_the_previous_version_wrote_arrives_once(self):
+            proposal, groups = self.converted()
+            old_text(proposal, 'Queda en la fila.', 'Queda en la fila dos días 📚')
+            old_data(entry('Cuenta', 'leo ñ', password=CIPHERTEXT), subcategory=groups['lector'])
+            old_label(proposal, 'REQ-002', away=groups['lector'], to=groups['bibliotecario'])
+
+            seen = []
+            for _ in range(3):
+                self.assertEqual(self.deploy(), '')
+                seen.append((said(proposal), data(subcategory=groups['lector']), proposal.change_logs.count()))
+
+            self.assertEqual(seen[0], seen[2])
+            self.assertEqual(seen[0][0]['REQ-002']['expected_result'], 'Queda en la fila dos días 📚')
+            self.assertEqual(seen[0][1], [(1, 'Cuenta', 'leo ñ', CIPHERTEXT)])
+            self.assertEqual(list(RequirementAssignment.objects.filter(proposal=proposal).values_list('case__code', 'subcategory__key')),
+                             [('REQ-002', 'bibliotecario')])
+
+        def test_going_back_on_purpose_and_forward(self):
+            proposal, _ = self.converted()
+            write(proposal, update(proposal, 'REQ-001', title='Encontrar un libro'))
+            conversion.restore()
+            old_text(proposal, 'Queda en la fila.', 'Queda en la fila dos días')
+            self.assertEqual(self.deploy(), '')
+            write(proposal, update(proposal, 'REQ-002', expected_result='Queda en la fila cinco días'))
+
+            conversion.convert()
+
+            self.assertEqual((said(proposal)['REQ-001']['title'], said(proposal)['REQ-002']['expected_result']),
+                             ('Encontrar un libro', 'Queda en la fila cinco días'))
+
+        def test_nothing_is_written_when_both_versions_wrote(self):
+            proposal, _ = self.converted()
+            old_text(proposal, 'Queda en la fila.', 'Queda en la fila dos días')
+            write(proposal, update(proposal, 'REQ-001', title='Encontrar un libro'))
+            before = said(proposal), seen_before(proposal)
+
+            told = self.deploy()
+
+            self.assertIn(f'Propuesta {proposal.pk}: ', told)
+            self.assertIn('REQ-001, REQ-002', told)
+            self.assertEqual((said(proposal), seen_before(proposal)), before)
+            call_command('requirement_cases', 'keep', proposal=proposal.pk, form='previous', stdout=StringIO())
+            self.assertEqual((said(proposal)['REQ-001']['title'], said(proposal)['REQ-002']['expected_result']),
+                             ('Buscar un libro', 'Queda en la fila dos días'))
+            self.assertEqual(self.deploy(), '')
 
         def test_a_converted_proposal_can_be_deleted(self):
             proposal = BusinessProposal.objects.get(title='Deleted')
