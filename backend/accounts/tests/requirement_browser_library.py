@@ -12,6 +12,8 @@ FIRST_PHASE = '''# Biblioteca del Parque
 
 Notas del equipo que nunca salen del documento.
 
+## MÓDULO 1 · Catálogo
+
 ### REQ-001 — Buscar un libro
 **Módulo:** Catálogo · **Prioridad:** Alta
 **Descripción:** La persona busca un libro por su título, su autor o su tema.
@@ -58,6 +60,8 @@ Los resultados dicen si hay un ejemplar disponible.
 **Resultado esperado:** La reserva aparece con su lugar en la fila.
 
 > Una tercera reserva se rechaza y dice por qué.
+
+## MÓDULO 2 · Préstamos
 
 ### REQ-003 — Prestar un ejemplar
 **Descripción:** El bibliotecario entrega un ejemplar y el sistema calcula cuándo debe volver.

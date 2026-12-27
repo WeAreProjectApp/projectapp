@@ -50,9 +50,10 @@ export function teamLibrary() {
   const library = clientLibrary();
   return {
     ...library,
-    requirements: library.requirements.map((row) => ({ ...row, etag: `e-${row.id}`, missing: [], internal_notes: '', module: '', priority: '', scope: '', verification: '' })),
+    phases: library.phases.map((phase) => ({ ...phase, end_place: 'MÓDULO 2 · Devoluciones' })),
+    requirements: library.requirements.map((row) => ({ ...row, etag: `e-${row.id}`, missing: [], internal_notes: '', module: '', module_place: 'MÓDULO 1 · Catálogo', priority: '', scope: '', verification: '' })),
     dimensions: library.dimensions.map((axis) => ({ ...axis, client_visible: true })),
-    categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false, text_locked: false,
+    categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false, text_locked: false, previous_version: [],
     notices: [{ rule: 'test_data_repeated', message: '«ana.ruiz@example.test» está en 2 casos. Escríbelo una sola vez en Roles › Lector.', requirement_ids: ['REQ-001', 'REQ-002'] }],
     client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Díaz' },
   };
