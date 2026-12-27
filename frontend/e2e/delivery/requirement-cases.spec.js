@@ -78,6 +78,20 @@ test('a requirement goes back to the module of its place when its own is emptied
   await expect(requirement('REQ-002').getByTestId('requirement-internal')).toContainText(BY_PLACE)
 })
 
+// Llegó a salir como un solo texto corrido: los títulos iguales a un párrafo, y los pasos sin su número.
+test('the view of the document keeps its titles and the number of each step', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
+  await openDiscovery(page, request, testInfo)
+  await page.getByTestId('proposal-discovery-document').click()
+  const view = page.getByTestId('proposal-discovery-rendered')
+  await expect(view.getByRole('heading', { name: /Reservar un libro prestado/ })).toHaveCSS('font-weight', '700')
+  await expect(view.locator('ol').first()).toHaveCSS('list-style-type', 'decimal')
+  // Each part is apart: the expected result was read as the end of the last step.
+  await expect(view.getByRole('listitem').filter({ hasText: 'Resultado esperado' })).toHaveCount(0)
+})
+
 // ── Lo que el cliente ya ve ──
 
 // El aviso llega antes de guardar, y dice a quién le llega. Seguir editando no guarda nada.
