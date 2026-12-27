@@ -85,7 +85,7 @@ def _diagnosed(markdown, config, proposal):
     report = grammar.diagnose(markdown, grammar.category_grammar(config))
     if proposal is not None and not report['valid']:
         saved = requirement_revisions(proposal)
-        received = grammar.parts(markdown, config)['cases']
+        received = parts.read(markdown, config)['cases']
         grammar.allow_unfinished(report, {case['code'] for case in received if parts.case_revision(case) == saved.get(case['code'])})
     return report
 
@@ -174,7 +174,7 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
     text, assignments = overlay.extract(value['markdown'], config, catalog, report, proposal)
     if not report['valid']:
         raise RequirementsMarkupError(report)
-    incoming = _incoming(current, grammar.parts(text, config))
+    incoming = _incoming(current, parts.read(text, config))
     cases.check_limits(incoming)
     difference = cases.compare(current, incoming)
     if cases.changes_anything(difference) or assignments:
@@ -186,13 +186,14 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
         preview = {**cases.removal_preview(proposal, current, difference), 'test_data_removed': leaving}
         cases.confirm(value, preview, 'El documento retira casos o datos de prueba. Revísalos y confirma.')
     counts = cases.apply(proposal, current, incoming, difference, actor, catalog)
-    data.replace_from_document(proposal, incoming['test_data'], actor)
+    # Only a case that was already here can have lost data on purpose. A new one brings its own.
+    gained = [code for code in data.replace_from_document(proposal, incoming['test_data'], actor) if code not in difference['added']]
     if assignments:
         edits = cat.change_tags(catalog, actor, assignments, proposal=proposal, source='markdown')
         # The cases that left and those still in the document are disjoint.
         counts = {key: counts.get(key, 0) + value for key, value in edits.items()}
     return {'category_changes': counts, 'aliases': report['aliases'], 'notes_added': incoming['notes_added'],
-            'notices': data.cut_lists(text, config)}
+            'notices': [*data.cut_lists(text, config), *data.brought(gained)]}
 
 
 def _incoming(current, received):

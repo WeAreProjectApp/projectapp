@@ -132,7 +132,8 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'Lee el levantamiento en orden: datos de prueba generales, categorías, sub-categorías, sus datos y sus casos. '
             'Cada caso y cada dato salen una sola vez, y uses dice qué datos de otros niveles usa cada caso. Indica qué '
             'contraseñas existen, sin mostrarlas. El etag de un caso sirve para cambiarlo, y missing dice qué le falta para '
-            'poder probarlo.'
+            'poder probarlo. Si previous_version trae algo, la versión anterior del sistema escribió ahí y estos casos no lo '
+            'tienen: avisa antes de cambiarlos.'
         ),
         'risk': 'read', 'strict_arguments': True,
         'input_schema': obj({

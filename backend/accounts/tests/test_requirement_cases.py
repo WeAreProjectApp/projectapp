@@ -127,12 +127,69 @@ def test_a_text_cannot_become_another_field(admin_user, proposal, text):
     assert said(proposal)['REQ-002']['description'] == 'El lector reserva un libro.'
 
 
+# El aviso nombra la parte que cambiaría, y no otra que está bien.
+def test_a_refusal_names_the_part_that_would_change(admin_user, proposal):
+    with pytest.raises(ValidationError) as error:
+        write(admin_user, proposal, change(proposal, 'update', 'REQ-002', priority='Alta · **Verificación:** se mira'))
+
+    assert [(row['code'], row['part']) for row in error.value.detail['cases']] == [('REQ-002', 'priority')]
+    assert str(error.value.detail['detail']).startswith('REQ-002, la prioridad: ')
+
+
+# ── El módulo ──
+
+# Sin uno propio, el caso toma el del título que tiene encima, también recién creado. El documento no lo repite.
+@pytest.mark.parametrize(('place', 'title'), [
+    ({'after': 'REQ-001'}, 'MÓDULO 1 · Catálogo'), ({'before': 'REQ-003'}, 'MÓDULO 2 · Devoluciones'), ({}, 'MÓDULO 2 · Devoluciones'),
+], ids=['below another', 'above another', 'at the end'])
+def test_a_new_case_takes_the_module_of_its_place(admin_user, proposal, place, title):
+    write(admin_user, proposal, {'mode': 'add', **place, **RENEW})
+
+    row = case(reading(proposal), 'REQ-004')
+    assert (row['module'], row['module_place']) == ('', title)
+    assert 'Módulo:' not in document(proposal)['markdown']
+
+
+def test_moving_a_case_gives_it_the_module_of_its_new_place(admin_user, proposal):
+    write(admin_user, proposal, {'mode': 'move', 'code': 'REQ-003', 'after': 'REQ-002'})
+
+    assert said(proposal)['REQ-003']['module_place'] == 'MÓDULO 1 · Catálogo'
+    assert last_note(proposal) == f'{admin_user.username} movió REQ-003.'
+
+
+# El que alguien escribió a mano se respeta, y va en el documento porque es otro.
+def test_a_module_written_by_hand_follows_its_case(admin_user, proposal):
+    write(admin_user, proposal, change(proposal, 'update', 'REQ-002', module='Reservas'))
+    write(admin_user, proposal, {'mode': 'move', 'code': 'REQ-002', 'after': 'REQ-003'})
+
+    assert (said(proposal)['REQ-002']['module'], said(proposal)['REQ-002']['module_place']) == ('Reservas', 'MÓDULO 2 · Devoluciones')
+    assert '**Módulo:** Reservas' in document(proposal)['markdown']
+
+
+# Vaciarlo, o escribir el mismo que tiene encima, lo devuelve a su lugar.
+@pytest.mark.parametrize('module', ['', 'Catálogo'], ids=['emptied', 'the same'])
+def test_a_case_goes_back_to_the_module_of_its_place(admin_user, proposal, module):
+    write(admin_user, proposal, change(proposal, 'update', 'REQ-002', module='Reservas'))
+
+    write(admin_user, proposal, change(proposal, 'update', 'REQ-002', module=module))
+
+    assert said(proposal)['REQ-002']['module'] == ''
+    assert 'Módulo:' not in document(proposal)['markdown']
+
+
+# Quien escribe un caso nuevo sabe qué módulo va a tomar.
+def test_the_reading_names_the_module_at_the_end(proposal):
+    assert reading(proposal)['phases'][0]['end_place'] == 'MÓDULO 2 · Devoluciones'
+    assert 'end_place' not in reading(proposal, client_preview=True)['phases'][0]
+
+
 # ── Mover ──
 
 @pytest.mark.parametrize(('move', 'order'), [
     ({'code': 'REQ-003', 'before': 'REQ-001'}, ['REQ-003', 'REQ-001', 'REQ-002']),
     ({'code': 'REQ-001', 'after': 'REQ-002'}, ['REQ-002', 'REQ-001', 'REQ-003']),
-], ids=['up', 'down'])
+    ({'code': 'REQ-003', 'after': 'REQ-002'}, ['REQ-001', 'REQ-002', 'REQ-003']),
+], ids=['up', 'down', 'only across a title'])
 def test_a_moved_case_is_the_only_one_named(admin_user, proposal, move, order):
     result = write(admin_user, proposal, {'mode': 'move', **move})
 
@@ -235,6 +292,15 @@ def test_a_signature_leaves_the_test_data_open(admin_user, proposal):
 
 
 # ── Lo que no se acepta ──
+
+# Sin la marca no se sabe qué leyó quien escribe. Se dice qué falta, y no que otra persona cambió el caso.
+@pytest.mark.parametrize('mode', ['update', 'withdraw'])
+def test_a_change_without_its_mark_says_what_is_missing(admin_user, proposal, mode):
+    with pytest.raises(ValidationError) as error:
+        write(admin_user, proposal, {'mode': mode, 'code': 'REQ-002'})
+
+    assert str(error.value.detail['detail']).startswith('Falta if_match para REQ-002')
+
 
 @pytest.mark.parametrize('wrong', [
     {'mode': 'rename', 'code': 'REQ-002'}, {'mode': 'add', 'title': 'Otro', 'code': 'REQ-050'},

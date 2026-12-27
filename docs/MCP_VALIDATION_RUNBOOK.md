@@ -31,7 +31,7 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 
 | OPERACIÓN | CONTRATO |
 |---|---|
-| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. `missing` dice qué partes le faltan a uno que se guardó a medias. Una contraseña sólo se anuncia con `has_password`. |
+| `read_requirement_discovery_outline` | Lee el levantamiento en orden: general, categoría, sub-categoría, datos y casos. Recibe `proposal_id` o `project_id`. `detail=full` añade el contenido de cada caso, `codes` trae sólo esos casos y `client_preview=true`, lo que verá el cliente. `uses` dice qué datos de otros niveles usa un caso, y de dónde vienen. `missing` dice qué partes le faltan a uno que se guardó a medias. `module_place` es el título que le da su módulo cuando `module` va vacío. `previous_version` nombra lo que escribió la versión anterior del sistema y estos casos no tienen. Una contraseña sólo se anuncia con `has_password`. |
 | `set_requirement_discovery_test_data` | Aplica hasta 100 cambios juntos, o ninguno. Cada cambio nombra un nivel: `general`, `category`, `category` con `subcategory`, o `req_id`. `mode` admite `add`, `update` por `id`, `remove` por `ids`, `replace` y, en un caso, `point`, con la lista completa de los datos de otros niveles que usa. Quitar un dato que un caso usa responde primero `saved: false` con sus casos, y se confirma. Usa `test_data_etag` en `if_match` y un `request_id` estable. |
 | `set_requirement_discovery_visibility` | Muestra u oculta una propuesta al cliente de su proyecto. Requiere la confirmación MCP. La previa dice cuántos casos y datos verá, y caduca si algo cambia. |
 
@@ -39,13 +39,23 @@ Cuando consultes por proyecto, `phase_id` y `phase` salen de la fase comercial. 
 - **Un documento también puede traer datos,** con la etiqueta `Datos de prueba` o `Test data`. Pasan a ser los de ese caso. El que coincide en nombre y valor conserva su contraseña, y lo que falte se dice antes de borrarlo. Lo que va sangrado bajo un dato es parte del dato, aunque se llame como un campo del caso.
 - **Señalar no copia.** Si el dato cambia, cambia en todos los casos que lo usan. No se señala un dato de una categoría interna.
 - **La contraseña** se escribe en `password`, se guarda cifrada y ninguna herramienta la devuelve. No queda en recibos, historial ni registros. Por eso esta escritura no pide confirmación.
-- **Los avisos** de `notices` nunca impiden guardar: `test_data_repeated`, con `already_in` si el dato ya tiene sitio; `test_data_password`; y al recibir un documento, `test_data_field_name`, cuando un dato del primer nivel se llama como un campo y termina la lista.
+- **Los avisos** de `notices` nunca impiden guardar: `test_data_repeated`, con `already_in` si el dato ya tiene sitio; `test_data_password`; y al recibir un documento, `test_data_field_name`, cuando un dato del primer nivel se llama como un campo y termina la lista, y `test_data_from_document`, con los casos que ganaron datos que no tenían.
 - **Un documento bloqueado** admite cambios en todos los niveles y conserva su texto y su `revision`.
 - **Al retirar un REQ,** por campos o por documento, sus datos se van con él. La confirmación dice cuántos son.
 - **Al vincular, reasignar o fusionar** los datos se suman sin repetir los iguales, y los casos siguen señalando los suyos. Dos valores que sólo cambian en una mayúscula o una tilde son distintos. La previa lo resume en `test_data` y `client_reads_target`, y vence si cambian.
 - **Al cambiar de proyecto o de cliente** la vista se apaga. Volver al anterior no la enciende.
 
-**De texto a casos.** `manage.py requirement_cases check` lee cada levantamiento que todavía es un solo texto y dice qué sale de él, qué conviene revisar y qué no cuadra, con caso y renglón. No escribe ni necesita las tablas nuevas. La conversión hace la misma lectura, comprueba lo que guardó y se detiene si falta una palabra. `requirement_cases restore` escribe la forma anterior con lo último, y `requirement_cases convert` vuelve a los casos sin perder notas, señales ni identificadores. Ninguna de las dos pisa lo más nuevo: si nadie escribió con la versión anterior mandan los casos, y si alguien escribió, `restore` pide convertir antes.
+**De texto a casos.** `manage.py requirement_cases check` lee cada levantamiento que todavía es un solo texto y dice qué sale de él, qué conviene revisar y qué no cuadra, con caso y renglón. No escribe ni necesita las tablas nuevas. La conversión hace la misma lectura, comprueba lo que guardó caso por caso y se detiene si falta una palabra.
+
+**Dos versiones del sistema.** `requirement_cases restore` escribe la forma anterior con lo último, para instalar la versión anterior. Un despliegue que falla también puede volver a ella solo, sin `restore`. En los dos casos se conservan las dos formas, con una huella de cada una desde la última vez que decían lo mismo:
+
+| Qué cambió desde entonces | Qué pasa |
+|---|---|
+| Sólo lo que escribió la versión anterior | Pasa a los casos al terminar el siguiente `migrate`, sin perder notas, señales ni identificadores. `requirement_cases convert` hace lo mismo a mano |
+| Sólo los casos | Se quedan, y `restore` los escribe en la forma anterior |
+| Las dos | No se toca ninguna. Se nombran la propuesta y los casos |
+
+Un choque no detiene el despliegue ni a los demás levantamientos. Se dice en la salida de `migrate` y en el registro del servidor, y sigue a la vista en la integridad de datos (`PR10`) y en el propio levantamiento hasta que alguien elige. `requirement_cases check --texts` enseña las dos, y `requirement_cases keep --form previous|cases --proposal N`, o `--catalog N`, deja una en ambas y muestra lo que no se queda. La huella depende de la llave del servidor: nadie puede adivinar con ella una contraseña.
 
 Para reducir la repetición de un levantamiento ya escrito usa `scripts/propose_requirement_test_data.py`. Sólo lee archivos y deja una propuesta para revisar.
 

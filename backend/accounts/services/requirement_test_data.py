@@ -544,8 +544,8 @@ def missing_from(proposal, blocks):
 
 
 def replace_from_document(proposal, blocks, actor):
-    """Save the data that a document brings as the own data of each case."""
-    levels, written = load(cat.Catalog(), [proposal]), []
+    """Save the data that a document brings as the own data of each case. Name the cases that got one they did not have."""
+    levels, written, gained = load(cat.Catalog(), [proposal]), [], []
     versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
     for code, block in blocks.items():
         if long := next((entry['label'] for entry in block if len(entry['label']) > MAX_LABEL), None):
@@ -555,8 +555,18 @@ def replace_from_document(proposal, blocks, actor):
         if after != saved:
             store({'case_version_id': versions[code]}, after)
             written.append(code)
+            if {entry['id'] for entry in after} - {entry['id'] for entry in saved}:
+                gained.append(code)
     if actor:
         _log(actor, proposal, written, 'cambió los datos de prueba de')
+    return gained
+
+
+def brought(codes):
+    """An old document can bring back data that the team had taken away. Whoever sends it has to know."""
+    return [{'rule': 'test_data_from_document', 'requirement_ids': codes,
+             'message': 'El documento traía datos de prueba y quedaron guardados en estos casos. Si el equipo los había '
+                        'quitado, vuelven a estar. Revisa que no haya una contraseña a la vista.'}] if codes else []
 
 
 def cut_lists(markdown, config):

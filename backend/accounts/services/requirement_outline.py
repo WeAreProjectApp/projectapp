@@ -14,11 +14,12 @@ from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
 from accounts.services import requirement_visibility as sharing
 from accounts.services.delivery_access import fail
+from content.services import discovery_document as document
 
 BODY = ('description', 'roles', 'workflows', 'expected_result')
 # What only the team reads of a case. The mark says whether the text or its data moved since somebody read it.
 TEAM_TEXT = ('scope', 'verification', 'internal_notes')
-INTERNAL = ('module', 'priority', *TEAM_TEXT, 'number', 'edition')
+INTERNAL = ('module', 'module_place', 'priority', *TEAM_TEXT, 'number', 'edition')
 
 
 def _names(node):
@@ -117,7 +118,9 @@ def _outline(catalog, phases, *, client, render=test_data.public):
     for row in requirements:
         counts[row['proposal_id']] += 1
     return {
-        'phases': [{'proposal_id': proposal.pk, 'title': proposal.title, 'order': order, 'count': counts[proposal.pk]}
+        # A case takes its module from the title above it. A new one at the end takes the last of them.
+        'phases': [{'proposal_id': proposal.pk, 'title': proposal.title, 'order': order, 'count': counts[proposal.pk],
+                    **({} if client else {'end_place': document.places(discoveries[proposal.pk])[None]})}
                    for proposal, order in phases],
         'count': len(requirements), 'general': render(levels.general), 'dimensions': dimensions,
         'requirements': requirements,
@@ -135,9 +138,19 @@ def for_proposal(proposal, *, client_preview=False, render=test_data.public):
         **result, 'categories_etag': cat.etag(catalog), 'test_data_etag': test_data.etag(proposal, levels),
         'notices': test_data.notices(proposal, cat.axes(catalog), levels, [row['id'] for row in result['requirements']]),
         'text_locked': _signed(proposal),
+        'previous_version': _unread(proposal, catalog),
         'client_visibility': sharing.visibility(proposal),
         'shared_catalog': bool(phase) and len(sharing.phases_of(phase.project)) > 1,
     }
+
+
+def _unread(proposal, catalog):
+    """What the previous version of the system wrote here and these cases do not have. Whoever edits them has to know."""
+    from accounts.services import requirement_conversion as conversion
+    from accounts.services import requirement_forms as forms
+    t = forms.tables(ready=True)
+    subjects = [forms.Discovery(t, proposal), *([forms.Levels(t, catalog)] if catalog.pk else [])]
+    return [name for _, _, different in conversion.waiting(subjects) for name in different]
 
 
 def _signed(proposal):

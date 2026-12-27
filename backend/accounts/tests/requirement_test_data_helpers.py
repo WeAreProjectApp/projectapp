@@ -15,7 +15,10 @@ READER = labels(('roles', 'lector'))
 LIBRARIAN = labels(('roles', 'bibliotecario'))
 SECRET = 'Estante*2026*'
 
+# With the titles that every real discovery has: whatever is below one takes its module from it.
 LIBRARY = '''# Biblioteca del Parque
+
+## MÓDULO 1 · Catálogo
 
 ### REQ-001 — Buscar un libro
 **Descripción:** El lector busca un libro por su título.
@@ -46,6 +49,8 @@ LIBRARY = '''# Biblioteca del Parque
 1. Se comprueba el préstamo.
 2. Se guarda su lugar.
 **Resultado esperado:** Queda en la fila.
+
+## MÓDULO 2 · Devoluciones
 
 ### REQ-003 — Registrar una devolución
 **Descripción:** El bibliotecario recibe el libro.

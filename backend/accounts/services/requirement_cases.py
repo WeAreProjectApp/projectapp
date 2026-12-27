@@ -85,7 +85,7 @@ def load(proposals):
     for row in Section.objects.filter(proposal__in=list(found)):
         found[row.proposal_id]['sections'].append(
             {'position': row.position, 'level': row.level, 'title': row.title, 'body': row.body})
-    return found
+    return {pk: document.placed(parts) for pk, parts in found.items()}
 
 
 def of(proposal):
@@ -117,7 +117,7 @@ def compare(current, incoming):
     added = [code for code in after if code not in before]
     withdrawn = [code for code in before if code not in after]
     shared = [code for code in after if code in before]
-    displaced = _displaced(before, after, shared)
+    displaced = _displaced(current, incoming)
     return {
         'added': added, 'withdrawn': withdrawn,
         'changed': {code: parts for code in shared if (parts := document.changed_parts(before[code], after[code]))},
@@ -133,18 +133,33 @@ def _sections(parts):
     return [[row['level'], row['title'], row['body']] for row in sorted(parts['sections'], key=lambda row: row['position'])]
 
 
-def _displaced(before, after, shared):
-    """The cases that somebody moved, not the ones that only make room for them."""
-    order = sorted(shared, key=lambda code: before[code]['position'])
-    target = sorted(shared, key=lambda code: after[code]['position'])
+def _displaced(current, incoming):
+    """The cases that somebody moved, not the ones that only make room for them. Crossing a title is moving too."""
+    before, after = _order(current), _order(incoming)
+    shared = set(before) & set(after)
+    order, target = [row for row in before if row in shared], [row for row in after if row in shared]
     if order == target:
         return set()
-    # The longest run that keeps its order stays. The rest are the ones that moved.
-    place, best = {code: index for index, code in enumerate(order)}, {}
-    for code in target:
-        run = max((best[other] for other in best if place[other] < place[code]), key=len, default=())
-        best[code] = (*run, code)
-    return set(shared) - set(max(best.values(), key=len))
+    # The heaviest run that keeps its order stays. The texts weigh more than all the cases, so whatever crosses one is the case.
+    place, heavy, best = {row: index for index, row in enumerate(order)}, len(order) + 1, {}
+    for row in target:
+        weight, run = max((best[other] for other in best if place[other] < place[row]), key=lambda pair: pair[0], default=(0, ()))
+        best[row] = (weight + (1 if isinstance(row, str) else heavy), (*run, row))
+    kept = set(max(best.values(), key=lambda pair: pair[0])[1])
+    return {row for row in target if isinstance(row, str) and row not in kept}
+
+
+def _order(parts):
+    """Cases by their code and texts by what they say, in reading order. Two equal texts are told apart by their turn."""
+    found, turns = [], defaultdict(int)
+    for row in document.ordered(parts):
+        if 'code' in row:
+            found.append(row['code'])
+        else:
+            text = (row['level'], row['title'], row['body'])
+            found.append((*text, turns[text]))
+            turns[text] += 1
+    return found
 
 
 def changes_anything(difference):
@@ -209,9 +224,10 @@ def check_reading(proposal, parts, codes_to_check):
     problems = [row for row in document.unreadable(parts, current_grammar(), lang=proposal.language) if row['code'] in codes_to_check]
     if problems:
         first = problems[0]
+        why = (f"el documento leería como otra cosa la línea «{first['row']}». Escríbela de otra forma." if first['row']
+               else 'el documento lo leería distinto. Revísalo.')
         raise ValidationError({
-            'detail': f"{first['code']}: el documento leería como otra cosa la línea «{first['row']}». Escríbela de otra forma.",
-            'code': 'case_text', 'cases': problems,
+            'detail': f"{first['code']}, {_NAMES[first['part']]}: {why}", 'code': 'case_text', 'cases': problems,
         })
 
 
@@ -299,6 +315,8 @@ def _shape(change):
         fail(f"Con {change['mode']} no se usa {', '.join(sorted(unknown))}.", 'case_format')
     if len({'before', 'after'} & change.keys()) > 1:
         fail('Usa before o after, no los dos.', 'case_format')
+    if change['mode'] in ('update', 'withdraw') and not change.get('if_match'):
+        fail(f"Falta if_match para {change.get('code') or 'el caso'}: es el etag que trae ese caso al leer el levantamiento.", 'case_format')
     if change['mode'] == 'move' and not {'before', 'after'} & change.keys():
         fail('Indica before o after para mover un caso.', 'case_format')
 
@@ -365,7 +383,7 @@ class _Draft:
     def parts(self):
         for position, row in enumerate(self.rows, 1):
             row['position'] = position
-        return {'cases': [row for row in self.rows if 'code' in row], 'sections': [row for row in self.rows if 'code' not in row]}
+        return document.placed({'cases': [row for row in self.rows if 'code' in row], 'sections': [row for row in self.rows if 'code' not in row]})
 
 
 def request_mark(name, *values):

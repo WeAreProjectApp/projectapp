@@ -15,6 +15,10 @@ cambia, mueve o retira por campos, todos los cambios o ninguno. El `etag` de cad
 caso sale de `read_requirement_discovery_outline` con `detail: full`. Dos personas
 en casos distintos no se estorban. En el mismo caso, la segunda recibe `STALE_CASE`.
 
+**El módulo** de un caso es el del título «MÓDULO n · …» que tiene encima:
+`module_place`. Moverlo lo actualiza. `module` sólo trae algo cuando alguien
+escribió otro a mano, y sólo entonces va en el documento.
+
 **Para reemplazarlo entero** envía el Markdown. Al crear, `schema_version: 1` y
 `markdown`. Al actualizar, añade la `revision` obtenida en la consulta. Un
 conflicto requiere volver a leer y conciliar el contenido.
@@ -22,6 +26,7 @@ conflicto requiere volver a leer y conciliar el contenido.
 - Un caso se reconoce por su código, que no cambia nunca.
 - Lo que el documento no trae no se toca: datos de prueba, notas internas y categorías.
 - Lo que nadie reconoce dentro de un caso va a sus notas internas, y `notes_added` dice en cuáles.
+- Si trae datos de prueba que el caso no tenía, `notices` dice en cuáles quedaron.
 - Si retira casos o datos de prueba, el primer intento no guarda y responde
   `cases_confirmation_required` con `preview` y `preview_hash`. Se repite con
   `confirm: true` y esa huella.

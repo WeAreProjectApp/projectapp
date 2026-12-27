@@ -7,7 +7,7 @@ from accounts.tests.requirement_test_data_helpers import (
     LIBRARY, READER as READER_TAG, SECRET, add, classified, library, phase, reading, share, write,
 )
 from content.models import BusinessProposal
-from content.services.proposal_requirements_discovery import save
+from content.services.proposal_requirements_discovery import document, save
 
 pytestmark = pytest.mark.django_db
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
@@ -100,6 +100,24 @@ def test_datum_called_like_a_field_is_noticed(name):
 ], ids=['none', 'nested', 'after-another-field'])
 def test_field_name_out_of_the_list_is_silent(markdown):
     assert field_names(markdown) == []
+
+
+def returned(proposal, actor):
+    """Send the library again as it was written, with its data inside, and tell which cases it gave data to."""
+    result = save(proposal, {**document(proposal), 'markdown': LIBRARY}, actor=actor)
+    return [notice['requirement_ids'] for notice in result['notices'] if notice['rule'] == 'test_data_from_document']
+
+
+# Un documento viejo puede devolver los datos que el equipo había quitado. Se guardan, y se dice en qué casos.
+def test_data_that_an_old_document_brings_back_are_noticed(admin_user, proposal):
+    write(admin_user, proposal, {'req_id': 'REQ-001', 'mode': 'replace', 'entries': []})
+
+    assert returned(proposal, admin_user) == [['REQ-001']]
+
+
+# Si trae los mismos que ya están, no hay nada que avisar.
+def test_data_that_were_already_there_are_silent(admin_user, proposal):
+    assert returned(proposal, admin_user) == []
 
 
 # Un dato en un solo caso no se avisa.
