@@ -119,17 +119,20 @@ def checks():
     from django.db import IntegrityError, OperationalError, transaction
 
     from accounts.models import (
-        RequirementAssignment, RequirementCase, RequirementCaseVersion, RequirementCatalog, RequirementDatum, RequirementSection,
-        RequirementSignedCopy, RequirementTestData,
+        Requirement, RequirementAssignment, RequirementCase, RequirementCaseVersion, RequirementCatalog, RequirementDatum,
+        RequirementSection, RequirementSignedCopy, RequirementTestData,
     )
     from accounts.services import requirement_cases as cases, requirement_conversion as conversion
-    from accounts.services import requirement_test_data as test_data
+    from accounts.services import requirement_test_data as test_data, requirement_versions as versions
     from accounts.services.delivery_access import DeliveryConflict
     from accounts.services.delivery_workflow import mutate_node
     from accounts.tests.delivery_helpers import build_delivery_context, version
     from accounts.tests.requirement_category_helpers import classify, labels
     from accounts.tests.requirement_conversion_helpers import entry, keep, label, old_data, old_label, old_library, old_text, seen_before
-    from accounts.tests.requirement_test_data_helpers import LIBRARY, classified, library, roles
+    from accounts.tests.requirement_delivery_helpers import (
+        answer, approved, client_reading, library_project, place, prepare, published, version_data,
+    )
+    from accounts.tests.requirement_test_data_helpers import LIBRARY, case, classified, library, roles
     from content.models import BusinessProposal
     from content.services import discovery_document as document
 
@@ -143,6 +146,27 @@ def checks():
 
     def update(proposal, code, **fields):
         return {'mode': 'update', 'code': code, 'if_match': cases.etag(said(proposal)[code]), **fields}
+
+    def own(build):
+        """A project with people of its own: this database keeps whatever each check leaves."""
+        with transaction.atomic():
+            context = build()
+            for person in (context.admin, context.client):
+                person.username = person.email = f'{uuid4().hex}@example.test'
+                person.save(update_fields=['username', 'email'])
+        return context
+
+    def asked(write):
+        """The mark that the first call leaves for whoever confirms it. Nothing is saved until then."""
+        try:
+            write()
+        except cases.ConfirmationRequired as question:
+            return {'confirm': True, 'preview_hash': str(question.detail['preview_hash'])}
+        raise AssertionError('It was saved without asking')
+
+    def why(end):
+        """The code of a refusal, or None. A deadlock has none, so it shows itself."""
+        return getattr(end, 'detail', {'code': repr(end)})['code'] if isinstance(end, Exception) else None
 
     def data(**owner):
         return list(RequirementDatum.objects.filter(**owner).values_list('group', 'label', 'value', 'password_encrypted'))
@@ -261,8 +285,7 @@ def checks():
                 self.assertFalse(model.objects.filter(proposal=pk).exists(), model.__name__)
 
         def test_a_guide_with_categories_can_be_deleted(self):
-            with transaction.atomic():
-                context = build_delivery_context()
+            context = own(build_delivery_context)
             roles(context.admin, {'project': context.project})
             classify(context.admin, {'project': context.project}, context.second.pk, labels(('roles', 'lector')))
             mutate_node(context.project.pk, context.admin, 'requirements', {'expected_version': version(context)},
@@ -291,6 +314,48 @@ def checks():
             proposal = library()
             ended = together(*(lambda title=title: write(proposal, {'mode': 'add', 'title': title}) for title in ('Uno', 'Dos')))
             self.assertEqual(sorted(end['added'][0] for end in ended), ['REQ-004', 'REQ-005'], ended)
+
+        def test_an_approval_and_a_change_at_once(self):
+            """Nobody approves a text that he did not read, nor changes one that was approved. Whoever arrives second is told."""
+            for _ in range(5):
+                context = published(own(library_project))
+                seen = case(client_reading(context), 'REQ-002')['delivery']
+                wanted = update(context.proposal, 'REQ-002', expected_result='Queda en la fila dos días 📚')
+                confirmed = asked(lambda: write(context.proposal, wanted))
+                ended = together(lambda: answer(context, read=seen), lambda: write(context.proposal, wanted, **confirmed))
+                self.assertIn((*map(why, ended), place(context).review_status, said(context.proposal)['REQ-002']['expected_result']), [
+                    (None, 'case_approved', 'approved', 'Queda en la fila tres días.'),
+                    ('case_changed', None, 'in_review', 'Queda en la fila dos días 📚')], ended)
+
+        def test_two_people_writing_another_version(self):
+            context = approved(own(library_project))
+            wanted = [version_data(context, content={'expected_result': f'Queda en la fila {days} días.'}) for days in (2, 4)]
+            confirmed = [{**row, **asked(lambda row=row: versions.create(actor, row, context.proposal))} for row in wanted]
+            ended = together(*(lambda row=row: versions.create(actor, row, context.proposal) for row in confirmed))
+            self.assertEqual(sorted(map(str, map(why, ended))), ['None', 'version_exists'], ended)
+            self.assertEqual((place(context).version, place(context).review_status), (2, 'in_review'))
+
+        def test_two_people_preparing_a_delivery(self):
+            context = own(library_project)
+            ended = together(lambda: prepare(context), lambda: prepare(context))
+            self.assertFalse([end for end in ended if isinstance(end, (OperationalError, IntegrityError))], ended)
+            self.assertEqual(list(Requirement.objects.filter(case__proposal=context.proposal).order_by('order').values_list('key', flat=True)),
+                             ['REQ-001', 'REQ-002', 'REQ-003'], ended)
+
+        def test_a_delivery_goes_back_to_guides_written_by_hand(self):
+            context = approved(own(library_project))
+            conversion.restore()
+            rows = Requirement.objects.filter(stage__phase__scope__contract__project=context.project).order_by('order')
+            self.assertEqual(list(rows.values_list('key', 'title', 'review_status', 'case')), [
+                ('REQ-001', 'Buscar un libro', 'in_review', None), ('REQ-002', 'Reservar un libro prestado', 'approved', None),
+                ('REQ-003', 'Registrar una devolución', 'in_review', None)])
+            self.assertEqual(rows.get(key='REQ-002').guide['steps'], ['Abre el libro prestado.', 'Pulsa «Reservar».'])
+
+        def test_a_place_never_says_what_is_not_true(self):
+            context = published(own(library_project))
+            for wrong in ({'title': 'Un texto'}, {'review_status': 'approved'}, {'approved_version': 1}):
+                with self.assertRaises((IntegrityError, OperationalError)), transaction.atomic():
+                    Requirement.objects.filter(pk=place(context).pk).update(**wrong)
 
         def test_the_database_refuses_what_makes_no_sense(self):
             proposal = library()
