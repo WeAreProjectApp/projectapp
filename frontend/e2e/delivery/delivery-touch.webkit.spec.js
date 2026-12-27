@@ -16,6 +16,19 @@ const GUIDE = {
     target, title_es: `Paso ${target}`, title_en: `Step ${target}`, description_es: 'Explicación.', description_en: 'Explanation.' })) },
 }
 
+/** How light the middle of a control is painted, from 0 to 255: the look that a browser gives it is not in its styles. */
+async function lightOf(page, control) {
+  const picture = (await control.screenshot()).toString('base64')
+  return page.evaluate(async (data) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${data}`
+    await image.decode()
+    const ink = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')
+    ink.drawImage(image, image.width * 0.6, image.height / 2, 1, 1, 0, 0, 1, 1)
+    return Math.max(...ink.getImageData(0, 0, 1, 1).data.slice(0, 3))
+  }, picture)
+}
+
 /** Only the guide is simulated: a disposable database has no published ones. */
 async function firstVisit(page, request, testInfo) {
   const data = await fixture(request, testInfo, 'discovery-delivered')
@@ -79,4 +92,17 @@ test('a touch around the guide leaves it for good', {
   await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(page.getByTestId('delivery-progress')).toBeVisible()
   await expect(page.getByTestId('platform-tour-popover')).toHaveCount(0)
+})
+
+// Safari pinta una lista a su manera: en modo oscuro salía blanca, con la letra blanca.
+test('the list to group the requirements is dark in the dark', {
+  tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the authenticated projects list is the entry point; the delivery is reached through the project menu)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await firstVisit(page, request, testInfo)
+  await page.getByTestId('platform-tour-skip').tap()
+  const list = page.getByRole('combobox', { name: 'Ver por' })
+  await list.scrollIntoViewIfNeeded()
+  expect(await lightOf(page, list)).toBeLessThan(100)
 })
