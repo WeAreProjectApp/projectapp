@@ -15,7 +15,6 @@ export function createPanelOutlineApi(transport, proposalId) {
     read: () => data(transport.get(`${base}outline/`)),
     readAsClient: () => data(transport.get(`${base}outline/?view=client`)),
     write: payload => data(transport.post(`${base}test-data/`, payload)),
-    writeCases: payload => data(transport.post(`${base}cases/`, payload)),
     reveal: async id => (await data(transport.post(`${base}test-data/password/`, { id }))).password,
     share: shared => data(transport.post(`${base}visibility/`, { shared })),
   }

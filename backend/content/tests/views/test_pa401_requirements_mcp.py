@@ -8,7 +8,7 @@ import pytest
 from accounts.models import Deliverable, ProjectPhase
 from accounts.tests.delivery_authoring_helpers import build_authoring_context, guides_payload, guide_leaf, manual_payload, source_document
 from accounts.tests.delivery_helpers import GUIDE, RECORDED_AT
-from accounts.tests.requirement_category_helpers import labels, markdown, with_discovery
+from accounts.tests.requirement_category_helpers import labels, markdown
 from content.models import BusinessProposal, McpConnector, McpCredential
 from content.views.mcp_blog import McpEndpointThrottle
 
@@ -105,10 +105,11 @@ def project(api_client, monkeypatch):
     for n, count in enumerate((39, 25, 37, 35, 12), start=1):
         deliverable = Deliverable.objects.create(project=c.project, title=f'Alcance de prueba {n}',
                                                    uploaded_by=c.admin, category=Deliverable.CATEGORY_DOCUMENTS)
-        proposal = with_discovery(BusinessProposal.objects.create(
+        proposal = BusinessProposal.objects.create(
             title=f'Fase ficticia {n}', client=c.client.profile, client_name='Academia ficticia',
             status=BusinessProposal.Status.ACCEPTED, deliverable=deliverable,
-        ), _final_phase_markdown() if n == 5 else markdown(count))
+            requirements_discovery={'schema_version': 1, 'markdown': _final_phase_markdown() if n == 5 else markdown(count)},
+        )
         c.proposals.append(proposal)
         if n <= 2:
             ProjectPhase.objects.create(project=c.project, business_proposal=proposal, order=n)

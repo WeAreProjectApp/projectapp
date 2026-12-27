@@ -133,38 +133,6 @@ test.describe('Admin Proposal Update From JSON', () => {
     });
   });
 
-  // Catches: a document that takes cases out of the discovery without saying which ones.
-  test('a document that drops a case names it before saving', {
-    tag: [...ADMIN_PROPOSAL_UPDATE_FROM_JSON, '@outcome:error', '@role:admin'],
-  }, async ({ page }) => {
-    const writes = [];
-    const answer = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    await mockApi(page, async ({ route, apiPath, method }) => {
-      if (apiPath === 'auth/check/') return answer(200, { user: { username: 'admin', is_staff: true } });
-      if (apiPath === 'proposals/3/detail/') return answer(200, mockDraftProposal);
-      if (apiPath === 'proposals/3/update-from-json/' && method === 'PUT') {
-        writes.push(route.request().postDataJSON().sections.requirementsDiscovery);
-        return writes.length > 1 ? answer(200, mockDraftProposal) : answer(409, {
-          code: 'cases_confirmation_required', detail: 'El documento retira casos.', preview_hash: 'h1',
-          preview: { withdrawn: [{ req_id: 'REQ-002', title: 'Prestar un ejemplar', test_data: 0 }], test_data_removed: [] },
-        });
-      }
-      return null;
-    });
-    await page.goto('/es-co/panel/proposals/3/edit', { waitUntil: 'domcontentloaded' });
-    await selectProposalDestination(page, 'proposal', 'json');
-    await page.getByTestId('proposal-import-json-textarea').fill(JSON.stringify({
-      general: { clientName: 'Cliente ficticio' }, requirementsDiscovery: { schema_version: 1, markdown: '### REQ-001 — Buscar', revision: 'r1' },
-    }));
-    await page.getByRole('button', { name: 'Aplicar JSON' }).click();
-    await page.getByTestId('confirm-modal-confirm').click();
-
-    await expect(page.getByRole('dialog')).toContainText('Se retiran del levantamiento: REQ-002, «Prestar un ejemplar».');
-    expect(writes).toHaveLength(1);
-    await page.getByTestId('confirm-modal-confirm').click();
-    await expect.poll(() => writes[1]).toMatchObject({ revision: 'r1', confirm: true, preview_hash: 'h1' });
-  });
-
   // PA-377 catches imported monetary strings dropping their decimal separator before the PUT.
   for (const scenario of amountImports) {
     test('sends exact investment for ' + scenario.name, {

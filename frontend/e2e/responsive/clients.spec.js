@@ -186,14 +186,6 @@ const platformNavigationByProfile = Object.freeze({
   wide: (page) => exercisePlatformSidebarToggle(page, 'Colapsar barra lateral', 'Expandir barra lateral'),
 });
 
-/** An email with its copy button beside it, and the one of its password whole on the screen. */
-async function expectAccountAtHand(account) {
-  expect(await copyButtonsBeside(account)).toEqual([true]);
-  const copy = account.getByRole('button', { name: 'Copiar contraseña' });
-  await copy.scrollIntoViewIfNeeded();
-  await expect(copy).toBeInViewport({ ratio: 1 });
-}
-
 async function exerciseCatalogView(page, scenario, profile) {
   if (scenario.catalogKey === 'frontend/pages/panel/clients/index.vue') {
     await setupPanelClients(page);
@@ -317,9 +309,9 @@ async function exerciseCatalogView(page, scenario, profile) {
     await librarian.getByRole('button', { name: /Prestar un ejemplar/ }).click();
     await expect(librarian.locator('code')).toHaveCount(2);
     expect(await copyButtonsBeside(librarian)).toEqual([true, true]);
-    // The same account is in its level and inside the requirement that uses it. Each one is measured in its place.
-    await expectAccountAtHand(reader.getByTestId('requirement-test-data'));
-    await expectAccountAtHand(requirement.getByTestId('requirement-used-data'));
+    const copy = reader.getByRole('button', { name: 'Copiar contraseña' });
+    await copy.scrollIntoViewIfNeeded();
+    await expect(copy).toBeInViewport({ ratio: 1 });
     return requirement;
   }
 

@@ -25,7 +25,7 @@ _PROPOSAL_WRITE = {
     'set_requirement_discovery_categories', 'manage_proposal_requirement_catalog',
     'update_proposal', 'update_proposal_from_json', 'update_proposal_settings',
     'create_proposal_section', 'reorder_proposal_sections', 'update_proposal_status',
-    'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery', 'set_requirement_discovery_cases',
+    'create_proposal_requirements_discovery', 'update_proposal_requirements_discovery',
     'save_proposal_contract_negotiation', 'review_proposal_approval', 'reassign_proposal_project',
 }
 _COMMERCIAL_FIELDS = (
@@ -97,7 +97,7 @@ def _snapshot(proposal):
             'technical': {
                 key: _digest(value) for key, value in _content(technical).items()
             },
-            'requirements_discovery': discovery.requirement_revisions(proposal) if requirements else {},
+            'requirements_discovery': discovery.requirement_revisions(requirements['markdown']) if requirements else {},
         },
         'unresolved_commercial_items': {
             'technical': sorted(_technical_item_ids(technical) - commercial_ids),
@@ -163,7 +163,7 @@ def with_document_review(tool):
             proposal_id = ProposalSection.objects.filter(pk=section_id).values_list('proposal_id', flat=True).first()
         previous = {'revisions': {}, 'components': {}}
         if proposal_id and name not in _CREATED_PROPOSAL:
-            proposal = discovery.cat.take_turn(proposal_id)
+            proposal = BusinessProposal.objects.select_for_update().filter(pk=proposal_id).first()
             if proposal is not None:
                 previous = _snapshot(proposal)
         response = tool['handler'](arguments)

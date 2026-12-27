@@ -1,5 +1,4 @@
 import { expect } from '../helpers/test.js'
-import { setAuthLocalStorage } from '../helpers/auth.js'
 import { setPlatformAuth } from '../helpers/platform-auth.js'
 import { waitForNuxtApp } from '../helpers/navigation.js'
 import { selectChoiceOption } from '../helpers/choice-select.js'
@@ -27,15 +26,6 @@ export async function authenticate(page, request, data, role = 'client') {
     user: session.user, accessToken: session.tokens.access, refreshToken: session.tokens.refresh,
   })
   return session
-}
-
-/** The panel uses a session. Only the fixtures of a discovery bring one. */
-export async function authenticatePanel(page, data) {
-  await page.context().addCookies([
-    { name: 'sessionid', value: data.panel_session, url: frontendUrl, httpOnly: true },
-    { name: 'csrftoken', value: data.csrf_token, url: frontendUrl },
-  ])
-  await setAuthLocalStorage(page, { token: 'panel-test-session', userAuth: { id: 1, role: 'admin', is_staff: true, is_superuser: false } })
 }
 
 export async function openWorkspace(page, data) {

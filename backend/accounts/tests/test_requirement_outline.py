@@ -8,7 +8,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Project, ProjectPhase, RequirementDatum, UserProfile
+from accounts.models import Project, ProjectPhase, RequirementTestData, UserProfile
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_visibility as sharing
 from accounts.tests.delivery_helpers import build_delivery_context
@@ -78,7 +78,7 @@ def test_inherited_data_travel_once(c):
     result = reading(c.proposal)
     general = [entry['id'] for entry in result['general']]
     reader = node(result, 'roles', 'lector')['test_data'][0]['id']
-    assert json.dumps(result).count('leo@example.test') == 1 + 1  # The one of the readers and the own of REQ-001.
+    assert json.dumps(result).count('leo@example.test') == 1 + 1  # Its own datum and the text of REQ-001.
     assert case(result, 'REQ-001')['overridden'] == [reader, general[0]]
     assert case(result, 'REQ-002')['overridden'] == [general[0]]
     assert case(result, 'REQ-003')['overridden'] == []
@@ -122,7 +122,7 @@ def test_client_receives_only_the_chosen_fields(c):
     assert set(body) == {'phases', 'count', 'general', 'dimensions', 'requirements'}
     assert set(body['requirements'][0]) == {
         'key', 'id', 'proposal_id', 'title', 'description', 'roles', 'workflows', 'expected_result',
-        'categories', 'test_data', 'overridden', 'uses'}
+        'categories', 'test_data', 'overridden'}
     assert [axis['key'] for axis in body['dimensions']] == ['roles']
     assert 'equipo' not in json.dumps(body).lower()
 
@@ -312,4 +312,4 @@ def test_deleted_proposal_takes_its_data(admin_user):
 
     proposal.delete()
 
-    assert not RequirementDatum.objects.exists()
+    assert not RequirementTestData.objects.exists()

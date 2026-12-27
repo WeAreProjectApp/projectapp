@@ -1,9 +1,10 @@
-"""Test data of the requirements discovery, each kept once and outside the contract text.
+"""Test data of the requirements discovery, written once and outside the contract text.
 
 A datum belongs to the whole catalog, to a category, to a subcategory or to one
-case, and every case inherits what its levels hold. A case can also point to a
-datum of any level: it is shown whole there and is still kept only once.
+requirement, and every requirement inherits what its levels hold. A requirement
+may also carry its own block in the document: whatever was saved for it prevails.
 """
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -11,22 +12,19 @@ from dataclasses import dataclass, field
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.db.models import Q
-from django.utils.crypto import get_random_string
+from django.utils.crypto import get_random_string, salted_hmac
 from rest_framework.exceptions import APIException, NotFound
 
-from accounts.models import (
-    RequirementCase as Case, RequirementCaseVersion as Version, RequirementCategoryRequest as Operation,
-    RequirementDatum as Datum,
-)
-from accounts.services import requirement_cases as cases
+from accounts.models import RequirementCategoryRequest as Operation, RequirementTestData as Data
 from accounts.services import requirement_categories as cat
 from accounts.services.credential_cipher import decrypt_secret, encrypt_secret
 from accounts.services.delivery_access import DeliveryConflict, fail
 from content.services import proposal_requirements_grammar as grammar
 from content.services.proposal_audit import log_proposal_change
+from content.services.proposal_requirements_guide import current_grammar
 
 MAX_CHANGES, MAX_ENTRIES, MAX_LABEL, MAX_VALUE, MAX_PASSWORD = 100, 40, 120, 2000, 300
-MODES = ('add', 'update', 'remove', 'replace', 'point')
+MODES = ('add', 'update', 'remove', 'replace', 'reset')
 FIELDS = frozenset({'id', 'group', 'label', 'value', 'password'})
 TARGETS = frozenset({'general', 'category', 'subcategory', 'req_id'})
 PASSWORD_NAMES = frozenset({'contrasena', 'clave', 'password'})
@@ -50,52 +48,32 @@ class CipherUnavailable(APIException):
 
 @dataclass
 class Levels:
-    """Saved data of a catalog and of the cases of some proposals."""
+    """Saved data of a catalog and of the requirements of some proposals."""
 
     general: list = field(default_factory=list)
     categories: dict = field(default_factory=dict)
     subcategories: dict = field(default_factory=dict)
     cases: dict = field(default_factory=dict)
-    # The data of upper levels that each case points to, in the order they are kept.
-    pointed: dict = field(default_factory=dict)
 
 
 def _at_any_level(catalog):
     return Q(catalog=catalog) | Q(category__catalog=catalog) | Q(subcategory__category__catalog=catalog)
 
 
-def _in_force(proposals):
-    """Versions that say what a case says today. The data of an approved version stay with it."""
-    return Version.objects.current().filter(case__proposal__in=[proposal.pk for proposal in proposals], case__withdrawn_at=None)
-
-
-def _entry_of(row):
-    entry = {'id': str(row.pk), 'group': row.group, 'label': row.label, 'value': row.value}
-    return {**entry, 'password_encrypted': row.password_encrypted} if row.password_encrypted else entry
-
-
 def load(catalog, proposals=()):
-    query = Q(case_version__in=_in_force(proposals))
+    query = Q(proposal__in=[proposal.pk for proposal in proposals])
     if catalog.pk:
         query |= _at_any_level(catalog)
     levels = Levels()
-    for row in Datum.objects.filter(query).select_related('case_version__case'):
+    for row in Data.objects.filter(query):
         if row.catalog_id:
-            entries = levels.general
+            levels.general = row.entries
         elif row.category_id:
-            entries = levels.categories.setdefault(row.category_id, [])
+            levels.categories[row.category_id] = row.entries
         elif row.subcategory_id:
-            entries = levels.subcategories.setdefault(row.subcategory_id, [])
+            levels.subcategories[row.subcategory_id] = row.entries
         else:
-            case = row.case_version.case
-            entries = levels.cases.setdefault((case.proposal_id, case.code), [])
-        entries.append(_entry_of(row))
-    for proposal_id, code, datum in Case.pointed_data.through.objects.filter(
-        requirementcase__proposal__in=[proposal.pk for proposal in proposals],
-    ).order_by('requirementdatum__position', 'requirementdatum').values_list(
-        'requirementcase__proposal_id', 'requirementcase__code', 'requirementdatum_id',
-    ):
-        levels.pointed.setdefault((proposal_id, code), []).append(str(datum))
+            levels.cases[row.proposal_id, row.req_id] = row.entries
     return levels
 
 
@@ -108,17 +86,27 @@ def public(entries):
     ]
 
 
-def etag(proposal, levels):
+def _cases(proposal):
+    return grammar.cases(proposal.requirements_discovery.get('markdown', ''), current_grammar())
+
+
+def written(proposal):
+    """Data that each requirement carries in the document, including the ones without any."""
+    return {case['id']: case['test_data'] for case in _cases(proposal)}
+
+
+def etag(proposal, levels, in_text):
     """Fingerprint of everything a person edits here. Any change moves it."""
-    return cat.digest([
-        proposal.pk, levels.general, sorted(levels.categories.items()), sorted(levels.subcategories.items()),
-        *(sorted((code, entries) for (pk, code), entries in kept.items() if pk == proposal.pk)
-          for kept in (levels.cases, levels.pointed)),
-    ])
+    saved = [
+        levels.general, sorted(levels.categories.items()), sorted(levels.subcategories.items()),
+        sorted((req_id, entries) for (pk, req_id), entries in levels.cases.items() if pk == proposal.pk),
+    ]
+    return cat.digest([proposal.pk, saved, sorted((key, data) for key, data in in_text.items() if data)])
 
 
 def current_etag(proposal):
-    return etag(proposal, load(cat.catalog_for(cat.owner(proposal)), [proposal]))
+    catalog = cat.catalog_for(cat.owner(proposal))
+    return etag(proposal, load(catalog, [proposal]), written(proposal))
 
 
 def check(proposal, token):
@@ -187,6 +175,14 @@ def _new_id(entries):
     return candidate
 
 
+def _with_own_ids(entries):
+    """Data copied from the text stop depending on their place in it."""
+    result = []
+    for entry in entries:
+        result.append({**entry, 'id': _new_id(result)})
+    return result
+
+
 def _known(entries, ids):
     """Check the identifiers a change mentions. None may be unknown or repeated."""
     known = {entry['id'] for entry in entries}
@@ -227,12 +223,12 @@ def _target(change, items, requirements):
     if not isinstance(change, dict) or set(change) - TARGETS - {'mode', 'entries', 'ids'}:
         fail('Cada cambio lleva un nivel, mode y entries o ids.', 'test_data_format')
     if change.get('mode') not in MODES:
-        fail('Usa add, update, remove, replace o point.', 'test_data_format')
+        fail('Usa add, update, remove, replace o reset.', 'test_data_format')
     named = [name for name in ('general', 'category', 'req_id') if name in change]
     if len(named) != 1 or change.get('general', True) is not True or ('subcategory' in change and named != ['category']):
         fail('Indica un solo nivel: general, category con subcategory opcional, o req_id.', 'test_data_target')
-    if change['mode'] == 'point' and named != ['req_id']:
-        fail('Sólo un caso puede señalar datos de otros niveles.', 'test_data_target')
+    if change['mode'] == 'reset' and named != ['req_id']:
+        fail('Sólo un caso puede volver a los datos de su texto.', 'test_data_target')
     if named == ['req_id']:
         if not isinstance(change['req_id'], str) or change['req_id'] not in requirements:
             fail('El REQ no está en el levantamiento.', 'test_data_target')
@@ -249,24 +245,13 @@ def _target(change, items, requirements):
     return 'subcategory', sub['id'], {'category': axis['key'], 'subcategory': sub['key']}
 
 
-def _owner(kind, pk, *, catalog, versions):
-    return {'general': {'catalog': catalog}, 'category': {'category_id': pk}, 'subcategory': {'subcategory_id': pk},
-            'case': {'case_version_id': versions.get(pk)}}[kind]
-
-
-def store(owner, entries):
-    """Leave a level with exactly these data. A datum that stays keeps its row, and whoever points to it."""
-    rows = {str(row.pk): row for row in Datum.objects.filter(**owner)}
-    for position, entry in enumerate(entries):
-        row = rows.pop(entry['id'], None) or Datum(**owner)
-        values = {'position': position, 'group': entry['group'], 'label': entry['label'], 'value': entry['value'],
-                  'password_encrypted': entry.get('password_encrypted', '')}
-        if row.pk is None or any(getattr(row, name) != value for name, value in values.items()):
-            for name, value in values.items():
-                setattr(row, name, value)
-            row.save()
-    for row in rows.values():
-        row.delete()
+def _store(kind, pk, entries, *, catalog, proposal):
+    row = {'general': {'catalog': catalog}, 'category': {'category_id': pk}, 'subcategory': {'subcategory_id': pk},
+           'case': {'proposal': proposal, 'req_id': pk}}[kind]
+    if entries is None:
+        Data.objects.filter(**row).delete()
+    else:
+        Data.objects.update_or_create(**row, defaults={'entries': entries})
 
 
 def _difference(before, after):
@@ -279,9 +264,9 @@ def state(proposal, catalog):
     """What a writer needs afterwards: the new fingerprint, the notices and who sees it."""
     from accounts.services.requirement_visibility import visibility
 
-    levels = load(catalog, [proposal])
-    return {'test_data_etag': etag(proposal, levels),
-            'notices': notices(proposal, cat.axes(catalog), levels, cases.codes(proposal)),
+    levels, in_text = load(catalog, [proposal]), written(proposal)
+    return {'test_data_etag': etag(proposal, levels, in_text),
+            'notices': notices(proposal, cat.axes(catalog), levels, in_text),
             'client_visibility': visibility(proposal)}
 
 
@@ -289,96 +274,72 @@ def state(proposal, catalog):
 def write(actor, data, proposal):
     """Change one or more levels at once. The panel and the MCP share this entry point."""
     scope = cat.owner(proposal, lock=True)
+    proposal.refresh_from_db(fields=['requirements_discovery'])
     catalog = cat.catalog_for(scope, lock=True)
-    if set(data) - {'if_match', 'request_id', 'changes', 'confirm', 'preview_hash'}:
-        fail('Usa if_match, request_id, changes, confirm y preview_hash.', 'test_data_format')
-    changes = data.get('changes')
-    # The receipt outlives the data: it keeps neither the values nor a digest anyone could guess from.
-    mark = cases.request_mark('requirement-test-data', scope, proposal.pk, data)
-    if previous := cases.replayed(actor, data, mark):
-        return {**previous.result, **state(proposal, catalog)}
+    if set(data) - {'if_match', 'request_id', 'changes'}:
+        fail('Usa if_match, request_id y changes.', 'test_data_format')
+    request_id, changes = data.get('request_id'), data.get('changes')
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 100:
+        fail('Indica request_id.')
     if not isinstance(changes, list) or not 1 <= len(changes) <= MAX_CHANGES:
         fail(f'Indica entre 1 y {MAX_CHANGES} cambios.', 'test_data_format')
+    # The receipt outlives the data: it keeps neither the values nor a digest anyone could guess from.
+    fingerprint = salted_hmac('requirement-test-data', json.dumps(
+        [scope, proposal.pk, data], sort_keys=True, default=str), algorithm='sha256').hexdigest()
+    if previous := Operation.objects.filter(actor=actor, request_id=request_id).first():
+        if previous.digest != fingerprint:
+            raise DeliveryConflict()
+        return {**previous.result, **state(proposal, catalog)}
     check(proposal, data.get('if_match'))
-    receipt = _write_levels(actor, changes, proposal, catalog, data)
-    Operation.objects.create(actor=actor, request_id=data['request_id'], digest=mark, result=receipt)
+    receipt = _write_levels(actor, changes, proposal, catalog)
+    Operation.objects.create(actor=actor, request_id=request_id, digest=fingerprint, result=receipt)
     return {**receipt, **state(proposal, catalog)}
 
 
-def _write_levels(actor, changes, proposal, catalog, data):
-    items = cat.axes(catalog)
-    versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
-    totals, requirements, pointing, losing = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], []
+def _write_levels(actor, changes, proposal, catalog):
+    items, in_text = cat.axes(catalog), written(proposal)
+    totals, requirements = {'added': 0, 'updated': 0, 'removed': 0}, []
     for change in changes:
-        kind, pk, detail = _target(change, items, versions)
+        kind, pk, detail = _target(change, items, in_text)
         levels = load(catalog, [proposal])
-        if change['mode'] == 'point':
-            if moved := _point(proposal, pk, change, items, levels):
-                totals['pointed'] += moved
-                pointing.append(pk)
-            continue
-        before = {'general': {None: levels.general}, 'category': levels.categories, 'subcategory': levels.subcategories,
-                  'case': {code: entries for (_, code), entries in levels.cases.items()}}[kind].get(pk, [])
-        after = _ordered(_apply(change, before))
+        saved = {'general': {None: levels.general}, 'category': levels.categories, 'subcategory': levels.subcategories,
+                 'case': {req_id: entries for (_, req_id), entries in levels.cases.items()}}[kind]
+        text = in_text[pk] if kind == 'case' else []
+        before = saved.get(pk, text)
+        after = text if change['mode'] == 'reset' else _ordered(_apply(change, before))
         difference = _difference(before, after)
-        if not any(difference.values()) and [entry['id'] for entry in before] == [entry['id'] for entry in after]:
+        if not any(difference.values()):
             continue
         if kind == 'general' and not catalog.pk:
             catalog.save()
-        kept = {entry['id'] for entry in after}
-        losing += _in_use([entry for entry in before if kind != 'case' and entry['id'] not in kept])
-        store(_owner(kind, pk, catalog=catalog, versions=versions), after)
-        totals.update({name: totals[name] + count for name, count in difference.items()})
+        # An empty list for a requirement hides the block of its text. Elsewhere it is just nothing.
+        kept = None if change['mode'] == 'reset' or not (after or text) else after
+        _store(kind, pk, kept if kept is None or pk in saved else _with_own_ids(kept), catalog=catalog, proposal=proposal)
+        totals = {name: totals[name] + count for name, count in difference.items()}
         if kind == 'case':
             requirements.append(pk)
         else:
             cat.event(catalog, actor, 'test_data', **detail, **difference)
-    if losing:
-        # Asked once for everything that this request removes. Refusing it undoes the whole list.
-        cases.confirm(data, {'removed': losing}, 'Hay casos que usan un dato que se va a quitar.')
-    _log(actor, proposal, requirements, 'cambió los datos de prueba de')
-    _log(actor, proposal, pointing, 'cambió qué datos usa')
-    return totals
-
-
-def _log(actor, proposal, requirements, what):
     if requirements:
         log_proposal_change(
             proposal, 'updated', field_name='requirement_test_data',
-            description=f'{actor.get_username()} {what} {", ".join(dict.fromkeys(requirements))}.',
+            description=f'{actor.get_username()} cambió los datos de prueba de {", ".join(dict.fromkeys(requirements))}.',
         )
+    return totals
 
 
-def _shown(items, levels):
-    """Data of the upper levels that a client may read, by their identifier. An internal category has none."""
-    found = {entry['id']: entry for entry in levels.general}
-    for axis in items:
-        if axis['client_visible']:
-            for entries in (levels.categories.get(axis['id'], []), *(levels.subcategories.get(sub['id'], []) for sub in axis['subcategories'])):
-                found.update({entry['id']: entry for entry in entries})
-    return found
-
-
-def _point(proposal, code, change, items, levels):
-    """Set which upper data a case uses. It is not part of what the client approves, so its mark does not move."""
-    ids = change.get('ids')
-    if 'entries' in change or not isinstance(ids, list) or any(not isinstance(pk, str) for pk in ids) or len(set(ids)) != len(ids):
-        fail('Indica en ids los datos que usa el caso, sin repetir. Una lista vacía los quita.', 'test_data_format')
-    if set(ids) - _shown(items, levels).keys():
-        fail('Un caso sólo señala datos generales, de categoría o de sub-categoría que el cliente pueda ver.', 'test_data_unknown')
-    before = set(levels.pointed.get((proposal.pk, code), []))
-    Case.objects.get(proposal=proposal, code=code).pointed_data.set([int(pk) for pk in ids])
-    return len(before ^ set(ids))
-
-
-def _in_use(gone):
-    """The data that some case points to, with its cases: it would lose them, so whoever removes them has to know."""
-    used = defaultdict(list)
-    for datum, code in Case.pointed_data.through.objects.filter(
-        requirementdatum__in=[int(entry['id']) for entry in gone],
-    ).order_by('requirementcase__position').values_list('requirementdatum_id', 'requirementcase__code'):
-        used[str(datum)].append(code)
-    return [{'id': entry['id'], 'label': entry['label'], 'used_by': used[entry['id']]} for entry in gone if entry['id'] in used]
+def forget_requirements(proposal, removed, token):
+    """A withdrawn requirement takes its saved data with it, once the author has seen them."""
+    rows = Data.objects.filter(proposal=proposal, req_id__in=removed)
+    if not (named := sorted(rows.values_list('req_id', flat=True))):
+        return
+    if token != current_etag(proposal):
+        raise DeliveryConflict({
+            'detail': f'{", ".join(named)}: al retirarlos se eliminan también sus datos de prueba guardados. '
+                      'Revísalos y envía la huella test_data_etag vigente.',
+            'code': 'stale_test_data',
+        })
+    rows.delete()
 
 
 def password(entries, pk):
@@ -415,7 +376,6 @@ def combine(target, source):
 
     With several groups each one is a unit, such as an account and where it is
     used, so a group is only skipped when the target has the whole of it.
-    ``twins`` says which datum of the target stands for each one that was skipped.
     """
     grouped = [defaultdict(list), defaultdict(list)]
     for groups, entries in zip(grouped, (target, source)):
@@ -426,18 +386,18 @@ def combine(target, source):
     else:
         units, known = (list(groups.values()) for groups in reversed(grouped))
     offset = max((entry['group'] for entry in target), default=0)
-    result, twins, by_password = list(target), {}, []
+    result, repeated, by_password = list(target), 0, []
     for unit in units:
-        alike = [group for group in known if sorted(map(_facts, group)) == sorted(map(_facts, unit))]
-        same = next((group for group in alike if sorted(map(_plain, group)) == sorted(map(_plain, unit))), None)
-        if same:
-            twins.update({mine['id']: theirs['id'] for mine, theirs in zip(sorted(unit, key=_facts), sorted(same, key=_facts))})
+        twins = [group for group in known if sorted(map(_facts, group)) == sorted(map(_facts, unit))]
+        if any(sorted(map(_plain, group)) == sorted(map(_plain, unit)) for group in twins):
+            repeated += len(unit)
             continue
-        if alike:
-            known_passwords = {_facts(entry): _plain(entry) for entry in alike[0]}
+        if twins:
+            known_passwords = {_facts(entry): _plain(entry) for entry in twins[0]}
             by_password.extend(entry['label'] or '—' for entry in unit if known_passwords[_facts(entry)] != _plain(entry))
-        result.extend({**entry, 'group': entry['group'] + offset} for entry in unit)
-    return _ordered(result), {'moved': len(result) - len(target), 'repeated': len(twins), 'only_password_differs': by_password}, twins
+        for entry in unit:
+            result.append({**entry, 'id': _new_id(result), 'group': entry['group'] + offset})
+    return _ordered(result), {'moved': len(result) - len(target), 'repeated': repeated, 'only_password_differs': by_password}
 
 
 def _pairs(origin, target, incoming):
@@ -474,116 +434,35 @@ def merge_summary(source, target):
     return _summary([(levels.subcategories.get(source.pk, []), levels.subcategories.get(target.pk, []))])
 
 
-def _receive(owner, existing, source, *, proposal=None):
-    """Add the data of one level to another. They change owner and keep their row, so nobody loses what it points to.
-
-    With a proposal the source stays where it is, because other phases use it: its data are copied and the cases
-    of that proposal point to the copies.
-    """
-    result, _, twins = combine(existing, source)
-    arriving, renamed = {entry['id'] for entry in source}, dict(twins)
-    for position, entry in enumerate(result):
-        values = {'position': position, 'group': entry['group']}
-        if entry['id'] not in arriving:
-            Datum.objects.filter(pk=entry['id']).exclude(**values).update(**values)
-        elif proposal is None:
-            free = {name: None for name in Datum.OWNERS}
-            Datum.objects.filter(pk=entry['id']).update(**{**free, **owner, **values})
-        else:
-            copy = Datum.objects.create(**owner, **values, label=entry['label'], value=entry['value'],
-                                        password_encrypted=entry.get('password_encrypted', ''))
-            renamed[entry['id']] = str(copy.pk)
-    _point_again(renamed, proposal)
-
-
-def _point_again(renamed, proposal):
-    """Whoever pointed to a datum that is now another one follows it."""
-    through = Case.pointed_data.through.objects
-    signs = through.filter(requirementdatum__in=[int(pk) for pk in renamed])
-    if proposal is not None:
-        signs = signs.filter(requirementcase__proposal=proposal)
-    for sign in list(signs):
-        place = {'requirementcase_id': sign.requirementcase_id, 'requirementdatum_id': int(renamed[str(sign.requirementdatum_id)])}
-        through.get_or_create(**place)
-        sign.delete()
-
-
-def carry(origin, target, incoming, categories, subcategories, *, proposal=None):
-    """Take the data of a catalog to the one of its project. With a proposal, the origin keeps its own."""
+def carry(origin, target, incoming, categories, subcategories):
+    """Copy the data of a catalog into the one of its project."""
     for (kind, axis, sub), source, existing in list(_pairs(origin, target, incoming)):
         if source:
             pk = {'general': None, 'category': categories.get(axis), 'subcategory': subcategories.get(sub)}[kind]
-            _receive(_owner(kind, pk, catalog=target, versions={}), existing, source, proposal=proposal)
+            _store(kind, pk, combine(existing, source)[0], catalog=target, proposal=None)
+
+
+def discard(catalog):
+    """Delete the data of a catalog that is about to be deleted.
+
+    They go first because MySQL checks every step: Django empties the key of a
+    dependent row before deleting it, and these rows always need an owner.
+    """
+    Data.objects.filter(_at_any_level(catalog)).delete()
 
 
 def merge_subcategory(source, target):
     levels = load(source.category.catalog)
     if entries := levels.subcategories.get(source.pk):
-        _receive({'subcategory_id': target.pk}, levels.subcategories.get(target.pk, []), entries)
-        Datum.objects.filter(subcategory=source).delete()
-
-
-# ── Data that arrive inside a document ──
-
-def _paired(saved, block):
-    """Match the block of a case with its saved data. Same name and same value is the same datum, with its password."""
-    left, result = list(saved), []
-    for entry in block:
-        twin = next((other for other in left if _facts(other) == _facts(entry)), None)
-        if twin:
-            left.remove(twin)
-        result.append({**(twin or {'id': _new_id([*saved, *result])}), **entry})
-    return _ordered(result), left
-
-
-def missing_from(proposal, blocks):
-    """Name the own data that a document would drop, so that nobody deletes them without seeing it."""
-    levels = load(cat.Catalog(), [proposal])
-    return [{'req_id': code, 'label': entry['label'], 'has_password': bool(entry.get('password_encrypted'))}
-            for code, block in blocks.items() for entry in _paired(own(proposal, levels, code), block)[1]]
-
-
-def replace_from_document(proposal, blocks, actor):
-    """Save the data that a document brings as the own data of each case. Name the cases that got one they did not have."""
-    levels, written, gained = load(cat.Catalog(), [proposal]), [], []
-    versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
-    for code, block in blocks.items():
-        if long := next((entry['label'] for entry in block if len(entry['label']) > MAX_LABEL), None):
-            fail(f'{code}: usa hasta {MAX_LABEL} caracteres en el nombre de un dato («{long[:40]}…»).', 'test_data_text')
-        saved = own(proposal, levels, code)
-        after, _ = _paired(saved, block)
-        if after != saved:
-            store({'case_version_id': versions[code]}, after)
-            written.append(code)
-            if {entry['id'] for entry in after} - {entry['id'] for entry in saved}:
-                gained.append(code)
-    if actor:
-        _log(actor, proposal, written, 'cambió los datos de prueba de')
-    return gained
-
-
-def brought(codes):
-    """An old document can bring back data that the team had taken away. Whoever sends it has to know."""
-    return [{'rule': 'test_data_from_document', 'requirement_ids': codes,
-             'message': 'El documento traía datos de prueba y quedaron guardados en estos casos. Si el equipo los había '
-                        'quitado, vuelven a estar. Revisa que no haya una contraseña a la vista.'}] if codes else []
-
-
-def cut_lists(markdown, config):
-    """A bullet called like a field of the case ends the list of data without an error. Say which one and where."""
-    cut = {case['id']: case['cut_by'] for case in grammar.cases(markdown, config) if case['cut_by']}
-    if not cut:
-        return []
-    names = '», «'.join(dict.fromkeys(name for found in cut.values() for name in found))
-    return [{'rule': 'test_data_field_name', 'requirement_ids': list(cut),
-             'message': f'Nombres de campo entre los datos de prueba: «{names}». Ahí termina la lista, y lo que '
-                        'sigue no se lee como dato. Cambia el nombre o sángralo bajo otro dato.'}]
+        merged = combine(levels.subcategories.get(target.pk, []), entries)[0]
+        _store('subcategory', target.pk, merged, catalog=None, proposal=None)
+        _store('subcategory', source.pk, None, catalog=None, proposal=None)
 
 
 # ── Notices: they inform the author and never stop a save ──
 
-def own(proposal, levels, req_id):
-    return levels.cases.get((proposal.pk, req_id), [])
+def own(proposal, levels, in_text, req_id):
+    return levels.cases.get((proposal.pk, req_id), in_text.get(req_id, []))
 
 
 def _reusable(entries):
@@ -592,44 +471,44 @@ def _reusable(entries):
     return {match.lower() if '@' in match and '://' not in match else match for match in found}
 
 
-def exposed(entries):
+def _exposed(entries):
     """Only a datum named exactly like a password counts, also inside the list of another one."""
     named = [(entry['label'], entry['value']) for entry in entries]
     named += [(nested['label'], nested['value']) for _, value in named for nested in grammar.entries(value.split('\n'))]
     return any(cat.normalized(label) in PASSWORD_NAMES and _PASSWORD_WORD.fullmatch(value) for label, value in named)
 
 
-def notices(proposal, items, levels, requirements, tags=None):
-    """List repeated data and passwords in plain sight."""
-    tags = cat.tags(items, case__proposal=proposal) if tags is None else tags
+def notices(proposal, items, levels, in_text, tags=None):
+    """List repeated data, data in two places, lists cut short and passwords in plain sight."""
+    tags = cat.tags(items, proposal=proposal) if tags is None else tags
     nodes = {(axis['key'], sub['key']): (axis, sub) for axis in items for sub in axis['subcategories']}
-    pairs = {req_id: [(tag['category'], tag['subcategory']) for tag in tags[req_id]] for req_id in requirements}
+    pairs = {req_id: [(tag['category'], tag['subcategory']) for tag in tags[req_id]] for req_id in in_text}
     homes = [(name, _reusable(entries)) for axis in items for name, entries in (
         (axis['name'], levels.categories.get(axis['id'], [])),
         *((f"{axis['name']} › {sub['name']}", levels.subcategories.get(sub['id'], [])) for sub in axis['subcategories']))]
     common, used = _reusable(levels.general), defaultdict(list)
-    for req_id in requirements:
+    for req_id in in_text:
         above = set(common)
         for pair in pairs[req_id]:
             axis, sub = nodes[pair]
             above |= _reusable(levels.categories.get(axis['id'], [])) | _reusable(levels.subcategories.get(sub['id'], []))
-        for datum in _reusable(own(proposal, levels, req_id)) - above:
+        for datum in _reusable(own(proposal, levels, in_text, req_id)) - above:
             used[datum].append(req_id)
     result = []
-    for datum, sharing in sorted(used.items()):
-        if len(sharing) < 2:
+    for datum, requirements in sorted(used.items()):
+        if len(requirements) < 2:
             continue
         if home := next((name for name, data in homes if datum in data), None):
             result.append({
-                'rule': 'test_data_repeated', 'datum': datum, 'requirement_ids': sharing, 'already_in': home,
-                'message': f'«{datum}» está en {len(sharing)} casos y ya está guardado en {home}, que ellos no heredan. '
-                           'Señálalo desde cada caso, o súbelo a un nivel que los cobije a todos.',
+                'rule': 'test_data_repeated', 'datum': datum, 'requirement_ids': requirements, 'already_in': home,
+                'message': f'«{datum}» está en {len(requirements)} casos y ya está guardado en {home}, que ellos no heredan. '
+                           'Súbelo a un nivel que los cobije a todos.',
             })
             continue
-        shared = set.intersection(*(set(pairs[req_id]) for req_id in sharing))
-        axes = set.intersection(*({pair[0] for pair in pairs[req_id]} for req_id in sharing))
+        shared = set.intersection(*(set(pairs[req_id]) for req_id in requirements))
+        axes = set.intersection(*({pair[0] for pair in pairs[req_id]} for req_id in requirements))
         place, where = {}, 'los datos generales o en la categoría que reúna esos casos'
-        if len(sharing) == len(requirements):
+        if len(requirements) == len(in_text):
             place, where = {'general': True}, 'los datos generales'
         elif match := next((pair for pair in nodes if pair in shared), None):
             axis, sub = nodes[match]
@@ -637,12 +516,21 @@ def notices(proposal, items, levels, requirements, tags=None):
         elif axis := next((axis for axis in items if axis['key'] in axes), None):
             place, where = {'category': axis['key']}, axis['name']
         result.append({
-            'rule': 'test_data_repeated', 'datum': datum, 'requirement_ids': sharing, **place,
-            'message': f'«{datum}» está en {len(sharing)} casos. Escríbelo una sola vez en {where}.',
+            'rule': 'test_data_repeated', 'datum': datum, 'requirement_ids': requirements, **place,
+            'message': f'«{datum}» está en {len(requirements)} casos. Escríbelo una sola vez en {where}.',
         })
-    in_sight = [req_id for req_id in requirements if exposed(own(proposal, levels, req_id))]
+    both = [req_id for req_id, data in in_text.items() if data and (proposal.pk, req_id) in levels.cases]
+    if both:
+        result.append({'rule': 'test_data_saved_prevails', 'requirement_ids': both,
+                       'message': 'Estos casos tienen datos en el texto y guardados aparte. Mandan los guardados.'})
+    if cut := {case['id']: case['cut_by'] for case in _cases(proposal) if case['cut_by']}:
+        names = '», «'.join(dict.fromkeys(name for found in cut.values() for name in found))
+        result.append({'rule': 'test_data_field_name', 'requirement_ids': list(cut),
+                       'message': f'Nombres de campo entre los datos de prueba: «{names}». Ahí termina la lista, y lo que '
+                                  'sigue no se lee como dato. Cambia el nombre o sángralo bajo otro dato.'})
+    exposed = [req_id for req_id in in_text if _exposed(own(proposal, levels, in_text, req_id))]
     shared_levels = [levels.general, *levels.categories.values(), *levels.subcategories.values()]
-    if in_sight or any(map(exposed, shared_levels)):
-        result.append({'rule': 'test_data_password', 'requirement_ids': in_sight,
+    if exposed or any(map(_exposed, shared_levels)):
+        result.append({'rule': 'test_data_password', 'requirement_ids': exposed,
                        'message': 'Parece que hay una contraseña a la vista. Guárdala en el campo password, que la cifra.'})
     return result

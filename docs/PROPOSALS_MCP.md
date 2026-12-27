@@ -6,53 +6,27 @@ Los contratos y correos no tienen una copia independiente de su lógica de negoc
 
 ## Levantamiento de requerimientos
 
-El levantamiento es una lista de casos con sus partes separadas. El documento
-se escribe con ellos cada vez que alguien lo pide, siempre con lo último, y no
-se guarda. No lleva datos de prueba, contraseñas ni notas internas.
-
-**Para cambiar uno o varios casos** usa `set_requirement_discovery_cases`: crea,
-cambia, mueve o retira por campos, todos los cambios o ninguno. El `etag` de cada
-caso sale de `read_requirement_discovery_outline` con `detail: full`. Dos personas
-en casos distintos no se estorban. En el mismo caso, la segunda recibe `STALE_CASE`.
-
-**El módulo** de un caso es el del título «MÓDULO n · …» que tiene encima:
-`module_place`. Moverlo lo actualiza. `module` sólo trae algo cuando alguien
-escribió otro a mano, y sólo entonces va en el documento.
-
-**Para reemplazarlo entero** envía el Markdown. Al crear, `schema_version: 1` y
-`markdown`. Al actualizar, añade la `revision` obtenida en la consulta. Un
-conflicto requiere volver a leer y conciliar el contenido.
-
-- Un caso se reconoce por su código, que no cambia nunca.
-- Lo que el documento no trae no se toca: datos de prueba, notas internas y categorías.
-- Lo que nadie reconoce dentro de un caso va a sus notas internas, y `notes_added` dice en cuáles.
-- Si trae datos de prueba que el caso no tenía, `notices` dice en cuáles quedaron.
-- Si retira casos o datos de prueba, el primer intento no guarda y responde
-  `cases_confirmation_required` con `preview` y `preview_hash`. Se repite con
-  `confirm: true` y esa huella.
-
-**Lo firmado o anexo no se cambia,** ni por campos ni por documento. Los datos de
-prueba y las categorías sí. `signed_copies` lista el texto exacto que regía al
-firmar, y `signed_copy` con su `id` lo devuelve byte por byte.
+Usa el conector Comercial y el identificador de la propuesta. Consulta el
+documento para obtener su Markdown exacto y su revisión. Al crear, envía
+`schema_version: 1` y `markdown`. Al actualizar, añade la `revision` obtenida
+en la consulta. Un conflicto requiere volver a leer y conciliar el contenido.
 
 La exportación lleva el bloque opcional `requirementsDiscovery`. En una
-importación lo recibimos en `sections.requirementsDiscovery`, con `confirm` y
-`preview_hash` si hay que confirmar. Omitirlo
-conserva los casos. La revisión propia protege el levantamiento sin
+importación lo recibimos en `sections.requirementsDiscovery`. Omitirlo
+conserva el documento. La revisión propia protege el levantamiento sin
 reemplazar la huella de la propuesta usada para su aprobación.
 
 ### Datos de prueba
 
 Cada dato se guarda una sola vez, en el nivel más alto que cobije a los casos
 que lo usan: general, categoría, sub-categoría o caso. El caso hereda lo de
-arriba, y puede señalar la cuenta con que se prueba: se ve en él, entera, sin
-repetirla. `read_requirement_discovery_outline` lee el levantamiento en ese orden y
+arriba. `read_requirement_discovery_outline` lee el levantamiento en ese orden y
 `set_requirement_discovery_test_data` cambia uno o varios niveles, también con el
 documento bloqueado, sin tocar su texto ni su revisión.
 
-Un documento que llega con `**Datos de prueba:**` en un caso los convierte en los
-datos de ese caso. Una contraseña nunca va en el texto: se guarda en su campo,
-cifrada, y ninguna herramienta la devuelve.
+El bloque `**Datos de prueba:**` de un caso sigue valiendo. Los datos guardados
+para ese caso mandan sobre él. Una contraseña nunca va en el texto: se guarda en
+su campo, cifrada, y ninguna herramienta la devuelve.
 
 El cliente no ve el levantamiento hasta que el equipo se lo muestra, propuesta
 por propuesta, desde el panel o con `set_requirement_discovery_visibility`.
@@ -81,7 +55,7 @@ compromisos o comportamientos incompatibles.
 | Capacidad | Herramientas principales |
 |---|---|
 | Lista, detalle, creación y duplicación | `list_proposals`, `get_proposal`, `create_proposal`, `duplicate_proposal` |
-| Levantamiento de requerimientos | `set_requirement_discovery_cases`, `get_proposal_requirements_discovery`, `create_proposal_requirements_discovery`, `update_proposal_requirements_discovery` |
+| Levantamiento de requerimientos | `get_proposal_requirements_discovery`, `create_proposal_requirements_discovery`, `update_proposal_requirements_discovery` |
 | Lectura ordenada, datos de prueba y vista del cliente | `read_requirement_discovery_outline`, `set_requirement_discovery_test_data`, `set_requirement_discovery_visibility` |
 | Importación y exportación JSON | `get_proposal_template`, `export_proposal_json`, `update_proposal`, `update_proposal_from_json` |
 | Ajustes parciales de propuesta | `update_proposal_settings` |

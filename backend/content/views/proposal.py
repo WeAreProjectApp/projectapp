@@ -26,7 +26,7 @@ from content.api_errors import (
     error_response,
     error_response_from_exc,
 )
-from content.services import contract_variants, proposal_deletion, proposal_status_service
+from content.services import contract_variants, proposal_status_service
 from content.services.proposal_audit import log_proposal_change
 from content.services.proposal_status_service import (
     enqueue_onboarding_on_accept as _enqueue_onboarding_on_accept,
@@ -1119,17 +1119,38 @@ def delete_proposal(request, proposal_id):
     Delete a proposal and all related sections/groups (CASCADE).
 
     Proposals that were launched to the platform are referenced by
-    ``ProjectPhase`` rows via ``on_delete=PROTECT`` (see accounts.models),
-    and others keep evidence that must survive. We answer 409 with the
-    reason that really holds it.
+    ``ProjectPhase`` rows via ``on_delete=PROTECT`` (see accounts.models).
+    Deleting such a proposal raises ProtectedError; we surface a clear
+    409 instead of a 500 so the admin understands the link must be
+    removed first.
     """
     proposal = get_object_or_404(BusinessProposal, pk=proposal_id)
     try:
         proposal.delete()
-    except proposal_deletion.HELD:
-        code, reason = proposal_deletion.refusal(proposal)
-        ending = ' Desvincula el proyecto antes de eliminarla.' if code == 'proposal_in_project' else ''
-        return error_response(f'No se puede eliminar esta propuesta porque {reason}.{ending}', code=code, status=status.HTTP_409_CONFLICT)
+    except ProtectedError:
+        if proposal.contract_snapshots.exists():
+            return Response(
+                {'error': 'No se puede eliminar esta propuesta porque conserva instantáneas permanentes de sus contratos.',
+                 'code': 'contract_history_protected'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        phases = proposal.project_phases.select_related('project').all()
+        phase_labels = [
+            f'{ph.project.name} (fase {ph.order})'
+            if getattr(ph, 'project', None) else f'fase {ph.order}'
+            for ph in phases
+        ]
+        detail = (
+            'No se puede eliminar esta propuesta porque está vinculada a un '
+            'proyecto lanzado a la plataforma'
+        )
+        if phase_labels:
+            detail += ': ' + ', '.join(phase_labels)
+        detail += '. Desvincula el proyecto antes de eliminarla.'
+        return Response(
+            {'error': detail},
+            status=status.HTTP_409_CONFLICT,
+        )
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -1160,17 +1181,7 @@ def bulk_action(request):
 
     if action_type == 'delete':
         affected = proposals.count()
-        try:
-            proposals.delete()
-        except proposal_deletion.HELD:
-            # The database refuses the whole group, so nothing was deleted: say which ones hold it and why.
-            held = proposal_deletion.refusals(proposals)
-            return error_response(
-                'No se eliminó ninguna propuesta: hay algunas que no se pueden eliminar.', code='protected_proposals',
-                hint=' '.join(f'«{proposal.title}» {reason}.' for proposal, _, reason in held), status=status.HTTP_409_CONFLICT,
-                errors={'protected': [{'id': proposal.pk, 'title': proposal.title, 'code': code, 'reason': reason}
-                                      for proposal, code, reason in held]},
-            )
+        proposals.delete()
 
     elif action_type == 'expire':
         affected = proposals.exclude(status='expired').update(

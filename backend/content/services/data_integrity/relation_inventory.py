@@ -179,10 +179,6 @@ _decide(exempt('Cita de la revisión capturada al importar. El vínculo protege 
         'accounts.DiscoveryReference.proposal')
 _decide(exempt('Datos de prueba de un caso: siguen a su propuesta, sin copia de cliente ni proyecto.'),
         'accounts.RequirementTestData.proposal')
-_decide(exempt('El levantamiento es de su propuesta: sin copia de cliente ni proyecto.'),
-        'accounts.RequirementCase.proposal accounts.RequirementSection.proposal')
-_decide(exempt('Copia exacta de lo firmado: se conserva con su propuesta y nunca se corrige.'),
-        'accounts.RequirementSignedCopy.proposal')
 _decide(exempt('Hijo en cascada sin copia de cliente ni proyecto.'), '''
     content.ProposalAlert.proposal content.ProposalDocument.proposal content.ProposalProjectStage.proposal
     content.ProposalShareLink.proposal content.VideoResource.proposal

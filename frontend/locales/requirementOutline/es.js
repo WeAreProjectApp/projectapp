@@ -59,9 +59,6 @@ export default {
     generalLine: '1 dato general | {n} datos generales',
     levelLine: '1 dato de {name} | {n} datos de {name}',
     overridden: 'Este caso usa el suyo',
-    servesAll: 'Sirve para todos los casos.',
-    servesCategory: 'Sirve para todos los casos de {name}.',
-    servesGroup: 'Sirve para su único caso. | Sirve para sus {n} casos.',
     generalName: 'todo el levantamiento',
   },
   copy: {

@@ -52,7 +52,7 @@ def test_phase_rejects_unauthorized_merge(c):
     assert c.project.phases.count() == 0
 
 
-# Un contrato firmado mantiene el texto y la revisión sin impedir las asignaciones.
+# Un contrato firmado mantiene los bytes y la revisión sin impedir las asignaciones.
 def test_signature_freezes_discovery_body(c):
     c.document.source_proposal = c.proposal
     c.document.save(update_fields=['source_proposal'])
@@ -60,7 +60,7 @@ def test_signature_freezes_discovery_body(c):
     setup(c.admin, target)
     original = service.document(c.proposal)
     with pytest.raises(ValidationError, match='firmado'):
-        service.save(c.proposal, {**original, 'markdown': original['markdown'].replace('Aparece el avance 1.', 'Otro texto.')}, actor=c.admin)
+        service.save(c.proposal, {**original, 'markdown': original['markdown'] + '\n'}, actor=c.admin)
     classify(c.admin, target, 'REQ-009', labels(('roles', 'docente')))
     assert service.document(c.proposal) == original
 
@@ -166,7 +166,7 @@ def test_catalog_retained_for_commercial_reassignment(c):
         'expected_impact_hash': move['impact_hash'], 'category_merge': {**merge, 'confirm': True},
     }, actor=c.admin)
     assert ProjectPhase.objects.get(business_proposal=c.proposal).project_id == c.project.pk
-    item = cat.Assignment.objects.get(case__proposal=c.proposal, case__code='REQ-009')
+    item = cat.Assignment.objects.get(proposal=c.proposal, req_id='REQ-009')
     assert (item.subcategory.category.catalog_id, item.author_id) == (current(c.target).pk, c.admin.pk)
 
 
@@ -288,4 +288,4 @@ def test_phase_transfer_rolls_back_a_private_axis_collision(c):
     assert exc.value.detail['code'] == 'internal_collision'
     assert preview(c.proposal, c.project) == report
     assert not c.project.phases.exists()
-    assert cat.Assignment.objects.get(case__proposal=c.proposal).subcategory.category.catalog_id == current(source).pk
+    assert cat.Assignment.objects.get(proposal=c.proposal).subcategory.category.catalog_id == current(source).pk

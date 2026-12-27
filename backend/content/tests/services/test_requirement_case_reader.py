@@ -1,6 +1,5 @@
 """Readable requirements: the text of a discovery, without losing its format."""
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -175,12 +174,13 @@ def test_guide_describes_test_data_in_both_languages():
     assert 'set_requirement_discovery_test_data' in english['passwords']
 
 
-# La guía que se publica manda a escribir los casos por campos y los datos aparte, y su propia plantilla la cumple.
-@pytest.mark.parametrize('lang', ['es', 'en'])
-def test_publication_file_keeps_data_out_of_the_document(lang):
+# La guía que se publica enseña la forma y su propia plantilla la cumple.
+@pytest.mark.parametrize(('lang', 'label'), [('es', 'Datos de prueba'), ('en', 'Test data')])
+def test_publication_file_teaches_test_data(lang, label):
     guide = json.loads(PUBLICATION.read_text(encoding='utf-8'))
     syntax, template = guide['schema'][grammar.GRAMMAR_KEY], guide['template'][lang]
 
     assert grammar.diagnose(template, syntax, lang=lang)['valid'] is True
-    assert [case['test_data'] for case in grammar.cases(template, syntax)] == [[], []]
-    assert {'set_requirement_discovery_cases', 'set_requirement_discovery_test_data'} <= set(re.findall(r'\w+', guide['prompt'][lang]))
+    assert all(case['test_data'] for case in grammar.cases(template, syntax))
+    assert f'**{label}:**' in guide['prompt'][lang]
+    assert 'set_requirement_discovery_test_data' in guide['prompt'][lang]

@@ -2,13 +2,11 @@
 
 import base64
 import json
-import re
 from hashlib import sha256
 
 import pytest
 from django.urls import reverse
 
-from accounts.tests.delivery_helpers import RECORDED_AT
 from content.mcp.connectors import TOOLS_BY_SLUG
 from content.mcp.schema_policy import schema_problems
 from content.models import (
@@ -37,7 +35,6 @@ El trámite pasa a cerrado.
 **Resultado esperado**
 El historial indica la fecha del cierre.
 """
-BOTH = ROLE_MARKDOWN + '\r\n' + WORKFLOW_MARKDOWN
 
 
 @pytest.fixture
@@ -70,11 +67,6 @@ def _document(markdown=ROLE_MARKDOWN, **details):
     return {'schema_version': 1, 'markdown': markdown, **details}
 
 
-def _codes(document):
-    """The cases that a written document carries, in order."""
-    return re.findall(r'^### (REQ-\d+)', document['markdown'], re.MULTILINE)
-
-
 def _json_payload(proposal, **sections):
     return {
         'title': proposal.title,
@@ -99,86 +91,18 @@ def _call(api_client, token, name, arguments):
     return result['structuredContent']
 
 
-# El documento se convierte en casos y se escribe con ellos. Lo que se aprueba de la propuesta no cambia.
-def test_a_document_is_written_again_from_its_cases(api_client, staff, proposal):
+def test_recovers_exact_markdown_without_changing_approval_hash(api_client, staff, proposal):
     api_client.force_authenticate(staff)
     assert api_client.get(_endpoint(proposal)).data['document'] is None
     before = source_hash(load_proposal(proposal.pk))
-    created = api_client.post(_endpoint(proposal), _document(BOTH), format='json')
+    created = api_client.post(_endpoint(proposal), _document(ROLE_MARKDOWN + '\r\n' + WORKFLOW_MARKDOWN), format='json')
     assert created.status_code == 201, created.data
-    written = api_client.get(_endpoint(proposal)).data['document']
-    assert _codes(written) == ['REQ-001', 'REQ-002']
-    assert '**Qué puede ver:** trámites propios.' in written['markdown']
+    original = ROLE_MARKDOWN + '\r\n' + WORKFLOW_MARKDOWN
+    assert api_client.get(_endpoint(proposal)).data['document']['markdown'] == original
     exported = api_client.get(reverse('export-proposal-json', args=[proposal.pk])).data
-    assert exported['requirementsDiscovery'] == created.data['document'] == written
+    assert exported['requirementsDiscovery'] == created.data['document']
     assert source_hash(load_proposal(proposal.pk)) == before
-
-
-# Guardar lo mismo que se leyó no cambia nada ni deja otra nota en el historial.
-def test_saving_what_was_read_changes_nothing(api_client, staff, proposal):
-    api_client.force_authenticate(staff)
-    written = api_client.post(_endpoint(proposal), _document(BOTH), format='json').data['document']
-
-    again = api_client.patch(_endpoint(proposal), written, format='json')
-
-    assert (again.status_code, again.data['document']) == (200, written)
-    assert proposal.change_logs.get(field_name='requirements_discovery').new_value == written['revision']
-
-
-# Lo que un documento deja por fuera se dice antes de retirarlo, y se confirma justo eso.
-def test_a_document_that_drops_a_case_asks_first(api_client, staff, proposal):
-    api_client.force_authenticate(staff)
-    revision = api_client.post(_endpoint(proposal), _document(BOTH), format='json').data['document']['revision']
-    shorter = _document(revision=revision)
-
-    asked = api_client.patch(_endpoint(proposal), shorter, format='json')
-    kept = api_client.get(_endpoint(proposal)).data['document']
-    done = api_client.patch(_endpoint(proposal), {**shorter, 'confirm': True, 'preview_hash': asked.data['preview_hash']}, format='json')
-
-    assert (asked.status_code, asked.data['code']) == (409, 'cases_confirmation_required')
-    assert [(row['req_id'], row['title']) for row in asked.data['preview']['withdrawn']] == [('REQ-002', 'Notificar el cierre')]
-    assert (_codes(kept), _codes(done.data['document'])) == (['REQ-001', 'REQ-002'], ['REQ-001'])
-
-
-# Un caso a medias, escrito por campos, no impide volver a enviar lo exportado. Si el documento lo toca, tiene que completarlo.
-def test_an_unfinished_case_does_not_stop_a_document(api_client, staff, proposal):
-    api_client.force_authenticate(staff)
-    api_client.post(_endpoint(proposal), _document(), format='json')
-    api_client.post(reverse('proposal-requirements-cases', args=[proposal.pk]),
-                    {'request_id': 'uno', 'changes': [{'mode': 'add', 'title': 'Archivar trámites'}]}, format='json')
-    exported = api_client.get(reverse('export-proposal-json', args=[proposal.pk])).data['requirementsDiscovery']
-    url = reverse('update-proposal-from-json', args=[proposal.pk])
-
-    kept = api_client.put(url, _json_payload(proposal, requirementsDiscovery=exported), format='json')
-    touched = {**exported, 'markdown': exported['markdown'].replace('Archivar trámites', 'Cerrar trámites')}
-    refused = api_client.patch(_endpoint(proposal), touched, format='json')
-
-    assert kept.status_code == 200, kept.data
-    assert _codes(api_client.get(_endpoint(proposal)).data['document']) == ['REQ-001', 'REQ-002']
-    assert (refused.status_code, {issue['requirement_id'] for issue in refused.data['diagnostics']}) == (400, {'REQ-002'})
-
-
-# El panel escribe un caso por sus campos en la misma propuesta.
-def test_a_case_is_written_by_its_fields(api_client, staff, proposal):
-    api_client.force_authenticate(staff)
-    url = reverse('proposal-requirements-cases', args=[proposal.pk])
-
-    created = api_client.post(url, {'request_id': 'uno', 'changes': [{'mode': 'add', 'title': 'Consultar trámites'}]}, format='json')
-    refused = api_client.post(url, {'request_id': 'dos', 'changes': [{'mode': 'withdraw', 'code': 'REQ-001', 'if_match': 'otra'}]}, format='json')
-
-    assert (created.status_code, created.data['added'], created['Cache-Control']) == (200, ['REQ-001'], 'private, no-store')
-    assert (refused.status_code, refused.data['code']) == (409, 'stale_case')
-
-
-def test_a_signed_copy_is_only_for_the_team(api_client, staff, proposal, django_user_model):
-    copy = proposal.requirement_signed_copies.create(signed_at=RECORDED_AT, schema_version=1, markdown=ROLE_MARKDOWN, revision='a' * 64)
-    url = f'{_endpoint(proposal)}?signed_copy={copy.pk}'
-    api_client.force_authenticate(django_user_model.objects.create_user(username='regular-user'))
-    assert api_client.get(url).status_code == 403
-    api_client.force_authenticate(staff)
-
-    assert api_client.get(url).data['markdown'] == ROLE_MARKDOWN
-    assert api_client.get(f'{_endpoint(proposal)}?signed_copy=x').status_code == 404
+    assert proposal.change_logs.get(field_name='requirements_discovery').new_value == exported['requirementsDiscovery']['revision']
 
 
 def test_document_does_not_enter_the_public_response(api_client, staff, proposal, django_user_model):
@@ -251,7 +175,7 @@ def test_creates_the_document_from_json_while_the_proposal_is_a_draft(api_client
     assert response.data['status'] == 'draft'
     read = api_client.get(reverse('proposal-requirements-discovery', args=[response.data['id']])).data
     assert read['available_in_panel'] is False
-    assert _codes(read['document']) == ['REQ-001']
+    assert read['document']['markdown'] == ROLE_MARKDOWN
 
 
 def test_json_round_trip_is_atomic_on_a_stale_discovery_revision(api_client, staff, proposal):
@@ -263,7 +187,7 @@ def test_json_round_trip_is_atomic_on_a_stale_discovery_revision(api_client, sta
     assert api_client.put(url, _json_payload(proposal), format='json').status_code == 200
     assert api_client.get(_endpoint(proposal)).data['document'] == before
 
-    stale = _json_payload(proposal, requirementsDiscovery=_document(BOTH, revision='0' * 64))
+    stale = _json_payload(proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision='0' * 64))
     stale['title'] = 'Título de una escritura obsoleta'
     refused = api_client.put(url, stale, format='json')
     assert refused.status_code == 409, refused.data
@@ -272,13 +196,10 @@ def test_json_round_trip_is_atomic_on_a_stale_discovery_revision(api_client, sta
     assert api_client.get(_endpoint(proposal)).data['document'] == before
 
     accepted = _json_payload(proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision=before['revision']))
-    asked = api_client.put(url, accepted, format='json')
-    assert (asked.status_code, asked.data['code']) == (409, 'cases_confirmation_required')
-    accepted['sections']['requirementsDiscovery'].update(confirm=True, preview_hash=asked.data['preview_hash'])
     assert api_client.put(url, accepted, format='json').status_code == 200
     after = api_client.get(_endpoint(proposal)).data['document']
     assert after['revision'] != before['revision']
-    assert _codes(after) == ['REQ-002']
+    assert after['markdown'] == WORKFLOW_MARKDOWN
 
 
 def test_decimal_import_persists_with_the_private_discovery_revision(api_client, staff, proposal):
@@ -302,7 +223,7 @@ def test_decimal_import_persists_with_the_private_discovery_revision(api_client,
 
     initial_document = api_client.get(export_url).data['requirementsDiscovery']
     adjusted = _json_payload(
-        proposal, requirementsDiscovery=_document(BOTH, revision=initial_document['revision']),
+        proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision=initial_document['revision']),
     )
     adjusted['total_investment'] = '2480000.37'
     second = api_client.put(update_url, adjusted, format='json')
@@ -311,7 +232,7 @@ def test_decimal_import_persists_with_the_private_discovery_revision(api_client,
     export_before_refusals = api_client.get(export_url).data
     saved_document = export_before_refusals['requirementsDiscovery']
     assert export_before_refusals['_meta']['total_investment'] == '2480000.37'
-    assert _codes(saved_document) == ['REQ-001', 'REQ-002']
+    assert saved_document['markdown'] == WORKFLOW_MARKDOWN
     assert saved_document['revision'] != initial_document['revision']
     assert list(money_history.values_list('old_value', 'new_value')) == [('2480000.00', '2480000.37')]
 
@@ -392,16 +313,16 @@ def test_mcp_reviews_the_two_other_documents(api_client, commercial_token, propo
         })
         assert following['document_review']['changes'][0]['document'] == 'commercial'
     else:
-        update = _document(BOTH, revision=visible['revision'])
+        update = _document(WORKFLOW_MARKDOWN, revision=visible['revision'])
         following = _call(api_client, token, 'update_proposal_requirements_discovery', {**arguments, **update})
         assert following['document_review']['changes'][0]['document'] == 'requirements_discovery'
-        assert _codes(_call(api_client, token, 'get_proposal_requirements_discovery', arguments)['document']) == ['REQ-001', 'REQ-002']
+        assert _call(api_client, token, 'get_proposal_requirements_discovery', arguments)['document']['markdown'] == WORKFLOW_MARKDOWN
 
 
 def test_mcp_reviews_json_and_confirmed_section_delete(api_client, commercial_token, proposal):
     token = commercial_token
     commercial, _, requirements = _seed_mcp_documents(api_client, token, proposal)
-    payload = _json_payload(proposal, requirementsDiscovery=_document(BOTH, revision=requirements['revision']))
+    payload = _json_payload(proposal, requirementsDiscovery=_document(WORKFLOW_MARKDOWN, revision=requirements['revision']))
     payload['proposal_id'] = proposal.pk
     payload['title'] = 'Nuevo alcance comercial'
     updated = _call(api_client, token, 'update_proposal_from_json', payload)
@@ -425,7 +346,7 @@ def test_mcp_rechecks_references_after_authorized_synchronization(api_client, co
     item_id = 'item-views-cierre'
     result = _call(api_client, token, 'update_proposal_requirements_discovery', {
         'proposal_id': proposal.pk,
-        **_document(BOTH + '\nReferencia: ' + item_id, revision=requirements['revision']),
+        **_document(WORKFLOW_MARKDOWN + '\nReferencia: ' + item_id, revision=requirements['revision']),
     })
     assert result['document_review']['unresolved_commercial_items']['requirements_discovery'] == [item_id]
     synced = _call(api_client, token, 'update_proposal_section', {
@@ -667,9 +588,10 @@ def test_dry_run_create_and_update_share_diagnostics_for_actual_headings(api_cli
     }
     error = _rejected(api_client, token, 'create_proposal_requirements_discovery', {**target, **_document(malformed)})
     assert error['details']['diagnostics'] == report['diagnostics']
-    assert not proposal.requirement_cases.exists()
+    proposal.refresh_from_db()
+    assert not proposal.requirements_discovery
     created = _call(api_client, token, 'create_proposal_requirements_discovery', {**target, **_document(markdown)})
-    assert _codes(created['document']) == ['REQ-001', 'REQ-002']
+    assert created['document']['markdown'] == markdown
     assert [change['document'] for change in created['document_review']['changes']] == ['requirements_discovery']
     error = _rejected(api_client, token, 'update_proposal_requirements_discovery', {
         **target, **_document(malformed, revision=created['document']['revision']),
@@ -722,9 +644,7 @@ def test_create_and_update_consume_owned_markdown_assets(api_client, guide_token
     token = guide_token
     target = {'proposal_id': proposal.pk, 'schema_version': 1}
     initial = _call(api_client, token, 'get_requirements_discovery_guide', {})['template']
-    # The second one is longer and leaves out the last case, so it has to be confirmed.
-    docs = [text + '\n' + 'a' * (n * 1024 - len(text.encode('utf-8')) - 1) for n, text in ((40, initial), (80, initial.split('### REQ-002')[0]))]
-    fillers = [text.rpartition('\n')[2] for text in docs]
+    docs = [initial + '\n' + 'a' * (n * 1024 - len(initial.encode('utf-8')) - 1) for n in (40, 80)]
     first, second = [_upload_markdown(api_client, token, markdown) for markdown in docs]
     assert _rejected(api_client, token, 'create_proposal_requirements_discovery', {
         **target, 'markdown': initial, 'markdown_asset_id': first,
@@ -735,29 +655,24 @@ def test_create_and_update_consume_owned_markdown_assets(api_client, guide_token
         **target, 'markdown_asset_id': first,
     })['code'] == 'NOT_FOUND'
     created = _call(api_client, token, 'create_proposal_requirements_discovery', {**target, 'markdown_asset_id': first})
-    assert fillers[0] in created['document']['markdown']
+    assert created['document']['markdown'] == docs[0]
     _rejected(api_client, token, 'update_proposal_requirements_discovery', {
         **target, 'markdown_asset_id': second, 'revision': '0' * 64,
     })
     assert McpUpload.objects.get(pk=second).status == McpUpload.STATUS_COMPLETE
-    replacement = {**target, 'markdown_asset_id': second, 'revision': created['document']['revision']}
-    asked = _rejected(api_client, token, 'update_proposal_requirements_discovery', replacement)
-    assert [row['req_id'] for row in asked['details']['preview']['withdrawn']] == ['REQ-002']
-    assert McpUpload.objects.get(pk=second).status == McpUpload.STATUS_COMPLETE
     updated = _call(api_client, token, 'update_proposal_requirements_discovery', {
-        **replacement, 'confirm': True, 'preview_hash': asked['details']['preview_hash'],
+        **target, 'markdown_asset_id': second, 'revision': created['document']['revision'],
     })
-    assert fillers[1] in updated['document']['markdown']
+    assert updated['document']['markdown'] == docs[1]
     assert updated['document_review']['changes'][0]['document'] == 'requirements_discovery'
     assert set(McpUpload.objects.filter(pk__in=[first, second]).values_list('status', flat=True)) == {McpUpload.STATUS_CONSUMED}
 
 
 # Una asignación de metadatos no exige revisar los documentos comerciales.
 def test_mcp_reports_metadata_only(api_client, commercial_token, proposal, staff):
-    from accounts.tests.requirement_category_helpers import setup, labels, markdown, with_discovery
-    with_discovery(proposal, markdown(1))
-    plain = {'proposal_id': proposal.pk, 'include_categories': False}
-    before = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', plain)['document']
+    from accounts.tests.requirement_category_helpers import setup, labels, markdown
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': markdown(1)}
+    proposal.save()
     catalog = setup(staff, {'proposal': proposal})
     result = _call(api_client, commercial_token, 'set_requirement_discovery_categories', {
         'proposal_id': proposal.pk, 'if_match': catalog['categories_etag'], 'request_id': 'first-assignment',
@@ -765,7 +680,10 @@ def test_mcp_reports_metadata_only(api_client, commercial_token, proposal, staff
     })
     assert not result['document_review']['semantic_review_required']
     assert result['document_review']['changes'][0]['type'] == 'metadata'
-    assert _call(api_client, commercial_token, 'get_proposal_requirements_discovery', plain)['document'] == before
+    original = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', {
+        'proposal_id': proposal.pk, 'include_categories': False,
+    })
+    assert original['document']['markdown'] == markdown(1)
 
 
 # La misma publicación debe alimentar las dos guías con un ETag común.
@@ -820,14 +738,15 @@ def test_bilingual_guide_accepts_optional_category_pairs(api_client, commercial_
     (12, '## MÓDULO 8 · RESUMEN'),
 ])
 def test_compound_fields_and_req_boundary(api_client, commercial_token, proposal, total, suffix_heading):
-    from accounts.tests.requirement_category_helpers import markdown, with_discovery
+    from accounts.tests.requirement_category_helpers import markdown
 
     source = markdown(total).replace(
         '**Qué puede hacer:** Ver avances',
         '**Módulo:** Cursos y oferta · **Prioridad:** Alta · **Alcance:** Trámites; Cursos · **Verificación:** Lista visible\r\n'
         '**Qué puede hacer:** Ver avances',
     ) + f'{suffix_heading}\r\nResumen independiente.\r\n'
-    with_discovery(proposal, source)
+    proposal.requirements_discovery = {'schema_version': 1, 'markdown': source}
+    proposal.save()
     report = _call(api_client, commercial_token, 'validate_requirements_discovery', {
         'proposal_id': proposal.pk, 'markdown': source,
     })
@@ -836,7 +755,7 @@ def test_compound_fields_and_req_boundary(api_client, commercial_token, proposal
     result = _call(api_client, commercial_token, 'get_proposal_requirements_discovery', {
         'proposal_id': proposal.pk, 'include_categories': False,
     })
-    assert result['document']['markdown'].rstrip().endswith(f'{suffix_heading}\n\nResumen independiente.')
+    assert result['document']['markdown'] == source
     rows = result['requirements']
     assert len(rows) == total
     assert rows[-1]['expected_result'] == f'Aparece el avance {total}.'

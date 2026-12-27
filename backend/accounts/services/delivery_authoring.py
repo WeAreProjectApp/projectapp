@@ -98,7 +98,6 @@ def prompt_options(project_id, actor):
     require_admin(actor)
     project = project_for_actor(project_id, actor)
     from accounts.services.delivery_workflow import document_options, import_schema, signature_state
-    from accounts.services.requirement_cases import discovered
     evidence = ContractSignatureEvidence.objects.only('id', 'contract_id', 'amendment_id', 'method', 'signed_at', 'signer_name')
     deferred = ('document__content_markdown', 'document__content_json', 'proposal_document__content_markdown')
     contracts = list(ProjectContract.objects.filter(project=project).select_related('project__client', 'document', 'proposal_document', 'approval_file').defer(*deferred).prefetch_related(Prefetch('signature_evidence', queryset=evidence)))
@@ -118,7 +117,7 @@ def prompt_options(project_id, actor):
         'amendments': [entry(node) for node in amendments],
         'scopes': list(DeliveryScope.objects.filter(contract__project=project).values('id', 'key', 'title', 'description', 'version', 'contract_id', 'amendment_id')),
         'discoveries': [{'id': phase.business_proposal_id, 'title': phase.business_proposal.title, 'commercial_phase_id': phase.pk}
-                        for phase in project.phases.filter(discovered('business_proposal')).select_related('business_proposal')],
+                        for phase in project.phases.select_related('business_proposal') if phase.business_proposal.requirements_discovery],
         **document_options(project_id, actor),
         'schema': guides_schema(), 'schemas': {'guides_v1': import_schema(), 'guides': guides_schema(), 'reply': reply_schema()},
         'warnings': ['Seleccionar un anexo es una asociación administrativa; no acredita su incorporación jurídica.'],

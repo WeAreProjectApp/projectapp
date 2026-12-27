@@ -3,13 +3,12 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from accounts.deletion import delete_with_owner
 from accounts.retention import RetainedProjectModel
 
 
 class RequirementCatalog(RetainedProjectModel):
     project = models.OneToOneField('accounts.Project', on_delete=models.PROTECT, null=True)
-    proposal = models.OneToOneField('content.BusinessProposal', on_delete=delete_with_owner, null=True)
+    proposal = models.OneToOneField('content.BusinessProposal', on_delete=models.CASCADE, null=True)
     revision = models.PositiveBigIntegerField(default=0)
 
     class Meta:
@@ -59,16 +58,16 @@ class RequirementSubcategory(CatalogEntry):
 
 
 class RequirementTestData(models.Model):
-    """How test data were kept before each datum had its own row, in ``RequirementDatum``.
+    """Test data kept once, at the highest level that covers every case using it.
 
-    Nothing reads it. It stays as it was when the discovery became data so that
-    ``requirement_cases restore`` can go back, and leaves with that possibility.
+    The row belongs to a catalog (general data), a category, a subcategory or a
+    requirement of one proposal. It is never part of the contract text.
     """
 
-    catalog = models.OneToOneField(RequirementCatalog, null=True, on_delete=delete_with_owner, related_name='test_data')
-    category = models.OneToOneField(RequirementCategory, null=True, on_delete=delete_with_owner, related_name='test_data')
-    subcategory = models.OneToOneField(RequirementSubcategory, null=True, on_delete=delete_with_owner, related_name='test_data')
-    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=delete_with_owner)
+    catalog = models.OneToOneField(RequirementCatalog, null=True, on_delete=models.CASCADE, related_name='test_data')
+    category = models.OneToOneField(RequirementCategory, null=True, on_delete=models.CASCADE, related_name='test_data')
+    subcategory = models.OneToOneField(RequirementSubcategory, null=True, on_delete=models.CASCADE, related_name='test_data')
+    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=models.CASCADE)
     req_id = models.CharField(max_length=100, blank=True, default='')
     # [{id, group, label, value, password_encrypted?}]. A password is always a Fernet token.
     entries = models.JSONField(default=list)
@@ -87,15 +86,9 @@ class RequirementTestData(models.Model):
 
 
 class RequirementAssignment(models.Model):
-    """In which subcategory a case is, or a guide that was written by hand.
-
-    ``proposal`` and ``req_id`` named the case before it had its own row. They only serve to go back.
-    """
-
-    case = models.ForeignKey('accounts.RequirementCase', null=True, on_delete=delete_with_owner, related_name='assignments')
-    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=delete_with_owner)
+    proposal = models.ForeignKey('content.BusinessProposal', null=True, on_delete=models.CASCADE)
     req_id = models.CharField(max_length=100, blank=True, default='')
-    delivery_requirement = models.ForeignKey('accounts.Requirement', null=True, on_delete=delete_with_owner)
+    delivery_requirement = models.ForeignKey('accounts.Requirement', null=True, on_delete=models.CASCADE)
     subcategory = models.ForeignKey(RequirementSubcategory, on_delete=models.RESTRICT, related_name='assignments')
     source = models.CharField(max_length=12, choices=[(s, s) for s in ('manual', 'markdown', 'derived', 'import')])
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
@@ -104,12 +97,9 @@ class RequirementAssignment(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=(
-                (Q(delivery_requirement__isnull=True) & (
-                    Q(case__isnull=False, proposal__isnull=True, req_id='')
-                    | (Q(proposal__isnull=False) & ~Q(req_id=''))))
-                | Q(delivery_requirement__isnull=False, case__isnull=True, proposal__isnull=True, req_id='')
+                (Q(proposal__isnull=False, delivery_requirement__isnull=True) & ~Q(req_id=''))
+                | Q(proposal__isnull=True, delivery_requirement__isnull=False, req_id='')
             ), name='req_assignment_one_target'),
-            models.UniqueConstraint(fields=['case', 'subcategory'], name='req_assignment_case'),
             models.UniqueConstraint(fields=['proposal', 'req_id', 'subcategory'], name='req_assignment_discovery'),
             models.UniqueConstraint(fields=['delivery_requirement', 'subcategory'], name='req_assignment_delivery'),
         ]

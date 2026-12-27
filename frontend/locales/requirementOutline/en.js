@@ -59,9 +59,6 @@ export default {
     generalLine: '1 general datum | {n} general data',
     levelLine: '1 datum from {name} | {n} data from {name}',
     overridden: 'This requirement uses its own',
-    servesAll: 'It works for every requirement.',
-    servesCategory: 'It works for every requirement in {name}.',
-    servesGroup: 'It works for its only requirement. | It works for its {n} requirements.',
     generalName: 'the whole discovery',
   },
   copy: {

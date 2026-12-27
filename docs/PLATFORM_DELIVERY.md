@@ -156,14 +156,13 @@ sólo aparece si el equipo decidió mostrarle alguna fase.
   pestaña del panel o con `set_requirement_discovery_visibility`. Si el proyecto
   cambia de cliente, o la propuesta de proyecto, se apaga y hay que decidirlo otra vez.
 - **Qué recibe:** código, título, descripción, roles, flujo, resultado esperado,
-  fase y datos de prueba. No recibe módulo, prioridad, alcance, verificación,
-  notas internas, avisos, categorías internas ni lo escrito fuera de los casos.
+  fase y datos de prueba. No recibe prioridad, alcance, verificación, avisos,
+  categorías internas ni lo escrito fuera de los casos.
 - **Es en vivo.** Mientras está encendido, cada cambio se ve en cuanto se guarda.
 - **Todos leen lo mismo aquí,** también el equipo. Lo privado se mira en el panel,
   cuya «Vista del cliente» usa la misma función y sirve antes de encender.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera
-  sub-categoría y como referencia en las demás. Los datos de arriba se heredan, y
-  si el caso señala una cuenta se ve en él, con el nivel de donde viene.
+  sub-categoría y como referencia en las demás. Los datos de arriba se heredan.
 - **La contraseña no viaja con la página.** Se pide al verla o copiarla, con la
   cuenta propia de la persona, y vuelve a taparse a los 30 segundos.
 

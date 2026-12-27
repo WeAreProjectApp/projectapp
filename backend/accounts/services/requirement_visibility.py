@@ -7,7 +7,6 @@ project or client empties it: going back does not bring it to life again.
 from django.db import transaction
 
 from accounts.models import ProjectPhase
-from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services.delivery_access import fail, require_admin
 from content.services.proposal_audit import log_proposal_change
@@ -29,8 +28,8 @@ def phase_of(proposal):
 
 def phases_of(project):
     """Phases with a discovery, in commercial order."""
-    return list(ProjectPhase.objects.filter(cases.discovered('business_proposal'), project=project).select_related(
-        'project', 'business_proposal').order_by('order', 'pk'))
+    return [phase for phase in ProjectPhase.objects.filter(project=project).select_related(
+        'project', 'business_proposal').order_by('order', 'pk') if phase.business_proposal.requirements_discovery]
 
 
 def shared_phases(project):
@@ -42,15 +41,15 @@ def is_readable(project):
     if not getattr(project, '_detail_shares_discovery', True):
         # The detail of the project already asked: most of them share nothing.
         return False
-    return ProjectPhase.objects.filter(
-        cases.discovered('business_proposal'), project=project, discovery_share=_recipient(project),
-    ).exists()
+    return any(ProjectPhase.objects.filter(
+        project=project, discovery_share=_recipient(project),
+    ).values_list('business_proposal__requirements_discovery', flat=True))
 
 
 def visibility(proposal):
     """Tell the team whether the client reads this phase, or why it cannot be shared yet."""
     phase = phase_of(proposal)
-    reason = 'no_document' if not cases.exists(proposal) else None if phase else 'no_project'
+    reason = 'no_document' if not proposal.requirements_discovery else None if phase else 'no_project'
     return {
         'shared': bool(phase and not reason and is_shared(phase)), 'can_share': reason is None, 'reason': reason,
         'project': {'id': phase.project_id, 'name': phase.project.name} if phase else None,
@@ -65,11 +64,12 @@ def set_visibility(actor, data, proposal):
     if set(data) != {'shared'} or type(data['shared']) is not bool:
         fail('Indica shared con true o false.', 'visibility_format')
     cat.owner(proposal, lock=True)
+    proposal.refresh_from_db(fields=['requirements_discovery'])
     phase = phase_of(proposal)
     if phase:
         phase = ProjectPhase.objects.select_for_update().select_related('project').get(pk=phase.pk)
     if data['shared']:
-        if not cases.exists(proposal):
+        if not proposal.requirements_discovery:
             fail('Carga primero el levantamiento.', 'visibility_without_document')
         if not phase:
             fail('La propuesta aún no tiene proyecto. Podrás mostrarlo cuando lo tenga.', 'visibility_without_project')

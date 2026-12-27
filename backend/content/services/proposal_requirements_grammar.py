@@ -2,7 +2,7 @@
 
 import re
 from copy import deepcopy
-from dataclasses import dataclass, field as attribute
+from dataclasses import dataclass
 from itertools import zip_longest
 from textwrap import dedent
 
@@ -33,7 +33,6 @@ _FENCE = re.compile(r'^ {0,3}(\x60{3,}|~{3,})')
 _STEP = re.compile(r'^\s*\d+[.)]\s+\S')
 _LIST_MARKER = re.compile(r'^[-+*]\s+')
 _SECTION_MARKER = re.compile(r'^ {0,3}(#{1,6})[ \t]+')
-_CLOSING_HASHES = re.compile(r'(?:^|[ \t]+)#+[ \t]*$')
 _COMPOUND_SEPARATOR = re.compile(r'[ \t]+·[ \t]+')
 _EXTRA_LABELS = {
     'module': ['Módulo', 'Module', 'Modulo'],
@@ -42,9 +41,6 @@ _EXTRA_LABELS = {
     'verification': ['Verificación', 'Verification'],
     'test_data': ['Datos de prueba', 'Test data'],
 }
-# Fields of a single row: whatever hangs from them is not part of their value.
-_MODULE_TITLE = re.compile(r'^#{1,6}\s+(m[oó]dul(?:o|e)\s+\d+\s*[·:—–-]\s*(.+))', re.IGNORECASE)
-_ONE_LINE = ('module', 'priority')
 # A sentence can begin with these words: they are a label only once something closes them.
 _CLOSED_FIELDS = frozenset({'test_data'})
 # A requirement can carry these without an error, so nobody would notice that one was meant as a datum.
@@ -175,45 +171,25 @@ class Requirement:
     rows: list
     level: int = 0
     separator: str = ''
-    # The title that gives a module to whatever is below it, such as «MÓDULO 1 · Préstamos».
-    place: str = ''
-    fenced: list = attribute(default_factory=list)
-
-
-def _fence_after(line, fence):
-    """Return the code fence that stays open after a row."""
-    if not (marker := _FENCE.match(line)):
-        return fence
-    if fence is None:
-        return marker[1]
-    closes = marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not line[marker.end():].strip()
-    return None if closes else fence
-
-
-def place_of(line):
-    """The title of a row that opens a module, as it was written, or an empty text."""
-    match = _MODULE_TITLE.match(line)
-    return _CLOSING_HASHES.sub('', match[1]).strip() if match else ''
-
-
-def module_of(place):
-    """The module that a title gives to the requirements below it."""
-    match = _MODULE_TITLE.match(f'# {place}')
-    return match[2].strip() if match else ''
+    module: str = ''
 
 
 def _scan(markdown):
-    requirements, current, fence, place = [], None, None, ''
+    requirements, current, fence, module = [], None, None, ''
     for number, line in enumerate(markdown.splitlines(), 1):
-        opened, fence = fence, _fence_after(line, fence)
-        if opened is not None or fence is not None:
-            # Nobody reads what a code block says, but it still belongs to its requirement.
-            if current is not None:
-                current.fenced.append((number, line))
+        if marker := _FENCE.match(line):
+            delim = marker[1]
+            if fence is None:
+                fence = delim
+            elif delim[0] == fence[0] and len(delim) >= len(fence) and not line[marker.end():].strip():
+                fence = None
             continue
-        place = place_of(line) or place
+        if fence is not None:
+            continue
+        if group := re.match(r'^#{1,6}\s+m[oó]dul(?:o|e)\s+\d+\s*[·:—–-]\s*(.+)', line, re.I):
+            module = group[1].strip()
         if heading := _HEADING.match(line):
-            current = Requirement(number, line, heading[2].upper(), [], len(heading[1]), heading[3], place)
+            current = Requirement(number, line, heading[2].upper(), [], len(heading[1]), heading[3], module)
             requirements.append(current)
         elif _REQ_PREFIX.match(line):
             identifier = re.search(r'REQ-\d+', line, re.IGNORECASE)
@@ -228,9 +204,12 @@ def _scan(markdown):
     return requirements
 
 
-def requirement_rows(markdown):
-    """Every row of each requirement with its number, to say where something is."""
-    return [(item.identifier, item.rows) for item in _scan(markdown) if item.level]
+def requirement_blocks(markdown):
+    """Read historical blocks independently of the active guide configuration."""
+    return (
+        (item.identifier, [item.heading, *(text for _, text in item.rows)])
+        for item in _scan(markdown) if item.level
+    )
 
 
 def _marker_for(grammar):
@@ -291,11 +270,10 @@ def _indent(row):
     return len(row) - len(row.lstrip())
 
 
-def _fields(rows, grammar, marker, aliases, *, exact=False, scaffolding=None):
+def _fields(rows, grammar, marker, aliases, *, exact=False):
     """Split the rows by label. Exact values keep the marks that belong to the text.
 
     Whatever hangs from the test data stays in them: a form can have a field called «Description».
-    ``scaffolding`` collects the labels that were found, as they were written.
     """
     fields, body, margin, listed = [], None, None, False
     for number, row in rows:
@@ -312,8 +290,6 @@ def _fields(rows, grammar, marker, aliases, *, exact=False, scaffolding=None):
             label = field.strip().lstrip('*_') if exact else field.lstrip('*_')
             match = marker.match(label)
             name = aliases[match[1].casefold()]
-            if scaffolding is not None:
-                scaffolding.append(match[1])
             value = _written(field, marker) if exact else label[match.end():].lstrip(' \t:*_.').rstrip(' \t*_')
             body = _BREAK.split(value)
             fields.append((name, number, row, body))
@@ -350,24 +326,20 @@ def _diagnostic(item, rule, message, example, *, location=None):
     }
 
 
-def names(grammar, lang='es'):
-    """The label that each field is written with in one language."""
-    known = {**LABELS, 'categories': CATEGORY_LABELS, **_EXTRA_LABELS}
-    return {
-        field: next((label for label in (known[field][1 if lang == 'en' else 0], *labels) if label in labels), '')
-        for field, labels in _interpretation_grammar(grammar)['labels'].items()
-    }
-
-
 def _examples(grammar, lang):
-    labels = names(grammar, lang)
+    labels = grammar['labels']
     translated = lang == 'en'
     separator = grammar['title_separators'][0]
     level = 3 if 3 in grammar['heading_levels'] else grammar['heading_levels'][0]
     style = grammar['field_formats'][0]
 
+    def label(key):
+        choices = labels[key]
+        preferred = LABELS[key][-1] if translated else LABELS[key][0]
+        return preferred if preferred in choices else choices[0]
+
     def field(key, value):
-        token = labels[key]
+        token = label(key)
         if style == 'table':
             return f'| {token} | {value} |'
         if style == 'list':
@@ -430,16 +402,8 @@ def grammar_rules(lang='es'):
                 'Actions and visibility follow the role name and precede the next role. '
                 'Numbered steps follow the workflow label and end at the next field.'
             ),
-            'storage': (
-                'Each requirement is stored by fields and the document is generated from them. Use '
-                'set_requirement_discovery_cases to change one or more requirements. Send the whole document only to '
-                'load it or replace it.'
-            ),
             'test_data': {
-                'label': (
-                    '**Test data:** is read when a document arrives, and becomes the own data of that requirement. The '
-                    'generated document never carries it.'
-                ),
+                'label': '**Test data:**, optional, after the description.',
                 'entry': 'One datum per bullet, with its name in bold: - **Account:** reader.one@example.test',
                 'group': 'A blank line separates the data of different accounts. Indented bullets belong to the datum above.',
                 'levels': (
@@ -449,7 +413,7 @@ def grammar_rules(lang='es'):
                     'the one closest to the requirement prevails. No level is mandatory.'
                 ),
                 'shared': 'General, category and subcategory data are saved with set_requirement_discovery_test_data.',
-                'pointed': 'A requirement points to the data of other levels it is tested with. They show in it without being repeated.',
+                'saved_prevail': 'Data saved for a requirement prevail over the ones written in its text.',
                 'reserved_names': (
                     'At the first level do not name a datum like a field of the requirement, such as Role, Module, Scope or '
                     'Description. Indented under another datum it can have that name.'
@@ -473,15 +437,8 @@ def grammar_rules(lang='es'):
             'Las acciones y la visibilidad de cada rol van después de su nombre y antes del siguiente rol. '
             'Los pasos numerados van después de la etiqueta de flujo, hasta el siguiente campo.'
         ),
-        'storage': (
-            'Cada caso se guarda con sus campos y el documento se genera con ellos. Para cambiar uno o varios casos usa '
-            'set_requirement_discovery_cases. Envía el documento completo sólo para cargarlo o reemplazarlo.'
-        ),
         'test_data': {
-            'label': (
-                '**Datos de prueba:** se lee cuando llega un documento y pasa a ser lo propio de ese caso. El documento que '
-                'se genera nunca lo lleva.'
-            ),
+            'label': '**Datos de prueba:**, opcional, después de la descripción.',
             'entry': 'Un dato por viñeta, con su nombre en negrilla: - **Cuenta:** lector.uno@example.test',
             'group': 'Una línea en blanco separa los datos de cuentas distintas. Las viñetas sangradas son parte del dato de arriba.',
             'levels': (
@@ -491,7 +448,7 @@ def grammar_rules(lang='es'):
                 'Ningún nivel es obligatorio.'
             ),
             'shared': 'Los datos generales, de categoría y de sub-categoría se guardan con set_requirement_discovery_test_data.',
-            'pointed': 'Un caso señala los datos de otros niveles con que se prueba. Se ven en él sin repetirse.',
+            'saved_prevail': 'Los datos guardados para un caso mandan sobre los escritos en su texto.',
             'reserved_names': (
                 'En el primer nivel no llames a un dato como un campo del caso: Rol, Módulo, Alcance o Descripción, por '
                 'ejemplo. Sangrado bajo otro dato sí puede llevar ese nombre.'
@@ -540,23 +497,6 @@ def diagnose(markdown, grammar, *, lang='es'):
             seen.add(item.identifier)
     report['valid'] = not report['diagnostics']
     return report
-
-
-# What a requirement still needs. It can be read and kept without it, so it is not lost, only unfinished.
-UNFINISHED = frozenset({'description', 'expected_result', 'role_or_workflow', 'role_fields', 'workflow_fields'})
-
-
-def allow_unfinished(report, codes):
-    """Stop asking for what some requirements still need."""
-    report['diagnostics'] = [issue for issue in report['diagnostics']
-                             if issue['rule'] not in UNFINISHED or issue['requirement_id'] not in codes]
-    named = {issue['requirement_id'] for issue in report['diagnostics']}
-    for item in report['requirements']:
-        if item['id'] in codes and item['id'] not in named:
-            item['valid'] = True
-    report['valid_count'] = sum(item['valid'] for item in report['requirements'])
-    report['invalid_count'] = len(report['requirements']) - report['valid_count']
-    report['valid'] = not report['diagnostics']
 
 
 def _requirement_diagnostics(item, seen, grammar, marker, aliases, examples):
@@ -651,7 +591,7 @@ def interpreted(markdown, grammar):
             continue
         row = {'id': item.identifier, 'line': item.line, 'title': _HEADING.match(item.heading)[4],
                'description': '', 'expected_result': '', 'roles': [], 'role_labels': [],
-               'module_labels': [module_of(item.place)] if item.place else [], 'annotations': []}
+               'module_labels': [item.module] if item.module else [], 'annotations': []}
         fields = _fields(item.rows, grammar, marker, aliases)
         lines = dict(item.rows)
         for field, number, raw, body in fields:
@@ -697,10 +637,10 @@ def interpreted(markdown, grammar):
     return result
 
 
-def block(rows, *, rule=True):
+def _block(rows):
     """Join the rows of a field, without blank edges or the rule that closes a section."""
     rows = [row.rstrip() for row in rows]
-    while rows and (not rows[-1] or rule and _THEMATIC_BREAK.match(rows[-1])):
+    while rows and (not rows[-1] or _THEMATIC_BREAK.match(rows[-1])):
         rows.pop()
     while rows and not rows[0]:
         rows.pop(0)
@@ -738,7 +678,7 @@ def entries(rows):
             label, value = _named(text)
             result.append({'group': group, 'label': label, 'rows': [value]})
         gap = False
-    return [{'id': f't{number}', 'group': entry['group'], 'label': entry['label'], 'value': block(entry['rows'])}
+    return [{'id': f't{number}', 'group': entry['group'], 'label': entry['label'], 'value': _block(entry['rows'])}
             for number, entry in enumerate(result, 1)]
 
 
@@ -746,7 +686,7 @@ def _case_data(fields):
     return entries([row for name, _, _, body in fields if name == 'test_data' for row in ('', *body)])
 
 
-def _steps(body, scaffolding=None):
+def _steps(body):
     """Separate the numbered steps of a workflow from the text around them."""
     note, steps, margin = [], [], None
     for row in body:
@@ -754,11 +694,9 @@ def _steps(body, scaffolding=None):
         if _STEP.match(row) and (margin is None or indent <= margin):
             margin = indent
             steps.append([_STEP_NUMBER.sub('', row)])
-            if scaffolding is not None:
-                scaffolding.append(row[:len(row) - len(steps[-1][0])])
         else:
             (steps[-1] if steps else note).append(row)
-    return block(note), [block([first, *dedent('\n'.join(rest)).split('\n')]) for first, *rest in steps]
+    return _block(note), [_block([first, *dedent('\n'.join(rest)).split('\n')]) for first, *rest in steps]
 
 
 def cases(markdown, grammar):
@@ -778,7 +716,7 @@ def cases(markdown, grammar):
         fields = _fields(item.rows, grammar, marker, aliases, exact=True)
         triggers, flows = [], []
         for field, _, _, body in fields:
-            text = block(body)
+            text = _block(body)
             if field in ('description', 'expected_result'):
                 case[field] = '\n\n'.join(part for part in (case[field], text) if part)
             elif field == 'role':
@@ -797,144 +735,3 @@ def cases(markdown, grammar):
         case['test_data'], case['cut_by'] = _case_data(fields), _cut_by(fields, marker)
         result.append(case)
     return result
-
-
-def _plain_rows(text):
-    rows = (row.strip() for row in text.split('\n'))
-    return [_LIST_MARKER.sub('', row) for row in rows if row and not _SECTION_MARKER.match(row)]
-
-
-def module(case):
-    """The module that counts for a requirement: its own or, without one, the one of its place."""
-    return case['module'] or module_of(case['module_place'])
-
-
-def summary(case):
-    """The flat row of a requirement that counts, searches and suggests categories, from its parts."""
-    def body(name):
-        return '\n'.join(row for row in case[name].split('\n') if not _SECTION_MARKER.match(row)).strip()
-
-    row = {'title': case['title'], 'description': body('description'), 'expected_result': body('expected_result'),
-           'roles': [{'name': role['name'], **{name: '\n'.join(_plain_rows(role[name])) for name in ('actions', 'visibility')}}
-                     for role in case['roles']],
-           'role_labels': [role['name'] for role in case['roles']], 'module_labels': [module(case)] if module(case) else []}
-    if refs := [ref.strip() for text in _plain_rows(case['scope']) for ref in text.split(';') if ref.strip()]:
-        row['scope_refs'] = refs
-    if case['priority']:
-        row['priority'] = case['priority']
-    if case['verification']:
-        row['verification'] = '\n'.join(_plain_rows(case['verification']))
-    return row
-
-
-def _texts_around(markdown, taken):
-    """Return what surrounds the requirements, each text with the heading that opens it."""
-    found, current, fence = [], None, None
-    for number, line in enumerate(markdown.splitlines(), 1):
-        opened, fence = fence, _fence_after(line, fence)
-        if number in taken:
-            current = None
-            continue
-        heading = _SECTION_MARKER.match(line) if opened is None and fence is None else None
-        if heading:
-            title = _CLOSING_HASHES.sub('', line[heading.end():]).strip()
-            current = {'level': len(heading[1]), 'title': title, 'rows': []}
-            found.append((number, current))
-        elif current is not None:
-            current['rows'].append(line)
-        elif line.strip():
-            current = {'level': 0, 'title': '', 'rows': [line]}
-            found.append((number, current))
-    return [(number, {'level': text['level'], 'title': text['title'], 'body': block(text['rows'], rule=False)})
-            for number, text in found]
-
-
-def _set_apart(item, fields, scaffolding):
-    """Read what only the team sees of a requirement, and collect whatever no field keeps.
-
-    ``scaffolding`` starts with one label for each field. A label that stays written in the notes leaves it.
-    """
-    first, opening = min(((number, row) for _, number, row, _ in fields), default=(float('inf'), ''))
-    before = [(number, row) for number, row in item.rows if number < first]
-    while opening.lstrip().startswith('|') and before and before[-1][1].lstrip().startswith('|'):
-        # The heading of a table of fields, such as «Campo | Valor», says nothing of the requirement.
-        scaffolding.append(before.pop()[1])
-    apart = before + item.fenced
-    kept, roles, seen = {}, [], {}
-    for index, (name, number, row, body) in enumerate(fields):
-        rows, text = [(number + offset, line) for offset, line in enumerate(body) if line.strip()], block(body)
-        if name in _ONE_LINE and not _SECTION_MARKER.match(row):
-            if kept.get(name):
-                apart.append((number, f'{scaffolding[seen[name]]}: {kept[name]}'))
-                scaffolding[seen[name]] = ''
-            seen[name] = index
-            kept[name] = _LIST_MARKER.sub('', rows[0][1].strip()) if rows else ''
-            apart += rows[1:]
-        elif name in ('scope_refs', 'verification'):
-            kept[name] = '\n'.join(filter(None, (kept.get(name), text)))
-        elif name == 'workflow':
-            _steps(body, scaffolding)
-        elif name == 'role':
-            roles.append({})
-            apart += rows[1:]
-        elif name in ('actions', 'visibility') and roles:
-            if name in roles[-1]:
-                apart.append((number, roles[-1][name]))
-            roles[-1][name] = text
-        elif name in ('categories', 'actions', 'visibility', *_ONE_LINE):
-            # Its row and every one below it, until another field begins: the value may start in the next one.
-            following = fields[index + 1][1] if index + 1 < len(fields) else float('inf')
-            below = [pair for pair in item.rows if number < pair[0] < following]
-            if sum(other == number for _, other, _, _ in fields) > 1:
-                # Another field in the same row keeps its own part of it.
-                row = f"{scaffolding[index]}: {' '.join(body[:len(body) - len(below)])}"
-            apart += [(number, row), *below]
-            scaffolding[index] = ''
-    return kept, *_gather(apart)
-
-
-def _gather(rows):
-    """Join the rows that were together and separate the ones that were not. Say where each group begins."""
-    chunks, lines, last = [], [], None
-    for number, row in sorted(((number, row) for number, row in rows if row.strip()), key=lambda pair: pair[0]):
-        if last is not None and number <= last + 1:
-            chunks[-1].append(row)
-        else:
-            chunks.append([row])
-            lines.append(number)
-        last = number
-    return '\n\n'.join(filter(None, (block(chunk) for chunk in chunks))), lines
-
-
-def parts(markdown, grammar):
-    """Return the whole document: each requirement, the texts around them and what no field keeps.
-
-    ``cases`` decides what people read. Here nothing is dropped: what it skips goes to the internal
-    notes of its requirement, and ``apart`` says in which rows it was. Texts and requirements share one
-    numbering, which is their order.
-    ``module`` is the one that counts for each requirement, written in it or in the title above it.
-    ``passages`` has, for each requirement, its rows in the document, the module that is written among them
-    and its scaffolding: the labels and the step numbers, which are the only words without a home.
-    """
-    syntax = _interpretation_grammar(grammar)
-    marker, aliases = _marker_for(syntax)
-    items, passages, taken, found = [item for item in _scan(markdown) if item.level], [], set(), []
-    for item, case in zip(items, cases(markdown, grammar)):
-        rows, scaffolding = [item.line, *(number for number, _ in [*item.rows, *item.fenced])], []
-        taken.update(rows)
-        fields = _fields(item.rows, syntax, marker, aliases, exact=True, scaffolding=scaffolding)
-        kept, notes, apart = _set_apart(item, fields, scaffolding)
-        passages.append({'rows': sorted(rows), 'module': kept.get('module', ''), 'scaffolding': scaffolding})
-        found.append((item.line, {
-            'code': case['id'], **{name: case[name] for name in ('title', 'description', 'roles', 'workflows', 'expected_result')},
-            'module': kept.get('module') or module_of(item.place), 'priority': kept.get('priority', ''),
-            'scope': kept.get('scope_refs', ''), 'verification': kept.get('verification', ''),
-            'internal_notes': notes, 'apart': apart,
-            'test_data': [{name: entry[name] for name in ('group', 'label', 'value')} for entry in case['test_data']],
-        }))
-    found = sorted([*found, *_texts_around(markdown, taken)], key=lambda pair: pair[0])
-    numbered = [{'position': position, **row} for position, (_, row) in enumerate(found, 1)]
-    return {
-        'cases': [row for row in numbered if 'code' in row], 'sections': [row for row in numbered if 'code' not in row],
-        'passages': passages,
-    }

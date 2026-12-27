@@ -22,9 +22,7 @@ from functools import cache, reduce
 from operator import or_
 
 from django.contrib.auth import get_user_model
-from django.db.models import PROTECT, RESTRICT, BooleanField, Exists, ExpressionWrapper, OuterRef
-
-from accounts.deletion import CASCADES
+from django.db.models import CASCADE, PROTECT, RESTRICT, BooleanField, Exists, ExpressionWrapper, OuterRef
 
 # CASCADE levels followed below ``User``. The deepest chain that reaches a
 # PROTECT today has two (User → Deliverable → ProposalApprovalFile); the bound
@@ -92,7 +90,7 @@ def deletion_blockers():
             on_delete = field.remote_field.on_delete
             if on_delete in BLOCKING_ON_DELETE or (model is user_model and name in BUSINESS_CASCADES):
                 found.setdefault((name, lookup), Blocker(name, related, lookup))
-            elif on_delete in CASCADES and depth < MAX_CASCADE_DEPTH and (related, lookup) not in visited:
+            elif on_delete is CASCADE and depth < MAX_CASCADE_DEPTH and (related, lookup) not in visited:
                 visited.add((related, lookup))
                 queue.append((related, lookup, depth + 1))
     return tuple(sorted(found.values(), key=lambda blocker: (blocker.name, blocker.lookup)))

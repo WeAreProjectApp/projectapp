@@ -6,7 +6,7 @@
       </h2>
       <BaseSegmented v-model="section" :options="sections" />
     </div>
-    <ProposalRequirementOutline v-if="section === 'outline'" :key="proposalId" :proposal-id="proposalId" :focus="focus" @classify="section = 'classify'" @document="section = 'document'" />
+    <ProposalRequirementOutline v-if="section === 'outline'" :key="proposalId" :proposal-id="proposalId" :focus="focus" @classify="section = 'classify'" />
     <RequirementExplorer v-else-if="section === 'classify'" :key="'explorer-' + proposalId" :scope="'proposal-' + proposalId" discovery admin
       :request="categories" :reveal="outlineApi.reveal" />
     <template v-else>
@@ -24,17 +24,7 @@
           <BaseButton variant="secondary" size="sm" @click="copyMarkdown">Copiar Markdown</BaseButton>
           <BaseButton variant="secondary" size="sm" @click="downloadMarkdown">Descargar .md</BaseButton>
         </div>
-        <p class="text-sm text-text-muted">Se arma con los casos, siempre con lo último. Los datos de prueba, sus contraseñas y las notas internas no salen aquí.</p>
-        <section v-if="copies.length" class="space-y-2 rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" aria-labelledby="proposal-discovery-signed" data-testid="proposal-discovery-signed">
-          <h3 id="proposal-discovery-signed" class="font-semibold">Copia firmada</h3>
-          <p class="text-text-muted">Es el texto exacto que regía al firmar. Nadie la puede cambiar y sólo la ve el equipo.</p>
-          <ul class="space-y-1">
-            <li v-for="copy in copies" :key="copy.id" class="flex flex-wrap items-center gap-2">
-              <span>Firmado o anexo el {{ dayOf(copy.signed_at) }}</span>
-              <BaseButton variant="secondary" size="sm" :loading="opening === copy.id" :aria-label="'Descargar la copia firmada del ' + dayOf(copy.signed_at)" @click="downloadCopy(copy)">Descargar .md</BaseButton>
-            </li>
-          </ul>
-        </section>
+        <p class="text-sm text-text-muted">Aquí va sólo el texto. Los datos de prueba guardados aparte, y sus contraseñas, no salen al copiarlo, descargarlo o exportarlo.</p>
         <article
           v-if="view === 'rendered'"
           class="prose prose-sm max-w-none break-words rounded-xl border border-border-default bg-surface p-5 dark:prose-invert"
@@ -69,8 +59,6 @@ const notify = usePanelNotify();
 const store = useProposalStore();
 const query = useRoute()?.query || {};
 const markdown = ref('');
-const copies = ref([]);
-const opening = ref(null);
 const loading = ref(true);
 const failed = ref(false);
 const retry = ref(0);
@@ -100,10 +88,7 @@ watch([() => props.proposalId, retry, section], async ([proposalId, , current], 
   markdown.value = '';
   try {
     const response = await store.fetchRequirementsDiscovery(proposalId);
-    if (active) {
-      markdown.value = response.document?.markdown ?? '';
-      copies.value = response.signed_copies ?? [];
-    }
+    if (active) markdown.value = response.document?.markdown ?? '';
   } catch {
     if (active) failed.value = true;
   } finally {
@@ -122,19 +107,10 @@ async function copyMarkdown() {
   }
 }
 
-const saveMarkdown = (text, name) => downloadBlob(new Blob([text], { type: 'text/markdown;charset=utf-8' }), name + '.md');
-const downloadMarkdown = () => saveMarkdown(markdown.value, 'levantamiento-requerimientos-' + props.proposalId);
-
-const dayOf = (moment) => new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(moment));
-async function downloadCopy(copy) {
-  opening.value = copy.id;
-  try {
-    const { markdown: text } = await store.fetchSignedDiscovery(props.proposalId, copy.id);
-    saveMarkdown(text, `levantamiento-firmado-${props.proposalId}-${copy.signed_at.slice(0, 10)}`);
-  } catch {
-    notify.error({ title: 'No se pudo descargar la copia firmada.' });
-  } finally {
-    opening.value = null;
-  }
+function downloadMarkdown() {
+  downloadBlob(
+    new Blob([markdown.value], { type: 'text/markdown;charset=utf-8' }),
+    'levantamiento-requerimientos-' + props.proposalId + '.md',
+  );
 }
 </script>

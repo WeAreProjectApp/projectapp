@@ -320,55 +320,34 @@ function handleApplyImportJson() {
         sections,
       };
 
-      await applyImport(payload);
+      const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
+      if (result.success) {
+        notify.success({ title: 'Propuesta actualizada desde JSON.' });
+        jsonImportRaw.value = '';
+        jsonImportParsed.value = null;
+        jsonImportFileName.value = '';
+        jsonImportLegacyIssues.value = [];
+
+        // Let the page sync its local form with the updated proposal.
+        emit('applied');
+
+        // Refresh the export JSON view
+        await refreshExportJson();
+      } else {
+        const errors = result.errors;
+        const discovery = errors?.sections?.requirementsDiscovery;
+        notify.error({
+          title: 'Error al aplicar el JSON.',
+          detail: discovery || result.code === 'stale_requirements_discovery'
+            ? result.message
+            : errors
+            ? (typeof errors === 'object'
+              ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
+              : String(errors))
+            : '',
+        });
+      }
     },
-  });
-}
-
-/** What would leave the discovery with this document, in one sentence for whoever confirms it. */
-function leavingWith({ withdrawn, test_data_removed: data = [] }) {
-  const cases = withdrawn.map((row) => `${row.req_id}, «${row.title}»`);
-  const parts = [];
-  if (cases.length) parts.push(`Se retiran del levantamiento: ${cases.join('; ')}.`);
-  if (data.length) parts.push(`Se borran datos de prueba de ${[...new Set(data.map((row) => row.req_id))].join(', ')}.`);
-  return `${parts.join(' ')} No se puede deshacer.`;
-}
-
-async function applyImport(payload) {
-  const result = await proposalStore.updateProposalFromJSON(props.proposal.id, payload);
-  if (result.success) {
-    notify.success({ title: 'Propuesta actualizada desde JSON.' });
-    jsonImportRaw.value = '';
-    jsonImportParsed.value = null;
-    jsonImportFileName.value = '';
-    jsonImportLegacyIssues.value = [];
-
-    // Let the page sync its local form with the updated proposal.
-    emit('applied');
-
-    // Refresh the export JSON view
-    await refreshExportJson();
-    return;
-  }
-  const errors = result.errors;
-  if (result.code === 'cases_confirmation_required') {
-    const discovery = { ...payload.sections.requirementsDiscovery, confirm: true, preview_hash: errors.preview_hash };
-    requestConfirm({
-      title: 'El JSON quita cosas del levantamiento', message: leavingWith(errors.preview), variant: 'danger', confirmText: 'Quitarlas y aplicar',
-      onConfirm: () => applyImport({ ...payload, sections: { ...payload.sections, requirementsDiscovery: discovery } }),
-    });
-    return;
-  }
-  const discovery = errors?.sections?.requirementsDiscovery;
-  notify.error({
-    title: 'Error al aplicar el JSON.',
-    detail: discovery || result.code === 'stale_requirements_discovery'
-      ? result.message
-      : errors
-      ? (typeof errors === 'object'
-        ? Object.entries(errors).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : v}`).join(' | ')
-        : String(errors))
-      : '',
   });
 }
 

@@ -122,9 +122,9 @@ PROPOSAL_PARITY_TOOLS = [
         'proposal-categories-assign', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
     # Proposal editing, analytics and delivery.
     _op('export_proposal_json', 'Obtiene el JSON completo editable de una propuesta y la revisión del levantamiento si existe.', 'export-proposal-json', path=('proposal_id',)),
-    _op('get_proposal_requirements_discovery', 'Consulta el levantamiento privado como documento. Se genera con sus casos: no lleva datos de prueba ni notas internas. text_locked se activa por anexo legal registrado o firma/evidencia vinculada. Clasifica un texto bloqueado con set_requirement_discovery_categories. signed_copies lista lo que se firmó; con signed_copy se lee ese texto exacto.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {'include_categories': {'type': 'boolean', 'description': 'Incluir líneas proyectadas, por defecto sí.'}, 'signed_copy': {'type': 'integer', 'minimum': 1, 'description': 'Id de una copia firmada, para leer su texto exacto en lugar del vigente.'}}, 'additionalProperties': False}),
+    _op('get_proposal_requirements_discovery', 'Consulta el levantamiento privado. text_locked se activa por anexo legal registrado o firma/evidencia vinculada. Clasifica un texto bloqueado con set_requirement_discovery_categories.', 'proposal-requirements-discovery', path=('proposal_id',), query_schema={'type': 'object', 'properties': {'include_categories': {'type': 'boolean', 'description': 'Incluir líneas proyectadas, por defecto sí.'}}, 'additionalProperties': False}),
     _op('create_proposal_requirements_discovery', 'Crea el levantamiento privado. Usa schema_version y markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'POST', ('proposal_id',), 'write', envelope_aliases=False),
-    _op('update_proposal_requirements_discovery', 'Reemplaza el levantamiento completo con su revision vigente. Usa markdown o markdown_asset_id. Reconoce cada caso por su código, que no cambia nunca. Lo que no se menciona, como los datos de prueba y las notas internas, no se toca. Para cambiar uno o varios casos usa set_requirement_discovery_cases. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
+    _op('update_proposal_requirements_discovery', 'Reemplaza el levantamiento con su revision vigente. Usa markdown o markdown_asset_id. Los errores incluyen diagnósticos por línea.', 'proposal-requirements-discovery', 'PATCH', ('proposal_id',), 'write', envelope_aliases=False),
     _op('validate_requirements_discovery', 'Valida Markdown sin guardar. Devuelve conteos por REQ y diagnósticos con línea, regla y ejemplo.', 'proposal-requirements-discovery-validate', 'POST', ('proposal_id',), envelope_aliases=False),
     _op('update_proposal_from_json', 'Reemplaza el contenido editable usando el contrato JSON.', 'update-proposal-from-json', 'PUT', ('proposal_id',), 'write'),
     _op('preview_proposal_email', 'Previsualiza el correo inicial de la propuesta.', 'preview-proposal-email', 'POST', ('proposal_id',)),
@@ -206,8 +206,7 @@ PROPOSAL_PARITY_TOOLS += CONTRACT_SNAPSHOT_TOOLS
 
 from content.mcp.proposal_project_tools import PROPOSAL_PROJECT_TOOLS
 from content.mcp.requirement_test_data_tools import REQUIREMENT_TEST_DATA_TOOLS
-from content.mcp.requirement_case_tools import REQUIREMENT_CASE_TOOLS
-PROPOSAL_PARITY_TOOLS += REQUIREMENT_TEST_DATA_TOOLS + REQUIREMENT_CASE_TOOLS
+PROPOSAL_PARITY_TOOLS += REQUIREMENT_TEST_DATA_TOOLS
 
 from content.mcp.entity_history_tools import history_tools
 PROPOSAL_PARITY_TOOLS += PROPOSAL_PROJECT_TOOLS + history_tools('proposal') + [

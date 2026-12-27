@@ -6,7 +6,7 @@
     "admin"
   ],
   "priority": "P1",
-  "description": "The team writes the discovery case by case: creates one inside its group, changes its parts, orders it, and withdraws it after reading what leaves with it. It edits the test data of every level, points each case to the ones it uses, previews what the client reads, shares or hides it, and keeps the draft when somebody else saved first. A signed discovery keeps its text closed.",
+  "description": "The team reads the discovery by category, edits the test data of every level without touching the text, previews what the client reads, shares or hides it, and keeps the draft when somebody else saved first.",
   "outcomes": [
     "display",
     "success",

@@ -547,15 +547,10 @@ MCP_MODEL_CONTRACTS = {
                 'is_active automations_paused show_contract_terms show_explainer_video project_type market_type '
                 'project_type_custom market_type_custom client_phone email_intro '
                 'email_features email_method_phases email_signed_by selected_modules '
-                'contract_params contract_modality service_contract_approved'
+                'contract_params contract_modality service_contract_approved requirements_discovery'
             ),
             excluded=(
                 _excluded(
-                    'Forma anterior del levantamiento. Nadie la lee: los casos tienen sus herramientas y esto sólo '
-                    'sirve para volver a la versión anterior.',
-                    'requirements_discovery',
-                )
-                | _excluded(
                     _AUTOMATION_STATE,
                     'revisit_alert_sent_at '
                     'abandonment_email_sent_at investment_interest_email_sent_at '
@@ -951,23 +946,13 @@ DELIVERY_CONTRACTS = (
               read_write='name name_es name_en description aliases order archived selection required client_visible derive_from'),
     _contract('accounts.RequirementSubcategory', read_only='id category key',
               read_write='name name_es name_en description aliases order archived'),
-    _contract('accounts.RequirementAssignment', read_only='id case proposal req_id delivery_requirement source author created_at',
+    _contract('accounts.RequirementAssignment', read_only='id proposal req_id delivery_requirement source author created_at',
               read_write='subcategory'),
     _contract('accounts.RequirementCategoryEvent', read_only='id catalog author created_at action detail'),
     _contract('accounts.RequirementCategoryRequest', read_only='id actor request_id digest',
               excluded=_excluded('Respuesta privada para reintentos del mismo actor.', 'result')),
-    _contract('accounts.RequirementTestData', excluded=_excluded(
-        'Forma anterior de los datos de prueba. Nadie la lee; sólo sirve para volver a la versión anterior.',
-        'id catalog category subcategory proposal req_id entries')),
-    _contract('accounts.RequirementCase', read_only='id proposal code withdrawn_at',
-              read_write='position module priority scope verification internal_notes pointed_data'),
-    _contract('accounts.RequirementCaseVersion', read_only='id case number edition created_by created_at changed_at change_note',
-              read_write='title description roles workflows expected_result'),
-    _contract('accounts.RequirementDatum', read_only='id catalog category subcategory case_version position',
-              read_write='group label value',
-              excluded=_excluded('Contraseña cifrada: se escribe con password y ninguna herramienta la devuelve.', 'password_encrypted')),
-    _contract('accounts.RequirementSection', read_only='id proposal', read_write='position level title body'),
-    _contract('accounts.RequirementSignedCopy', read_only='id proposal signed_at schema_version markdown revision created_at'),
+    _contract('accounts.RequirementTestData', read_only='id catalog category subcategory proposal req_id',
+              read_write='entries'),
     _contract('accounts.DiscoveryReference', read_only='id requirement proposal req_id revision'),
     _contract(
         'accounts.DeliveryPublication',

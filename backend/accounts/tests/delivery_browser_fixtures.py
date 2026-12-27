@@ -15,7 +15,6 @@ from content.models import (
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.middleware.csrf import _get_new_csrf_string
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -308,10 +307,6 @@ def create_browser_fixture(key, *, mode=None):
     if mode in {'discovery-shared', 'discovery-private'}:
         from accounts.tests.requirement_browser_library import browser_library
         result['discovery'] = browser_library(admin, project, shared=mode == 'discovery-shared')
-        # The panel signs in with a session, so its checks can write over the same API as the team.
-        panel = APIClient()
-        panel.force_login(admin)
-        result.update(panel_session=panel.cookies['sessionid'].value, csrf_token=_get_new_csrf_string())
     if mode == 'private-resources':
         result['resources'] = private_browser_resources(project, admin, suffix=suffix)
     if mode in {'private-resources', 'discovery-shared', 'discovery-private'}:

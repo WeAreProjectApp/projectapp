@@ -92,7 +92,6 @@ import { QuestionMarkCircleIcon } from '@heroicons/vue/24/outline';
 import { useProposalStore } from '~/stores/proposals';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useTooltipTexts } from '~/composables/useTooltipTexts';
-import { isDiscoveryChange } from '~/utils/requirementOutline';
 
 const props = defineProps({
   proposal: {
@@ -261,8 +260,6 @@ function formatActivityDescription(log) {
       return `Cliente consultó <strong>${escapeHtml(data.group_title || 'módulo')}</strong>`;
     } catch (_e) { return escapeHtml(desc); }
   }
-
-  if (isDiscoveryChange(log)) return `<strong>Levantamiento</strong>: ${escapeHtml(desc)}`;
 
   // Field updates with old/new values
   const FIELD_LABELS_MAP = {

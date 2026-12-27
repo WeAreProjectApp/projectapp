@@ -1,6 +1,6 @@
 """The invented library in two phases, for the browser: enough of it to see order, groups and repetition."""
 from accounts.services import requirement_visibility as sharing
-from accounts.tests.requirement_category_helpers import classify, labels, send, with_discovery
+from accounts.tests.requirement_category_helpers import classify, labels, send
 from accounts.tests.requirement_test_data_helpers import add, phase, write
 from content.models import BusinessProposal
 
@@ -11,8 +11,6 @@ READERS = (('Juan Sebastián Mora', 'juan.sebastian.mora@lectores.example.test')
 FIRST_PHASE = '''# Biblioteca del Parque
 
 Notas del equipo que nunca salen del documento.
-
-## MÓDULO 1 · Catálogo
 
 ### REQ-001 — Buscar un libro
 **Módulo:** Catálogo · **Prioridad:** Alta
@@ -61,8 +59,6 @@ Los resultados dicen si hay un ejemplar disponible.
 
 > Una tercera reserva se rechaza y dice por qué.
 
-## MÓDULO 2 · Préstamos
-
 ### REQ-003 — Prestar un ejemplar
 **Descripción:** El bibliotecario entrega un ejemplar y el sistema calcula cuándo debe volver.
 **Rol:** Bibliotecario
@@ -101,8 +97,10 @@ READER, LIBRARIAN = ('roles', 'lector'), ('roles', 'bibliotecario')
 
 
 def _proposal(title, markdown):
-    return with_discovery(BusinessProposal.objects.create(
-        title=title, client_name='Biblioteca ficticia', status='accepted'), markdown)
+    return BusinessProposal.objects.create(
+        title=title, client_name='Biblioteca ficticia', status='accepted',
+        requirements_discovery={'schema_version': 1, 'markdown': markdown},
+    )
 
 
 def browser_library(admin, project, *, shared):

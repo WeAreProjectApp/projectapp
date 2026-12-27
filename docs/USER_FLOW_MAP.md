@@ -4705,8 +4705,7 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
   - [Branch A — happy path] Valid JSON → 200 with refreshed proposal payload.
   - [Branch B — unknown section keys] Payload includes unrecognized keys → 200 + `warnings` listing them.
   - [Branch C — invalid `expires_at`] New value in the past → 400 from `validate_expires_at` (unless the value matches the proposal's stored `expires_at`).
-  - [Branch D — cases that leave] The `requirementsDiscovery` block drops cases or test data → 409 `cases_confirmation_required`. A second modal names them, and accepting it sends the same payload with `confirm` and `preview_hash`.
-- **Coverage:** ✅ Covered (happy path, the confirmation of cases that leave, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
+- **Coverage:** ✅ Covered (happy path, unknown keys riding the PUT with a 200+warnings response, and the keep-expires_at-on-expired branch; asserted 2026-07-23). Note: the API's `warnings` array is pytest-covered but not currently surfaced by the JSON tab UI.
 - **E2E Spec:** `e2e/admin/admin-proposal-update-from-json.spec.js`
 
 ### FLOW: `admin-proposal-prompt`
@@ -4815,7 +4814,6 @@ PA-243: buscar sin coincidencias publica contadores cero, ninguna tarjeta y ning
 - **Branches:**
   - [Branch A — Cancel] Admin clicks "Cancelar" → selection is cleared, action bar disappears.
   - [Branch B — Selected proposal deleted] (Ago 2026) La selección la posee `useRowSelection` y se reconcilia contra las propuestas cargadas: eliminar desde el menú de una fila seleccionada la descuenta de la barra —y sólo a ella— y la barra se va sola al quedar vacía. Antes era un `Set` en memoria que nadie revalidaba, el mismo defecto que tenía la barra de contabilidad.
-  - [Branch C — Protected proposal] (Dic 2026) Si una propuesta del grupo tiene proyecto, contratos conservados o una copia firmada de su levantamiento, no se elimina ninguna. El aviso dice cuáles lo impiden y por qué, y la selección se conserva.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-proposal-batch-actions.spec.js`
 
@@ -6301,7 +6299,7 @@ El éxito del nuevo delta consiste en abrir el detalle técnico desde el enlace 
 | `admin-proposal-analytics` | admin | P2 | display | 1 |
 | `admin-proposal-approval` | admin | P1 | success,error,failure,display | — |
 | `admin-proposal-attach-from-documents` | admin | P1 | success | 1 |
-| `admin-proposal-batch-actions` | admin | P2 | success,error,display | 1 |
+| `admin-proposal-batch-actions` | admin | P2 | success,display | 1 |
 | `admin-proposal-change-history` | admin | P1 | display,success,failure | — |
 | `admin-proposal-client-autocomplete` | admin | P1 | display | 1 |
 | `admin-proposal-client-no-email` | admin | P2 | success | 1 |
@@ -9536,13 +9534,13 @@ el anexo comercial separado, rechazo de datos incompletos y de adjuntos obsoleto
 - **Rol:** admin
 - **Prioridad:** P1
 - **Ruta:** `/panel/proposals/:id/edit` → Propuesta → Levantamiento de requerimientos
-- **Recorrido:** abrir «Por categorías»; crear un caso arriba o dentro de un grupo; editar sus partes; subirlo, bajarlo o retirarlo; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; elegir los datos de otros niveles que usa un caso; leer los avisos; comprobar la vista del cliente; mostrar u ocultar el levantamiento en Plataforma; pasar a «Clasificar» o a «Documento», donde está la copia firmada.
-- **Display:** la misma lectura ordenada de Plataforma, con quién la ve, los avisos y un botón donde aún no hay datos. Un caso a medias dice qué partes le faltan. Un caso sin módulo propio enseña el del título que tiene encima. Si la versión anterior y ésta cambiaron el mismo levantamiento, se dice qué casos esperan una decisión. Con firma o anexo no aparece cómo cambiar un caso, se dice por qué y se llega a lo firmado.
-- **Success:** un caso nuevo nace en su grupo y se abre; al editar sólo viaja lo que cambió; retirar uno dice antes cuántos datos se van con él. Los datos se guardan en su nivel, también con el documento bloqueado, y un caso enseña los que usa sin copiarlos; elegirlos sólo se ofrece si hay datos en otro nivel. Antes de mostrarlo se confirma cuántos casos y datos verá el cliente.
-- **Error:** si otra persona guardó antes el mismo caso o los datos, el borrador se conserva y se dice qué cambió; cancelar con cambios sin guardar lo pregunta junto al botón; quitar un dato que otros casos usan pide confirmación con sus códigos; sin proyecto, el interruptor queda apagado y dice por qué.
+- **Recorrido:** abrir «Por categorías»; leer los avisos; editar los datos de prueba generales, de una categoría, de una sub-categoría o de un caso; comprobar la vista del cliente; mostrar u ocultar el levantamiento en Plataforma; pasar a «Clasificar» o a «Documento».
+- **Display:** la misma lectura ordenada de Plataforma, con quién la ve, los avisos y los sitios que aún no tienen datos.
+- **Success:** los datos se guardan en su nivel sin cambiar el texto, también con el documento bloqueado; antes de mostrarlo se confirma cuántos casos y datos verá el cliente.
+- **Error:** si otra persona guardó antes, el borrador se conserva junto a lo que hay ahora; sin proyecto, el interruptor queda apagado y dice por qué.
 - **Failure:** un fallo de red conserva el borrador y repite el mismo intento sin duplicar.
 - **Límites:** 40 datos por nivel. La contraseña se escribe, nunca vuelve en la lectura y no queda en el historial.
-- **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js` y, contra la API real, `frontend/e2e/delivery/requirement-cases.spec.js`.
+- **Cobertura:** `frontend/e2e/admin/admin-proposal-requirements-discovery.spec.js`.
 
 # Documentos compartidos de una propuesta
 

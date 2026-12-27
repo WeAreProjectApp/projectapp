@@ -6,7 +6,7 @@ import BaseBadge from '~/components/base/BaseBadge.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import BaseCollapse from '~/components/base/BaseCollapse.vue'
 import PlatformHint from '~/components/platform/PlatformHint.vue'
-import { inheritedLevels, localName, usedGroups } from '~/utils/requirementOutline'
+import { inheritedLevels, localName } from '~/utils/requirementOutline'
 import RequirementCopy from './RequirementCopy.vue'
 import RequirementTestData from './RequirementTestData.vue'
 import RequirementText from './RequirementText.vue'
@@ -30,12 +30,6 @@ const id = useId()
 const shown = reactive({})
 const flows = computed(() => props.requirement.workflows.filter(flow => flow.trigger || flow.note || flow.steps.length))
 const levels = computed(() => inheritedLevels(props.requirement, props.outline.dimensions, props.outline.general))
-const used = computed(() => usedGroups(props.requirement, props.outline.dimensions))
-const usedNote = (group) => {
-  if (!group.node) return t('requirementOutline.data.servesAll')
-  if (group.whole) return t('requirementOutline.data.servesCategory', { name: localName(group.node, locale.value) })
-  return group.count ? t('requirementOutline.data.servesGroup', { n: group.count }, group.count) : ''
-}
 const lineOf = level => t(level.node ? 'requirementOutline.data.levelLine' : 'requirementOutline.data.generalLine',
   { n: level.entries.length, name: level.node ? localName(level.node, locale.value) : '' }, level.entries.length)
 const titleOf = level => (level.node
@@ -61,7 +55,6 @@ const titleOf = level => (level.node
     </div>
     <BaseCollapse :id="id" :open="open">
       <div v-if="open" class="max-w-[72ch] space-y-6 px-4 pb-5 pt-2 text-sm leading-relaxed sm:pl-11" data-testid="requirement-body">
-        <slot name="tools" />
         <section v-if="requirement.description" class="space-y-1.5">
           <h6 class="font-semibold">{{ t('requirementOutline.description') }}</h6>
           <RequirementText :source="requirement.description" />
@@ -107,12 +100,7 @@ const titleOf = level => (level.node
           <template #actions><slot name="data-actions" /></template>
         </RequirementTestData>
         <slot v-else name="empty-data" />
-        <RequirementTestData v-for="group in used" :key="group.id" :title="titleOf(group)" :entries="group.entries" :level="6"
-          :reveal="reveal" data-testid="requirement-used-data">
-          <template #actions><slot name="used-actions" /></template>
-          <template v-if="usedNote(group)" #note><p class="pt-1 text-text-muted">{{ usedNote(group) }}</p></template>
-        </RequirementTestData>
-        <slot v-if="!used.length" name="empty-used" />
+        <slot name="data-note" />
 
         <section v-if="levels.length" class="space-y-2" data-testid="requirement-inherited">
           <div class="flex items-center gap-1">
@@ -136,7 +124,6 @@ const titleOf = level => (level.node
           <p class="text-text-muted">{{ t('requirementOutline.report.question') }}</p>
           <BaseButton as="NuxtLink" :to="report" variant="secondary" size="sm" data-testid="requirement-report" @click="emit('leave')">{{ t('requirementOutline.report.action') }}</BaseButton>
         </div>
-        <slot name="team" />
       </div>
     </BaseCollapse>
   </article>

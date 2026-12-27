@@ -22,8 +22,7 @@ def discovery_source(context, item):
 
 
 def current_reference(project, commercial_phase_id, ref):
-    from accounts.services.requirement_cases import codes
-    from content.services.proposal_requirements_discovery import document
+    from content.services.proposal_requirements_discovery import document, requirement_revisions
 
     if (not isinstance(ref, dict) or set(ref) != {'proposal_id', 'req_id'}
             or type(ref['proposal_id']) is not int or not isinstance(ref['req_id'], str)):
@@ -34,7 +33,7 @@ def current_reference(project, commercial_phase_id, ref):
     current = document(commercial.business_proposal) if commercial else None
     if not current:
         fail('Cita el levantamiento vigente de la fase comercial.', 'discovery_source')
-    if ref['req_id'] not in codes(commercial.business_proposal):
+    if ref['req_id'] not in requirement_revisions(current['markdown']):
         fail('El REQ indicado no pertenece al levantamiento.', 'discovery_citation')
     return {**ref, 'revision': current['revision']}
 
@@ -67,7 +66,7 @@ def extract(project, normalized, etag, *, apply):
                     reference = req.pop('discovery_ref', None)
                     values = req.pop('categories', None)
                     if values is None and reference:
-                        values = cat.tags(items, case__proposal=reference['proposal_id'])[reference['req_id']]
+                        values = cat.tags(items, proposal_id=reference['proposal_id'])[reference['req_id']]
                     cat.validate_keys(items, cat.pairs(values))
                     metadata[id(req)] = (reference, values)
     if metadata and apply:
