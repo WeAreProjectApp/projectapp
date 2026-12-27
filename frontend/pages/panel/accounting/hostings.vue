@@ -659,12 +659,13 @@ const filterFields = computed(() => [
   },
 ]);
 
-// validTo range has no server-side equivalent (list filters valid_from)
 const EXPORT_MAPPING = {
   ...RELATION_EXPORT_PARAMS,
   valueMin: 'amount_min',
   valueMax: 'amount_max',
   modalities: 'payment_modality',
+  validToAfter: 'valid_to_from',
+  validToBefore: 'valid_to_until',
   isActive: 'is_active',
   search: 'q',
 };

@@ -41,6 +41,16 @@ test('a failed mode change retains its configured state', { tag: [...ADMIN_HOSTI
   await expect(page.getByTestId('hosting-switch-banner')).toHaveAttribute('aria-checked', 'false')
 })
 
+// Fails if an inventory that cannot be read leaves within reach the production of the visit before.
+test('an inventory that cannot be read offers no production of the last visit', { tag: [...ADMIN_HOSTING_CONTROLS, '@outcome:failure'] }, async ({ page }) => {
+  await setup(page, { inventoryReads: 1 })
+  await page.getByRole('link', { name: 'Volver a Proyectos' }).click()
+  await page.getByTestId('projects-hosting-control').click()
+  await expect(page.getByTestId('hosting-error')).toContainText('No se pudo consultar el inventario de producción.')
+  await expect(page.getByTestId('hosting-selector')).toContainText('Seleccionar producción')
+  await expect(page.getByTestId('hosting-switch-suspended')).toHaveCount(0)
+})
+
 test('production receipt is shown separately from configured mode', { tag: [...ADMIN_HOSTING_CONTROLS, '@outcome:display'] }, async ({ page }) => {
   await setup(page, { throughProjects: true })
   await page.getByTestId('hosting-switch-banner').click()

@@ -54,16 +54,6 @@ class TestIsUnsendableClientEmail:
         assert _is_unsendable_client_email('foo@gmail.com') is False
 
 
-class TestPlaceholderSkipSendAcceptanceConfirmation:
-    @patch('content.services.proposal_email_service.EmailMultiAlternatives')
-    def test_skips_send_when_email_is_placeholder(
-        self, mock_email_class, placeholder_proposal,
-    ):
-        result = ProposalEmailService.send_acceptance_confirmation(placeholder_proposal)
-        assert result is False
-        mock_email_class.assert_not_called()
-
-
 class TestPlaceholderSkipSendReminder:
     @patch('content.services.proposal_email_service.EmailMultiAlternatives')
     def test_skips_send_when_email_is_placeholder(

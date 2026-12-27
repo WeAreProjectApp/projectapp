@@ -27,7 +27,7 @@ const { get_request, create_request, patch_request } = require('../../../stores/
 
 const ClientAutocompleteStub = {
   name: 'ClientAutocomplete',
-  props: ['modelValue', 'testId'],
+  props: ['modelValue', 'initialLabel', 'testId'],
   emits: ['update:modelValue', 'select', 'create-new'],
   template: '<div data-testid="client-autocomplete-stub" />',
 };
@@ -1652,6 +1652,9 @@ describe('CollectionAccountFormModal', () => {
       'proposals/client-profiles/create/',
       expect.objectContaining({ name: 'Nuevo SAS' }),
     );
+    // Falla si el buscador queda vacío con el cliente recién creado ya enlazado.
+    expect(wrapper.findComponent(ClientAutocompleteStub).props())
+      .toMatchObject({ modelValue: 12, initialLabel: 'Nuevo SAS' });
   });
 
   it('files the billing identity from the inline form, not just the name', async () => {

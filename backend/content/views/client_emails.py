@@ -18,6 +18,7 @@ call, made knowingly, so the clients page keeps one access level throughout.
 
 import logging
 
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -101,6 +102,7 @@ def client_email_body(request, client_id, log_id):
     return email_body_response(log)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def retry_client_email(request, client_id, log_id):

@@ -2,18 +2,22 @@
 import json
 from datetime import UTC, datetime
 from importlib import import_module
+from unittest.mock import patch
 
 import pytest
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
+from django.db import connection
 
 from accounts.models import Project, UserProfile
+from content.mcp.upload_tools import store_artifact
 from content.models import (
     CommunicationMessage,
     CommunicationThread,
     Document,
     DocumentType,
     McpConnector,
+    McpUpload,
 )
 from content.services import communication_service
 
@@ -147,6 +151,34 @@ def test_email_tool_describes_visible_recipient_groups(
     )
     assert 'recipient_emails' in tool['description']
     assert 'cc_emails' in tool['description']
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_standalone_email_leaves_with_its_file_already_spent(api_client, communications_connector):
+    """Fails if the email leaves inside the transaction, or with its file free for another confirmation."""
+    connector, token = communications_connector
+    asset_id = store_artifact(
+        connector=connector, credential=connector.credentials.get(label='Default'), filename='acta.pdf',
+        content_type='application/pdf', content=b'%PDF minutes', request=None,
+    )['asset_id']
+    preview = payload(call_tool(api_client, token, 'send_email', {
+        'recipient_emails': ['ana@example.com'], 'subject': 'Acta', 'sections': ['Adjuntamos el acta.'],
+        'attachment_asset_id': asset_id,
+    }))
+    observed = {}
+
+    def transport_boundary(*args, **kwargs):
+        observed['inside_transaction'] = connection.in_atomic_block
+        observed['file'] = McpUpload.objects.get(pk=asset_id).status
+        return 1
+
+    with patch('content.services.email_delivery_service.EmailMessage.send', side_effect=transport_boundary):
+        confirmed = payload(call_tool(
+            api_client, token, 'confirm_action', {'confirmation_id': preview['confirmation_id']},
+        ))
+
+    assert observed == {'inside_transaction': False, 'file': McpUpload.STATUS_CONSUMED}
+    assert confirmed['result']['recipient_emails'] == ['ana@example.com']
 
 
 def test_list_threads_schema_exposes_reply_status(

@@ -16,6 +16,7 @@ describe('Client requirement review', () => {
   const renderForm = (props = {}) => {
     const wrapper = mount(DeliveryReviewForm, {
       props: { projectId: 1, stage: createStage(), ...props },
+      attachTo: document.body, // The focus only moves inside the page.
       global: {
         stubs: {
           VoiceReportInput: true,
@@ -66,6 +67,30 @@ describe('Client requirement review', () => {
     expect(wrapper.emitted('submit')).toBeUndefined()
     expect(wrapper.get('[data-testid="delivery-review-message-20"]').element.value).toBe('El total de la factura no cuadra')
     expect(wrapper.get('[data-testid="delivery-review-requirement-20"]').text()).toContain('Elige un resultado para enviar esta observación')
+  })
+
+  // Fails if the client presses Send at the end of the form and nothing seems to happen.
+  // The stage shows 22 above 20: the first one to complete is the first on the screen, not the oldest.
+  it('takes the client to the first requirement that needs a reason', async () => {
+    const wrapper = renderForm({ stage: createStage({ requirements: [createRequirement({ id: 22 }), createRequirement({ id: 20 })] }) })
+    await wrapper.get('[data-testid="delivery-review-decision-20"]').setValue('rejected')
+    await wrapper.get('[data-testid="delivery-review-decision-22"]').setValue('objected')
+
+    await wrapper.get('form').trigger('submit')
+
+    expect(document.activeElement.id).toBe('review-message-22')
+  })
+
+  // Fails if sending the form without any result leaves the notice out of sight, at the top,
+  // or if that notice still shows an earlier refusal of the server.
+  it('takes the client to the notice when no result was chosen', async () => {
+    const wrapper = renderForm({ error: 'No se pudo guardar el reporte.' })
+
+    await wrapper.get('form').trigger('submit')
+
+    const notice = wrapper.get('[role="alert"]')
+    expect(notice.text()).toBe('Selecciona un resultado para al menos un requerimiento.')
+    expect(document.activeElement).toBe(notice.element)
   })
 
   it('keeps an objected requirement out of the current decisions', () => {

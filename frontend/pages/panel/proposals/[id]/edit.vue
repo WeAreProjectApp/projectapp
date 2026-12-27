@@ -163,7 +163,7 @@
       </div>
 
       <div v-if="visitedTabs.has('project-data')" v-show="activeTab === 'project-data'">
-        <ProposalProjectDataTab :proposal="proposal" :form="form" :saving="proposalStore.isUpdating"
+        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :saving="proposalStore.isUpdating"
           @save-client="saveClientData" @client-selected="onClientSelected"
           @create-inline-client="onCreateInlineClient" @review="openApproval(proposal, false)" />
       </div>
@@ -469,6 +469,7 @@
 </template>
 
 <script setup>
+import { clientContactFields } from '~/utils/clientContact';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 import DashboardRadarDestination from '~/components/panel/dashboard/DashboardRadarDestination.vue';
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
@@ -519,6 +520,7 @@ import { useUnsavedGuard } from '~/composables/useUnsavedGuard';
 import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import { buildProposalItemLinkOptions, buildProposalModuleLinkOptions } from '~/utils/proposalModuleLinkOptions';
 import { getProposalNextAction } from '~/utils/proposalNextAction';
+import { greetingNotice } from '~/utils/proposalGreeting';
 import { JSON_TEXTAREA_ROWS, makeJsonStats } from '~/utils/proposalJsonStats';
 const DevChecklistTab = lazyTab(() => import('~/components/panel/proposal/DevChecklistTab.vue'));
 const ProposalActivityTab = lazyTab(() => import('~/components/panel/proposal/ProposalActivityTab.vue'));
@@ -840,7 +842,6 @@ const PREVIEWABLE_EMAIL_TEMPLATES = [
   { key: 'proposal_reminder', label: 'Recordatorio' },
   { key: 'proposal_urgency', label: 'Urgencia con descuento' },
   { key: 'proposal_urgency_no_discount', label: 'Urgencia sin descuento' },
-  { key: 'proposal_accepted_client', label: 'Aceptación' },
   { key: 'proposal_finished_client', label: 'Finalización' },
   { key: 'proposal_rejected_client', label: 'Rechazo (agradecimiento)' },
   { key: 'proposal_negotiation_confirmation', label: 'Negociación' },
@@ -954,7 +955,8 @@ async function confirmSendDiscountOffer() {
 // backend must build a fresh UserProfile from the inline fields instead of
 // editing the currently linked one.
 const creatingNewClient = ref(false);
-
+// The picker was cleared: the proposal has a client, and nobody is picked now.
+const clientRemoved = computed(() => Boolean(proposal.value?.client?.id) && !form.client_id && !creatingNewClient.value);
 
 function onGeneralClientSelected(client) {
   if (proposal.value?.linked_project || proposalStore.isUpdating) return;
@@ -962,15 +964,15 @@ function onGeneralClientSelected(client) {
 }
 
 function onClientSelected(client) {
-  if (!client) return;
   generalClientSelection.value = null;
   creatingNewClient.value = false;
-  form.client_id = client.id;
-  form.client_name = client.name || form.client_name;
-  // Empty input is friendlier than a fake placeholder address; the badge already signals it.
-  form.client_email = client.is_email_placeholder ? '' : client.email || '';
-  form.client_phone = client.phone || form.client_phone;
-  form.client_company = client.company || form.client_company;
+  if (client && client.id === savedForm.value.client_id) {
+    // Back to the client it already has: what is saved for this proposal,
+    // which can differ from the client's record.
+    CLIENT_FIELDS.forEach((field) => { form[field] = savedForm.value[field]; });
+    return;
+  }
+  Object.assign(form, clientContactFields(client), { client_id: client?.id ?? null });
 }
 
 function onCreateInlineClient(typedName) {
@@ -1281,9 +1283,21 @@ async function saveFormFields(fields, extra = {}) {
   }
   return result.success;
 }
+function warnAboutGreeting() {
+  const notice = greetingNotice(proposal.value);
+  if (notice) notify.warning(notice);
+}
+
 async function saveClientData() {
+  if (clientRemoved.value) {
+    // The server would keep the linked client and write these data in its record.
+    notify.error({ title: 'Elige un cliente antes de guardar.', detail: 'Búscalo en la lista o crea uno nuevo.' });
+    return;
+  }
+  const previousClientId = proposal.value.client?.id;
   const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
   if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
+  if (success && proposal.value.client?.id !== previousClientId) warnAboutGreeting();
 }
 async function saveEmailSettings() { await saveFormFields(EMAIL_FIELDS); }
 
@@ -1320,6 +1334,7 @@ async function handleUpdate() {
     form.source_hash = result.data?.proposal_source_hash;
     savedForm.value.source_hash = form.source_hash;
     notify.success({ title: 'Propuesta actualizada.' });
+    if (selectedClient) warnAboutGreeting();
   } else if (result.code === 'stale_source') {
     notifyProposalFailure(result, 'La propuesta cambió. Revisa la versión vigente antes de guardar.');
   } else {

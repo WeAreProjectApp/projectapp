@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { normalize } from '~/utils/requirementFilters'
+import { formatDateTime } from '~/utils/formatDate'
 import BaseButton from '~/components/base/BaseButton.vue'
 import RequirementDataMove from './RequirementDataMove.vue'
 
@@ -110,7 +111,7 @@ defineExpose({ edit })
       </template>
     </div>
     <details v-if="catalog.history?.length"><summary>Historial reciente</summary>
-      <p v-for="event in catalog.history" :key="event.id">{{ event.created_at }} · <template v-if="event.action === 'test_data'">{{ dataChange(event.detail) }}</template><template v-else>{{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</template></p>
+      <p v-for="event in catalog.history" :key="event.id">{{ formatDateTime(event.created_at) }} · <template v-if="event.action === 'test_data'">{{ dataChange(event.detail) }}</template><template v-else>{{ event.action }} · {{ event.detail.req_id || event.detail.delivery_requirement_id }} {{ event.detail.subcategory }}</template></p>
     </details>
   </section>
 </template>

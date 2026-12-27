@@ -235,9 +235,47 @@ def _request_for(method, url, *, query, data, files, if_match):
     )
 
 
-@pdf_bridge_artifacts
-@transaction.atomic
-def _execute(operation, arguments):
+def _mark_uploads(uploads, status):
+    for upload in uploads:
+        upload.status = status
+        upload.consumed_at = timezone.now() if status == McpUpload.STATUS_CONSUMED else None
+        upload.save(update_fields=['status', 'consumed_at', 'updated_at'])
+
+
+def _read_uploads(operation, args):
+    """Lock the files a tool names and hand them over as the Panel receives them."""
+    files = {}
+    uploads = []
+    for argument_name, config in operation['asset_fields'].items():
+        asset_id = args.pop(argument_name, None)
+        if not asset_id:
+            continue
+        asset_ids = asset_id if config.get('many') else [asset_id]
+        if not isinstance(asset_ids, list) or not asset_ids or any(not isinstance(item, str) for item in asset_ids):
+            _field_error(argument_name, f'{argument_name} debe contener identificadores de archivo.')
+        if len(set(asset_ids)) != len(asset_ids):
+            _field_error(argument_name, 'No repitas archivos adjuntos.', code='duplicate')
+        attachments = []
+        for selected_asset_id in asset_ids:
+            upload = consume_upload(
+                selected_asset_id,
+                allowed_content_types=set(config.get('content_types') or []),
+            )
+            with upload.file.open('rb') as source:
+                attachments.append(SimpleUploadedFile(
+                    upload.filename, source.read(), content_type=upload.content_type,
+                ))
+            uploads.append(upload)
+        files[config['field']] = attachments if config.get('many') else attachments[0]
+    return files, uploads
+
+
+def _call_panel(operation, arguments, *, spent=None):
+    """Run the Panel endpoint behind a tool; the caller owns the transaction.
+
+    A durable caller has none and passes ``spent``, a list that receives the
+    files taken before the endpoint runs.
+    """
     if operation['name'] == 'update_pdf_document':
         from content.models import Document
         if not Document.objects.filter(pk=arguments.get('document_id'), content_format='pdf').exists():
@@ -298,29 +336,15 @@ def _execute(operation, arguments):
                 for name in missing
             }, message=f'{missing[0]} es obligatorio.' if len(missing) == 1 else None)
     if_match = args.pop('if_match', '') or ''
-    files = {}
-    uploads = []
-    for argument_name, config in operation['asset_fields'].items():
-        asset_id = args.pop(argument_name, None)
-        if not asset_id:
-            continue
-        asset_ids = asset_id if config.get('many') else [asset_id]
-        if not isinstance(asset_ids, list) or not asset_ids or any(not isinstance(item, str) for item in asset_ids):
-            _field_error(argument_name, f'{argument_name} debe contener identificadores de archivo.')
-        if len(set(asset_ids)) != len(asset_ids):
-            _field_error(argument_name, 'No repitas archivos adjuntos.', code='duplicate')
-        attachments = []
-        for selected_asset_id in asset_ids:
-            upload = consume_upload(
-                selected_asset_id,
-                allowed_content_types=set(config.get('content_types') or []),
-            )
-            with upload.file.open('rb') as source:
-                attachments.append(SimpleUploadedFile(
-                    upload.filename, source.read(), content_type=upload.content_type,
-                ))
-            uploads.append(upload)
-        files[config['field']] = attachments if config.get('many') else attachments[0]
+    if spent is None:
+        files, uploads = _read_uploads(operation, args)
+    else:
+        # The row locks end with this block, so the files are spent at once: no
+        # other confirmation may send them while this one is on its way.
+        with transaction.atomic():
+            files, uploads = _read_uploads(operation, args)
+            _mark_uploads(uploads, McpUpload.STATUS_CONSUMED)
+        spent.extend(uploads)
     if is_get:
         query.update(args)
     else:
@@ -350,11 +374,25 @@ def _execute(operation, arguments):
         message, code, details = _error_message(response.data, response.status_code)
         raise ToolError(message, code=code, details=details)
     payload = _json_safe(response.data)
-    for upload in uploads:
-        upload.status = McpUpload.STATUS_CONSUMED
-        upload.consumed_at = upload.consumed_at or timezone.now()
-        upload.save(update_fields=['status', 'consumed_at', 'updated_at'])
+    if spent is None:
+        _mark_uploads(uploads, McpUpload.STATUS_CONSUMED)
     return payload
+
+
+@pdf_bridge_artifacts
+@transaction.atomic
+def _execute(operation, arguments):
+    return _call_panel(operation, arguments)
+
+
+def _execute_durably(operation, arguments):
+    """Run a durable tool; a rejection means that nothing left, so its files are available again."""
+    spent = []
+    try:
+        return _call_panel(operation, arguments, spent=spent)
+    except ToolError:
+        _mark_uploads(spent, McpUpload.STATUS_COMPLETE)
+        raise
 
 
 def panel_operation(
@@ -371,7 +409,12 @@ def panel_operation(
     payload_schema=None,
     query_schema=None,
     envelope_aliases=True,
+    durable=False,
 ):
+    # A durable tool spends its confirmation and its files first and then runs
+    # outside any transaction, for endpoints that save before they send something out.
+    if durable and not requires_confirmation:
+        raise ValueError('Durable operations need a confirmation.')
     if len(description.strip()) < 40:
         description = (
             f'{description.rstrip(".")} usando las validaciones vigentes del Panel.'
@@ -465,4 +508,7 @@ def panel_operation(
         }
     if requires_confirmation:
         tool['impact_builder'] = lambda arguments: _impact_for(operation, arguments)
+    if durable:
+        tool['handler'] = lambda arguments: _execute_durably(operation, arguments)
+        tool['durable_execution'] = True
     return tool
