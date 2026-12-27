@@ -51,10 +51,10 @@
       <div v-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
       <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient" :team="!asClient">
-        <template v-if="!asClient" #level-actions="{ target, entries, label }">
+        <template v-if="!asClient && !reason" #level-actions="{ target, entries, label }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
-        <template v-if="!asClient" #empty-level="{ target, label }">
+        <template v-if="!asClient && !reason" #empty-level="{ target, label }">
           <div><BaseButton size="sm" variant="ghost" :aria-label="'Agregar datos de prueba a ' + label" data-testid="requirement-add-level" @click="edit(target, label, [])">
             <BaseActionIcon action="create" />Datos de prueba de {{ label }}
           </BaseButton></div>
@@ -170,7 +170,7 @@ let request = 0;
 
 const access = computed(() => outline.value.client_visibility);
 const reason = computed(() => access.value.reason === 'other_client'
-  ? 'Esta propuesta es de otro cliente: el del proyecto no la ve. Los datos generales y los de una categoría son del proyecto: ésos sí puede verlos cuando se le muestre una fase suya.'
+  ? 'Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.'
   : '');
 const published = (row) => Boolean(row && access.value.published.includes(row.id));
 const locked = (row) => Boolean(row.delivery?.locked);
