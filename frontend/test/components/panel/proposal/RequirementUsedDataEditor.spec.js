@@ -3,8 +3,8 @@ import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUs
 import { datum, library, used } from '../../../helpers/requirementOutline'
 
 let wrapper
-function render(outline = library(), uses = [], save = jest.fn().mockResolvedValue({})) {
-  wrapper = mount(RequirementUsedDataEditor, { props: { requirement: { ...outline.requirements[1], uses }, outline, save }, attachTo: document.body, global: { stubs: { teleport: true } } })
+function render(outline = library(), uses = [], save = jest.fn().mockResolvedValue({}), reload = jest.fn()) {
+  wrapper = mount(RequirementUsedDataEditor, { props: { requirement: { ...outline.requirements[1], uses }, outline, save, reload }, attachTo: document.body, global: { stubs: { teleport: true } } })
 }
 const box = id => wrapper.get(`[data-testid="requirement-used-${id}"] input, input[data-testid="requirement-used-${id}"]`)
 const submit = async () => { await wrapper.get('form').trigger('submit'); await flushPromises() }
@@ -59,4 +59,38 @@ it('says why it could not save', async () => {
   render(library(), [], jest.fn().mockRejectedValue({ response: { status: 409, data: { detail: 'Los datos de prueba cambiaron.' } } }))
   await submit()
   expect(wrapper.get('[role="alert"]').text()).toBe('Los datos de prueba cambiaron.')
+})
+
+// Si otra persona cambió un dato, se ve lo que hay ahora, lo elegido sigue marcado y se puede guardar sin recargar la página.
+it('takes what somebody else changed and keeps what was chosen', async () => {
+  const stale = { response: { status: 409, data: { code: 'stale_test_data', detail: 'Los datos de prueba cambiaron.' } } }
+  const save = jest.fn().mockRejectedValueOnce(stale).mockResolvedValue({})
+  const now = library({ test_data_etag: 'v2', general: [datum('g2', 'Horario', 'De 8 a 18')] })
+  render(library(), [used(datum('g1', 'Dirección', 'https://biblioteca.example.test'))], save, jest.fn(async () => { await wrapper.setProps({ outline: now }) }))
+  await box('r1').setValue(true)
+  await submit()
+  expect(wrapper.get('[data-testid="requirement-used-changed"]').text()).toContain('menos lo que ya no está: Dirección')
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="requirement-used-changed"]').element)
+  expect([box('r1').element.checked, box('g2').element.checked]).toEqual([true, false])
+  await submit()
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ if_match: 'v2', changes: [{ req_id: 'REQ-002', mode: 'point', ids: ['r1'] }] }))
+  expect(wrapper.emitted('saved')).toHaveLength(1)
+})
+
+it('tells the conflict when what there is now cannot be read', async () => {
+  const stale = { response: { status: 409, data: { code: 'stale_test_data', detail: 'Los datos de prueba cambiaron.' } } }
+  render(library(), [], jest.fn().mockRejectedValue(stale), jest.fn().mockRejectedValue(new Error('sin red')))
+  await submit()
+  expect(wrapper.get('[role="alert"]').text()).toBe('Los datos de prueba cambiaron.')
+})
+
+it('asks before losing what was chosen', async () => {
+  render()
+  const cancel = () => wrapper.findAll('button').find(button => button.text() === 'Cancelar')
+  await box('r1').setValue(true)
+  await cancel().trigger('click')
+  expect(wrapper.emitted('close')).toBeUndefined()
+  await box('r1').setValue(false)
+  await cancel().trigger('click')
+  expect(wrapper.emitted('close')).toHaveLength(1)
 })

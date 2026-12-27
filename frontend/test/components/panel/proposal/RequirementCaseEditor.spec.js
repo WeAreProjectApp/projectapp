@@ -15,6 +15,7 @@ function render(props = {}) {
 const byId = testId => wrapper.get(`[data-testid="${testId}"]`)
 const steps = () => wrapper.findAll('[data-testid="requirement-case-step"] textarea')
 const submit = async () => { await wrapper.get('form').trigger('submit'); await flushPromises() }
+const cancel = () => wrapper.findAll('button').find(button => button.text() === 'Cancelar')
 const change = (call = 0) => wrapper.props('save').mock.calls[call][0].changes[0]
 const conflict = { response: { status: 409, data: { code: 'stale_case', detail: 'Otra persona cambió REQ-002.' } } }
 
@@ -40,6 +41,15 @@ it('creates a requirement where it was asked for', async () => {
   await submit()
   expect(change()).toMatchObject({ mode: 'add', ...place, title: 'Renovar un préstamo', roles: [], workflows: [{ trigger: 'Faltan dos días.', note: '', steps: ['Se avisa al lector.'] }] })
   expect(change()).not.toHaveProperty('code')
+})
+
+// El módulo vacío toma el del título que tiene encima, y quien escribe lo sabe antes de guardar.
+it.each([
+  ['where it is', {}, 'Si lo dejas vacío: MÓDULO 1 · Catálogo, por el lugar donde está.'],
+  ['where a new one goes', { requirement: null }, 'Si lo dejas vacío: MÓDULO 1 · Catálogo, por el lugar donde queda.'],
+])('says which module an empty field takes, %s', (_name, props, hint) => {
+  render({ modulePlace: 'MÓDULO 1 · Catálogo', ...props })
+  expect(wrapper.text()).toContain(hint)
 })
 
 // Quien agrega un paso sigue escribiendo sin buscar la casilla.
@@ -108,10 +118,22 @@ it('brings the focus to the error', async () => {
 it('asks before losing changes', async () => {
   render()
   await byId('requirement-case-title').setValue('Otro')
-  await wrapper.findAll('button').find(button => button.text() === 'Cancelar').trigger('click')
+  await cancel().trigger('click')
   expect(wrapper.emitted('close')).toBeUndefined()
-  await byId('requirement-case-discard').trigger('click')
+  await byId('requirement-discard').trigger('click')
   expect(wrapper.emitted('close')).toHaveLength(1)
+})
+
+// La pregunta sale justo encima de los botones y con el foco. Quien se queda vuelve a donde estaba.
+it('asks beside the button that was pressed', async () => {
+  render()
+  await byId('requirement-case-title').setValue('Otro')
+  await cancel().trigger('click')
+  expect(document.activeElement).toBe(byId('requirement-unsaved').element)
+  expect(byId('requirement-unsaved').element.parentElement.nextElementSibling).toBe(byId('base-modal-actions').element)
+  await byId('requirement-stay').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(cancel().element)
 })
 
 it('retries the same write with the same identifier', async () => {

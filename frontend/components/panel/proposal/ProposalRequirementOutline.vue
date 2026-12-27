@@ -31,6 +31,11 @@
         </div>
       </section>
 
+      <BaseAlert v-if="!asClient && outline.previous_version.length" variant="warning" title="Hay cambios que no se ven aquí" data-testid="requirement-previous-version">
+        <p>Alguien escribió con la versión anterior del sistema, y este levantamiento también cambió después: <strong>{{ outline.previous_version.join(', ') }}</strong>.</p>
+        <p class="mt-1">No se perdió nada. Antes de seguir editando, avisa a quien administra el servidor para que elija cuál se queda.</p>
+      </BaseAlert>
+
       <details v-if="!asClient && outline.notices.length" class="rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" data-testid="requirement-notices">
         <summary class="cursor-pointer font-semibold">Para revisar en los datos de prueba · {{ outline.notices.length }}</summary>
         <ul class="space-y-3 pt-3">
@@ -78,7 +83,7 @@
         <template v-if="!asClient" #used-actions="{ requirement }">
           <BaseActionButton action="edit" :label="'Elegir los datos que usa ' + requirement.id" data-testid="requirement-edit-used" @click="choosing = requirement" />
         </template>
-        <template v-if="!asClient" #empty-used="{ requirement }">
+        <template v-if="!asClient && upperLevels(outline).length" #empty-used="{ requirement }">
           <div><BaseButton size="sm" variant="ghost" :aria-label="'Elegir los datos que usa ' + requirement.id" data-testid="requirement-add-used" @click="choosing = requirement">
             <BaseActionIcon action="create" />Datos de otro nivel que usa este caso
           </BaseButton></div>
@@ -104,9 +109,9 @@
 
     <RequirementTestDataEditor v-if="editing" :key="editing.key" v-bind="editing" :etag="outline.test_data_etag" :live="access.shared"
       :shared-catalog="outline.shared_catalog" :save="save" :reload="currentLevel" @close="editing = null" @saved="editing = null" />
-    <RequirementCaseEditor v-if="writing" :key="writing.key" :requirement="writing.requirement" :place="writing.place" :place-name="writing.placeName"
+    <RequirementCaseEditor v-if="writing" :key="writing.key" :requirement="writing.requirement" :place="writing.place" :place-name="writing.placeName" :module-place="writing.modulePlace"
       :live="access.shared" :save="saveCases" :reload="currentCase" @close="writing = null" @saved="afterWriting" />
-    <RequirementUsedDataEditor v-if="choosing" :key="choosing.key" :requirement="choosing" :outline="outline" :save="save" @close="choosing = null" @saved="choosing = null" />
+    <RequirementUsedDataEditor v-if="choosing" :key="choosing.key" :requirement="choosing" :outline="outline" :save="save" :reload="refresh" @close="choosing = null" @saved="choosing = null" />
     <ConfirmModal v-model="confirmState.open" :title="confirmState.title" :message="confirmState.message" :confirm-text="confirmState.confirmText"
       :cancel-text="confirmState.cancelText" :variant="confirmState.variant" @confirm="handleConfirmed" @cancel="handleCancelled" />
   </div>
@@ -116,6 +121,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import BaseActionButton from '~/components/base/BaseActionButton.vue';
+import BaseAlert from '~/components/base/BaseAlert.vue';
 import BaseActionIcon from '~/components/base/BaseActionIcon.vue';
 import BaseButton from '~/components/base/BaseButton.vue';
 import BaseEmptyState from '~/components/base/BaseEmptyState.vue';
@@ -130,6 +136,7 @@ import { usePanelNotify } from '~/composables/usePanelNotify';
 import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 import { create_request, get_request } from '~/stores/services/request_http';
+import { upperLevels } from '~/utils/requirementOutline';
 
 const REASONS = {
   no_document: 'Carga primero el levantamiento.',
@@ -235,9 +242,15 @@ async function save(payload) {
   await load();
 }
 
+/** After somebody else wrote, the page keeps what the server has now: whoever opens an editor again starts from there. */
+async function refresh() {
+  outline.value = await api.value.read();
+  return outline.value;
+}
+
 /** The level being edited, as the server has it now. */
 async function currentLevel() {
-  const result = await api.value.read();
+  const result = await refresh();
   const { target } = editing.value;
   const axis = result.dimensions.find((node) => node.key === target.category);
   const level = target.req_id ? result.requirements.find((row) => row.id === target.req_id)
@@ -246,7 +259,9 @@ async function currentLevel() {
 }
 
 const LABELS = { internal_notes: 'Notas internas', module: 'Módulo', priority: 'Prioridad', scope: 'Alcance', verification: 'Verificación' };
-const internal = (row) => Object.entries(LABELS).filter(([name]) => row[name]).map(([name, label]) => [label, row[name]]);
+/** A case without a module of its own has the one of the title above it. */
+const teamValue = (row, name) => row[name] || (name === 'module' && row.module_place ? `${row.module_place}, por el lugar donde está` : '');
+const internal = (row) => Object.entries(LABELS).map(([name, label]) => [label, teamValue(row, name)]).filter(([, value]) => value);
 
 const PARTS = { description: 'la descripción', workflows: 'los pasos', expected_result: 'el resultado esperado' };
 function missingText(names) {
@@ -259,6 +274,7 @@ function writeCase(row = null, category = null, node = null) {
   const last = node && outline.value.requirements.find((item) => item.key === node.requirements.at(-1)?.key);
   writing.value = {
     key: row?.key || `new-${node?.key || ''}`, requirement: row, placeName: node ? node.name : '',
+    modulePlace: (row || last || { module_place: outline.value.phases[0]?.end_place }).module_place || '',
     place: node ? { categories: [{ category: category.key, subcategory: node.key }], ...(last ? { after: last.id } : {}) } : {},
   };
 }
@@ -279,7 +295,7 @@ async function afterWriting(result) {
 
 /** The case being edited, as the server has it now. */
 async function currentCase() {
-  const result = await api.value.read();
+  const result = await refresh();
   return result.requirements.find((row) => row.id === writing.value.requirement.id);
 }
 

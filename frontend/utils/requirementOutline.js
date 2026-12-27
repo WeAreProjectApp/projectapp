@@ -17,6 +17,10 @@ export const losesAsterisks = value => /\*/.test(String(value ?? '')
   .replace(/`[^`\n]*`/g, '').replace(/\*\*[^*\n]+\*\*/g, '').replace(/^\s*\*\s/gm, ''))
 export const isPasswordName = label => PASSWORD_NAMES.includes(normalize(label).trim())
 
+const DISCOVERY_FIELDS = ['requirements_discovery', 'requirement_cases', 'requirement_test_data', 'requirements_visibility']
+/** The history of a discovery keeps marks as its values. What people read is the sentence that goes with them. */
+export const isDiscoveryChange = log => DISCOVERY_FIELDS.includes(log.field_name)
+
 /** Category names follow the language of the page and fall back to the shared one. */
 export const localName = (node, locale) => (String(locale).startsWith('en') ? node.name_en : node.name_es) || node.name || ''
 
@@ -47,6 +51,15 @@ export function usedGroups(requirement, dimensions) {
   }
   return groups
 }
+
+/** Every upper level with data that a requirement can point to. An internal category has nothing to test with. */
+export const upperLevels = outline => [
+  { id: 'general', name: 'Datos generales', entries: outline.general },
+  ...outline.dimensions.filter(axis => axis.key && axis.client_visible !== false).flatMap(axis => [
+    { id: axis.key, name: axis.name, entries: axis.test_data },
+    ...axis.subcategories.map(sub => ({ id: `${axis.key}/${sub.key}`, name: `${axis.name} › ${sub.name}`, entries: sub.test_data })),
+  ]),
+].filter(level => level.entries.length)
 
 /** The levels above a requirement that have more data, from the closest one to the general one. */
 export function inheritedLevels(requirement, dimensions, general) {

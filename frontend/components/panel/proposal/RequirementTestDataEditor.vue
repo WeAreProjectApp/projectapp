@@ -8,32 +8,28 @@
 
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 text-sm text-text-default panel-portrait:px-6">
         <BaseAlert v-if="live" variant="warning">El cliente ya ve este levantamiento. Verá estos cambios en cuanto los guardes.</BaseAlert>
-        <BaseAlert v-if="conflict" variant="warning" title="Alguien cambió los datos de prueba mientras editabas" data-testid="requirement-data-conflict">
-          <p>Tu borrador sigue aquí. {{ conflict.entries.length ? 'Este nivel está así ahora:' : 'Quitó todos los de este nivel.' }}</p>
-          <ul v-if="conflict.entries.length" class="my-2 list-disc space-y-1 pl-5">
-            <li v-for="entry in conflict.entries" :key="entry.id" class="[overflow-wrap:anywhere]">
-              <strong v-if="entry.label">{{ entry.label }}</strong> <span v-if="entry.has_password">· con contraseña</span>
-              <RequirementText v-if="entry.value" :source="entry.value" />
-            </li>
-          </ul>
-          <div class="mt-2 flex flex-wrap gap-2">
-            <BaseButton size="sm" :loading="saving" data-testid="requirement-data-overwrite" @click="submit(conflict.etag)">Guardar mi borrador</BaseButton>
-            <BaseButton size="sm" variant="secondary" data-testid="requirement-data-take-current" @click="takeCurrent">Usar lo que hay ahora</BaseButton>
-          </div>
-        </BaseAlert>
-        <BaseAlert v-if="inUse" variant="warning" title="Hay casos que usan un dato que vas a quitar" data-testid="requirement-data-in-use">
-          <ul class="my-2 list-disc space-y-1 pl-5">
-            <li v-for="entry in inUse.preview.removed" :key="entry.id" class="[overflow-wrap:anywhere]"><strong>{{ entry.label || 'Sin nombre' }}</strong> · {{ entry.used_by.join(', ') }}</li>
-          </ul>
-          <BaseButton size="sm" variant="danger" :loading="saving" data-testid="requirement-data-remove-used" @click="submit(base, { confirm: true, preview_hash: inUse.preview_hash })">Quitar de todas formas</BaseButton>
-        </BaseAlert>
-        <BaseAlert v-if="leaving" variant="warning" title="Tienes cambios sin guardar">
-          <div class="mt-2 flex flex-wrap gap-2">
-            <BaseButton size="sm" variant="danger" data-testid="requirement-data-discard" @click="emit('close')">Descartar</BaseButton>
-            <BaseButton size="sm" variant="secondary" @click="leaving = false">Seguir editando</BaseButton>
-          </div>
-        </BaseAlert>
-        <p v-if="error" role="alert" class="text-danger-strong">{{ error }}</p>
+        <div v-if="conflict || inUse || error" ref="notices" tabindex="-1" class="space-y-4 outline-none">
+          <BaseAlert v-if="conflict" variant="warning" title="Alguien cambió los datos de prueba mientras editabas" data-testid="requirement-data-conflict">
+            <p>Tu borrador sigue aquí. {{ conflict.entries.length ? 'Este nivel está así ahora:' : 'Quitó todos los de este nivel.' }}</p>
+            <ul v-if="conflict.entries.length" class="my-2 list-disc space-y-1 pl-5">
+              <li v-for="entry in conflict.entries" :key="entry.id" class="[overflow-wrap:anywhere]">
+                <strong v-if="entry.label">{{ entry.label }}</strong> <span v-if="entry.has_password">· con contraseña</span>
+                <RequirementText v-if="entry.value" :source="entry.value" />
+              </li>
+            </ul>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <BaseButton size="sm" :loading="saving" data-testid="requirement-data-overwrite" @click="submit(conflict.etag)">Guardar mi borrador</BaseButton>
+              <BaseButton size="sm" variant="secondary" data-testid="requirement-data-take-current" @click="takeCurrent">Usar lo que hay ahora</BaseButton>
+            </div>
+          </BaseAlert>
+          <BaseAlert v-if="inUse" variant="warning" title="Hay casos que usan un dato que vas a quitar" data-testid="requirement-data-in-use">
+            <ul class="my-2 list-disc space-y-1 pl-5">
+              <li v-for="entry in inUse.preview.removed" :key="entry.id" class="[overflow-wrap:anywhere]"><strong>{{ entry.label || 'Sin nombre' }}</strong> · {{ entry.used_by.join(', ') }}</li>
+            </ul>
+            <BaseButton size="sm" variant="danger" :loading="saving" data-testid="requirement-data-remove-used" @click="submit(base, { confirm: true, preview_hash: inUse.preview_hash })">Quitar de todas formas</BaseButton>
+          </BaseAlert>
+          <p v-if="error" role="alert" class="text-danger-strong">{{ error }}</p>
+        </div>
         <p v-if="!draft.length && entries.length" class="text-text-muted">Este nivel queda sin datos de prueba.</p>
 
         <fieldset v-for="(entry, index) in draft" :key="entry.key" class="min-w-0 space-y-3 rounded-xl border border-border-default p-3 sm:p-4"
@@ -71,8 +67,9 @@
           data-testid="requirement-data-add" @click="draft.push(row({}))">Agregar dato</BaseButton>
       </div>
 
+      <RequirementUnsavedChanges v-if="leaving" @discard="emit('close')" @stay="stay" />
       <BaseModalActions>
-        <BaseButton variant="ghost" @click="close">Cancelar</BaseButton>
+        <BaseButton ref="cancel" variant="ghost" @click="close">Cancelar</BaseButton>
         <BaseButton type="submit" :loading="saving" data-testid="requirement-data-save">Guardar</BaseButton>
       </BaseModalActions>
     </form>
@@ -80,7 +77,7 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import BaseActionButton from '~/components/base/BaseActionButton.vue';
 import BaseAlert from '~/components/base/BaseAlert.vue';
 import BaseButton from '~/components/base/BaseButton.vue';
@@ -90,6 +87,7 @@ import BaseInput from '~/components/base/BaseInput.vue';
 import BaseModal from '~/components/base/BaseModal.vue';
 import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import BaseTextarea from '~/components/base/BaseTextarea.vue';
+import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
 import RequirementText from '~/components/requirements/outline/RequirementText.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 import { losesAsterisks } from '~/utils/requirementOutline';
@@ -124,6 +122,8 @@ const toDraft = (entries) => entries.map((entry, index) => row(entry, index > 0 
 const draft = ref(toDraft(props.entries));
 const saving = ref(false);
 const leaving = ref(false);
+const cancel = ref(null);
+const notices = ref(null);
 const error = ref('');
 /** Fingerprint of the state that the draft started from. */
 const base = ref(props.etag);
@@ -155,6 +155,13 @@ function move(index, step) {
 function close() {
   if (JSON.stringify(payload.value) === original) emit('close');
   else leaving.value = true;
+}
+
+/** The notice leaves with its focus, so it goes back to the button that asked. */
+async function stay() {
+  leaving.value = false;
+  await nextTick();
+  cancel.value?.$el.focus();
 }
 
 function takeCurrent() {
@@ -197,6 +204,9 @@ async function submit(etag, confirmation = {}) {
     if (failure.response?.data?.code === 'stale_test_data') await showCurrent();
   } finally {
     saving.value = false;
+    // Whoever saves is at the bottom of the list. What the server answered is above it.
+    await nextTick();
+    notices.value?.focus();
   }
 }
 </script>

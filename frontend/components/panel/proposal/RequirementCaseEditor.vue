@@ -15,12 +15,6 @@
             <BaseButton size="sm" variant="secondary" data-testid="requirement-case-take-current" @click="takeCurrent">Usar lo que hay ahora</BaseButton>
           </div>
         </BaseAlert>
-        <BaseAlert v-if="leaving" variant="warning" title="Tienes cambios sin guardar">
-          <div class="mt-2 flex flex-wrap gap-2">
-            <BaseButton size="sm" variant="danger" data-testid="requirement-case-discard" @click="emit('close')">Descartar</BaseButton>
-            <BaseButton size="sm" variant="secondary" @click="leaving = false">Seguir editando</BaseButton>
-          </div>
-        </BaseAlert>
         <p v-if="error" ref="errorLine" role="alert" tabindex="-1" class="text-danger-strong">{{ error }}</p>
 
         <BaseFormField label="Título" :for="id + 'title'" required>
@@ -86,7 +80,7 @@
               <BaseTextarea :id="id + 'notes'" v-model="draft.internal_notes" rows="3" data-testid="requirement-case-notes" />
             </BaseFormField>
             <div class="grid gap-3 panel-landscape:grid-cols-2">
-              <BaseFormField label="Módulo" :for="id + 'module'"><BaseInput :id="id + 'module'" v-model="draft.module" maxlength="300" /></BaseFormField>
+              <BaseFormField label="Módulo" :for="id + 'module'" :hint="moduleHint"><BaseInput :id="id + 'module'" v-model="draft.module" maxlength="300" data-testid="requirement-case-module" /></BaseFormField>
               <BaseFormField label="Prioridad" :for="id + 'priority'"><BaseInput :id="id + 'priority'" v-model="draft.priority" maxlength="120" /></BaseFormField>
             </div>
             <BaseFormField label="Alcance" :for="id + 'scope'"><BaseTextarea :id="id + 'scope'" v-model="draft.scope" rows="2" /></BaseFormField>
@@ -95,8 +89,9 @@
         </details>
       </div>
 
+      <RequirementUnsavedChanges v-if="leaving" @discard="emit('close')" @stay="stay" />
       <BaseModalActions>
-        <BaseButton variant="ghost" @click="close">Cancelar</BaseButton>
+        <BaseButton ref="cancel" variant="ghost" @click="close">Cancelar</BaseButton>
         <BaseButton type="submit" :loading="saving" data-testid="requirement-case-save">Guardar</BaseButton>
       </BaseModalActions>
     </form>
@@ -113,6 +108,7 @@ import BaseInput from '~/components/base/BaseInput.vue';
 import BaseModal from '~/components/base/BaseModal.vue';
 import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import BaseTextarea from '~/components/base/BaseTextarea.vue';
+import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 
 const PARTS = {
@@ -127,6 +123,8 @@ const props = defineProps({
   /** Where a new case goes: { after?, categories? }, and its name for whoever writes. */
   place: { type: Object, default: () => ({}) },
   placeName: { type: String, default: '' },
+  /** The title that gives its module to a case in this place, if there is one above it. */
+  modulePlace: { type: String, default: '' },
   live: Boolean,
   save: { type: Function, required: true },
   /** Brings this case as it is now, after somebody else changed it. */
@@ -165,6 +163,7 @@ const start = ref(fieldsOf(draft.value));
 const base = ref(props.requirement?.etag || '');
 const saving = ref(false);
 const leaving = ref(false);
+const cancel = ref(null);
 const error = ref('');
 const errorLine = ref(null);
 const conflict = ref(null);
@@ -172,6 +171,8 @@ const conflictBox = ref(null);
 const teamOpen = Boolean(props.requirement?.internal_notes);
 let attempt = { body: '', id: '' };
 
+const moduleHint = computed(() => (props.modulePlace
+  ? `Si lo dejas vacío: ${props.modulePlace}, por el lugar donde ${props.requirement ? 'está' : 'queda'}.` : ''));
 const conflictParts = computed(() => different(start.value, fieldsOf(toDraft(conflict.value))).map((name) => PARTS[name]).join(', ') || 'su lugar');
 
 /** Whoever adds a row wants to write in it. */
@@ -188,6 +189,13 @@ function move(list, index, by) {
 function close() {
   if (different(start.value, fieldsOf(draft.value)).length) leaving.value = true;
   else emit('close');
+}
+
+/** The notice leaves with its focus, so it goes back to the button that asked. */
+async function stay() {
+  leaving.value = false;
+  await nextTick();
+  cancel.value?.$el.focus();
 }
 
 function takeCurrent() {

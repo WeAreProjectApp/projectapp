@@ -24,7 +24,7 @@ export const datum = (id, label, value, extra = {}) => ({ id, group: 1, label, v
 export const requirement = (id, title, extra = {}) => ({
   key: `12-${id}`, id, proposal_id: 12, title, description: `Descripción de ${title}.`, expected_result: 'Queda listo.',
   roles: [{ name: 'Lector', actions: '- Buscar\n- Filtrar', visibility: 'Los libros' }], workflows: [], categories: [],
-  test_data: [], overridden: [], uses: [], missing: [], etag: `e-${id}`, internal_notes: '', module: '', priority: '', scope: '', verification: '', ...extra,
+  test_data: [], overridden: [], uses: [], missing: [], etag: `e-${id}`, internal_notes: '', module: '', module_place: 'MÓDULO 1 · Catálogo', priority: '', scope: '', verification: '', ...extra,
 })
 
 /** A datum of an upper level that a requirement points to, as the server sends it inside the requirement. */
@@ -47,7 +47,7 @@ export function library(extra = {}) {
   ]
   return {
     count: 3, general: [datum('g1', 'Dirección', 'https://biblioteca.example.test')], requirements,
-    phases: [{ proposal_id: 12, title: 'Biblioteca', order: 1, count: 2 }, { proposal_id: 13, title: 'Préstamos', order: 2, count: 1 }],
+    phases: [{ proposal_id: 12, title: 'Biblioteca', order: 1, count: 2, end_place: 'MÓDULO 2 · Devoluciones' }, { proposal_id: 13, title: 'Préstamos', order: 2, count: 1, end_place: '' }],
     dimensions: [
       { ...names('roles', 'Roles', 'Profiles'), client_visible: true, count: 3, test_data: [], subcategories: [
         { ...names('lector', 'Lector', 'Reader'), count: 2, test_data: [datum('r1', 'Cuenta', '`leo@example.test`', { has_password: true })],
@@ -59,7 +59,7 @@ export function library(extra = {}) {
         { ...names('catalogo', 'Catálogo'), count: 3, test_data: [], requirements: ['12-REQ-001', '12-REQ-002', '13-REQ-003'], references: [] },
       ] },
     ],
-    test_data_etag: 'v1', notices: [], shared_catalog: false, text_locked: false,
+    test_data_etag: 'v1', notices: [], previous_version: [], shared_catalog: false, text_locked: false,
     client_visibility: { shared: false, can_share: true, reason: null, project: { id: 5, name: 'Biblioteca del Parque' }, client: 'Nora Gil' },
     ...extra,
   }

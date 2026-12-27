@@ -13,7 +13,7 @@ let ids
 function render(props = {}) {
   wrapper = mount(RequirementTestDataEditor, {
     props: { target: { category: 'roles', subcategory: 'lector' }, name: 'Lector', entries: ENTRIES, etag: 'v1', save, reload, ...props },
-    global: { stubs: { BaseModal: { template: '<div><slot /></div>', emits: ['update:modelValue'], name: 'BaseModal' } } },
+    attachTo: document.body, global: { stubs: { BaseModal: { template: '<div><slot /></div>', emits: ['update:modelValue'], name: 'BaseModal' } } },
   })
 }
 const press = async (text) => {
@@ -175,6 +175,7 @@ it('asks before losing a draft', async () => {
   await wrapper.get('input').setValue('Usuario')
   await press('Cancelar')
   expect(wrapper.emitted('close')).toBeUndefined()
+  expect(document.activeElement).toBe(wrapper.get('[data-testid="requirement-unsaved"]').element)
   await press('Descartar')
   expect(wrapper.emitted('close')).toHaveLength(1)
 })

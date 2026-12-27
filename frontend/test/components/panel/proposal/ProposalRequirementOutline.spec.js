@@ -225,14 +225,34 @@ it('chooses the data that a requirement uses', async () => {
   expect(wrapper.findComponent(RequirementUsedDataEditor).props('requirement')).toEqual(team.requirements[0])
 })
 
+// Sin datos en ningún nivel de arriba no se ofrece elegir uno.
+it('offers no upper data when there are none', async () => {
+  team = library({ general: [] })
+  team.dimensions[0].subcategories[0].test_data = []
+  await render()
+  await openFirst()
+  expect(wrapper.find('[data-testid="requirement-add-used"]').exists()).toBe(false)
+})
+
 // Lo que sólo es del equipo se lee aparte, y el cliente no lo recibe.
 it('keeps internal notes apart', async () => {
   team = library({ requirements: [requirement('REQ-001', 'Buscar', { internal_notes: 'Acta del 12', categories: [{ category: 'roles', subcategory: 'lector' }] }), ...library().requirements.slice(1)] })
   await render()
   await openFirst()
   expect(wrapper.get('[data-testid="requirement-internal"]').text()).toContain('Notas internasActa del 12')
+  // Without a module of its own, it says where it takes it from.
+  expect(wrapper.get('[data-testid="requirement-internal"]').text()).toContain('MóduloMÓDULO 1 · Catálogo, por el lugar donde está')
   await press('requirement-client-view')
   expect(wrapper.find('[data-testid="requirement-internal"]').exists()).toBe(false)
+})
+
+// Si la versión anterior escribió algo que aquí no se ve, quien edita lo sabe antes de seguir. El cliente, no.
+it('warns about what the previous version wrote', async () => {
+  team = library({ previous_version: ['REQ-002', 'los textos que no son casos'] })
+  await render()
+  expect(wrapper.get('[data-testid="requirement-previous-version"]').text()).toContain('REQ-002, los textos que no son casos')
+  await press('requirement-client-view')
+  expect(wrapper.find('[data-testid="requirement-previous-version"]').exists()).toBe(false)
 })
 
 it('lists what is worth tidying up', async () => {
