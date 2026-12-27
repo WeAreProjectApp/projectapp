@@ -22,6 +22,8 @@ DEFAULT_AXES = ('Roles', 'Módulos', 'Funcionalidades', 'Integraciones', 'Compon
 DERIVATIONS = {'roles': 'role_labels', 'modulos': 'module_labels'}
 ENTRY = ('key', 'name', 'name_es', 'name_en', 'description', 'aliases', 'order', 'archived')
 AXIS = (*ENTRY, 'selection', 'required', 'client_visible', 'derive_from')
+# The key of the categories that keep what a project had when its client changed. Only the team ever reads them.
+APART = 'cliente-anterior-'
 
 
 def normalized(value):
@@ -275,6 +277,9 @@ def _entry(catalog, data):
     labels = [item.name, *(name for name in (item.name_es, item.name_en) if name), *item.aliases]
     if any(not isinstance(v, str) or not v.strip() or len(v) > 120 or re.search(r'[;›<>|\r\n]', v) for v in labels):
         fail('Revisa el nombre y los alias.')
+    if not is_sub and item.client_visible and item.key.startswith(APART):
+        fail('Esta categoría guarda los datos de un cliente anterior, y sólo la ve el equipo. Para mostrar uno, escríbelo en su nivel.',
+             'previous_client_data')
     if not is_sub and item.pk and item.selection == 'single':
         from django.db.models import Count
         if in_use(subcategory__category=item).values(

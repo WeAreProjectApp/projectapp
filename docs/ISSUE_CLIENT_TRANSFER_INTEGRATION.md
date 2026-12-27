@@ -69,6 +69,7 @@ compara al cliente en el momento de mostrar y de entregar:
 | --- | --- | --- |
 | Entrega con propuesta, y la de cada módulo de su detalle técnico | Sólo la ve el cliente de la propuesta, como si estuviera archivada para los demás: lista, detalle, modelo de datos, adjuntos y descargas. | `accounts/services/archive.py` |
 | Los demás recursos: lo que subieron el equipo o el cliente, y los módulos | Cuando el proyecto pasa a otro cliente quedan archivados con todos sus archivos, y sólo los abre el equipo. | `_archive_resources` |
+| Datos de prueba generales, de categoría y de sub-categoría | Cuando el proyecto pasa a otro cliente quedan aparte, y sólo los ve el equipo. Los de un caso van con su propuesta. | `requirement_test_data.set_apart` |
 | Contrato u otrosí sin firmar | Se entrega si el documento o la propuesta de origen es del cliente del proyecto. Si no, tampoco se ofrecen su descarga ni su firma. | `contract_source_is_from_client` |
 | Documento asociado a la entrega | Se ve si no tiene cliente o es del mismo. Lo ya publicado se conserva para quien lo recibió. | `DeliveryDocumentIndex.visible` |
 | Publicar una etapa | Se rechaza si un documento asociado es de otro cliente. | `capture_publication_documents` |
@@ -116,6 +117,42 @@ tienen archivo. El que lleva la propuesta se queda con ella y no se archiva.
   bitácora (`retire_what_a_proposal_leaves`). Vale para todas las formas de borrarla. Si la
   propuesta es del cliente del proyecto, no se toca nada.
 
+## Los datos de prueba al cambiar de cliente (2026-12-27)
+
+Los datos generales, de categoría y de sub-categoría son del proyecto, no de una propuesta, y
+ninguno dice para quién se escribió. Por eso se decide al cambiar de cliente, cuando todavía se
+sabe de quién son. Los datos propios de un caso van con su propuesta y no cambian aquí.
+
+| Respuesta en la ventana | Qué pasa con ellos |
+| --- | --- |
+| El cliente estaba mal puesto (`move`) | Son del nuevo cliente, como la propuesta. Quedan en su nivel. |
+| El proyecto pasa a otro cliente (`detach`) | Quedan aparte, sólo para el equipo, en una categoría interna y archivada: «Cliente anterior, hasta el» y la fecha. |
+
+Lo que queda aparte:
+
+- Ningún cliente lo lee ni abre sus contraseñas, y una propuesta no se lo lleva a otro proyecto. El
+  servidor no deja hacer visible esa categoría (`previous_client_data`).
+- Conserva cada dato con su contraseña y su grupo. El caso que lo señalaba lo sigue señalando, y uno
+  del cliente nuevo no puede señalarlo.
+- El equipo lo lee completo en el levantamiento, y lo quita desde una propuesta del cliente de ahora.
+
+Una propuesta que quedó en el proyecto de otro cliente ya no escribe datos generales, de categoría ni
+de sub-categoría, porque los leería el del proyecto. El panel y el MCP lo rechazan con
+`proposal_of_another_client`, que dice por qué y dónde sí. Los de sus casos se siguen escribiendo. Un
+documento o un JSON nunca escriben por encima de un caso.
+
+Si el proyecto vuelve a un cliente que ya tuvo, lo suyo sigue aparte, como los recursos archivados: no
+vuelve solo a su nivel. Lo del cliente que se va queda en otra categoría. Nada se pierde ni se mezcla,
+y lo que haga falta se escribe otra vez en su nivel.
+
+La vista previa dice cuántos hay y cuántos llevan contraseña, sin decir ninguno. La huella incluye
+cada dato: si aparece uno más, hay que revisar de nuevo. El historial de las categorías guarda quién
+los apartó, cuándo y cuántos.
+
+Un proyecto que cambió de cliente antes de esta regla tiene los suyos sin apartar. La integridad de
+datos lo señala en `PR3`, porque guarda la propuesta de otro cliente: el equipo revisa sus datos y
+quita los que no sean del cliente de ahora.
+
 ## La vista previa
 
 El asistente recibe la misma pregunta en la vista previa (`mode_question`), que tiene
@@ -129,7 +166,8 @@ que leer porque el cambio exige su huella. Sin `mode` no se prepara nada.
 | `can_apply`, `blockers`, `blocker_counts` | Permiso efectivo y motivos de los mismos guards que ejecuta el cambio. |
 | `proposals` | Las propuestas que el cambio mueve o deja con su cliente, según el modo. |
 | `resources` | Los recursos que el cambio deja en el proyecto o archiva, según el modo: cuántos son y cuántos archivos hay de cada tipo. |
-| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados, archivados o conservados. |
+| `test_data` | Los datos de prueba generales, de categoría y de sub-categoría que el cambio deja en su sitio o aparta, según el modo: cuántos son y cuántos llevan contraseña. |
+| `planned.move`, `planned.detach` | Efectos de cada modo: conteos y IDs de registros movidos, desvinculados, archivados, apartados o conservados. |
 | `financial_history` | Suscripciones con pagos y sus estados/vencimientos, hosting y cuentas con sus contextos. |
 | `impact_hash` | Huella del dueño actual, destino, conjuntos ligados completos, historia financiera, bloqueos y planes de ambos modos. No depende del modo elegido. |
 
