@@ -69,6 +69,19 @@ it('takes the focus to the step that was added', async () => {
   expect(steps()).toHaveLength(3)
 })
 
+// Lo que falta puede quedar arriba, fuera de la vista: sin ir hasta allí, el botón parece no hacer nada.
+it.each([
+  ['the note of another version', { mode: 'version', requirement: { ...existing(), test_data: [] } }, 'requirement-version-note', 'Escribe por qué cambia.'],
+  ['the title of a new requirement', { requirement: null }, 'requirement-case-title', 'Completa título.'],
+])('takes whoever saves to %s', async (_name, props, field, said) => {
+  render(props)
+  await byId('requirement-case-save').trigger('click')
+  await flushPromises()
+  expect(document.activeElement).toBe(byId(field).element)
+  expect(wrapper.text()).toContain(said)
+  expect(wrapper.props('save')).not.toHaveBeenCalled()
+})
+
 it('reorders the steps', async () => {
   render()
   await wrapper.get('button[aria-label="Subir el paso 2"]').trigger('click')

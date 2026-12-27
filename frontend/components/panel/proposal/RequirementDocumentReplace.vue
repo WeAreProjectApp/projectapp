@@ -21,7 +21,7 @@
         </template>
         <section v-else ref="said" tabindex="-1" class="space-y-4 outline-none" data-testid="requirement-document-changes">
           <BaseAlert v-if="closed.length" variant="danger" title="No se puede guardar así">
-            <p>El cliente ya aprobó {{ closed.join(', ') }}. Déjalos como estaban en el documento, o crea una versión nueva de cada uno en «Por categorías».</p>
+            <p>El cliente ya aprobó {{ closed.join(', ') }}. {{ closed.length > 1 ? 'Déjalos como estaban en el documento, o crea una versión nueva de cada uno' : 'Déjalo como estaba en el documento, o crea una versión nueva' }} en «Por categorías».</p>
           </BaseAlert>
           <p v-if="nothing" class="font-semibold">El documento dice lo mismo que ya está guardado.</p>
           <div v-for="group in groups" :key="group.name" class="space-y-1">
@@ -35,9 +35,10 @@
       </div>
       <RequirementReach v-if="asked" :answer="asked" :saving="saving" confirm-text="Reemplazar" @confirm="send($event)" @stay="asked = null" />
       <BaseModalActions>
-        <BaseButton variant="ghost" @click="changes ? (changes = null) : close()">{{ changes ? 'Volver al documento' : 'Cancelar' }}</BaseButton>
+        <BaseButton variant="ghost" @click="changes ? (changes = asked = null) : close()">{{ changes ? 'Volver al documento' : 'Cancelar' }}</BaseButton>
         <BaseButton v-if="!changes" type="submit" :loading="saving" :disabled="!markdown.trim()" disabled-reason="Pega el documento o elige su archivo." data-testid="requirement-document-review">Ver qué cambia</BaseButton>
-        <BaseButton v-else-if="!closed.length && !nothing" type="submit" :loading="saving" data-testid="requirement-document-save">{{ exists ? 'Reemplazar' : 'Guardar' }}</BaseButton>
+        <!-- While it asks, only the button of the notice replaces. -->
+        <BaseButton v-else-if="!closed.length && !nothing && !asked" type="submit" :loading="saving" data-testid="requirement-document-save">{{ exists ? 'Reemplazar' : 'Guardar' }}</BaseButton>
       </BaseModalActions>
     </form>
   </BaseModal>

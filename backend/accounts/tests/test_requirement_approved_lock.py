@@ -14,7 +14,7 @@ from accounts.tests.delivery_helpers import GUIDE, version
 from accounts.tests.requirement_category_helpers import classify, labels, send
 from accounts.tests.requirement_conversion_helpers import ask, decide, old_text
 from accounts.tests.requirement_delivery_helpers import (
-    SHELVES, approved, change, client_reading, confirmed, library_project, place, rewrite, saved, swap,
+    SHELVES, answer, approved, change, client_reading, confirmed, library_project, place, rewrite, saved, swap,
 )
 from accounts.tests.requirement_test_data_helpers import SECRET, case, node, write
 from content.models import ProposalChangeLog, ProposalDocument
@@ -121,6 +121,16 @@ def test_one_approved_case_stops_the_whole_change(c):
                                        {'mode': 'update', 'code': 'REQ-002', 'title': 'Apartar un libro'}))
 
     assert [row['req_id'] for row in detail['cases']] == ['REQ-002']
+
+
+def test_several_approved_cases_are_spoken_of_together(c):
+    answer(c, 'REQ-001')
+
+    detail = refused(c, lambda: change(c, {'mode': 'update', 'code': 'REQ-001', 'title': 'Encontrar un libro'},
+                                       {'mode': 'withdraw', 'code': 'REQ-002'}))
+
+    assert str(detail['detail']) == ('No se guardó nada. El cliente ya aprobó: REQ-001, cambió el título; REQ-002, falta. '
+                                     'Déjalos como estaban o crea una versión nueva de cada uno.')
 
 
 # ── Lo que sí se puede ──

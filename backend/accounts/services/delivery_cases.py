@@ -277,8 +277,9 @@ def refuse_approved(proposal, touched, *, closed=None):
     if not hit:
         return
     reasons = '; '.join(f"{code}, {'falta' if parts is None else changed(parts)}" for code, parts in hit.items())
+    way_out = 'Déjalo como estaba o crea una versión nueva' if len(hit) == 1 else 'Déjalos como estaban o crea una versión nueva de cada uno'
     error = ValidationError({
-        'detail': f'No se guardó nada. El cliente ya aprobó: {reasons}. Déjalo como estaba o crea una versión nueva.',
+        'detail': f'No se guardó nada. El cliente ya aprobó: {reasons}. {way_out}.',
         'code': 'case_approved',
     })
     error.detail['cases'] = [{'req_id': code, 'parts': parts or [], 'withdrawn': parts is None,

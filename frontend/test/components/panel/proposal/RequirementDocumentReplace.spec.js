@@ -56,8 +56,14 @@ it('creates the first discovery without a revision', async () => {
 it('stops at what the client approved', async () => {
   render()
   await review({ changed: [row('REQ-002', 'Reservar', { parts: ['title'], approved: true })], withdrawn: [row('REQ-005', 'Multas', { approved: true })] })
-  expect(find('changes').text()).toContain('El cliente ya aprobó REQ-002, REQ-005.')
+  expect(find('changes').text()).toContain('El cliente ya aprobó REQ-002, REQ-005. Déjalos como estaban en el documento, o crea una versión nueva de cada uno en «Por categorías».')
   expect(find('save').exists()).toBe(false)
+})
+
+it('speaks of one when only one is approved', async () => {
+  render()
+  await review({ changed: [row('REQ-002', 'Reservar', { parts: ['title'], approved: true })] })
+  expect(find('changes').text()).toContain('El cliente ya aprobó REQ-002. Déjalo como estaba en el documento, o crea una versión nueva en «Por categorías».')
 })
 
 it('has nothing to save when the document says the same', async () => {
@@ -83,6 +89,8 @@ it('confirms what reaches the client', async () => {
   api.saveDocument.mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', detail: 'El cliente verá lo nuevo en REQ-002.', preview_hash: 'h1', preview: {} } } })
   await send()
   expect(wrapper.get('[data-testid="requirement-reach"]').text()).toContain('El cliente verá lo nuevo en REQ-002.')
+  // Sólo reemplaza el botón del aviso: otro igual más abajo preguntaría otra vez, y parecería que no hace nada.
+  expect(wrapper.findAll('button').filter(button => button.text() === 'Reemplazar')).toHaveLength(1)
   await wrapper.get('[data-testid="requirement-reach-confirm"]').trigger('click')
   await flushPromises()
   expect(api.saveDocument.mock.calls[1][0]).toMatchObject({ revision: 'r1', confirm: true, preview_hash: 'h1' })
@@ -95,5 +103,15 @@ it('keeps the document when it could not be saved', async () => {
   api.saveDocument.mockRejectedValueOnce({ response: { status: 409, data: { detail: 'El levantamiento cambió.' } } })
   await send()
   expect(wrapper.get('[role="alert"]').text()).toBe('El levantamiento cambió.')
+  expect(find('text').element.value).toBe('### REQ-001 — Buscar')
+})
+
+it('going back to the document leaves the question behind', async () => {
+  render()
+  await review({ changed: [row('REQ-002', 'Reservar', { parts: ['title'] })] })
+  api.saveDocument.mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', detail: 'El cliente verá lo nuevo en REQ-002.', preview_hash: 'h1', preview: {} } } })
+  await send()
+  await wrapper.findAll('button').find(button => button.text() === 'Volver al documento').trigger('click')
+  expect(wrapper.find('[data-testid="requirement-reach"]').exists()).toBe(false)
   expect(find('text').element.value).toBe('### REQ-001 — Buscar')
 })

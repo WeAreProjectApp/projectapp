@@ -118,6 +118,20 @@ test('an approved requirement goes back to review with another version', {
   await expect(versions.getByTestId('requirement-version-1')).toContainText('La aprobó Nora Díaz')
 })
 
+// La nota está arriba del formulario y el botón abajo: si no la lleva hasta ella, parece que no hace nada.
+test('another version without its note takes the team to write it', {
+  tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'],
+}, async ({ page, request }, testInfo) => {
+  const requirement = await openDiscovery(page, request, testInfo, 'discovery-answered')
+  await requirement('REQ-001').getByTestId('requirement-toggle').click()
+  await page.getByRole('button', { name: 'Nueva versión de REQ-001' }).click()
+  await editor(page).getByLabel('Resultado esperado').fill('Aparece el libro con su piso, su sala y su estante.')
+  await editor(page).getByRole('button', { name: 'Ver qué va a pasar' }).click()
+  await expect(editor(page).getByLabel('Por qué cambia')).toBeFocused()
+  await expect(editor(page).getByText('Escribe por qué cambia.')).toBeInViewport()
+  await expect(editor(page).getByTestId('requirement-reach')).toHaveCount(0)
+})
+
 // Un documento entero tampoco pasa por encima de lo aprobado: se dice cuál es, y no se guarda nada.
 test('a document that touches an approved requirement is stopped before saving', {
   tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'],

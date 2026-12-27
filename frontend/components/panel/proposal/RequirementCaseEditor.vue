@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-case-editor-title" @update:model-value="close">
-    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @keydown.enter="keepWriting" @submit.prevent="submit(base)">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @keydown.enter="keepWriting" @invalid.capture="goToMissing" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-case-editor-title" class="text-lg font-semibold text-text-default">{{ heading }}</h2>
         <p class="text-sm text-text-muted">{{ about }}<template v-if="placeName"> Queda en {{ placeName }}.</template></p>
@@ -17,7 +17,7 @@
         </BaseAlert>
         <p v-if="error" ref="errorLine" role="alert" tabindex="-1" class="text-danger-strong">{{ error }}</p>
 
-        <BaseFormField v-if="replaces" label="Por qué cambia" :for="id + 'why'" hint="Nota interna: sólo la ve el equipo." required>
+        <BaseFormField v-if="replaces" label="Por qué cambia" :for="id + 'why'" hint="Nota interna: sólo la ve el equipo." required required-message="Escribe por qué cambia.">
           <BaseTextarea :id="id + 'why'" v-model="note" rows="2" maxlength="5000" required data-testid="requirement-version-note" />
         </BaseFormField>
         <template v-if="writesText">
@@ -229,6 +229,14 @@ async function stay() {
   asked.value = null;
   await nextTick();
   cancel.value?.$el.focus();
+}
+
+/** What is missing can be out of view, with the button right here: whoever saves goes to the first one. */
+let missing = null;
+function goToMissing({ target }) {
+  if (missing) return;
+  missing = target;
+  nextTick(() => { missing.focus(); missing = null; });
 }
 
 function takeCurrent() {
