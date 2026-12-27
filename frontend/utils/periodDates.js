@@ -22,6 +22,15 @@ function parse(value) {
   return { year: +match[1], month: +match[2], day: match[3] ? +match[3] : 1 }
 }
 
+/**
+ * A day without an hour, at its start here. `new Date('2026-03-10')` is midnight in UTC, which in Colombia is still
+ * the 9th. A value with its hour is that instant.
+ */
+export function localDay(value) {
+  const parts = value instanceof Date ? null : parse(value)
+  return parts ? new Date(parts.year, parts.month - 1, parts.day) : new Date(value)
+}
+
 /** Compare calendar days, treating 'YYYY-MM' as the first of that month. */
 export function sameDay(a, b) {
   const left = parse(a)

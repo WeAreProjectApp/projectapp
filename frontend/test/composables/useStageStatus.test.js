@@ -167,7 +167,7 @@ describe('useStageStatus.formatHumanDate', () => {
   });
 
   it('formats a Date instance', () => {
-    expect(formatHumanDate(new Date('2026-12-25'))).toBe('25 de diciembre, 2026');
+    expect(formatHumanDate(new Date(2026, 11, 25))).toBe('25 de diciembre, 2026');
   });
 
   it('returns empty string for undefined', () => {
