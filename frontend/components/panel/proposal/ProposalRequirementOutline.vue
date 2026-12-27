@@ -8,7 +8,7 @@
     <BaseEmptyState v-else-if="!outline.count" title="Esta propuesta aún no tiene casos en su levantamiento."
       description="Escribe el primero aquí, o carga el documento completo. También puedes preparar antes sus categorías.">
       <template #actions>
-        <BaseButton size="sm" data-testid="requirement-new-case" @click="writeCase()">Escribir el primer caso</BaseButton>
+        <BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Escribir el primer caso</BaseButton>
         <BaseButton size="sm" variant="secondary" data-testid="requirement-prepare" @click="emit('classify')">Preparar las categorías</BaseButton>
       </template>
     </BaseEmptyState>
@@ -32,8 +32,8 @@
       </section>
 
       <BaseAlert v-if="!asClient && outline.previous_version.length" variant="warning" title="Hay cambios que no se ven aquí" data-testid="requirement-previous-version">
-        <p>Alguien escribió con la versión anterior del sistema, y este levantamiento también cambió después: <strong>{{ outline.previous_version.join(', ') }}</strong>.</p>
-        <p class="mt-1">No se perdió nada. Antes de seguir editando, avisa a quien administra el servidor para que elija cuál se queda.</p>
+        <p>Alguien escribió con la versión anterior del sistema, y aquí todavía no está: <strong>{{ outline.previous_version.join(', ') }}</strong>.</p>
+        <p class="mt-1">No se perdió nada. Antes de seguir editando, avisa a quien administra el servidor: si aquí también cambió, tendrá que elegir cuál se queda.</p>
       </BaseAlert>
 
       <details v-if="!asClient && outline.notices.length" class="rounded-xl border border-border-default bg-surface-raised p-4 text-sm text-text-default" data-testid="requirement-notices">
@@ -50,7 +50,7 @@
         <strong>Este levantamiento está firmado o anexo a un contrato.</strong> El texto de sus casos no se cambia. Los datos de prueba y las categorías sí.
         <BaseButton variant="link" size="sm" data-testid="requirement-open-document" @click="emit('document')">Ver el documento y lo firmado</BaseButton>
       </p>
-      <div v-else-if="!asClient"><BaseButton size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
+      <div v-else-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
       <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient">
         <template v-if="!asClient" #level-actions="{ target, entries, label }">
@@ -66,10 +66,10 @@
           <div v-if="editable" class="flex flex-wrap items-center gap-1" data-testid="requirement-case-tools">
             <BaseButton size="sm" variant="secondary" :aria-label="'Editar ' + requirement.id" data-testid="requirement-edit-text" @click="writeCase(requirement)">Editar</BaseButton>
             <BaseActionButton action="move-up" :label="'Subir ' + requirement.id" :disabled="!neighbour(siblings, requirement, -1) || moving" disabled-reason="Ya es el primero de su grupo."
-              @click="move(requirement, { before: neighbour(siblings, requirement, -1) })" />
+              @click="move(requirement, { before: neighbour(siblings, requirement, -1).id })" />
             <BaseActionButton action="move-down" :label="'Bajar ' + requirement.id" :disabled="!neighbour(siblings, requirement, 1) || moving" disabled-reason="Ya es el último de su grupo."
-              @click="move(requirement, { after: neighbour(siblings, requirement, 1) })" />
-            <BaseActionButton action="remove" :label="'Retirar ' + requirement.id" data-testid="requirement-withdraw" @click="withdraw(requirement)" />
+              @click="move(requirement, { after: neighbour(siblings, requirement, 1).id })" />
+            <BaseActionButton action="remove" :label="'Retirar ' + requirement.id" data-testid="requirement-withdraw" @click="withdraw(requirement, siblings)" />
           </div>
         </template>
         <template v-if="!asClient" #case-actions="{ requirement }">
@@ -162,6 +162,7 @@ const writing = ref(null);
 const choosing = ref(null);
 const moving = ref(false);
 const reading = ref(null);
+const create = ref(null);
 let request = 0;
 
 const access = computed(() => outline.value.client_visibility);
@@ -299,7 +300,7 @@ async function currentCase() {
   return result.requirements.find((row) => row.id === writing.value.requirement.id);
 }
 
-const neighbour = (siblings, row, by) => siblings[siblings.findIndex((item) => item.key === row.key) + by]?.id;
+const neighbour = (siblings, row, by) => siblings[siblings.findIndex((item) => item.key === row.key) + by];
 
 async function move(row, place) {
   moving.value = true;
@@ -312,8 +313,16 @@ async function move(row, place) {
   }
 }
 
+/** The button that was pressed leaves with its case, so the keyboard goes on from the one beside it. */
+async function goOnFrom(row) {
+  await nextTick();
+  if (row) reading.value?.focusOn(row.key);
+  else create.value?.$el.focus();
+}
+
 /** The server says what goes with the case before anything is deleted. */
-async function withdraw(row) {
+async function withdraw(row, siblings) {
+  const beside = neighbour(siblings, row, 1) || neighbour(siblings, row, -1);
   const changes = [{ mode: 'withdraw', code: row.id, if_match: row.etag }];
   const send = (extra = {}) => saveCases({ request_id: globalThis.crypto.randomUUID(), changes, ...extra });
   try {
@@ -327,8 +336,10 @@ async function withdraw(row) {
       message: `«${row.title}» sale del levantamiento${data ? `, con ${data === 1 ? 'su dato' : `sus ${data} datos`} de prueba` : ''}. No se puede deshacer.`,
     });
     if (!accepted) return;
-    try { await send({ confirm: true, preview_hash: answer.preview_hash }); }
-    catch (second) { failure(second, 'No se pudo retirar el caso.'); await load(); }
+    try {
+      await send({ confirm: true, preview_hash: answer.preview_hash });
+      await goOnFrom(beside);
+    } catch (second) { failure(second, 'No se pudo retirar el caso.'); await load(); }
   }
 }
 </script>

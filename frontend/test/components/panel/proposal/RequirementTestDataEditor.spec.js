@@ -36,6 +36,14 @@ afterEach(() => {
   else delete global.crypto.randomUUID
 })
 
+// Enter en el nombre guardaría un dato sin su valor.
+it('does not send with Enter', () => {
+  render()
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  rows()[0].get('input').element.dispatchEvent(enter)
+  expect(enter.defaultPrevented).toBe(true)
+})
+
 // Guardar manda el nivel entero, en orden y con sus grupos, sin inventar contraseñas.
 it('sends the whole level with its groups', async () => {
   render()

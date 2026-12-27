@@ -11,6 +11,7 @@ import { ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY } from '../helpers/flow-tags.js';
 import { waitForNuxtApp } from '../helpers/navigation.js';
 import { selectProposalDestination } from '../helpers/proposal-navigation.js';
 import { clientLibrary, LIBRARY_PROPOSAL, teamLibrary } from '../helpers/requirement-outline.js';
+import { PANEL_VIEWPORTS } from '../helpers/viewports.js';
 
 const BASE = `proposals/${LIBRARY_PROPOSAL}/requirements-discovery/`;
 const STALE_CASE = { detail: 'Otra persona cambió REQ-002. Revisa cómo quedó antes de guardar.', code: 'stale_case', case: 'REQ-002' };
@@ -95,6 +96,8 @@ test.describe('Proposal requirements discovery', () => {
     await page.getByRole('button', { name: 'Nuevo caso en Lector' }).click();
     const editor = page.getByTestId('requirement-case-editor');
     await editor.getByLabel('Título').fill('Renovar un préstamo');
+    // Enter does not send a case that only has its title.
+    await editor.getByLabel('Título').press('Enter');
     await editor.getByRole('textbox', { name: 'Paso 1', exact: true }).fill('El lector pulsa «Renovar».');
     await editor.getByLabel('Resultado esperado').fill('Aparece la nueva fecha.');
     await editor.getByTestId('requirement-case-save').click();
@@ -105,6 +108,7 @@ test.describe('Proposal requirements discovery', () => {
       mode: 'add', after: 'REQ-002', categories: [{ category: 'roles', subcategory: 'lector' }], title: 'Renovar un préstamo',
       workflows: [{ steps: ['El lector pulsa «Renovar».'] }],
     }] } });
+    expect(state.sent).toHaveLength(1);
   });
 
   test('another person changing the same requirement does not lose the draft', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:error'] }, async ({ page }) => {
@@ -145,6 +149,7 @@ test.describe('Proposal requirements discovery', () => {
     await dialog.getByRole('button', { name: 'Retirar', exact: true }).click();
     await expect(page.locator(`[data-requirement="${LIBRARY_PROPOSAL}-REQ-003"]`)).toHaveCount(0);
     expect(state.sent[1].body).toMatchObject({ confirm: true, preview_hash: 'h1' });
+    await expect(page.getByRole('button', { name: 'Nuevo caso', exact: true })).toBeFocused();
   });
 
   test('a requirement points to the account it is tested with', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:success'] }, async ({ page }) => {
@@ -158,6 +163,23 @@ test.describe('Proposal requirements discovery', () => {
     await editor.getByTestId('requirement-used-save').click();
     await expect(editor).toHaveCount(0);
     expect(state.sent[0]).toMatchObject({ path: 'test-data/', body: { if_match: 'd1', changes: [{ req_id: 'REQ-003', mode: 'point', ids: ['reader01'] }] } });
+  });
+
+  test('each datum to choose has a row of its own at every width', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {
+    // quality: allow-deep-link (the proposal editor is the entry point; the discovery is reached through its navigation)
+    await openDiscovery(page, { library: withReaderData([
+      { id: 'a1', group: 1, label: 'Cuenta', value: '`ana@example.test`', has_password: true }, { id: 'a2', group: 1, label: 'Dónde', value: 'Catálogo', has_password: false },
+      { id: 'a3', group: 2, label: 'Sala', value: '2', has_password: false },
+    ], 'd1') });
+    await openCase(page, 'REQ-003');
+    await page.getByRole('button', { name: 'Elegir los datos que usa REQ-003' }).click();
+    const boxes = page.getByTestId('requirement-used-level').last().locator('label');
+    await expect(boxes).toHaveText([/Cuenta ana@example.test · con contraseña/, /Dónde Catálogo/, /Sala 2/]);
+    for (const [name, size] of Object.entries(PANEL_VIEWPORTS)) {
+      await page.setViewportSize(size);
+      const below = await boxes.evaluateAll((rows) => rows.slice(1).map((row, index) => row.getBoundingClientRect().top >= rows[index].getBoundingClientRect().bottom));
+      expect(below, name).toEqual([true, true]);
+    }
   });
 
   test('a signed discovery keeps its text closed and its data open', { tag: [...ADMIN_PROPOSAL_REQUIREMENTS_DISCOVERY, '@role:admin', '@outcome:display'] }, async ({ page }) => {

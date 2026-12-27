@@ -96,6 +96,15 @@ function applySearch(text) {
   if (foundCases.length) openAll()
 }
 
+/** The title of a case is also the button that opens it. */
+const titleOf = (place, key) => root.value?.querySelector(`[data-node="${nodeId(place)}"] [data-requirement="${key}"] button`)
+
+/** Leaves the keyboard on a case and nothing else changes. */
+function focusOn(key) {
+  const place = placeOf(axis.value, key)
+  if (place) titleOf(place, key)?.focus()
+}
+
 async function goTo(key) {
   phase.value = search.value = query.value = ''
   const place = placeOf(axis.value, key)
@@ -105,7 +114,7 @@ async function goTo(key) {
   await nextTick()
   // A page that arrives is drawn apart until the previous one has left: there, nothing scrolls or takes the focus.
   while (root.value?.isConnected === false) await new Promise(requestAnimationFrame)
-  const title = root.value?.querySelector(`[data-node="${nodeId(place)}"] [data-requirement="${key}"] button`)
+  const title = titleOf(place, key)
   title?.scrollIntoView({ block: 'start' })
   title?.focus({ preventScroll: true })
 }
@@ -116,7 +125,7 @@ watch(search, value => {
 })
 watch(() => props.focus, key => { if (key) nextTick(() => goTo(key)) }, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(typing); clearTimeout(drawing) })
-defineExpose({ goTo })
+defineExpose({ goTo, focusOn })
 </script>
 
 <template>

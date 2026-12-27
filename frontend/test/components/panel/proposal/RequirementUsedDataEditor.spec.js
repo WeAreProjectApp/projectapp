@@ -41,6 +41,14 @@ it('finds a datum among many', async () => {
   expect(wrapper.text()).toContain('Roles › Lector')
 })
 
+// Quien busca y pulsa Enter espera resultados, no guardar.
+it('does not send with Enter in the search', () => {
+  render(library({ general: Array.from({ length: 9 }, (_item, index) => datum(`g${index}`, 'Libro', `LIB-010${index}`)) }))
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  wrapper.get('[data-testid="requirement-used-search"]').element.dispatchEvent(enter)
+  expect(enter.defaultPrevented).toBe(true)
+})
+
 it('says that nothing matches a search', async () => {
   render(library({ general: Array.from({ length: 9 }, (_item, index) => datum(`g${index}`, 'Libro', `LIB-010${index}`)) }))
   await wrapper.get('[data-testid="requirement-used-search"]').setValue('inventario')

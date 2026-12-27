@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-case-editor-title" @update:model-value="close">
-    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @submit.prevent="submit(base)">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-case-editor" @keydown.enter="keepWriting" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-case-editor-title" class="text-lg font-semibold text-text-default">{{ requirement ? 'Editar ' + requirement.id : 'Nuevo caso' }}</h2>
         <p class="text-sm text-text-muted">{{ requirement ? 'El código no cambia nunca.' : 'El código se pone solo al guardar.' }}<template v-if="placeName"> Queda en {{ placeName }}.</template></p>
@@ -110,6 +110,7 @@ import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import BaseTextarea from '~/components/base/BaseTextarea.vue';
 import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
+import { keepWriting } from '~/utils/keepWriting';
 
 const PARTS = {
   title: 'el título', description: 'la descripción', roles: 'quién lo hace', workflows: 'los pasos', expected_result: 'el resultado esperado',

@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-used-editor-title" @update:model-value="close">
-    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-used-editor" @submit.prevent="submit">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-used-editor" @keydown.enter="keepWriting" @submit.prevent="submit">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-used-editor-title" class="text-lg font-semibold text-text-default">Datos que usa {{ requirement.id }}</h2>
         <p class="text-sm text-text-muted">Elige con qué se prueba. El dato sigue estando una sola vez, y en el caso se ve entero.</p>
@@ -17,9 +17,12 @@
         <p v-if="levels.length && !found.length" role="status" class="text-text-muted">Ningún dato coincide. Prueba con otra palabra.</p>
         <fieldset v-for="level in found" :key="level.id" class="space-y-2" data-testid="requirement-used-level">
           <legend class="font-semibold">{{ level.name }}</legend>
-          <BaseCheckbox v-for="entry in level.entries" :key="entry.id" :model-value="chosen.has(entry.id)" :data-testid="'requirement-used-' + entry.id" @update:model-value="toggle(entry.id, $event)">
-            <span class="[overflow-wrap:anywhere]"><strong v-if="entry.label">{{ entry.label }}</strong> {{ plain(entry.value) }}<template v-if="entry.has_password"> · con contraseña</template></span>
-          </BaseCheckbox>
+          <!-- One in each row: side by side, nobody could tell which box is of which datum. -->
+          <div v-for="entry in level.entries" :key="entry.id">
+            <BaseCheckbox :model-value="chosen.has(entry.id)" :data-testid="'requirement-used-' + entry.id" @update:model-value="toggle(entry.id, $event)">
+              <span class="[overflow-wrap:anywhere]"><strong v-if="entry.label">{{ entry.label }}</strong> {{ plain(entry.value) }}<template v-if="entry.has_password"> · con contraseña</template></span>
+            </BaseCheckbox>
+          </div>
         </fieldset>
       </div>
       <RequirementUnsavedChanges v-if="leaving" @discard="emit('close')" @stay="stay" />
@@ -42,6 +45,7 @@ import BaseModal from '~/components/base/BaseModal.vue';
 import BaseModalActions from '~/components/base/BaseModalActions.vue';
 import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
+import { keepWriting } from '~/utils/keepWriting';
 import { matcher, upperLevels } from '~/utils/requirementOutline';
 
 /** With more data than these, reading them all to find one is too much. */

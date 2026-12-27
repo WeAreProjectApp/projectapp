@@ -1,6 +1,6 @@
 <template>
   <BaseModal :model-value="true" kind="form-wide" :close-on-backdrop="false" title-id="requirement-data-editor-title" @update:model-value="close">
-    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-data-editor" @submit.prevent="submit(base)">
+    <form class="flex h-dvh min-h-0 flex-col panel-portrait:h-auto panel-portrait:max-h-[90dvh]" data-testid="requirement-data-editor" @keydown.enter="keepWriting" @submit.prevent="submit(base)">
       <header class="shrink-0 space-y-1 border-b border-border-muted px-4 py-4 panel-portrait:px-6">
         <h2 id="requirement-data-editor-title" class="text-lg font-semibold text-text-default">Datos de prueba de {{ name }}</h2>
         <p class="text-sm text-text-muted">{{ hint }}</p>
@@ -90,6 +90,7 @@ import BaseTextarea from '~/components/base/BaseTextarea.vue';
 import RequirementUnsavedChanges from '~/components/panel/proposal/RequirementUnsavedChanges.vue';
 import RequirementText from '~/components/requirements/outline/RequirementText.vue';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
+import { keepWriting } from '~/utils/keepWriting';
 import { losesAsterisks } from '~/utils/requirementOutline';
 
 const LIMIT = 40;

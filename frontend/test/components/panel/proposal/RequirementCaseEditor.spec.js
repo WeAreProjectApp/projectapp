@@ -43,6 +43,14 @@ it('creates a requirement where it was asked for', async () => {
   expect(change()).not.toHaveProperty('code')
 })
 
+// Enter en una casilla de un renglón enviaría el caso a medio escribir. En un texto largo sigue bajando de renglón.
+it.each([['requirement-case-title', true], ['requirement-case-module', true], ['requirement-case-description', false]])('%s stops Enter: %s', (field, stopped) => {
+  render()
+  const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  byId(field).element.dispatchEvent(enter)
+  expect(enter.defaultPrevented).toBe(stopped)
+})
+
 // El módulo vacío toma el del título que tiene encima, y quien escribe lo sabe antes de guardar.
 it.each([
   ['where it is', {}, 'Si lo dejas vacío: MÓDULO 1 · Catálogo, por el lugar donde está.'],

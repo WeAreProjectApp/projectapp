@@ -19,10 +19,10 @@ let wrapper
 let team
 let client
 
-async function render(props = {}) {
+async function render(props = {}, attachTo = undefined) {
   mockGet.mockImplementation(async url => ({ data: url.includes('view=client') ? client : team }))
   wrapper = mount(ProposalRequirementOutline, {
-    props: { proposalId: 12, ...props },
+    props: { proposalId: 12, ...props }, attachTo,
     global: { stubs: { ConfirmModal: { name: 'ConfirmModal', props: ['modelValue', 'message'], emits: ['confirm', 'cancel'], template: '<i />' }, RequirementTestDataEditor: true, RequirementCaseEditor: true, RequirementUsedDataEditor: true } },
   })
   await flushPromises()
@@ -193,6 +193,26 @@ it('says what leaves with a requirement', async () => {
   expect(sent()[1]).toMatchObject({ confirm: true, preview_hash: 'h1', changes: [{ mode: 'withdraw', code: 'REQ-001', if_match: 'e-REQ-001' }] })
 })
 
+// El botón que se pulsó se va con su caso: el teclado sigue en el de al lado, sin abrirlo. Si no queda ninguno, en «Nuevo caso».
+it.each([
+  ['the next one', ['12-REQ-001', '12-REQ-002'], '[data-requirement="12-REQ-002"] [data-testid="requirement-toggle"]'],
+  ['the previous one', ['12-REQ-002', '12-REQ-001'], '[data-requirement="12-REQ-002"] [data-testid="requirement-toggle"]'],
+  ['the button for a new one', ['12-REQ-001'], '[data-testid="requirement-new-case"]'],
+])('leaves the keyboard on %s', async (_name, group, place) => {
+  const groupOf = keys => Object.assign(library().dimensions[0].subcategories[0], { requirements: keys })
+  const withGroup = keys => { const found = library(); found.dimensions[0].subcategories[0] = groupOf(keys); return found }
+  team = withGroup(group)
+  await render({}, document.body)
+  await wrapper.get('[data-requirement="12-REQ-001"] [data-testid="requirement-toggle"]').trigger('click')
+  answers({ status: 409, data: { code: 'cases_confirmation_required', preview_hash: 'h1', preview: { withdrawn: [{ req_id: 'REQ-001', test_data: 0 }] } } })
+  await press('requirement-withdraw')
+  team = withGroup(group.filter(key => key !== '12-REQ-001'))
+  wrapper.findComponent({ name: 'ConfirmModal' }).vm.$emit('confirm')
+  await flushPromises()
+  expect(document.activeElement).toBe(wrapper.get(place).element)
+  expect(wrapper.find('[data-testid="requirement-toggle"][aria-expanded="true"]').exists()).toBe(false)
+})
+
 // Con la firma puesta no hay cómo cambiar un caso, y se dice por qué. Los datos siguen abiertos.
 it('closes the text of a signed discovery', async () => {
   team = library({ text_locked: true })
@@ -250,7 +270,8 @@ it('keeps internal notes apart', async () => {
 it('warns about what the previous version wrote', async () => {
   team = library({ previous_version: ['REQ-002', 'los textos que no son casos'] })
   await render()
-  expect(wrapper.get('[data-testid="requirement-previous-version"]').text()).toContain('REQ-002, los textos que no son casos')
+  expect(wrapper.get('[data-testid="requirement-previous-version"]').text()).toContain(
+    'Alguien escribió con la versión anterior del sistema, y aquí todavía no está: REQ-002, los textos que no son casos.')
   await press('requirement-client-view')
   expect(wrapper.find('[data-testid="requirement-previous-version"]').exists()).toBe(false)
 })
