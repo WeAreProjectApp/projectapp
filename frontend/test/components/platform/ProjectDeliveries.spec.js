@@ -111,6 +111,48 @@ it('brings the new text when the case changed under her', async () => {
   expect(usePlatformDeliveryStore().caseDrafts[21]).toMatchObject({ decision: '', message: 'No dice cuánto dura.' })
 })
 
+// ── Lo que pasó mientras respondía ──
+
+const refusal = (code, detail) => ({ response: { status: 400, data: { code, detail } } })
+/** She answers the case of the middle, and by then the server knows something that her page does not. */
+async function answersLate(failure, now) {
+  await openCase('12-REQ-002')
+  await caseAt('12-REQ-002').get('[data-testid="delivery-answer-approved"]').setValue(true)
+  transport.request.mockRejectedValue(failure)
+  if (now) api.read.mockResolvedValue(now)
+  await caseAt('12-REQ-002').get('form').trigger('submit')
+  await flushPromises()
+}
+
+it('puts the page up to date when she had already approved it', async () => {
+  await render()
+  const now = delivered()
+  now.requirements[1].delivery = place(21, 'approved', { answer: { decision: 'approved', message: '', at: '2026-12-26T15:00:00Z', by: 'Nora Díaz' } })
+  await answersLate(refusal('approved_frozen', 'Ya lo habías aprobado.'), now)
+  expect(caseAt('12-REQ-002').get('[data-testid="delivery-answer-result"]').text()).toContain('Ya lo habías aprobado.')
+  expect(find('delivery-progress-text').text()).toBe('2 aprobados · 1 lo corrige el equipo')
+})
+
+// El caso ya no está, así que se lo dice la página. En un celular ella está más abajo: el aviso la lleva hasta él.
+it.each([['others are left', outline => outline.requirements.splice(1, 1)], ['it was the only one', outline => Object.assign(outline, NOTHING)]])(
+  'tells her that the case was withdrawn when %s', async (_name, leave) => {
+    await render()
+    const now = delivered()
+    leave(now)
+    await answersLate(refusal('case_withdrawn', 'El equipo retiró este caso mientras respondías. No tienes que hacer nada.'), now)
+    expect(wrapper.find('[data-requirement="12-REQ-002"]').exists()).toBe(false)
+    expect(find('delivery-case-unavailable').text()).toBe('El equipo retiró este caso mientras respondías. No tienes que hacer nada.')
+    expect(document.activeElement).toBe(find('delivery-case-unavailable').element)
+    expect(Element.prototype.scrollIntoView.mock.contexts.at(-1)).toBe(find('delivery-case-unavailable').element)
+  })
+
+it('says it in the case when the page could not be read again', async () => {
+  await render()
+  api.read.mockRejectedValue(new Error('sin conexión'))
+  await answersLate(refusal('approved_frozen', 'Ya lo habías aprobado.'))
+  expect(caseAt('12-REQ-002').get('form [role="alert"]').text()).toBe('Ya lo habías aprobado.')
+})
+
 // Quien vuelve a un caso necesita saber por qué, antes de leerlo otra vez.
 it('a case that came back starts with what she said', async () => {
   const outline = delivered()
@@ -140,7 +182,8 @@ it('an email about a delivery written by hand opens it below', async () => {
 
 it('says when the case of a link is not published', async () => {
   await render({ focus: '12-REQ-099' })
-  expect(find('delivery-case-unavailable').exists()).toBe(true)
+  expect(find('delivery-case-unavailable').text()).toContain('Ese caso no está disponible.')
+  expect(document.activeElement).toBe(find('delivery-case-unavailable').element)
 })
 
 // Lo escrito a mano sigue con su pantalla: sola, si no hay nada más, o debajo.

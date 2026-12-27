@@ -101,6 +101,39 @@ def test_an_approved_case_is_not_answered_twice(c):
     assert refused.value.detail['code'] == 'approved_frozen'
 
 
+# Tenía otra pestaña abierta, o el equipo se adelantó. Se le dice qué pasó, no una regla de la plataforma.
+def test_whoever_already_approved_it_is_told_so(c):
+    read = seen(c)
+    answer(c)
+
+    with pytest.raises(ValidationError) as refused:
+        answer(c, decision='objected', read=read)
+
+    assert refused.value.detail == {'detail': 'Ya lo habías aprobado.', 'code': 'approved_frozen'}
+
+
+def test_whoever_answers_a_case_that_was_withdrawn_has_nothing_to_do(c):
+    read = seen(c)
+    confirmed(change, c, {'mode': 'withdraw', 'code': 'REQ-002'})
+
+    with pytest.raises(ValidationError) as refused:
+        answer(c, read=read)
+
+    assert refused.value.detail == {
+        'detail': 'El equipo retiró este caso mientras respondías. No tienes que hacer nada.', 'code': 'case_withdrawn'}
+    assert not RequirementReview.objects.exists()
+
+
+def test_whoever_already_answered_it_is_told_that_the_team_has_it(c):
+    read = seen(c)
+    answer(c, decision='objected')
+
+    with pytest.raises(ValidationError) as refused:
+        answer(c, read=read)
+
+    assert refused.value.detail == {'detail': 'Ya lo habías respondido. Ahora lo corrige el equipo.', 'code': 'review_round_closed'}
+
+
 def test_a_corrected_case_waits_for_its_round(c):
     answer(c, decision='rejected')
     rewrite(c)

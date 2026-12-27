@@ -4,7 +4,6 @@
  * the team follows the same reading and reacts there. The text and the data always come from the discovery.
  */
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
-import BaseAlert from '~/components/base/BaseAlert.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import PlatformGuide from '~/components/platform/PlatformGuide.vue'
 import RequirementOutline from '~/components/requirements/outline/RequirementOutline.vue'
@@ -22,12 +21,10 @@ const props = defineProps({
   team: Boolean,
   reveal: { type: Function, default: null },
   focus: { type: String, default: '' },
-  /** The case of the link is not published, or never existed. */
-  missing: Boolean,
   linkOf: { type: Function, default: null },
   /** Gives the address to report a problem with a case. Only for who can file it. */
   reportOf: { type: Function, default: null },
-  /** Reads the cases again, after somebody else changed one. */
+  /** Reads the cases again, after something happened to one of them. It answers whether that one is still here. */
   reload: { type: Function, required: true },
 })
 const emit = defineEmits(['leave', 'answered', 'historical'])
@@ -38,6 +35,7 @@ const reading = ref(null)
 const saving = ref('')
 const answered = ref('')
 const errors = reactive({})
+const told = reactive({})
 const count = computed(() => progressOf(props.outline.requirements))
 const turn = computed(() => (props.team ? 'team' : 'client'))
 /** Messages and documents of each case, which the workspace keeps by its place in the delivery. */
@@ -47,25 +45,27 @@ const more = row => Boolean(nextCase(props.outline, props.outline.dimensions[0],
 const tourTaken = computed(() => help.tours.some(tour => tour.context === 'delivery' && tour.status === 'completed'))
 const guide = computed(() => ['open', 'use', 'follow', 'answer', 'again'].map(name => ({ text: t(`platformDelivery.cases.guide.${name}`) })))
 
+/** What may have happened to a case while he was answering it. The page is read again, so that it says the same as the notice. */
+const MEANWHILE = ['case_changed', 'case_withdrawn', 'approved_frozen', 'review_round_closed']
 async function answer(row) {
   const place = row.delivery
   saving.value = row.key
-  errors[row.key] = ''
+  errors[row.key] = told[row.key] = ''
   const result = await store.answerCase(place, store.caseDraft(place.requirement_id))
+  const here = MEANWHILE.includes(result.code) ? await props.reload(row.key, result.message).catch(() => null) : null
   saving.value = ''
   if (result.success) {
     emit('answered', result.data.result.cases)
     answered.value = row.key
-    return
-  }
-  if (result.code === 'case_changed') {
-    // What he read is no longer the text. The new one comes to the page and his words stay where they were.
-    await props.reload()
+  } else if (here === null) {
+    errors[row.key] = result.message || t('platformDelivery.actionError')
+  } else if (here && result.code === 'case_changed') {
+    // What he read is no longer the text: he goes to the new one, and his words stay where they were.
     await nextTick()
     await reading.value?.goTo(row.key)
-    return
+  } else if (here) {
+    told[row.key] = result.message
   }
-  errors[row.key] = result.message || t('platformDelivery.actionError')
 }
 /** What the client does not see yet can leave its draft, a whole group at once. «Preparar entrega» brings it back. */
 const unpublished = node => [...node.requirements, ...node.references].filter(row => row.delivery?.status === 'pending').map(row => row.delivery.requirement_id)
@@ -85,7 +85,6 @@ defineExpose({ goNext })
   <div class="min-w-0 space-y-6" data-testid="delivery-cases">
     <PlatformGuide v-if="!team" name="delivery-cases" :title="t('platformDelivery.cases.guide.title')" :lines="guide" numbered :known="tourTaken" />
     <DeliveryProgress :count="count" :team="team" @next="goNext()" />
-    <BaseAlert v-if="missing" variant="info" role="status" data-testid="delivery-case-unavailable">{{ t('platformDelivery.cases.unavailable') }}</BaseAlert>
     <RequirementOutline ref="reading" :outline="outline" :reveal="reveal" :focus="focus" :link-of="linkOf" :turn="turn" :team="team" :help="!team">
       <template v-if="!team" #case-tools="{ requirement }">
         <DeliveryCaseSaid v-if="requirement.delivery?.status === 'in_review'" :answer="requirement.delivery.answer" :messages="messagesOf(requirement)" again />
@@ -94,7 +93,7 @@ defineExpose({ goNext })
         <DeliveryCaseTeam v-if="team" :requirement="requirement" :place="places.get(requirement.delivery.requirement_id)" :project-id="projectId"
           @historical="emit('historical', $event)" />
         <DeliveryCaseAnswer v-else-if="requirement.delivery" :requirement="requirement" :project-id="projectId" :draft="store.caseDraft(requirement.delivery.requirement_id)"
-          :messages="messagesOf(requirement)" :saving="saving === requirement.key" :error="errors[requirement.key]" :answered="answered === requirement.key" :has-next="more(requirement)"
+          :messages="messagesOf(requirement)" :saving="saving === requirement.key" :error="errors[requirement.key]" :told="told[requirement.key]" :answered="answered === requirement.key" :has-next="more(requirement)"
           :report="reportOf ? reportOf(requirement) : ''" @submit="answer(requirement)" @next="goNext({ after: requirement.key })" @leave="emit('leave', requirement.key)" />
       </template>
       <template v-if="team" #node-end="{ node }">

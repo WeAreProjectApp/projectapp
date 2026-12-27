@@ -138,7 +138,7 @@ export default {
       help: 'Answer once you have tested it. Each requirement is answered on its own, and the team receives it when you save.',
       options: { approved: 'Approve', objected: 'With comments', rejected: 'Reject' },
       means: {
-        approved: 'It works as described above.',
+        approved: 'It works as described above. It stays closed.',
         objected: 'It works, but something needs adjusting. It is not approved yet: you will review it again.',
         rejected: 'It does not work, or it is not what we agreed.',
       },

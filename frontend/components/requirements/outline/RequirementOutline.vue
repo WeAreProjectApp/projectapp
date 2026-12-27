@@ -13,6 +13,7 @@ import BaseEmptyState from '~/components/base/BaseEmptyState.vue'
 import BaseInput from '~/components/base/BaseInput.vue'
 import BaseSelect from '~/components/base/BaseSelect.vue'
 import PlatformHint from '~/components/platform/PlatformHint.vue'
+import { bringIntoView } from '~/utils/bringIntoView'
 import { nextCase } from '~/utils/deliveryCases'
 import { FOLD_AFTER, localName, placeOf, visibleDimension } from '~/utils/requirementOutline'
 import RequirementCase from './RequirementCase.vue'
@@ -126,11 +127,7 @@ async function goTo(key) {
   closedNodes[nodeId(place)] = false
   openCases[caseId(place, { key })] = true
   await nextTick()
-  // A page that arrives is drawn apart until the previous one has left: there, nothing scrolls or takes the focus.
-  while (root.value?.isConnected === false) await new Promise(requestAnimationFrame)
-  const title = titleOf(place, key)
-  title?.scrollIntoView({ block: 'start' })
-  title?.focus({ preventScroll: true })
+  await bringIntoView(titleOf(place, key))
   return true
 }
 /** Opens the next case that waits, in the order that is on the page. Without any, it says so. */

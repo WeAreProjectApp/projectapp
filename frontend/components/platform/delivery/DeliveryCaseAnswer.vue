@@ -20,7 +20,9 @@ const props = defineProps({
   messages: { type: Array, default: () => [] },
   saving: Boolean,
   error: { type: String, default: '' },
-  /** He has just answered: the result takes the focus and offers the next case. */
+  /** He had already answered it somewhere else. */
+  told: { type: String, default: '' },
+  /** He has just answered. */
   answered: Boolean,
   hasNext: Boolean,
   /** Address to report a problem with this case, for whoever can. */
@@ -34,6 +36,8 @@ const reason = ref(null)
 const result = ref(null)
 const place = computed(() => props.requirement.delivery)
 const waiting = computed(() => place.value.status === 'in_review')
+/** What happened with his answer takes the focus and offers the next case. */
+const news = computed(() => (props.answered ? t(`platformDelivery.cases.answer.saved.${place.value.status}`) : props.told))
 const needsReason = computed(() => props.draft.decision && props.draft.decision !== 'approved')
 
 /** The mark of the text that is on the page is the one that travels. If it moved, whatever he chose was about another text. */
@@ -49,7 +53,7 @@ function read() {
 read()
 watch(() => [place.value.version, place.value.edition], read)
 watch(() => props.draft.decision, () => { missing.value = '' })
-watch(() => props.answered, async (now) => { if (now) { await nextTick(); result.value?.focus() } }, { immediate: true })
+watch(news, async (now) => { if (now) { await nextTick(); result.value?.focus() } }, { immediate: true })
 
 async function submit() {
   missing.value = !props.draft.decision ? 'choose' : needsReason.value && !props.draft.message.trim() ? 'reason' : ''
@@ -90,12 +94,12 @@ async function submit() {
       <BaseButton type="submit" :loading="saving" data-testid="delivery-answer-save">{{ t('platformDelivery.cases.answer.save') }}</BaseButton>
     </form>
 
-    <div v-else ref="result" tabindex="-1" class="space-y-3 outline-none" :role="answered ? 'status' : undefined" data-testid="delivery-answer-result">
-      <p v-if="answered" class="font-semibold text-success-strong">{{ t(`platformDelivery.cases.answer.saved.${place.status}`) }}</p>
+    <div v-else ref="result" tabindex="-1" class="space-y-3 outline-none" :role="news ? 'status' : undefined" data-testid="delivery-answer-result">
+      <p v-if="news" class="font-semibold" :class="{ 'text-success-strong': answered }">{{ news }}</p>
       <DeliveryCaseSaid :answer="place.answer" :messages="messages" />
       <p v-if="place.status !== 'approved'" class="text-text-muted">{{ t('platformDelivery.cases.answer.willTell') }}</p>
       <div class="flex flex-wrap items-center gap-3">
-        <BaseButton v-if="answered && hasNext" data-testid="delivery-answer-next" @click="emit('next')">{{ t('platformDelivery.cases.answer.next') }}</BaseButton>
+        <BaseButton v-if="news && hasNext" data-testid="delivery-answer-next" @click="emit('next')">{{ t('platformDelivery.cases.answer.next') }}</BaseButton>
         <NuxtLink v-if="report && place.status === 'approved'" :to="report" class="text-sm font-medium text-text-brand underline" data-testid="delivery-answer-report" @click="emit('leave')">{{ t('platformDelivery.cases.answer.report') }}</NuxtLink>
       </div>
     </div>

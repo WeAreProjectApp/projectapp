@@ -138,7 +138,7 @@ export default {
       help: 'Responde cuando lo hayas probado. Cada caso se responde por separado, y lo que elijas llega al equipo al guardar.',
       options: { approved: 'Aprobar', objected: 'Con observaciones', rejected: 'Rechazar' },
       means: {
-        approved: 'Funciona como dice arriba.',
+        approved: 'Funciona como dice arriba. Queda cerrado.',
         objected: 'Funciona, pero falta un ajuste. No queda aprobado: lo volverás a revisar.',
         rejected: 'No funciona, o no es lo que acordamos.',
       },

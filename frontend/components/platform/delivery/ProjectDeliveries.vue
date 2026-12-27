@@ -12,6 +12,7 @@ import BaseEmptyState from '~/components/base/BaseEmptyState.vue'
 import BaseSkeleton from '~/components/base/BaseSkeleton.vue'
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
+import { bringIntoView } from '~/utils/bringIntoView'
 import DeliveryCases from './DeliveryCases.vue'
 import DeliveryStages from './DeliveryStages.vue'
 import DeliveryWorkspace from './DeliveryWorkspace.vue'
@@ -40,6 +41,9 @@ const state = ref('loading')
 const open = ref({ others: false, rest: false })
 /** What the last action of the team did. */
 const said = ref(null)
+/** What happened to the case that she was answering, when it is no longer here. */
+const gone = ref('')
+const notice = ref(null)
 const cases = ref(null)
 const rest = ref(null)
 const others = ref(null)
@@ -55,6 +59,7 @@ const asBefore = computed(() => !joined.value.length && !undelivered.value.lengt
 const wanted = computed(() => props.focus || outline.value?.requirements.find(row => row.delivery?.requirement_id === props.place)?.key || '')
 /** A link to a case that nobody published says the same as one to a case that never existed. */
 const missing = computed(() => Boolean((props.focus || props.place) && !outline.value?.requirements.some(row => row.key === wanted.value)))
+const aboutCase = computed(() => (state.value !== 'ready' ? '' : gone.value || (missing.value && outline.value.count ? t('platformDelivery.cases.unavailable') : '')))
 const toAnswer = computed(() => byHand.value.flatMap(stage => stage.requirements).filter(row => row.review_status === 'in_review').length)
 /** What was written about a whole stage is read below, where it is folded. */
 const written = computed(() => joined.value.reduce((total, stage) => total + (stage.messages?.length || 0), 0))
@@ -64,10 +69,18 @@ const unsigned = computed(() => (team.value ? null : store.contracts.find(contra
 async function readCases() {
   outline.value = await props.api.read()
 }
+/** After something happened to the case that she was answering. If it is no longer here, the page says what it was. */
+async function readAgain(key, message) {
+  await readCases()
+  const here = outline.value.requirements.some(row => row.key === key)
+  gone.value = here ? '' : message
+  return here
+}
 async function load() {
   const current = ++request
   state.value = 'loading'
   said.value = null
+  gone.value = ''
   try {
     const [workspace] = await Promise.all([store.fetchDelivery(props.projectId), readCases()])
     if (current !== request) return
@@ -88,6 +101,7 @@ async function showByHand(stage) {
   document.getElementById(`stage-${stage}`)?.scrollIntoView({ block: 'start' })
 }
 function settle(answered) {
+  gone.value = ''
   for (const item of answered) {
     const row = outline.value.requirements.find(({ delivery }) => delivery?.requirement_id === item.requirement_id)
     if (row) row.delivery = { ...row.delivery, ...item }
@@ -99,13 +113,15 @@ async function sign() {
   rest.value?.sign(unsigned.value)
 }
 watch(() => [props.projectId, props.api], load, { immediate: true })
+// Above all on a phone, she is looking at another part of the page.
+watch(aboutCase, () => bringIntoView(notice.value?.$el), { flush: 'post' })
 // What the team does to a delivery moves its cases, and they are read again.
 watch(() => store.version, (now, before) => { if (team.value && state.value === 'ready' && now !== before) readCases().catch(() => {}) })
 </script>
 
 <template>
   <DeliveryWorkspace v-if="state === 'ready' && asBefore" :project-id="projectId" loaded />
-  <section v-else class="min-w-0 space-y-6" aria-labelledby="project-deliveries-title" data-testid="project-deliveries">
+  <section v-else class="project-deliveries min-w-0 space-y-6" aria-labelledby="project-deliveries-title" data-testid="project-deliveries">
     <header class="space-y-1">
       <h2 id="project-deliveries-title" class="text-xl font-semibold text-text-default">{{ t('platformDelivery.navigation') }}</h2>
       <p v-if="team || outline?.count" class="text-sm text-text-muted">{{ t(team ? 'platformDelivery.cases.introTeam' : 'platformDelivery.cases.intro') }}</p>
@@ -129,8 +145,9 @@ watch(() => store.version, (now, before) => { if (team.value && state.value === 
         <BaseButton size="sm" class="mt-3" @click="sign">{{ t('platformDelivery.sign') }}</BaseButton>
       </BaseAlert>
       <DeliveryStages v-if="team" :stages="joined" :undelivered="undelivered" :busy="store.isUpdating" @prepare="rest?.prepare()" @publish="rest?.publish($event)" @copy="rest?.copy($event)" />
-      <DeliveryCases v-if="outline.count" ref="cases" :outline="outline" :project-id="projectId" :team="team" :reveal="reveal" :focus="wanted" :missing="missing" :link-of="linkOf" :report-of="reportOf"
-        :reload="readCases" @answered="settle" @historical="rest?.historical($event)" @leave="emit('leave', $event)" />
+      <BaseAlert v-if="aboutCase" ref="notice" variant="info" role="status" tabindex="-1" class="scroll-mt-32" data-testid="delivery-case-unavailable">{{ aboutCase }}</BaseAlert>
+      <DeliveryCases v-if="outline.count" ref="cases" :outline="outline" :project-id="projectId" :team="team" :reveal="reveal" :focus="wanted" :link-of="linkOf" :report-of="reportOf"
+        :reload="readAgain" @answered="settle" @historical="rest?.historical($event)" @leave="emit('leave', $event)" />
       <BaseEmptyState v-else-if="!team" :title="t('platformDelivery.cases.nothing')" :description="t('platformDelivery.cases.nothingHint')" data-testid="delivery-nothing" />
 
       <section v-if="byHand.length" class="min-w-0 border-t border-border-default pt-4">
@@ -151,3 +168,12 @@ watch(() => store.version, (now, before) => { if (team.value && state.value === 
     </template>
   </section>
 </template>
+
+<style>
+/* In the dark the brand colour is the one of the cards, and saving an answer would look like loose text. Here it takes the accent. */
+.dark .project-deliveries {
+  --color-primary-rgb: var(--color-accent-rgb);
+  --color-primary-strong-rgb: var(--color-accent-strong-rgb);
+  --color-on-primary-rgb: var(--color-on-accent-rgb);
+}
+</style>

@@ -550,7 +550,15 @@ def _refuse_unfinished(reason, lacking):
 # ── The answer of the client ──
 
 def check_answer(requirement, version, decision, *, reviewed_at=None):
-    """Accept an answer only about the text that somebody read. ``reviewed_at``: he approved somewhere else, on that date."""
+    """Accept an answer only about the text that somebody read. ``reviewed_at``: he approved somewhere else, on that date.
+
+    Whoever answers from the page is told what happened to the case meanwhile, in his own words.
+    """
+    if reviewed_at is None:
+        if requirement.case.withdrawn_at:
+            fail('El equipo retiró este caso mientras respondías. No tienes que hacer nada.', 'case_withdrawn')
+        if requirement.review_status == APPROVED:
+            fail('Ya lo habías aprobado.', 'approved_frozen')
     if requirement.review_status == PENDING or requirement.case.withdrawn_at:
         fail('Este caso no está publicado para revisión.', 'case_not_published')
     if reviewed_at is not None:
@@ -559,3 +567,5 @@ def check_answer(requirement, version, decision, *, reviewed_at=None):
                  'Pide al cliente que revise el texto vigente.', 'case_changed_after_approval')
     elif (decision['version'], decision.get('edition')) != (requirement.version, version.edition):
         raise DeliveryConflict({'detail': CHANGED_WHILE_READING, 'code': 'case_changed', 'requirement_id': requirement.pk})
+    elif requirement.review_status != 'in_review':
+        fail('Ya lo habías respondido. Ahora lo corrige el equipo.', 'review_round_closed')

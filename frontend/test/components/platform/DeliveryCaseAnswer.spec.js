@@ -103,6 +103,15 @@ it('takes the focus to the result and offers the next case', async () => {
   expect(wrapper.emitted('next')).toHaveLength(1)
 })
 
+// Lo respondió en otra pestaña: se le dice al lado de lo que respondió, sin darle las gracias otra vez.
+it('says that he had already answered it, and offers the next case', async () => {
+  render({ status: 'approved', answer: said('approved') }, { told: 'Ya lo habías aprobado.', hasNext: true })
+  await wrapper.vm.$nextTick()
+  expect(document.activeElement).toBe(get('result').element)
+  expect(get('result').findAll('p').map(line => line.text())).toEqual(['Ya lo habías aprobado.', 'Lo aprobaste: Dom, 20 dic 2026'])
+  expect(has('next')).toBe(true)
+})
+
 it('an approved case still lets him report a problem', () => {
   render({ status: 'approved', answer: said('approved') }, { report: '/bugs' })
   expect(get('result').text()).toContain('Lo aprobaste: Dom, 20 dic 2026')

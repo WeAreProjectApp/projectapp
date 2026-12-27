@@ -165,7 +165,9 @@ el cliente y el texto exacto por el que respondió.
   módulo, prioridad, alcance, verificación ni categorías internas.
 - **Se responde por lo que se leyó.** La respuesta lleva la versión y la edición
   del texto que estaba en la página. Si cambió mientras tanto, no se guarda
-  (`case_changed`), llega el texto nuevo y lo escrito se conserva.
+  (`case_changed`), llega el texto nuevo y lo escrito se conserva. Si ya lo había
+  respondido en otra pestaña, o el equipo lo retiró, se le dice con sus palabras y la
+  página se pone al día.
 - **Lo aprobado no se cambia,** ni desde el panel, ni con un documento, ni por el
   MCP. **Nueva versión** es la única salida: parte de lo aprobado, exige una nota
   interna, vuelve a «En revisión» y avisa al cliente. Lo aprobado queda guardado y

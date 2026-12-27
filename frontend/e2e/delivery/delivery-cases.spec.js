@@ -3,6 +3,7 @@ import { test, expect } from '../helpers/test.js'
 import { waitForNuxtApp } from '../helpers/navigation.js'
 import { PLATFORM_DELIVERY_CASES, PLATFORM_LEGACY_ROUTE_REDIRECTS } from '../helpers/flow-tags.js'
 import { copyButtonsBeside } from '../helpers/requirement-outline.js'
+import { textContrast } from '../helpers/text-contrast.js'
 import { authenticate, backendUrl, fixture, frontendUrl } from './helpers.js'
 
 test.setTimeout(60_000)
@@ -65,6 +66,18 @@ async function pasted(page) {
   await search.fill('')
   await search.press('ControlOrMeta+V')
   return search.inputValue()
+}
+
+/** What the team writes in the discovery while she reads, once it has confirmed that it reaches her. */
+async function teamWrites(request, data, code, change) {
+  const panel = `${backendUrl}/api/proposals/${data.discovery.first}/requirements-discovery/`
+  const headers = { Cookie: `sessionid=${data.panel_session}; csrftoken=${data.csrf_token}`, 'X-CSRFToken': data.csrf_token }
+  const outline = await (await request.get(`${panel}outline/`, { headers })).json()
+  const changes = [{ code, if_match: outline.requirements.find(row => row.id === code).etag, ...change }]
+  const write = extra => request.post(`${panel}cases/`, { headers, data: { request_id: `change-${extra.confirm ? 2 : 1}`, changes, ...extra } })
+  const asked = await write({})
+  expect(asked.status()).toBe(409)
+  expect((await write({ confirm: true, preview_hash: (await asked.json()).preview_hash })).ok()).toBeTruthy()
 }
 
 // Cada caso se lee igual: qué es, quién lo hace, los pasos, el resultado esperado y con qué probarlo.
@@ -154,14 +167,7 @@ test('an answer about an old text brings the new one and keeps the words', {
   const first = caseAt(page, data, 'REQ-001')
   await first.getByRole('radio', { name: /^Con observaciones/ }).check()
   await first.getByTestId('delivery-answer-why').fill('No dice en qué sala está.')
-  const panel = `${backendUrl}/api/proposals/${data.discovery.first}/requirements-discovery/`
-  const headers = { Cookie: `sessionid=${data.panel_session}; csrftoken=${data.csrf_token}`, 'X-CSRFToken': data.csrf_token }
-  const outline = await (await request.get(`${panel}outline/`, { headers })).json()
-  const change = { mode: 'update', code: 'REQ-001', if_match: outline.requirements.find(row => row.id === 'REQ-001').etag, expected_result: 'Aparece el libro con su piso, su sala y su estante.' }
-  const write = extra => request.post(`${panel}cases/`, { headers, data: { request_id: `change-${extra.confirm ? 2 : 1}`, changes: [change], ...extra } })
-  const asked = await write({})
-  expect(asked.status()).toBe(409)
-  expect((await write({ confirm: true, preview_hash: (await asked.json()).preview_hash })).ok()).toBeTruthy()
+  await teamWrites(request, data, 'REQ-001', { mode: 'update', expected_result: 'Aparece el libro con su piso, su sala y su estante.' })
 
   await first.getByRole('button', { name: 'Guardar resultado' }).click()
   await expect(first.getByTestId('requirement-expected')).toContainText('Aparece el libro con su piso')
@@ -170,6 +176,28 @@ test('an answer about an old text brings the new one and keeps the words', {
   await expect(first.getByTestId('delivery-answer-why')).toHaveValue('No dice en qué sala está.')
   await first.getByRole('button', { name: 'Guardar resultado' }).click()
   await expect(first.getByTestId('requirement-state')).toContainText('Con observaciones')
+})
+
+// Dejó dos pestañas abiertas. Aprobar es definitivo, así que se le dice y la página se pone al día.
+test('an answer to what she approved in another tab says so', {
+  tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:error'],
+}, async ({ page, request, context }, testInfo) => {
+  const data = await start(page, request, testInfo)
+  await page.getByTestId('delivery-next-case').click()
+  const [first, tab] = [caseAt(page, data, 'REQ-001'), await context.newPage()]
+  await tab.goto(address(data, 'REQ-001'), { waitUntil: 'domcontentloaded' })
+  await expect(caseAt(tab, data, 'REQ-001')).toContainText('Funciona como dice arriba. Queda cerrado.')
+  await caseAt(tab, data, 'REQ-001').getByRole('radio', { name: /^Aprobar/ }).check()
+  await caseAt(tab, data, 'REQ-001').getByRole('button', { name: 'Guardar resultado' }).click()
+  await expect(progress(tab)).toHaveText('1 aprobado · 3 por probar')
+  await tab.close()
+
+  await first.getByRole('radio', { name: /^Con observaciones/ }).check()
+  await first.getByTestId('delivery-answer-why').fill('No dice en qué sala está.')
+  await first.getByRole('button', { name: 'Guardar resultado' }).click()
+  await expect(first.getByTestId('delivery-answer-result')).toBeFocused()
+  await expect(first.getByTestId('delivery-answer-result')).toContainText('Ya lo habías aprobado.')
+  await expect(progress(page)).toHaveText('1 aprobado · 3 por probar')
 })
 
 // Lo aprobado que se reemplaza vuelve a revisión, dice qué cambió y deja leer lo que ella aprobó.
@@ -322,6 +350,52 @@ test.describe('on a phone', () => {
     await expect(title).toContainText('Reservar un libro prestado')
     await expect(title).toBeFocused()
     await expect.poll(() => uncovered(title)).toBe(true)
+  })
+
+  // El aviso está arriba y ella abajo: si no la lleva hasta él, parece que el enlace no hizo nada.
+  test('a link to a requirement that is not published takes her to the notice', {
+    tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:error'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the shared address is the behaviour under test)
+    // quality: allow-no-interaction (what matters is what the address shows by itself)
+    const data = await fixture(request, testInfo, 'discovery-delivered')
+    await authenticate(page, request, data)
+    await page.goto(address(data, 'REQ-099'), { waitUntil: 'domcontentloaded' })
+    const notice = page.getByTestId('delivery-case-unavailable')
+    await expect(notice).toContainText('Ese caso no está disponible.')
+    await expect(notice).toBeFocused()
+    await expect.poll(() => uncovered(notice)).toBe(true)
+  })
+
+  test('a requirement that is withdrawn while she answers leaves her nothing to do', {
+    tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:error'],
+  }, async ({ page, request }, testInfo) => {
+    const data = await start(page, request, testInfo)
+    await page.getByTestId('delivery-next-case').click()
+    const first = caseAt(page, data, 'REQ-001')
+    await first.getByRole('radio', { name: /^Aprobar/ }).check()
+    await teamWrites(request, data, 'REQ-001', { mode: 'withdraw' })
+
+    await first.getByRole('button', { name: 'Guardar resultado' }).click()
+    const notice = page.getByTestId('delivery-case-unavailable')
+    await expect(notice).toHaveText('El equipo retiró este caso mientras respondías. No tienes que hacer nada.')
+    await expect(notice).toBeFocused()
+    await expect.poll(() => uncovered(notice)).toBe(true)
+    await expect(first).toHaveCount(0)
+    await expect(progress(page)).toHaveText('Ninguno aprobado · 3 por probar')
+  })
+
+  // De noche, el color de la marca es el mismo de la tarjeta: el botón más importante parecía texto suelto.
+  test('saving an answer looks like a button in the dark', {
+    tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the authenticated projects list is the entry point; the delivery is reached through the project menu)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const data = await start(page, request, testInfo)
+    await page.getByTestId('delivery-next-case').click()
+    const save = caseAt(page, data, 'REQ-001').getByTestId('delivery-answer-save')
+    expect(await textContrast(save, { fill: true })).toBeGreaterThanOrEqual(3)
+    expect(await textContrast(save)).toBeGreaterThanOrEqual(4.5)
   })
 
   // Al volver de reportar, ella sigue en el caso que estaba revisando, con lo que había escrito.
