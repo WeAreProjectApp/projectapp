@@ -85,7 +85,9 @@ def _snapshot_for_link(link, index=None):
     if index is not None:
         return index.snapshot(link)
     if link.level == 'requirement' and link.requirement.review_status == 'approved':
-        approved = RequirementReview.objects.filter(requirement=link.requirement, decision='approved').first()
+        # A case can be approved again with another version: its documents are the ones of that round.
+        approved = RequirementReview.objects.filter(
+            requirement=link.requirement, decision='approved', requirement_version=link.requirement.version).first()
         if approved:
             snapshot = DeliveryDocumentSnapshot.objects.filter(link=link, publication_id=approved.publication_id).first()
             if snapshot:
@@ -167,7 +169,8 @@ class DeliveryDocumentIndex:
             ))
         for review in provided_reviews:
             if review.decision == 'approved':
-                self.approved_rounds.setdefault(review.requirement_id, review.publication_id)
+                # They come in order, so the last approval is the one that counts.
+                self.approved_rounds[review.requirement_id] = review.publication_id
         self.snapshots = defaultdict(list)
         for snapshot in DeliveryDocumentSnapshot.objects.filter(link_id__in=[link.pk for link in self.links]).select_related('publication').order_by('-publication__created_at', '-id'):
             self.snapshots[snapshot.link_id].append(snapshot)

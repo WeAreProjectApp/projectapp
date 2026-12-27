@@ -40,6 +40,10 @@ class CaseVersionQuerySet(models.QuerySet):
         newer = self.model.objects.filter(case=OuterRef('case'), number__gt=OuterRef('number'))
         return self.filter(~Exists(newer))
 
+    def closed(self):
+        """The ones that the client approved, now or before. Neither their text nor their own data change any more."""
+        return self.filter(case__delivery__approved_version__gte=F('number'))
+
 
 class RequirementCaseVersion(models.Model):
     """What a case says. There is another one only when an approved version is replaced."""
@@ -73,6 +77,7 @@ class RequirementCaseVersion(models.Model):
         if not self._state.adding:
             saved = type(self).objects.filter(pk=self.pk).values(*CONTENT).first()
             if saved and any(saved[name] != getattr(self, name) for name in CONTENT):
+                _refuse_closed({self.pk})
                 self.edition, self.changed_at = self.edition + 1, timezone.now()
                 if kwargs.get('update_fields') is not None:
                     kwargs['update_fields'] = {*kwargs['update_fields'], 'edition', 'changed_at'}
@@ -84,6 +89,7 @@ class RequirementDatumQuerySet(models.QuerySet):
 
     def _moving(self, write):
         versions = set(self.filter(case_version__isnull=False).values_list('case_version_id', flat=True))
+        _refuse_closed(versions)
         result = write()
         _mark(versions)
         return result
@@ -98,9 +104,18 @@ class RequirementDatumQuerySet(models.QuerySet):
     delete.queryset_only = True
 
     def bulk_create(self, objs, *args, **kwargs):
+        # It is read twice, and whoever calls may hand over something that can only be read once.
+        objs = list(objs)
+        _refuse_closed({row.case_version_id for row in objs} - {None})
         result = super().bulk_create(objs, *args, **kwargs)
         _mark({row.case_version_id for row in result if row.case_version_id})
         return result
+
+
+def _refuse_closed(versions):
+    """The last door. The service refuses it before, with the cases and the reason in words."""
+    if versions and RequirementCaseVersion.objects.closed().filter(pk__in=versions).exists():
+        raise ValueError('A version of a case that the client approved cannot change.')
 
 
 def _mark(versions):
@@ -135,11 +150,13 @@ class RequirementDatum(models.Model):
         ), name='req_datum_one_owner')]
 
     def save(self, *args, **kwargs):
+        _refuse_closed({self.case_version_id} - {None})
         super().save(*args, **kwargs)
         _mark({self.case_version_id} - {None})
 
     def delete(self, *args, **kwargs):
         version = self.case_version_id
+        _refuse_closed({version} - {None})
         result = super().delete(*args, **kwargs)
         _mark({version} - {None})
         return result

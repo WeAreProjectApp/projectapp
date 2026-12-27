@@ -17,7 +17,7 @@ from accounts.services import requirement_conversion as conversion
 from accounts.services import requirement_forms as forms
 from accounts.tests.requirement_category_helpers import classify, labels
 from accounts.tests.requirement_conversion_helpers import (
-    entry, keep, label, old_data, old_label, old_library, old_text, seen_before,
+    ask, decide, entry, keep, label, old_data, old_label, old_library, old_text, seen, seen_before,
 )
 from accounts.tests.requirement_test_data_helpers import SECRET, add, case, node, reading, roles, write
 from content.models import BusinessProposal, ProposalChangeLog
@@ -64,24 +64,6 @@ def everything():
 
 def deploy():
     call_command('migrate', verbosity=0, interactive=False)
-
-
-def ask(form, **options):
-    """Ask for one of the two versions, and return what the command says."""
-    told = StringIO()
-    call_command('requirement_cases', 'keep', form=form, stdout=told, **options)
-    return told.getvalue()
-
-
-def seen(told):
-    return told.split('--confirm ')[1].split()[0]
-
-
-def decide(form, **subject):
-    """Choose the way a person does: read what would be deleted, and repeat the order with the mark that came with it."""
-    told = ask(form, **subject)
-    ask(form, confirm=seen(told), **subject)
-    return told
 
 
 # ── Las dos historias, de principio a fin ──
@@ -387,12 +369,27 @@ def test_a_text_that_cannot_be_read_is_shown_as_it_is(unreadable):
     assert scan(rule_ids=['PR10']) == []
 
 
-def test_a_text_that_cannot_be_read_never_stays(unreadable):
+# No se queda, y dice dónde está el problema y cómo salir de ahí.
+def test_a_text_that_cannot_be_read_never_stays(capsys, unreadable):
     before = everything()
 
-    with pytest.raises(CommandError, match='no se puede convertir'):
-        ask('previous', proposal=unreadable.pk)
+    with pytest.raises(CommandError, match='no se puede convertir.*descártalo con --form cases'):
+        call_command('requirement_cases', 'keep', form='previous', proposal=unreadable.pk)
+
+    assert 'No cuadra: REQ-002, renglón' in capsys.readouterr().out
     assert everything() == before
+
+
+# Aunque los casos no hayan cambiado: nadie puede traerlo, así que alguien tiene que poder descartarlo.
+def test_a_text_that_cannot_be_read_can_leave_without_a_clash(proposal):
+    old_text(proposal, '### REQ-003', '### REQ-002')
+
+    told = decide('cases', proposal=proposal.pk)
+
+    proposal.refresh_from_db()
+    assert '### REQ-002 — Registrar una devolución' in told
+    assert '### REQ-003 — Registrar una devolución' in proposal.requirements_discovery['markdown']
+    assert scan(rule_ids=['PR10']) == []
 
 
 def test_looking_says_where_a_text_cannot_be_read(capsys, unreadable):

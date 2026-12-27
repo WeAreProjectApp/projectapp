@@ -3,17 +3,17 @@
 First the general data, then each category with its subcategories, and in each
 of them its data and its requirements. A requirement appears whole in its first
 subcategory and as a reference in the others. Every requirement and every datum
-travels once: the rest of the reading are keys.
+travels once: the rest of the reading are keys. Each requirement says where it is
+in the deliveries, and a client only reads the ones that were published to him.
 """
 from collections import defaultdict
 
-from rest_framework.exceptions import NotFound
-
+from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_test_data as test_data
-from accounts.services import requirement_visibility as sharing
-from accounts.services.delivery_access import fail
+from accounts.services.delivery_access import fail, is_admin
+from accounts.services.requirement_conversion import unread
 from content.services import discovery_document as document
 
 BODY = ('description', 'roles', 'workflows', 'expected_result')
@@ -61,7 +61,7 @@ def _named(node):
     return {field: node[field] for field in ('name', 'name_es', 'name_en')}
 
 
-def _requirement(proposal, case, tags, axes, levels, origins, *, client, render):
+def _requirement(proposal, case, tags, axes, levels, origins, place, *, client, render):
     own, code = levels.cases.get((proposal.pk, case['code']), []), case['code']
     # An internal category is not among the origins of a client, so its data never reach him from here either.
     pointed = [pk for pk in levels.pointed.get((proposal.pk, code), []) if pk in origins]
@@ -70,6 +70,8 @@ def _requirement(proposal, case, tags, axes, levels, origins, *, client, render)
         **{field: case[field] for field in BODY},
         'categories': tags, 'test_data': render(own), 'overridden': _overridden(own, tags, axes, levels, pointed),
         'uses': [{**render([origins[pk][0]])[0], 'from': origins[pk][1]} for pk in pointed],
+        # Empty: no delivery has it yet.
+        'delivery': place,
     }
     return row if client else {**row, **{field: case[field] for field in INTERNAL}, 'etag': cases.etag(case), 'missing': cases.missing(case)}
 
@@ -98,15 +100,20 @@ def _dimension(axis, requirements, levels, *, client, render):
     return node if client else {**node, 'client_visible': axis['client_visible']}
 
 
-def _outline(catalog, phases, *, client, render=test_data.public):
-    """``phases`` are (proposal, order) pairs that the caller has already authorized."""
+def _outline(catalog, phases, *, client, render=test_data.public, places=None, delivered=False):
+    """``phases`` are (proposal, order) pairs that the caller has already authorized.
+
+    ``places`` says where each case is in the deliveries. With ``delivered``, whatever is not there is left out.
+    """
     axes, proposals = cat.axes(catalog, client=client), [proposal for proposal, _ in phases]
     levels, discoveries = test_data.load(catalog, proposals), cases.load(proposals)
     tags = cat.tags(axes, group_by_proposal=True, case__proposal__in=[proposal.pk for proposal in proposals])
     origins = _origins(axes, levels)
     requirements = [
-        _requirement(proposal, case, tags[proposal.pk][case['code']], axes, levels, origins, client=client, render=render)
+        _requirement(proposal, case, tags[proposal.pk][case['code']], axes, levels, origins,
+                     (places or {}).get((proposal.pk, case['code'])), client=client, render=render)
         for proposal in proposals for case in discoveries[proposal.pk]['cases']
+        if not delivered or (proposal.pk, case['code']) in places
     ]
     dimensions = [node for axis in axes if (node := _dimension(axis, requirements, levels, client=client, render=render))]
     if requirements and not dimensions:
@@ -128,9 +135,10 @@ def _outline(catalog, phases, *, client, render=test_data.public):
 
 
 def for_proposal(proposal, *, client_preview=False, render=test_data.public):
-    """Read one proposal as the team, or exactly as its client would once it is shared."""
-    catalog, phase = cat.catalog_for(cat.owner(proposal)), sharing.phase_of(proposal)
-    result = _outline(catalog, [(proposal, phase.order if phase else None)], client=client_preview, render=render)
+    """Read one proposal as the team, or as its client would with everything published."""
+    catalog, phase = cat.catalog_for(cat.owner(proposal)), cases.phase_of(proposal)
+    result = _outline(catalog, [(proposal, phase.order if phase else None)], client=client_preview, render=render,
+                      places={} if client_preview else deliveries.of_proposals([proposal]))
     if client_preview:
         return result
     levels = test_data.load(catalog, [proposal])
@@ -138,19 +146,10 @@ def for_proposal(proposal, *, client_preview=False, render=test_data.public):
         **result, 'categories_etag': cat.etag(catalog), 'test_data_etag': test_data.etag(proposal, levels),
         'notices': test_data.notices(proposal, cat.axes(catalog), levels, [row['id'] for row in result['requirements']]),
         'text_locked': _signed(proposal),
-        'previous_version': _unread(proposal, catalog),
-        'client_visibility': sharing.visibility(proposal),
-        'shared_catalog': bool(phase) and len(sharing.phases_of(phase.project)) > 1,
+        'previous_version': unread(proposal, catalog),
+        'project': {'id': phase.project_id, 'name': phase.project.name} if phase else None,
+        'shared_catalog': bool(phase) and len(cases.phases_of(phase.project)) > 1,
     }
-
-
-def _unread(proposal, catalog):
-    """What the previous version of the system wrote here and these cases do not have. Whoever edits them has to know."""
-    from accounts.services import requirement_conversion as conversion
-    from accounts.services import requirement_forms as forms
-    t = forms.tables(ready=True)
-    subjects = [forms.Discovery(t, proposal), *([forms.Levels(t, catalog)] if catalog.pk else [])]
-    return [name for _, _, different in conversion.waiting(subjects) for name in different]
 
 
 def _signed(proposal):
@@ -159,24 +158,35 @@ def _signed(proposal):
 
 
 def for_project(project, *, client_preview=False):
-    """Read every phase as the team, or the shared ones exactly as the client does."""
+    """Read every phase as the team, or what was published exactly as the client does."""
     if client_preview:
-        return for_client(project)
-    phases = sharing.phases_of(project)
-    result = _outline(cat.catalog_for({'project_id': project.pk}),
-                      [(phase.business_proposal, phase.order) for phase in phases], client=False)
-    for row, phase in zip(result['phases'], phases):
-        row.update(shared=sharing.is_shared(phase), test_data_etag=test_data.current_etag(phase.business_proposal))
+        return for_delivery(project, client=True)
+    phases = cases.phases_of(project)
+    proposals = [phase.business_proposal for phase in phases]
+    result = _outline(cat.catalog_for({'project_id': project.pk}), [(phase.business_proposal, phase.order) for phase in phases],
+                      client=False, places=deliveries.of_proposals(proposals))
+    for row, proposal in zip(result['phases'], proposals):
+        row.update(test_data_etag=test_data.current_etag(proposal))
     return result
 
 
-def for_client(project, *, render=test_data.public):
-    """The only reading that Platform serves. Not shared and not written look the same."""
-    phases = sharing.shared_phases(project)
-    if not phases:
-        raise NotFound('El levantamiento no está disponible.')
-    return _outline(cat.catalog_for({'project_id': project.pk}),
-                    [(phase.business_proposal, phase.order) for phase in phases], client=True, render=render)
+def for_delivery(project, *, client, render=test_data.public, stage=None):
+    """What Platform shows: to the client, the cases that were published to him; to the team, every one in a delivery.
+
+    A phase without any of them is not there at all, and neither is the data that only its groups hold. Nothing
+    published and nothing written look the same. ``stage`` reads what a client will find once it is published.
+    """
+    phases = cases.phases_of(project)
+    places = deliveries.of_proposals([phase.business_proposal for phase in phases], client=client, stage=stage)
+    shown = [(phase.business_proposal, phase.order) for phase in phases
+             if any(proposal == phase.business_proposal_id for proposal, _ in places)]
+    if not shown:
+        return {'phases': [], 'count': 0, 'general': [], 'dimensions': [], 'requirements': []}
+    return _outline(cat.catalog_for({'project_id': project.pk}), shown, client=client, render=render, places=places, delivered=True)
+
+
+def for_actor(project, actor):
+    return for_delivery(project, client=not is_admin(actor))
 
 
 def every_entry(result):
@@ -190,9 +200,9 @@ def every_entry(result):
         yield from row['uses']
 
 
-def reveal(data, *, proposal=None, project=None):
+def reveal(data, *, proposal=None, project=None, actor=None):
     """Return one password, only if the same person can see its datum in the reading."""
     if not isinstance(data, dict) or set(data) != {'id'} or not isinstance(data['id'], str):
         fail('Indica el dato con su id.', 'test_data_format')
-    result = for_proposal(proposal, render=list) if proposal else for_client(project, render=list)
+    result = for_proposal(proposal, render=list) if proposal else for_delivery(project, client=not is_admin(actor), render=list)
     return {'password': test_data.password(every_entry(result), data['id'])}

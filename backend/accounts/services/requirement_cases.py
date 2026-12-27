@@ -2,7 +2,8 @@
 
 A discovery is a list of cases with some texts around them. Whoever changes it, by sending a whole
 document or a few fields, ends here with the discovery as it should be, and this module compares it with
-what is saved. That comparison decides what is written, what needs a confirmation and what is told.
+what is saved. That comparison decides what is refused, what needs a confirmation, what is written and what
+is told. A case that the client approved does not change here: ``requirement_versions`` replaces it on purpose.
 """
 import json
 from collections import defaultdict
@@ -10,13 +11,15 @@ from copy import deepcopy
 
 from django.db import transaction
 from django.db.models import Exists, OuterRef
+from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from rest_framework.exceptions import ValidationError
 
 from accounts.models import (
     RequirementCase as Case, RequirementCaseVersion as Version, RequirementCategoryRequest as Operation,
-    RequirementSection as Section,
+    RequirementSection as Section, RequirementSignedCopy as SignedCopy,
 )
+from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_categories as cat
 from accounts.services.delivery_access import DeliveryConflict, fail
 from content.services import discovery_document as document
@@ -56,6 +59,18 @@ def confirm(data, preview, message):
 def discovered(proposal='pk'):
     """Condition for the rows whose proposal has a discovery."""
     return Exists(Case.objects.filter(proposal=OuterRef(proposal), withdrawn_at=None))
+
+
+def phase_of(proposal):
+    """The commercial phase that ties a proposal to its project, or None while it has none."""
+    return proposal.project_phases.filter(project__isnull=False).select_related('project__client').first()
+
+
+def phases_of(project):
+    """Phases of a project with a discovery, in commercial order."""
+    from accounts.models import ProjectPhase
+    return list(ProjectPhase.objects.filter(discovered('business_proposal'), project=project).select_related(
+        'project', 'business_proposal').order_by('order', 'pk'))
 
 
 def exists(proposal):
@@ -166,6 +181,10 @@ def changes_anything(difference):
     return any(difference.values())
 
 
+# What a write of test data changes in the cases themselves.
+SAME = {'added': [], 'withdrawn': [], 'changed': {}, 'internal': [], 'same_text': [], 'moved': [], 'texts': False}
+
+
 # ── Writing ──
 
 def replace(proposal, current, incoming, actor):
@@ -181,8 +200,11 @@ def replace(proposal, current, incoming, actor):
             if before['position'] != case['position']:
                 places.append(Case(pk=before['pk'], position=case['position']))
     Case.objects.bulk_update(places, ['position'])
-    # Nothing was delivered yet, so a case that leaves takes its version and its own data with it.
-    Case.objects.filter(pk__in=[case['pk'] for case in known.values()]).delete()
+    leaving = [case['pk'] for case in known.values()]
+    # Whatever the client already saw stays, with what he answered. The rest takes its version and its own data with it.
+    seen = deliveries.release(leaving)
+    Case.objects.filter(pk__in=seen).update(withdrawn_at=timezone.now())
+    Case.objects.filter(pk__in=set(leaving) - set(seen)).delete()
     if _numbered(current) != _numbered(incoming):
         Section.objects.filter(proposal=proposal).delete()
         Section.objects.bulk_create(Section(proposal=proposal, **row) for row in incoming['sections'])
@@ -193,6 +215,13 @@ def _numbered(parts):
 
 
 def _create(proposal, case, actor):
+    before = Version.objects.current().filter(case__proposal=proposal, case__code=case['code']).select_related('case').first()
+    if before is not None:
+        # A code that was withdrawn is the same case, with its history. What only the team wrote in it is not lost.
+        before = _read(before)
+        _update(before, {**case, 'internal_notes': case['internal_notes'] or before['internal_notes']})
+        Case.objects.filter(pk=before['pk']).update(withdrawn_at=None, position=case['position'])
+        return
     row = Case.objects.create(proposal=proposal, code=case['code'], position=case['position'],
                               internal_notes=case['internal_notes'], **{name: case[name] for name in TEAM})
     Version.objects.create(case=row, created_by=actor, **{name: case[name] for name in CONTENT})
@@ -206,6 +235,29 @@ def _update(before, case):
         for name in parts:
             setattr(version, name, case[name])
         version.save(update_fields=parts)
+
+
+def add_version(case, content, *, note, actor):
+    """Put another text in force for a case that was approved. The approved one stays as it was."""
+    number = case.versions.latest('number').number + 1
+    return Version.objects.create(case=case, number=number, created_by=actor, change_note=note,
+                                  **{name: content[name] for name in CONTENT})
+
+
+def keep_signed_copy(proposal, current):
+    """Keep the exact text that was signed, just before the first change that arrives after the signature."""
+    from content.services.discovery_categories import signatures
+    from content.services.proposal_requirements_discovery import SCHEMA_VERSION
+    last = max(signatures(proposal), default=None)
+    if last is None or not current['cases']:
+        return
+    registered_at, signed_at = last
+    revision, copies = document.revision(current), proposal.requirement_signed_copies
+    changed_since = proposal.change_logs.filter(field_name='requirements_discovery', created_at__gt=registered_at).exists()
+    if changed_since or copies.filter(created_at__gte=registered_at).exists() or copies.filter(revision=revision).exists():
+        return
+    SignedCopy.objects.create(proposal=proposal, signed_at=signed_at, schema_version=SCHEMA_VERSION,
+                              markdown=write_document(proposal, current), revision=revision)
 
 
 def check_limits(parts):
@@ -308,6 +360,23 @@ def _supplied(change):
     return {name: clean[name] for name in FIELDS & change.keys()}
 
 
+def content_of(values):
+    """The parts that a client reads, checked and written the way a document would give them back."""
+    if not isinstance(values, dict) or set(values) - set(CONTENT):
+        fail(f"En content usa {', '.join(CONTENT)}.", 'case_format')
+    supplied = _supplied(values)
+    if 'title' in supplied and not supplied['title']:
+        fail('Escribe el título del caso.', 'case_title')
+    return supplied
+
+
+def note_of(value, limit):
+    """Why an approved case is replaced. Without it nobody could tell later."""
+    if not isinstance(value, str) or not value.strip():
+        fail('Escribe la nota interna con el porqué del cambio. Sólo la ve el equipo.', 'version_note_required')
+    return _text(value, 'la nota interna', limit).strip()
+
+
 def _shape(change):
     if not isinstance(change, dict) or change.get('mode') not in MODES:
         fail(f"Usa {', '.join(MODES)} en mode.", 'case_format')
@@ -404,8 +473,6 @@ def replayed(actor, data, mark):
 @transaction.atomic
 def write(actor, data, proposal):
     """Add, change, move or withdraw cases by their fields, all or none. The panel and the MCP share it."""
-    from content.services.discovery_categories import refuse_if_signed
-
     scope = cat.owner(proposal, lock=True)
     catalog = cat.catalog_for(scope, lock=True)
     if set(data) - {'request_id', 'changes', 'confirm', 'preview_hash'}:
@@ -423,11 +490,8 @@ def write(actor, data, proposal):
         getattr(draft, change['mode'])(change)
     incoming = draft.parts()
     difference = compare(current, incoming)
-    if changes_anything(difference) or draft.tags:
-        refuse_if_signed(proposal)
+    stages = settle(proposal, data, current, difference)
     check_reading(proposal, incoming, {*difference['added'], *difference['changed'], *difference['internal']})
-    if difference['withdrawn']:
-        confirm(data, removal_preview(proposal, current, difference), 'Confirma los casos que se retiran.')
     apply(proposal, current, incoming, difference, actor, catalog, source='manual')
     if draft.tags:
         cat.change_tags(catalog, actor, [{'req_id': code, 'mode': 'replace', 'categories': pairs}
@@ -435,9 +499,50 @@ def write(actor, data, proposal):
     result = {
         'added': difference['added'], 'changed': sorted({*difference['changed'], *difference['internal']}),
         'moved': difference['moved'], 'withdrawn': difference['withdrawn'], 'revision': document.revision(of(proposal)),
+        'delivery': stages,
     }
     Operation.objects.create(actor=actor, request_id=data['request_id'], digest=mark, result=result)
     return result
+
+
+def settle(proposal, data, current, difference, *, own_data=(), leaving=(), used=()):
+    """Refuse what cannot change and ask once about what somebody has to know. Return what it does to the deliveries.
+
+    ``own_data`` are the cases whose own test data change with the same write, ``leaving`` the data that it removes
+    from them and ``used`` the upper data that it removes while some case points to them.
+    """
+    from content.services.discovery_categories import refuse_if_signed, signed_since
+    changed = {code: list(difference['changed'].get(code, ())) + (['test_data'] if code in own_data else [])
+               for code in (*difference['changed'], *(code for code in own_data if code not in difference['changed']))}
+    changed = {code: parts for code, parts in changed.items() if code not in difference['added']}
+    deliveries.refuse_approved(proposal, {**changed, **dict.fromkeys(difference['withdrawn'])})
+    if difference['texts']:
+        refuse_if_signed(proposal)
+    stages = deliveries.impact(proposal, changed=changed, withdrawn=difference['withdrawn'], added=difference['added'])
+    preview, message = {}, []
+    if difference['withdrawn'] or leaving:
+        preview.update(removal_preview(proposal, current, difference), test_data_removed=list(leaving))
+        message.append(_goes_away(preview))
+    if used:
+        preview['removed'] = list(used)
+        message.append('Hay casos que usan un dato que se va a quitar.')
+    if deliveries.reaches_client(stages):
+        preview['delivery'] = stages
+        message.append(deliveries.told(stages))
+    if (difference['added'] or difference['withdrawn']) and signed_since(proposal):
+        preview['signed'] = True
+        message.append('El contrato ya está firmado, y el levantamiento dejará de decir lo mismo. La copia firmada no cambia.')
+    if preview:
+        confirm(data, preview, ' '.join([*message, 'Revísalo y confirma.']))
+    return stages
+
+
+def _goes_away(preview):
+    """By name, for whoever confirms it without the preview in front."""
+    cases = '; '.join(f"{row['req_id']}, «{row['title']}»" for row in preview['withdrawn'])
+    data = ', '.join(dict.fromkeys(row['req_id'] for row in preview['test_data_removed']))
+    return ' '.join(filter(None, (
+        cases and f'Se retiran del levantamiento: {cases}.', data and f'Se borran datos de prueba de {data}.', 'No se puede deshacer.')))
 
 
 def removal_preview(proposal, current, difference):
@@ -464,6 +569,8 @@ def apply(proposal, current, incoming, difference, actor, catalog, *, source='ma
         counts = cat.change_tags(catalog, actor, [
             {'req_id': code, 'mode': 'replace', 'categories': []} for code in sorted(tagged)
         ], proposal=proposal, source=source)
+    keep_signed_copy(proposal, current)
     replace(proposal, current, incoming, actor)
     record(proposal, actor, current, incoming, difference)
+    deliveries.follow(proposal, difference['added'])
     return counts

@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from accounts.services import requirement_conversion as conversion
 from accounts.services import requirement_forms as forms
+from content.utils import format_bogota_date
 
 GOING_BACK = 'Listo. Ya se puede instalar la versión anterior: lee los levantamientos con lo último que se escribió.'
 WHAT = {'written': 'el texto se escribió otra vez', 'same': 'el texto conserva sus bytes',
@@ -48,9 +49,11 @@ class Command(BaseCommand):
             if not previous:
                 continue
             config = config or guide.current_grammar()
-            if cases and (different := conversion.different(subject, config)):
+            # The first time there is nothing to compare with, and the tables may not exist yet.
+            different, approved = conversion.compare(subject, config) if subject.last() else ([], [])
+            if different and (cases or approved):
                 clashes += 1
-                self.stdout.write(self.style.ERROR(str(conversion.Clash(subject, different))))
+                self.stdout.write(self.style.ERROR(str(conversion.Clash(subject, different, approved))))
                 if self.options['texts']:
                     for side in FORMS:
                         self._tell(subject, side, conversion.told(subject, side, different, config))
@@ -63,7 +66,7 @@ class Command(BaseCommand):
                 failed += bool(reading.problems)
                 self._show(reading, guide.read_guide()['version'])
         if clashes:
-            raise CommandError(f'{clashes} cambiaron en las dos versiones. Decide cuál se queda con «requirement_cases keep». No se escribió nada.')
+            raise CommandError(f'{clashes} esperan una decisión: di cuál se queda con «requirement_cases keep». No se escribió nada.')
         if failed:
             raise CommandError(f'{failed} levantamientos no se pueden convertir todavía. No se escribió nada.')
         self.stdout.write('No se escribió nada.')
@@ -79,6 +82,8 @@ class Command(BaseCommand):
         self.stdout.write(f'{sum(isinstance(subject, forms.Discovery) for subject in done)} levantamientos convertidos.')
 
     def _restore(self):
+        from accounts.models import Requirement
+        delivered = Requirement.objects.filter(case__isnull=False).count()
         try:
             done = conversion.restore()
         except conversion.ConversionError as exc:
@@ -88,6 +93,8 @@ class Command(BaseCommand):
             raise CommandError(f'{exc} No se escribió nada: decide cuál se queda con «requirement_cases keep».') from exc
         for proposal, what in done:
             self.stdout.write(f'Propuesta {proposal.pk} · {proposal.title} · {WHAT[what]}')
+        if delivered:
+            self.stdout.write(f'{delivered} casos entregados son ahora guías escritas a mano, con su estado y sus respuestas.')
         self.stdout.write(GOING_BACK)
 
     def _keep(self):
@@ -99,14 +106,17 @@ class Command(BaseCommand):
             decided = subject and conversion.keep(subject, side, seen)
         except conversion.ConversionError as exc:
             self._show(exc.reading)
-            raise CommandError('No se cambió nada: ese texto no se puede convertir.') from exc
+            raise CommandError('No se cambió nada: ese texto no se puede convertir. Arriba dice en qué renglón está el problema. Corrígelo con '
+                               'la versión anterior, o descártalo con --form cases, que primero lo enseña.') from exc
+        except conversion.Clash as exc:
+            raise CommandError(f'{exc} Usa --form cases: enseña lo que escribió la versión anterior, y con eso se crea la versión nueva.') from exc
         except conversion.Unconfirmed as exc:
             self._show_leaving(subject, side, exc)
             if seen:
                 raise CommandError('Algo cambió desde que lo viste, así que no se borró nada. Arriba está lo de ahora, con su marca nueva.') from exc
             return
         if not decided:
-            raise CommandError('Ahí no cambiaron las dos versiones: no hay nada que decidir.')
+            raise CommandError('Ahí no hay nada que decidir: ninguna de las dos espera a que alguien elija.')
         self.stdout.write(f'{subject.name}: se queda «{FORMS[side].lower()}». Las dos versiones dicen ya lo mismo.')
 
     def _show_leaving(self, subject, side, waiting):
@@ -133,7 +143,7 @@ class Command(BaseCommand):
 
     def _show(self, reading, version=None):
         proposal, parts = reading.proposal, reading.parts
-        signed = f'firmado desde el {reading.signed_at:%d/%m/%Y}' if reading.signed_at else 'sin firma'
+        signed = f'firmado ({format_bogota_date(reading.signed_at)})' if reading.signed_at else 'sin firma'
         head = f'Propuesta {proposal.pk} · {proposal.title} · {signed}'
         self.stdout.write(f'{head} · guía {version}' if version else head)
         self.stdout.write(f"  {len(parts['cases'])} casos · {len(parts['sections'])} textos · {reading.in_text} datos en el texto · "

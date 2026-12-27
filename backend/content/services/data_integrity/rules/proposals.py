@@ -412,7 +412,8 @@ def detect_incomplete_pricing_snapshot(scope):
       title='Levantamiento que cambió en dos versiones del sistema',
       description='La versión anterior del sistema volvió a estar instalada y alguien escribió con ella en un levantamiento '
                   'o en los datos de prueba de su catálogo. La versión de ahora todavía no tiene esos cambios. Si también '
-                  'cambió en ésta, no se tocó ninguna de las dos: quien administra el servidor elige cuál se queda.')
+                  'cambió en ésta, o si el cliente ya lo había aprobado, no se tocó ninguna de las dos: quien administra el servidor '
+                  'elige cuál se queda.')
 def detect_discovery_in_two_versions(scope):
     from accounts.services import requirement_conversion as conversion
     from accounts.services import requirement_forms as forms
@@ -433,10 +434,10 @@ def detect_discovery_in_two_versions(scope):
             record, what = RecordRef(PROPOSAL, subject.catalog.proposal_id, subject.catalog.proposal.title), (
                 f'Los datos de prueba de «{subject.catalog.proposal.title}»')
         if conversion.UNREADABLE in different:
-            next_step = 'requirement_cases check, en el servidor, dice en qué renglón está el problema.'
+            next_step = ('requirement_cases check, en el servidor, dice en qué renglón está el problema. Si no sirve, requirement_cases '
+                         'keep --form cases lo descarta, después de enseñarlo.')
         elif both:
-            next_step = ('También cambió en ésta y no se tocó ninguna de las dos: elige cuál se queda con requirement_cases keep, '
-                         'en el servidor.')
+            next_step = 'No se tocó ninguna de las dos: elige cuál se queda con requirement_cases keep, en el servidor.'
         else:
             next_step = 'Pasa solo en el próximo despliegue, o antes con requirement_cases convert, en el servidor.'
         yield Finding(

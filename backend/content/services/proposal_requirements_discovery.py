@@ -121,6 +121,7 @@ def document(proposal):
 
 
 def payload(proposal, *, include_categories=True):
+    from accounts.services.requirement_conversion import unread
     from accounts.services.requirement_query import rows_for, tree
     catalog = cat.catalog_for(cat.owner(proposal))
     items, rows = rows_for(catalog, None, proposal=proposal)
@@ -134,6 +135,7 @@ def payload(proposal, *, include_categories=True):
         'document': _document(proposal, discovery, tags) if discovery['cases'] else None, 'requirements': rows,
         'categories_etag': cat.etag(catalog), 'category_tree': tree(items, rows),
         'text_locked': overlay.locked(proposal),
+        'previous_version': unread(proposal, catalog),
         'signed_copies': signed_copies(proposal),
         'related_documents': {
             'commercial': {'proposal_id': proposal.pk, 'source': 'sections'},
@@ -177,14 +179,11 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
     incoming = _incoming(current, parts.read(text, config))
     cases.check_limits(incoming)
     difference = cases.compare(current, incoming)
-    if cases.changes_anything(difference) or assignments:
-        overlay.refuse_if_signed(proposal)
     if assignments or (difference['withdrawn'] and cat.tags(cat.axes(catalog), case__proposal=proposal, case__code__in=difference['withdrawn'])):
         cat.check(catalog, value.get('categories_etag'))
-    leaving = data.missing_from(proposal, incoming['test_data'])
-    if difference['withdrawn'] or leaving:
-        preview = {**cases.removal_preview(proposal, current, difference), 'test_data_removed': leaving}
-        cases.confirm(value, preview, 'El documento retira casos o datos de prueba. Revísalos y confirma.')
+    own_data = data.changed_by(proposal, incoming['test_data'])
+    stages = cases.settle(proposal, value, current, difference, own_data=own_data,
+                          leaving=data.missing_from(proposal, incoming['test_data']))
     counts = cases.apply(proposal, current, incoming, difference, actor, catalog)
     # Only a case that was already here can have lost data on purpose. A new one brings its own.
     gained = [code for code in data.replace_from_document(proposal, incoming['test_data'], actor) if code not in difference['added']]
@@ -193,7 +192,34 @@ def save(proposal, value, *, creating_proposal=False, actor=None):
         # The cases that left and those still in the document are disjoint.
         counts = {key: counts.get(key, 0) + value for key, value in edits.items()}
     return {'category_changes': counts, 'aliases': report['aliases'], 'notes_added': incoming['notes_added'],
-            'notices': [*data.cut_lists(text, config), *data.brought(gained)]}
+            'notices': [*data.cut_lists(text, config), *data.brought(gained)], 'delivery': stages}
+
+
+def changes(proposal, markdown):
+    """What a valid document would do to the discovery if somebody sent it now. It writes nothing, and saving asks again."""
+    from accounts.services import delivery_cases as deliveries
+    config = guide.current_grammar()
+    text, _ = overlay.extract(markdown, config, cat.catalog_for(cat.owner(proposal)), _diagnosed(markdown, config, proposal), proposal)
+    current = cases.of(proposal)
+    incoming = _incoming(current, parts.read(text, config))
+    difference, own_data = cases.compare(current, incoming), data.changed_by(proposal, incoming['test_data'])
+    closed = deliveries.approved(proposal)
+    titles = {case['code']: case['title'] for case in (*current['cases'], *incoming['cases'])}
+
+    def moved(code):
+        return [*difference['changed'].get(code, []), *(['test_data'] if code in own_data else [])]
+
+    def listed(codes):
+        return [{'req_id': code, 'title': titles[code]} for code in codes]
+
+    touched = [code for code in titles if code not in difference['added'] and (moved(code) or code in difference['internal'])]
+    return {
+        'added': listed(difference['added']), 'withdrawn': [
+            {**row, 'approved': row['req_id'] in closed} for row in listed(difference['withdrawn'])],
+        'changed': [{**row, 'parts': moved(row['req_id']), 'approved': row['req_id'] in closed and bool(moved(row['req_id']))}
+                    for row in listed(touched)],
+        'moved': difference['moved'], 'texts': difference['texts'], 'signed': overlay.locked(proposal),
+    }
 
 
 def _incoming(current, received):

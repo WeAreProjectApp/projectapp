@@ -1,6 +1,9 @@
 """The invented library the way it was kept before its discovery became data."""
 from hashlib import sha256
+from io import StringIO
 from uuid import uuid4
+
+from django.core.management import call_command
 
 from accounts.models import RequirementAssignment, RequirementTestData
 from accounts.tests.requirement_test_data_helpers import LIBRARY
@@ -67,3 +70,23 @@ def seen_before(proposal):
     kept = dict(RequirementTestData.objects.filter(proposal=proposal).values_list('req_id', 'entries'))
     text = (proposal.requirements_discovery or {}).get('markdown', '')
     return {row['id']: {**row, 'test_data': kept.get(row['id'], row['test_data'])} for row in grammar.cases(text, current_grammar())}
+
+
+# ── Whoever looks after the server and has to choose ──
+
+def ask(form, **options):
+    """Ask for one of the two versions, and return what the command says."""
+    told = StringIO()
+    call_command('requirement_cases', 'keep', form=form, stdout=told, **options)
+    return told.getvalue()
+
+
+def seen(told):
+    return told.split('--confirm ')[1].split()[0]
+
+
+def decide(form, **subject):
+    """Choose the way a person does: read what would be deleted, and repeat the order with the mark that came with it."""
+    told = ask(form, **subject)
+    ask(form, confirm=seen(told), **subject)
+    return told

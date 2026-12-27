@@ -110,7 +110,9 @@ def preview_reassignment(proposal_id, target_project_id, *, hosting_start_date=N
         block('financial_document', 'Una cuenta de cobro requiere el flujo de reasignación contable, que conserva su evidencia financiera.')
     # A commercial phase inside an authored delivery graph cannot be moved
     # independently of its contract and signed project-level evidence.
-    if ProjectPhase.objects.filter(pk__in=[row['id'] for row in phases], delivery_phases__isnull=False).exists():
+    # Its client may already be reading and answering its cases, so they never follow a proposal to another one.
+    if (ProjectPhase.objects.filter(pk__in=[row['id'] for row in phases], delivery_phases__isnull=False).exists()
+            or proposal.requirement_cases.filter(delivery__isnull=False).exists()):
         block('delivery_graph', 'La fase tiene un cronograma de entrega contractual. Conserva su proyecto hasta revisar ese grafo completo.')
     if any(row['hosting_activated_at'] for row in phases):
         block('active_hosting', 'La fase ya activó hosting. Revisa su vínculo financiero antes de trasladarla.')
@@ -164,7 +166,7 @@ def _release_retained(context, target, impact, proposal, *, hosting_start_date, 
     released = []
     phases = list(ProjectPhase.objects.filter(pk__in=impact['phase_ids'], retention_context=context).order_by('order', 'pk'))
     for offset, phase in enumerate(phases):
-        updates = {'project_id': target.pk, 'order': next_order + offset, 'retention_context_id': None, 'discovery_share': None}
+        updates = {'project_id': target.pk, 'order': next_order + offset, 'retention_context_id': None}
         if hosting_start_date:
             updates['hosting_start_date'] = hosting_start_date
         released.append((phase, ownership(phase), updates))
@@ -240,8 +242,7 @@ def reassign_proposal(proposal_id, payload, *, actor):
         for offset, phase in enumerate(ProjectPhase.objects.filter(pk__in=impact['phase_ids']).order_by('order', 'pk')):
             phase.project = target
             phase.order = next_order + offset
-            phase.discovery_share = None
-            fields = ['project', 'order', 'discovery_share']
+            fields = ['project', 'order']
             if options['hosting_start_date']:
                 phase.hosting_start_date = options['hosting_start_date']
                 fields.append('hosting_start_date')

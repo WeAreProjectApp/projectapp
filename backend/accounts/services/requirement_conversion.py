@@ -38,12 +38,14 @@ class ConversionError(Exception):
 
 
 class Clash(Exception):
-    """Both forms changed since they last said the same. It names what is different, never what it says."""
+    """Both forms changed since they last said the same, or one wrote over what a client approved. It names what is
+    different, never what it says."""
 
-    def __init__(self, subject, different):
-        self.subject, self.different = subject, different
-        super().__init__(f"{subject.name}: cambió con la versión anterior y también en ésta desde la última vez que decían lo mismo. "
-                         f"No se tocó ninguna de las dos. Son distintos: {', '.join(different)}.")
+    def __init__(self, subject, different, approved=()):
+        self.subject, self.different, self.approved = subject, different, approved
+        why = ('cambió con la versión anterior y también en ésta desde la última vez que decían lo mismo' if not approved
+               else f"la versión anterior cambió lo que el cliente ya aprobó: {', '.join(approved)}. Lo aprobado sólo cambia con una versión nueva")
+        super().__init__(f"{subject.name}: {why}. No se tocó ninguna de las dos. Son distintos: {', '.join(different)}.")
 
 
 class Unconfirmed(Exception):
@@ -235,10 +237,14 @@ def keep(subject, side, seen='', config=None):
     """
     guide = _guide(config)
     subject.lock()
-    if forms.moved(subject) != (True, True) or not (unlike := different(subject, guide())):
+    previous, both = forms.moved(subject)
+    unlike, approved = compare(subject, guide()) if previous else ([], [])
+    if not (both and unlike or approved or UNREADABLE in unlike):
         return False
     if side == PREVIOUS and UNREADABLE in unlike:
         raise ConversionError(inspect(subject.t, subject.proposal, guide()))
+    if side == PREVIOUS and approved:
+        raise Clash(subject, unlike, approved)
     parts = told(subject, CASES if side == PREVIOUS else PREVIOUS, unlike, guide(), leaving=True)
     now = forms.mark([side, subject.previous(), subject.cases(), [asdict(part) for part in parts]])[:12]
     if seen != now:
@@ -351,21 +357,32 @@ def catch_up():
 
 
 def waiting(subjects, config=None):
-    """What the previous version wrote and the cases do not know yet, as (subject, whether both changed, what is different)."""
+    """What the previous version wrote and the cases do not know yet, as (subject, whether a person has to choose, what is different)."""
     guide = _guide(config)
     for subject in subjects:
         previous, both = forms.moved(subject)
-        if previous and (unlike := different(subject, guide())):
-            yield subject, both, unlike
+        unlike, approved = compare(subject, guide()) if previous else ([], [])
+        if unlike:
+            yield subject, both or bool(approved) or UNREADABLE in unlike, unlike
 
 
-def different(subject, config):
-    """Name what the two forms do not say alike."""
+def unread(proposal, catalog):
+    """Name what the previous version of the system wrote here and the cases do not have. Whoever edits them has to know."""
+    t = forms.tables(ready=True)
+    subjects = [forms.Discovery(t, proposal), *([forms.Levels(t, catalog)] if catalog.pk else [])]
+    return [name for _, _, unlike in waiting(subjects) for name in unlike]
+
+
+def compare(subject, config):
+    """Name what the two forms do not say alike, and the approved cases among it that the previous version touched."""
     if isinstance(subject, forms.Levels):
         now, read = subject.by_owner(CASES), subject.by_owner(PREVIOUS)
-        return [level_name(owner) for owner in sorted(now.keys() | read.keys()) if facts(now.get(owner, [])) != facts(read.get(owner, []))]
+        return [level_name(owner) for owner in sorted(now.keys() | read.keys()) if facts(now.get(owner, [])) != facts(read.get(owner, []))], []
     reading = inspect(subject.t, subject.proposal, config)
-    return [UNREADABLE] if reading.problems else _unlike(subject, reading.parts)
+    if reading.problems:
+        return [UNREADABLE], []
+    unlike = _unlike(subject, reading.parts)
+    return unlike, _written_over(subject, reading.parts) if unlike else []
 
 
 def level_name(owner):
@@ -383,16 +400,29 @@ def _unlike(subject, read):
     """What does not say the same in both forms. The notes that the team wrote are only in one of them, and never differ."""
     now = forms.saved(subject.t, subject.proposal)
     before, after = ({case['code']: case for case in parts['cases']} for parts in (now, read))
-    codes = {code for code in before.keys() ^ after.keys()} | {code for code in before.keys() & after.keys() if (
-        any(before[code][name] != after[code][name] for name in (*document.CONTENT, *document.TEAM))
-        or facts(before[code]['test_data']) != facts(after[code]['test_data'])
-        # A row without a field is a note for the team, and the previous version can write one too.
-        or after[code]['internal_notes'] not in before[code]['internal_notes'])}
+    codes = {code for code in before.keys() | after.keys() if _other(before.get(code), after.get(code), (*document.CONTENT, *document.TEAM))
+             # A row without a field is a note for the team, and the previous version can write one too.
+             or after[code]['internal_notes'] not in before[code]['internal_notes']}
     codes |= set(subject.only_previous().filter(req_id__in=after).values_list('req_id', flat=True))
     codes |= set(subject.only_cases().values_list('case__code', flat=True))
     texts = [[(row['level'], row['title'], row['body']) for row in parts['sections']] for parts in (now, read)]
     return [*sorted(codes), *([ORDER] if [c for c in before if c in after] != [c for c in after if c in before] else []),
             *([TEXTS] if texts[0] != texts[1] else [])]
+
+
+def _other(before, after, names=document.CONTENT):
+    """Whether two readings of a case are not the same one. What a client approves is its text and its own data."""
+    return (before is None or after is None or any(before[name] != after[name] for name in names)
+            or facts(before['test_data']) != facts(after['test_data']))
+
+
+def _written_over(subject, read):
+    """The approved cases that the previous version, which does not know that they are closed, changed or took away."""
+    from accounts.services import delivery_cases as deliveries
+    if not (closed := deliveries.approved(subject.pk)):
+        return []
+    now, after = ({case['code']: case for case in parts['cases']} for parts in (forms.saved(subject.t, subject.proposal), read))
+    return [code for code in closed if _other(now.get(code), after.get(code))]
 
 
 def _bring(subject, guide, *, decided=False):
@@ -408,8 +438,10 @@ def _bring(subject, guide, *, decided=False):
         raise ConversionError(reading)
     if t.RequirementCase.objects.filter(proposal=subject.proposal).exists() or t.RequirementSection.objects.filter(proposal=subject.proposal).exists():
         if unlike := _unlike(subject, reading.parts):
-            if both and not decided:
-                raise Clash(subject, unlike)
+            approved = _written_over(subject, reading.parts)
+            if approved or (both and not decided):
+                raise Clash(subject, unlike, approved)
+            _keep_signed(t, reading)
             _read_again(t, reading)
             _take_labels(subject)
             if left := _unlike(subject, reading.parts):
@@ -445,10 +477,7 @@ def _create(t, reading):
     proposal, parts = reading.proposal, reading.parts
     last = _last_change(t, proposal)
     when = last.created_at if last else timezone.now()
-    if reading.signed_at:
-        version, markdown = forms.text_of(proposal)
-        t.RequirementSignedCopy.objects.get_or_create(proposal=proposal, revision=reading.revision, defaults={
-            'signed_at': reading.signed_at, 'schema_version': version, 'markdown': markdown})
+    _keep_signed(t, reading)
     t.RequirementSection.objects.bulk_create(t.RequirementSection(proposal=proposal, **row) for row in parts['sections'])
     t.RequirementCase.objects.bulk_create(t.RequirementCase(
         proposal=proposal, **{name: case[name] for name in ('code', 'position', 'internal_notes', *document.TEAM)}) for case in parts['cases'])
@@ -460,6 +489,14 @@ def _create(t, reading):
     # Without the manager that marks a change: a case keeps the date of the document it comes from.
     t.RequirementDatum._base_manager.bulk_create(
         t.RequirementDatum(case_version_id=versions[case['code']], **row) for case in parts['cases'] for row in _rows(case['test_data']))
+
+
+def _keep_signed(t, reading):
+    """The exact text that was signed. The previous version closed it with the signature, so it is still the one it has."""
+    if reading.signed_at:
+        version, markdown = forms.text_of(reading.proposal)
+        t.RequirementSignedCopy.objects.get_or_create(proposal=reading.proposal, revision=reading.revision, defaults={
+            'signed_at': reading.signed_at, 'schema_version': version, 'markdown': markdown})
 
 
 def _rows(entries):
@@ -527,6 +564,7 @@ def _store_again(t, owner, entries):
 
 def _read_again(t, reading):
     """The previous version had the last word: match its text with the cases and keep what it could not see."""
+    from accounts.services import delivery_cases as deliveries
     from accounts.services import requirement_cases as cases
 
     proposal, current = reading.proposal, cases.of(reading.proposal)
@@ -538,6 +576,7 @@ def _read_again(t, reading):
     if cases.changes_anything(difference):
         cases.replace(proposal, current, reading.parts, None)
         cases.record(proposal, None, current, reading.parts, difference)
+        deliveries.follow(proposal, difference['added'])
     versions = {case['code']: case['version'] for case in cases.of(proposal)['cases']}
     for case in reading.parts['cases']:
         _store_again(t, {'case_version_id': versions[case['code']]}, case['test_data'])
@@ -554,18 +593,21 @@ def restore(config=None):
     """Write the previous form with the latest of everything, all of it or none. The cases stay where they are.
 
     Return each discovery with what happened to its text: ``written``, ``same`` or ``previous``, when the last one who
-    wrote was the previous version and its form is already the latest.
+    wrote was the previous version and its form is already the latest. What was delivered gets a text of its own, because
+    the previous version only knows guides written by hand.
     """
+    from accounts.services import delivery_cases as deliveries
     guide, done = _guide(config), []
     for subject in forms.subjects(forms.tables()):
         subject.lock()
         previous, both = forms.moved(subject)
-        if both and (unlike := different(subject, guide())):
+        if both and (unlike := compare(subject, guide())[0]):
             raise Clash(subject, unlike)
         what = 'previous' if previous else 'same'
         if not previous and forms.cases_moved(subject):
             what = 'written' if _send_back(subject, guide()) else 'same'
         if isinstance(subject, forms.Discovery):
+            deliveries.write_by_hand(case__proposal=subject.pk)
             done.append((subject.proposal, what))
     return done
 

@@ -117,9 +117,15 @@ def update_metadata(project, actor, node, values):
 
 
 def check_required(project, requirements):
-    catalog = cat.catalog_for({'project_id': project.pk})
-    items = cat.axes(catalog)
-    assigned = cat.tags(items, delivery_requirement_id__in=[r.pk for r in requirements])
+    """Say which requirement lacks which mandatory category, so that nobody has to look for it."""
+    from accounts.services import delivery_cases
+    items = cat.axes(cat.catalog_for({'project_id': project.pk}))
+    assigned = delivery_cases.tags(items, requirements)
+    lacking = {axis['name']: [req.key for req in requirements if all(tag['category'] != axis['key'] for tag in assigned[req.pk])]
+               for axis in items if axis['required'] and not axis['archived']}
     for req in requirements:
         keys = cat.pairs(assigned[req.pk])
-        cat.validate_keys(items, keys, previous=keys, complete=True)
+        cat.validate_keys(items, keys, previous=keys)
+    if any(lacking.values()):
+        listed = '; '.join(f"{name} en {', '.join(keys)}" for name, keys in lacking.items() if keys)
+        fail(f'Falta clasificar antes de publicar: {listed}.', 'category_required')
