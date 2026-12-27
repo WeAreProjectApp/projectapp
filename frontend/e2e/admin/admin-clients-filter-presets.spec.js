@@ -672,4 +672,27 @@ test.describe('Admin Clients Filter Presets', () => {
     await expect(page.getByTestId('email-log-row-5002')).toContainText('Fallido');
     await expect(page.getByTestId('email-log-row-5002')).not.toContainText('Failed');
   });
+
+  // Una fecha sin hora se leía en UTC: en Colombia, «hasta el 1 de mayo» dejaba por fuera todo ese día.
+  test.describe('in Colombia', () => {
+    test.use({ timezoneId: 'America/Bogota' });
+
+    test('a range of days holds its first and its last one', {
+      tag: [...ADMIN_CLIENTS_FILTER_PRESETS, '@role:admin', '@outcome:success'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the filter bar is the subject, like in the rest of this file)
+      await setupMock(page);
+      await gotoClients(page);
+      await page.getByTestId('clients-filter-toggle').click();
+      await page.getByRole('button', { name: 'Última actividad' }).click();
+      await page.getByPlaceholder('Desde').fill('2026-04-30');
+      await page.getByPlaceholder('Hasta').fill('2026-04-30');
+      await expect(rowsShown(page)).toHaveCount(0);
+
+      // Every client was written to on the 1st of May, at five in the morning there.
+      await page.getByPlaceholder('Hasta').fill('2026-05-01');
+      await page.getByPlaceholder('Desde').fill('2026-05-01');
+      await expect(rowsShown(page)).toHaveCount(4);
+    });
+  });
 });

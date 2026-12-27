@@ -260,6 +260,9 @@
   --shadow-overlay: 0 25px 60px -12px rgb(0 0 0 / 0.70);
 }
 
+/* Safari paints a native list in its own way, and without this it is white with white letters. */
+.dark select { color-scheme: dark; }
+
 /* Three distinct levels for sales documents: canvas, card (surface), inset
    (surface-muted). These tokens also travel into teleported dialogs and the
    guide, and never recolor other panel pages. */

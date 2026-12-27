@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useSavedFilterTabs } from '~/composables/useSavedFilterTabs';
 import { queryId } from '~/utils/accountingFilterQuery';
+import { localDay } from '~/utils/periodDates';
 
 /**
  * Generalization of useClientFilters into a factory reusable by the
@@ -49,11 +50,11 @@ export function matchDateRange(field, minKey, maxKey) {
     const max = filters[maxKey];
     if (!min && !max) return true;
     if (!record[field]) return false;
-    const d = new Date(record[field]);
+    const d = localDay(record[field]);
     if (Number.isNaN(d.getTime())) return false;
-    if (min && d < new Date(min)) return false;
+    if (min && d < localDay(min)) return false;
     if (max) {
-      const end = new Date(max);
+      const end = localDay(max);
       end.setHours(23, 59, 59, 999);
       if (d > end) return false;
     }

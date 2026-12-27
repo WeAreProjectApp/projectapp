@@ -76,6 +76,11 @@ describe('platform help account progress', () => {
     expect(store.tours[0].status).toBe('')
   })
 
+  it('gives the last answer to everybody who asked', async () => {
+    // Fails if the window coming back, which asks again, turns the question of an open guide into a failure that closes it.
+    expect(await Promise.all([store.fetchHelp(), store.fetchHelp()])).toEqual([true, true])
+  })
+
   it('ignores a response belonging to the previous account', async () => {
     let resolve
     api.get.mockReturnValue(new Promise((done) => { resolve = done }))

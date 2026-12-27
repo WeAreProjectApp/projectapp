@@ -614,7 +614,7 @@ with 43 different visual treatments for "delete" alone.
 
 | Action                                              | Variant        | Reads as                                  |
 | --------------------------------------------------- | -------------- | ----------------------------------------- |
-| Primary action (Guardar, Crear, Enviar, Confirmar)   | `primary`      | filled brand green                        |
+| Primary action (Guardar, Crear, Enviar, Confirmar)   | `primary`      | filled brand green; in the dark, its light twin, because the cards already have the brand one |
 | Secondary action (Duplicar, Exportar, Filtrar)       | `secondary`    | bordered, surface background              |
 | Tertiary / Cancelar / Cerrar                         | `ghost`        | transparent, tint on hover                |
 | Destructive **confirmed** (modal footer, confirm CTA)| `danger`       | filled red                                |

@@ -36,6 +36,11 @@ la tarjeta lo dejan, igual que **Saltar recorrido**. Driver.js anula el primer e
 de un toque y algunas versiones de Safari dejan entonces de enviar el clic: la
 plataforma no deja que lo vea. Se comprueba en WebKit, el motor de un iPhone.
 
+**Un doble toque rápido avanza un solo paso.** Mientras la tarjeta cambia de sitio,
+«Siguiente» no cuenta otra vez. Y durante medio segundo, tras el toque y tras el cambio,
+tampoco cuentan los que la cerrarían: iban para ella. Una conexión lenta no deja a nadie
+adentro.
+
 Antes de mostrar un destino del proyecto o formulario se cierra el cajón global;
 los pasos de navegación global lo abren sólo en móvil. La guía observa cambios
 del contenido y del tamaño de pantalla y actualiza el recorte y la tarjeta tras

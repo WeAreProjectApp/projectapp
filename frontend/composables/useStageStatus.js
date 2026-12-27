@@ -12,6 +12,8 @@
  *   15 -> '2 semanas 1 día'
  */
 
+import { localDay } from '~/utils/periodDates';
+
 export function useStageStatus() {
   /**
    * Format a count of days as 'X semanas Y días' / 'X días' / 'hoy'.
@@ -52,8 +54,8 @@ export function useStageStatus() {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const start = new Date(stage.start_date);
-    const end = new Date(stage.end_date);
+    const start = localDay(stage.start_date);
+    const end = localDay(stage.end_date);
 
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
       return { kind: 'unscheduled' };
@@ -86,7 +88,7 @@ export function useStageStatus() {
    */
   function formatHumanDate(value) {
     if (!value) return '';
-    const d = value instanceof Date ? value : new Date(value);
+    const d = localDay(value);
     if (Number.isNaN(d.getTime())) return '';
     const months = [
       'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',

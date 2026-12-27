@@ -36,12 +36,9 @@
             </li>
           </ul>
         </section>
-        <article
-          v-if="view === 'rendered'"
-          class="prose prose-sm max-w-none break-words rounded-xl border border-border-default bg-surface p-5 dark:prose-invert"
-          data-testid="proposal-discovery-rendered"
-          v-html="rendered"
-        />
+        <article v-if="view === 'rendered'" class="discovery-document rounded-xl border border-border-default bg-surface p-5 text-sm text-text-default" data-testid="proposal-discovery-rendered">
+          <BaseRichTextContent :source="readable" format="markdown_html_v1" />
+        </article>
         <pre
           v-else
           class="whitespace-pre-wrap break-words rounded-xl border border-border-default bg-surface-raised p-5 text-sm text-text-default"
@@ -55,6 +52,7 @@
 
 <script setup>
 import BaseEmptyState from '~/components/base/BaseEmptyState.vue';
+import BaseRichTextContent from '~/components/base/BaseRichTextContent.vue';
 import ProposalRequirementOutline from '~/components/panel/proposal/ProposalRequirementOutline.vue';
 import RequirementDocumentReplace from '~/components/panel/proposal/RequirementDocumentReplace.vue';
 import RequirementExplorer from '~/components/requirements/RequirementExplorer.vue';
@@ -65,7 +63,6 @@ import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
 import { create_request, get_request, patch_request } from '~/stores/services/request_http';
 import { useProposalStore } from '~/stores/proposals';
 import { downloadBlob } from '~/utils/downloadFile';
-import { sourceToHtml } from '~/utils/editorialFormat';
 import { hasRequirementFilters } from '~/utils/requirementFilters';
 
 const props = defineProps({ proposalId: { type: Number, required: true } });
@@ -83,6 +80,8 @@ const loading = ref(true);
 const failed = ref(false);
 const retry = ref(0);
 const view = ref('rendered');
+/** Only to read it: each part starts its own paragraph. Without the gap, the expected result was the end of the last step. */
+const readable = computed(() => markdown.value.replace(/\n(?=\*\*[^*\n]+:\*\*)/g, '\n\n'));
 // Links shared from the explorer carry its filters: they keep opening it.
 const section = ref(hasRequirementFilters(query) ? 'classify' : 'outline');
 const focus = String(query.caso || '');
@@ -91,7 +90,6 @@ const sections = [
   { value: 'classify', label: 'Clasificar', testId: 'proposal-discovery-classify' },
   { value: 'document', label: 'Documento', testId: 'proposal-discovery-document' },
 ];
-const rendered = computed(() => sourceToHtml(markdown.value, 'document', { strict: false }));
 const options = [
   { value: 'rendered', label: 'Vista', testId: 'proposal-discovery-view' },
   { value: 'source', label: 'Markdown', testId: 'proposal-discovery-show-source' },
@@ -156,3 +154,9 @@ async function downloadCopy(copy) {
   }
 }
 </script>
+
+<style scoped>
+/* It is long: every title needs air above it. */
+.discovery-document :deep(:is(h1, h2, h3, h4)) { margin: 1.5rem 0 0.5rem; font-weight: 700; }
+.discovery-document :deep(.editorial-content > :first-child) { margin-top: 0; }
+</style>
