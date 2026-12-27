@@ -224,7 +224,7 @@ describe('ProjectChangeClientModal', () => {
     expect(confirmButton(wrapper).attributes('disabled')).toBe('');
   });
 
-  it('leaves the proposal and resource lines out when the project has none', async () => {
+  it('leaves the proposal, resource and test data lines out when the project has none', async () => {
     const wrapper = mountModal();
 
     await openAndPickClient(wrapper);
@@ -232,6 +232,31 @@ describe('ProjectChangeClientModal', () => {
     expect(wrapper.get('[data-testid="project-change-client-preview"]').text()).toContain('Fase 1');
     expect(wrapper.find('[data-testid="project-change-client-proposals"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="project-change-client-resources"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="project-change-client-test-data"]').exists()).toBe(false);
+  });
+
+  it.each([
+    ['one with a password', { count: 5, passwords: 1 }, 'Con contraseña: 1'],
+    ['none with a password', { count: 5, passwords: 0 }, 'Ninguno tiene contraseña'],
+  ])('counts the test data that all the cases share, %s', async (_label, testData, line) => {
+    get_request.mockResolvedValue({ data: { ...PREVIEW.data, test_data: testData } });
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    const section = wrapper.get('[data-testid="project-change-client-test-data"]');
+    expect(section.get('p').text()).toContain('Datos de prueba generales y de categoría (5)');
+    expect(section.findAll('li').map((item) => item.text())).toEqual([line, 'Los de cada caso van con su propuesta']);
+  });
+
+  it('says what each reason does with the shared test data', async () => {
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+
+    const [moved, detached] = reasons(wrapper).findAll('label').map((option) => option.text());
+    expect(moved).toContain('Los datos de prueba generales y de categoría, también.');
+    expect(detached).toContain('Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo.');
   });
 
   it.each([
@@ -274,6 +299,32 @@ describe('ProjectChangeClientModal', () => {
     expect(mockNotifySuccess).toHaveBeenCalledWith({
       title: '"Vastago" ahora es de Juanito',
       detail: '1 desvinculados · 4 recursos archivados',
+    });
+  });
+
+  it('counts the test data set apart after passing the project to someone else', async () => {
+    create_request.mockResolvedValue({
+      data: {
+        project: { id: 1 },
+        moved: { hostings: 0, incomes: 0, draft_accounts: 0, proposals: 0 },
+        detached: { hostings: 0, incomes: 0, draft_accounts: 0 },
+        detached_communications: 0,
+        archived_resources: 0,
+        test_data_apart: 5,
+        skipped: { issued_accounts: 0, clientless: 0, other_documents: 0 },
+      },
+    });
+    answerWith(PREVIEW);
+    const wrapper = mountModal();
+
+    await openAndPickClient(wrapper);
+    await pickReason(wrapper, 'El proyecto pasa a otro cliente');
+    await confirmButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(mockNotifySuccess).toHaveBeenCalledWith({
+      title: '"Vastago" ahora es de Juanito',
+      detail: '5 datos de prueba aparte, sólo para el equipo',
     });
   });
 
