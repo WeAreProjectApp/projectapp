@@ -137,7 +137,8 @@
         :icon-only="isCollapsed"
         :aria-label="themeToggleLabel"
         :title="isCollapsed ? themeToggleLabel : undefined"
-        class="mt-2 flex h-9 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium text-text-muted transition hover:bg-primary-soft hover:text-text-brand focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface/[0.06] dark:hover:text-white"
+        class="mt-2 flex h-9 w-full items-center gap-2 rounded-lg text-xs font-medium text-text-muted transition hover:bg-primary-soft hover:text-text-brand focus-visible:ring-2 focus-visible:ring-focus-ring dark:hover:bg-surface/[0.06] dark:hover:text-white"
+        :class="isCollapsed ? 'justify-center' : 'px-2'"
         @click="toggleTheme"
       >
         <svg class="h-4 w-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -164,7 +165,7 @@
           type="button"
           aria-label="Personalizar apariencia"
           :class="sidebarActionClass"
-          :title="isCollapsed ? 'Personalizar' : undefined"
+          title="Personalizar"
           @click="showThemePicker = true"
         >
           <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -182,7 +183,7 @@
           type="button"
           aria-label="Cerrar sesión"
           :class="sidebarActionClass"
-          :title="isCollapsed ? 'Salir' : undefined"
+          title="Salir"
           @click="$emit('logout')"
         >
           <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
@@ -193,7 +194,7 @@
           icon-only
           type="button"
           :aria-label="isCollapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral'"
-          :class="[sidebarActionClass, 'ml-auto']"
+          :class="sidebarActionClass"
           :title="isCollapsed ? 'Expandir' : 'Colapsar'"
           @click="toggleSidebar"
         >
