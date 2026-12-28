@@ -103,7 +103,7 @@
               type="button"
               class="rounded-full border px-4 py-2 text-xs font-semibold transition"
               :class="selectedPlan === opt.value
-                ? 'border-accent bg-accent text-on-accent'
+                ? 'border-primary bg-primary text-on-primary dark:border-accent dark:bg-accent dark:text-on-accent'
                 : 'border-border-default bg-surface text-text-muted hover:text-text-default'"
               @click="selectPlan(opt.value)"
             >{{ opt.label }}</BaseButton>
@@ -235,7 +235,7 @@
                 type="button"
                 class="rounded-full border px-4 py-2 text-xs font-semibold transition"
                 :class="selectedPlan === opt.value
-                  ? 'border-accent bg-accent text-on-accent'
+                  ? 'border-primary bg-primary text-on-primary dark:border-accent dark:bg-accent dark:text-on-accent'
                   : 'border-border-default bg-surface text-text-muted hover:text-text-default'"
                 @click="selectPlan(opt.value)"
               >{{ opt.label }}</BaseButton>
