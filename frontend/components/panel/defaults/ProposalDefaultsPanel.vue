@@ -105,6 +105,7 @@
                   <li>Se convierte a minúsculas</li>
                   <li>Los espacios se reemplazan por guiones <code>-</code></li>
                   <li>Se eliminan tildes y caracteres especiales</li>
+                  <li>Al final se agregan unas letras al azar</li>
                 </ul>
                 <p class="text-xs opacity-80">
                   Ejemplos: <code>mi-propuesta</code>, <code>{client_name}-2026</code>, <code>promo especial</code>.
@@ -695,7 +696,7 @@
       <div class="p-6 text-center">
         <div class="text-4xl mb-3">⚠️</div>
         <h3 class="text-lg font-bold text-text-default mb-2">¿Restaurar valores originales?</h3>
-        <p class="text-sm text-text-muted mb-6">Esto eliminará las personalizaciones de esta plantilla y volverá al contenido por defecto del sistema.</p>
+        <p class="text-sm text-text-muted mb-6">Esto eliminará las personalizaciones de esta plantilla y volverá al contenido por defecto del sistema. Si el correo está apagado, sigue apagado.</p>
       </div>
       <template #footer>
         <BaseModalActions>
@@ -762,7 +763,7 @@ import { useSellerPrompt } from '~/composables/useSellerPrompt';
 import { useTechnicalPrompt } from '~/composables/useTechnicalPrompt';
 import { useConfirmModal } from '~/composables/useConfirmModal';
 import { usePanelRefresh } from '~/composables/usePanelRefresh';
-import { toSlug } from '~/utils/slugify';
+import { SAMPLE_LINK_LETTERS, toLinkWithLetters } from '~/utils/slugify';
 import { formatDateTime } from '~/utils/formatDate';
 
 
@@ -829,7 +830,7 @@ const slugPatternPreview = computed(() => {
   };
   let rendered = pattern;
   for (const [key, val] of Object.entries(sample)) rendered = rendered.split(key).join(val);
-  return toSlug(rendered, { fallback: 'propuesta' });
+  return toLinkWithLetters(rendered, SAMPLE_LINK_LETTERS, { fallback: 'propuesta' });
 });
 
 async function handleSaveGeneral() {
@@ -1275,7 +1276,12 @@ async function confirmResetEmailTemplate() {
     const result = await proposalStore.resetEmailTemplate(emailResetTargetKey.value);
     if (result.success) {
       emailShowResetConfirm.value = false;
-      showFeedback('Plantilla restaurada a los valores originales.', 'success');
+      showFeedback(
+        result.data?.is_active === false
+          ? 'Textos originales restaurados. El correo sigue apagado.'
+          : 'Plantilla restaurada a los valores originales.',
+        'success',
+      );
       await loadEmailTemplates();
       if (emailSelectedTemplate.value === emailResetTargetKey.value) {
         await loadEmailTemplateDetail(emailResetTargetKey.value);

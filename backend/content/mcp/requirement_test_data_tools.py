@@ -4,9 +4,10 @@ Writing data never uses the common confirmation: it would store the arguments, a
 they may carry a password. The first call answers what is going to happen and the
 second one does it. No tool returns a password either.
 """
-from rest_framework.exceptions import NotFound, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
 from accounts.models import Project
+from accounts.services import delivery_cases as deliveries
 from accounts.services import requirement_cases as cases
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_outline as outline
@@ -23,6 +24,9 @@ PREVIOUS = ('Si previous_version trae algo, la versión anterior del sistema esc
 FOLLOWS = ('Lo que cambies llega a Entregas al guardar. Si toca un caso que el cliente ya ve, la primera llamada no guarda y '
            'devuelve preview con preview_hash; repítela con confirm true. Un caso aprobado no se cambia así: usa '
            f'create_requirement_discovery_version. {PREVIOUS}')
+LIVE = 'El cliente ve los cambios de los casos publicados en cuanto se guarda.'
+PROJECT_LIVE = ('El cliente ya ve otra fase de este proyecto. Los cambios de los datos que usa se ven en Plataforma '
+                'en cuanto se guarda.')
 PROPOSAL = number('Id positivo de la propuesta que tiene el levantamiento.')
 ENTRY = obj({
     'id': string('Identificador que devuelve la consulta. Omítelo en un dato nuevo.'),
@@ -75,7 +79,13 @@ def _read(arguments):
         project = _find(Project, arguments['project_id'], 'El proyecto no existe.')
         result = outline.for_project(project, client_preview=preview)
     else:
-        result = outline.for_proposal(proposal_of(arguments), client_preview=preview)
+        try:
+            result = outline.for_proposal(proposal_of(arguments), client_preview=preview)
+        except ValidationError as exc:
+            if not isinstance(exc.detail, dict) or exc.detail.get('code') != 'other_client':
+                raise
+            raise ToolError(outline.OTHER_CLIENT, code='CONFLICT',
+                            details={'client_visibility': {'reason': 'other_client'}}) from exc
     if codes := arguments.get('codes'):
         if not isinstance(codes, list) or any(not isinstance(code, str) for code in codes):
             raise ToolError('Usa en codes una lista de códigos, por ejemplo REQ-001.')
@@ -108,6 +118,18 @@ def asked(write):
     return handler
 
 
+def _write(actor, values, proposal):
+    result = test_data.write(actor, values, proposal)
+    catalog = cat.catalog_for(cat.owner(proposal))
+    audience = deliveries.readership(catalog)
+    published = audience['proposal', proposal.pk]
+    if any(change.get('req_id') in published for change in values['changes']):
+        return {**result, 'live_notice': LIVE}
+    if result['published_cases']:
+        return {**result, 'live_notice': LIVE if published else PROJECT_LIVE}
+    return result
+
+
 REQUIREMENT_TEST_DATA_TOOLS = [
     {
         'name': 'read_requirement_discovery_outline',
@@ -137,7 +159,8 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'sin tocar el documento. Escribe cada dato una sola vez, en el nivel más alto que cobije a los casos que lo '
             'usan, y señala con point en cada caso la cuenta con que se prueba. Los datos propios de un caso son parte de lo '
             f'que el cliente aprueba. {FOLLOWS} Lo mismo si quitas un dato que un caso usa. Los de otros niveles y point no '
-            'piden confirmación: published_cases dice cuántos casos publicados los usan. Un reintento con el mismo '
+            'piden confirmación: published_cases cuenta los casos publicados que usan los datos de nivel superior. '
+            'live_notice avisa si el cliente ya los ve, también en otra fase. Un reintento con el mismo '
             'request_id no duplica.'
         ),
         'risk': 'write', 'strict_arguments': True,
@@ -150,6 +173,6 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'confirm': flag('Confirma la vista previa que devolvió la primera llamada.'),
             'preview_hash': string('Huella de esa vista previa.'),
         }, 'proposal_id', 'if_match', 'request_id', 'changes'),
-        'handler': asked(test_data.write),
+        'handler': asked(_write),
     },
 ]

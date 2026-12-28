@@ -193,10 +193,18 @@ el cliente y el texto exacto por el que respondió.
   caso y qué puede hacer y ver cada rol. Los casos se pueden entregar en otro.
 - **El interruptor de antes ya no enseña nada.** Donde estaba encendido, el cliente
   deja de ver lo no publicado y Entregas se lo explica.
+- **Una propuesta de otro cliente** no se puede publicar ni ver como cliente,
+  aunque la entrega se haya preparado antes del cambio de titular.
+- **Los datos generales son del proyecto.** Una entrega publicada en otra fase
+  puede mostrarlos. Los de una categoría visible llegan con los casos publicados
+  que la usan. El panel avisa al editarlos y el asistente informa al guardar.
+  Revisa los datos antes de clasificar un caso publicado o abrir una categoría interna.
 - **Un caso y un dato salen una vez.** El caso va entero en su primera
   sub-categoría y con un enlace en las demás. Un nivel sin datos no se muestra.
 - **La contraseña no viaja con la página.** Se pide al verla o copiarla, con la
-  cuenta propia de la persona, y vuelve a taparse a los 30 segundos.
+  cuenta propia de la persona, y vuelve a taparse a los 30 segundos. Queda anotado
+  quién la vio, nunca cuál es: en el historial de las categorías o, si el dato es de
+  un caso, en la actividad de su propuesta.
 
 Las entregas escritas a mano conservan sus guías y su página. En un proyecto que
 tiene de las dos, quedan debajo, en «Otras entregas». La ruta anterior,

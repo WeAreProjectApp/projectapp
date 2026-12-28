@@ -1,4 +1,4 @@
-👥 POSIBLE STAKEHOLDER DETECTADO — {{ proposal_title }}
+{% autoescape off %}👥 POSIBLE STAKEHOLDER DETECTADO — {{ proposal_title }}
 
 Tu propuesta está siendo revisada desde una nueva ubicación.
 
@@ -18,4 +18,4 @@ alguien más de su equipo antes de tomar la decisión.
 Ver Panel: https://projectapp.co/panel/proposals/
 
 ---
-Notificación automática — ProjectApp.co
+Notificación automática — ProjectApp.co{% endautoescape %}

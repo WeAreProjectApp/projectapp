@@ -163,7 +163,7 @@
       </div>
 
       <div v-if="visitedTabs.has('project-data')" v-show="activeTab === 'project-data'">
-        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :saving="proposalStore.isUpdating"
+        <ProposalProjectDataTab :proposal="proposal" :form="form" :client-removed="clientRemoved" :client-email-error="clientEmailError" :saving="proposalStore.isUpdating"
           @save-client="saveClientData" @client-selected="onClientSelected"
           @create-inline-client="onCreateInlineClient" @review="openApproval(proposal, false)" />
       </div>
@@ -469,7 +469,7 @@
 </template>
 
 <script setup>
-import { clientContactFields } from '~/utils/clientContact';
+import { clientContactFields, sendableEmail } from '~/utils/clientContact';
 import { toLocalDatetime } from '~/utils/proposalExpiry';
 import DashboardRadarDestination from '~/components/panel/dashboard/DashboardRadarDestination.vue';
 import { normalizeEditorialFeatures, remapEditorialArrayFormats } from '~/utils/editorialMetadata';
@@ -531,12 +531,14 @@ import ProposalStatusSelect from '~/components/panel/proposal/ProposalStatusSele
 import { useProposalNavigation } from '~/composables/useProposalNavigation';
 import BaseResponsiveTabs from '~/components/base/BaseResponsiveTabs.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
+import { useClientLinkNotice } from '~/composables/useClientLinkNotice';
 import { useProposalStatusChange } from '~/composables/useProposalStatusChange';
 
 const localePath = useLocalePath();
 definePageMeta({ layout: 'admin', middleware: ['admin-auth'] });
 
 const route = useRoute();
+const router = useRouter();
 const proposalStore = useProposalStore();
 const {
   confirmState, requestConfirm, handleConfirmed, handleSecondaryAction, handleCancelled,
@@ -676,18 +678,18 @@ async function handleContractConfirm(params) {
 
 async function handleStatusChange(newStatus) {
   if (newStatus === 'accepted') return changeStatus(proposal.value, newStatus);
-  const result = await proposalStore.updateProposalStatus(proposal.value.id, newStatus);
+  const changed = proposal.value;
+  const result = await proposalStore.updateProposalStatus(changed.id, newStatus);
   if (result.success) {
-    proposal.value = result.data;
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Estado actualizado',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
+        detail: `${changed.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
       });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo actualizar el estado');
+    notifyProposalFailure(result, 'No se pudo actualizar el estado', changed.title);
   }
 }
 
@@ -776,7 +778,7 @@ async function handleApplyTechnicalJson() {
   const result = await proposalStore.updateSection(sid, { content_json: parsed });
   if (result.success) {
     notify.success({ title: 'Detalle técnico actualizado.' });
-    await proposalStore.fetchProposal(proposal.value.id);
+    await proposalStore.fetchProposal(proposal.value.id, { refresh: true });
     refreshTechnicalJsonFromProposal();
   } else {
     notify.error({ title: 'No se pudo guardar.' });
@@ -785,12 +787,13 @@ async function handleApplyTechnicalJson() {
 
 const isRefreshing = ref(false);
 const notify = usePanelNotify();
+useClientLinkNotice(proposal);
 
 // Notify a failed proposal action using the store's normalized error fields.
-function notifyProposalFailure(result, fallbackTitle) {
+function notifyProposalFailure(result, fallbackTitle, about = '') {
   notify.error({
     title: result?.message || fallbackTitle,
-    detail: result?.hint || '',
+    detail: [about, result?.hint].filter(Boolean).join(': '),
   });
 }
 const isLaunching = ref(false);
@@ -941,11 +944,12 @@ async function openDiscountOfferModal() {
 async function confirmSendDiscountOffer() {
   if (!proposal.value?.id) return;
   discountSending.value = true;
-  const result = await proposalStore.sendDiscountOffer(proposal.value.id);
+  const offered = proposal.value;
+  const result = await proposalStore.sendDiscountOffer(offered.id);
   discountSending.value = false;
   if (result.success) {
     showDiscountModal.value = false;
-    notify.success({ title: 'Oferta de descuento enviada al cliente.' });
+    notify.success({ title: 'Oferta de descuento enviada al cliente.', detail: offered.title });
   } else {
     notify.error({ title: result.message || 'No se pudo enviar la oferta.' });
   }
@@ -957,11 +961,17 @@ async function confirmSendDiscountOffer() {
 const creatingNewClient = ref(false);
 // The picker was cleared: the proposal has a client, and nobody is picked now.
 const clientRemoved = computed(() => Boolean(proposal.value?.client?.id) && !form.client_id && !creatingNewClient.value);
+// Why the server refused the email. It lasts until the email or the client changes.
+const clientEmailError = ref('');
+watch([() => form.client_email, () => form.client_id], () => { clientEmailError.value = ''; });
 
 function onGeneralClientSelected(client) {
   if (proposal.value?.linked_project || proposalStore.isUpdating) return;
   generalClientSelection.value = client?.id === proposal.value?.client?.id ? null : client;
 }
+
+// The contact that came with the client picked last, before anything was corrected on it.
+let pickedContact = clientContactFields(null);
 
 function onClientSelected(client) {
   generalClientSelection.value = null;
@@ -972,7 +982,8 @@ function onClientSelected(client) {
     CLIENT_FIELDS.forEach((field) => { form[field] = savedForm.value[field]; });
     return;
   }
-  Object.assign(form, clientContactFields(client), { client_id: client?.id ?? null });
+  pickedContact = clientContactFields(client);
+  Object.assign(form, pickedContact, { client_id: client?.id ?? null });
 }
 
 function onCreateInlineClient(typedName) {
@@ -1060,7 +1071,8 @@ function clientFormValues() {
     source_hash: proposal.value.proposal_source_hash,
     client_id: client?.id ?? null,
     client_name: linked ? client.name ?? '' : proposal.value.client_name,
-    client_email: client?.is_email_placeholder ? '' : linked ? client.email ?? '' : proposal.value.client_email || '',
+    // A client left without email does not clear the one of its proposals, and mail keeps going there.
+    client_email: linked && !client.is_email_placeholder ? client.email ?? '' : sendableEmail(proposal.value.client_email),
     client_phone: linked ? client.phone ?? '' : proposal.value.client_phone || '',
     client_company: client?.company ?? '',
   };
@@ -1200,7 +1212,11 @@ async function refreshData({ discard = false } = {}) {
 
 usePanelRefresh(guardedReload);
 
+// A mail takes seconds to leave, and by then this page may be gone: what is said about it names its proposal.
+let pageLeft = false;
+
 onBeforeUnmount(() => {
+  pageLeft = true;
   if (cancelOnboardingPoll) cancelOnboardingPoll();
 });
 
@@ -1267,7 +1283,7 @@ function sanitizeEmailMetadata(payload) {
 const CLIENT_FIELDS = ['client_id', 'client_name', 'client_email', 'client_phone', 'client_company'];
 const EMAIL_FIELDS = ['email_features', 'email_method_phases', 'email_signed_by', 'text_formats'];
 async function saveFormFields(fields, extra = {}) {
-  if (proposalStore.isUpdating) return false;
+  if (proposalStore.isUpdating) return { success: false };
   const submitted = JSON.parse(JSON.stringify(Object.fromEntries(fields.map(key => [key, form[key]]))));
   const payload = JSON.parse(JSON.stringify(submitted));
   if (fields === EMAIL_FIELDS) sanitizeEmailMetadata(payload);
@@ -1281,11 +1297,32 @@ async function saveFormFields(fields, extra = {}) {
   } else {
     notify.error({ title: 'No se pudieron guardar los cambios.', detail: result.message || 'Revisa los datos e intenta de nuevo.' });
   }
-  return result.success;
+  return result;
 }
-function warnAboutGreeting() {
-  const notice = greetingNotice(proposal.value);
+/** The contact fields say what the server kept. What was typed could be written in that client's record by the next save. */
+function showSavedClient() {
+  const savedClient = clientFormValues();
+  for (const field of CLIENT_FIELDS) {
+    form[field] = savedClient[field];
+    savedForm.value[field] = savedClient[field];
+  }
+  creatingNewClient.value = false;
+}
+function warnAboutGreeting(correctedName) {
+  const notice = greetingNotice(proposal.value, correctedName);
   if (notice) notify.warning(notice);
+}
+
+/**
+ * What the person changed. The save also writes the client's record, and what
+ * these fields say can be written only on this proposal: sending all of them
+ * would take it there. A new client has no record yet, so it goes whole.
+ */
+function changedClientFields() {
+  if (creatingNewClient.value) return CLIENT_FIELDS;
+  const picked = form.client_id !== savedForm.value.client_id;
+  const before = picked ? { ...pickedContact, client_id: savedForm.value.client_id } : savedForm.value;
+  return CLIENT_FIELDS.filter((field) => form[field] !== before[field]);
 }
 
 async function saveClientData() {
@@ -1295,9 +1332,12 @@ async function saveClientData() {
     return;
   }
   const previousClientId = proposal.value.client?.id;
-  const success = await saveFormFields(CLIENT_FIELDS, { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
-  if (success && proposal.value.client) { form.client_id = proposal.value.client.id; savedForm.value.client_id = form.client_id; creatingNewClient.value = false; }
-  if (success && proposal.value.client?.id !== previousClientId) warnAboutGreeting();
+  const previousName = proposal.value.client_name;
+  const { success, fieldErrors } = await saveFormFields(changedClientFields(), { create_new_client: creatingNewClient.value, propagate_client_updates: !creatingNewClient.value });
+  clientEmailError.value = fieldErrors?.client_email || '';
+  if (!success) return;
+  showSavedClient();
+  warnAboutGreeting(proposal.value.client?.id === previousClientId ? previousName : undefined);
 }
 async function saveEmailSettings() { await saveFormFields(EMAIL_FIELDS); }
 
@@ -1322,14 +1362,9 @@ async function handleUpdate() {
   if (result.success) {
     Object.keys(submitted).forEach(key => { savedForm.value[key] = submitted[key]; });
     if (selectedClient) {
-      const savedClient = clientFormValues();
       // Pending contact edits belong to the previous client.
-      for (const field of CLIENT_FIELDS) {
-        form[field] = savedClient[field];
-        savedForm.value[field] = savedClient[field];
-      }
+      showSavedClient();
       generalClientSelection.value = null;
-      creatingNewClient.value = false;
     }
     form.source_hash = result.data?.proposal_source_hash;
     savedForm.value.source_hash = form.source_hash;
@@ -1403,20 +1438,24 @@ async function handleSend() {
 
 async function confirmSend() {
   showSendChecklist.value = false;
-  const result = await proposalStore.sendProposal(proposal.value.id);
+  const sent = proposal.value;
+  const result = await proposalStore.sendProposal(sent.id);
   if (result.success) {
     const ed = result.email_delivery;
     if (ed && ed.ok === false) {
       notify.warning({
         title: 'Propuesta marcada como enviada',
-        detail: ed.detail || 'No se pudo enviar el correo al cliente.',
-        action: { label: 'Reenviar', handler: () => handleResend() },
+        detail: `${sent.title}: ${ed.detail || 'No se pudo enviar el correo al cliente.'}`,
+        action: {
+          label: pageLeft ? 'Abrir la propuesta' : 'Reenviar',
+          handler: () => (pageLeft ? router.push(localePath(`/panel/proposals/${sent.id}/edit`)) : handleResend()),
+        },
       });
     } else {
-      notify.success({ title: 'Propuesta enviada al cliente' });
+      notify.success({ title: 'Propuesta enviada al cliente', detail: sent.title });
     }
   } else {
-    notifyProposalFailure(result, 'No se pudo enviar la propuesta');
+    notifyProposalFailure(result, 'No se pudo enviar la propuesta', sent.title);
   }
 }
 

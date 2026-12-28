@@ -9,6 +9,7 @@
   "description": "Register a seller activity (call, meeting, follow-up, note) directly from the proposals list via quick-log modal.",
   "expectedSpecs": 1,
   "outcomes": [
-    "success"
+    "success",
+    "failure"
   ]
 }

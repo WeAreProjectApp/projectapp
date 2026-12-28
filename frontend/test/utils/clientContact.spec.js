@@ -1,4 +1,4 @@
-import { clientContactFields } from '~/utils/clientContact';
+import { clientContactFields, sendableEmail } from '~/utils/clientContact';
 
 describe('clientContactFields', () => {
   it('takes the contact data of the client', () => {
@@ -24,5 +24,16 @@ describe('clientContactFields', () => {
     expect(clientContactFields(null)).toEqual({
       client_name: '', client_email: '', client_phone: '', client_company: '',
     });
+  });
+});
+
+describe('sendableEmail', () => {
+  it.each([
+    ['ana@acme.co', 'ana@acme.co'],
+    ['cliente_9@temp.example.com', ''],
+    [null, ''],
+  ])('reads %s as «%s»', (email, shown) => {
+    // Falla si se esconde una dirección a la que se escribe, o si se muestra la provisional que nadie lee.
+    expect(sendableEmail(email)).toBe(shown);
   });
 });

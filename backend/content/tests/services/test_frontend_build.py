@@ -528,3 +528,19 @@ class TestReconcileRebuildRequest:
 
         assert frontend_build.reconcile_rebuild_request() is False
         assert not request_mode.exists()
+
+    def test_a_post_taken_down_in_the_django_admin_does_not_wait_for_it(
+        self, client, superuser, request_mode, published_post, django_capture_on_commit_callbacks,
+    ):
+        """Fails if its generated page stays in sight: the nightly check only looks at live posts."""
+        client.force_login(superuser)
+
+        # An unticked box is not sent.
+        with django_capture_on_commit_callbacks(execute=True):
+            response = client.post(f'/admin/content/blogpost/{published_post.pk}/change/', {
+                'title_es': 'Post publicado', 'title_en': 'Published post',
+                'excerpt_es': 'E', 'excerpt_en': 'E', 'read_time_minutes': 0,
+            })
+
+        assert response.status_code == 302
+        assert read_request(request_mode)['reasons'] == ['blog']

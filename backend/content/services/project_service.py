@@ -60,10 +60,12 @@ MODE_QUESTION = {
     'note': 'Responde quien pide el cambio. Ninguna respuesta viene por defecto.',
     'answers': [
         {'mode': MODE_MOVE, 'reason': 'El cliente estaba mal puesto',
-         'effect': 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.'},
+         'effect': 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente. '
+                   'Los datos de prueba generales y de categoría, también.'},
         {'mode': MODE_DETACH, 'reason': 'El proyecto pasa a otro cliente',
          'effect': 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar '
-                   'en el proyecto. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.'},
+                   'en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo. '
+                   'Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.'},
     ],
 }
 
@@ -105,6 +107,8 @@ def linked_sets(project, *, lock=False):
     client; a proposal of someone else is not part of this change.
     ``resources`` are the ones still shown that carry no proposal of their own.
     The one that carries it is hidden along with the proposal.
+    ``shared_test_data`` is what the discovery keeps above its cases. Those of a
+    case go with its proposal.
     """
     from accounts.models import (
         CollectionAccountContext,
@@ -117,6 +121,7 @@ def linked_sets(project, *, lock=False):
         ProjectHosting,
     )
     from accounts.services.archive import proposal_is_from_project_client
+    from accounts.services.requirement_test_data import shared
     from content.models import CommunicationFolder
 
     def rows(qs):
@@ -167,6 +172,7 @@ def linked_sets(project, *, lock=False):
         'resource_versions': list(rows(DeliverableVersion.objects.filter(**in_resources))),
         'resource_attachments': list(rows(DeliverableFile.objects.filter(**in_resources))),
         'resource_client_files': list(rows(DeliverableClientUpload.objects.filter(**in_resources))),
+        'shared_test_data': list(rows(shared(project))),
         'hostings': hostings,
         'incomes': incomes,
         'blocked_income_pks': blocked_income_pks,
@@ -208,6 +214,7 @@ def plan_client_change(sets, mode):
         'proposals_move': [row.pk for row in sets['proposals'] if moving],
         'proposals_keep': [row.pk for row in sets['proposals'] if not moving],
         'resources_archive': [row.pk for row in sets['resources'] if not moving],
+        'test_data_apart': [row.pk for row in sets['shared_test_data'] if not moving],
         'hostings_move': [row.pk for row in sets['hostings'] if moving and row.client_id is not None],
         'hostings_detach': [row.pk for row in sets['hostings'] if not moving],
         'incomes_move': [row.pk for row in independent_incomes
@@ -239,6 +246,7 @@ def plan_client_change(sets, mode):
         },
         'detached_communications': len(records['communication_threads_detach']),
         'archived_resources': len(records['resources_archive']),
+        'test_data_apart': len(records['test_data_apart']),
         'skipped': {
             'issued_accounts': len(sets['issued_accounts']),
             'clientless': sum(row.client_id is None for row in sets['hostings'] + independent_incomes) if moving else 0,
@@ -364,6 +372,9 @@ def change_client_preview(project, new_profile, *, lock=False):
         'mode_question': MODE_QUESTION,
         'proposals': [{'id': row.pk, 'title': row.title} for row in sets['proposals']],
         'resources': {'count': len(sets['resources']), 'files': _resource_files(sets)},
+        # How many, and never what they say.
+        'test_data': {'count': len(sets['shared_test_data']),
+                      'passwords': sum(bool(row.password_encrypted) for row in sets['shared_test_data'])},
         'hostings_move': hostings_move,
         'incomes_move': incomes_move,
         'incomes_blocked': incomes_blocked,
@@ -585,6 +596,9 @@ def change_client_apply(project, new_profile, mode, user):
     CommunicationFolder.objects.filter(pk__in=records['communication_folders_detach']).update(project=None)
 
     _archive_resources([row for row in sets['resources'] if row.pk in records['resources_archive']], project, user)
+    if mode == MODE_DETACH:
+        from accounts.services.requirement_test_data import set_apart
+        set_apart(project, user)
 
     # Detach historical threads before post-save synchronization can replace
     # their client with the new project owner.
@@ -643,6 +657,7 @@ def change_client_apply(project, new_profile, mode, user):
         'detached': detached,
         'detached_communications': detached_communications,
         'archived_resources': plan['archived_resources'],
+        'test_data_apart': plan['test_data_apart'],
         'greetings_to_review': greetings_to_review,
         'skipped': skipped,
     }

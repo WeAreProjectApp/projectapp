@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth.models import User, Group
 from django.contrib.auth.admin import UserAdmin, GroupAdmin
+from django.db import transaction
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import path, reverse
@@ -131,6 +132,16 @@ class BlogPostAdmin(admin.ModelAdmin):
         }),
     )
 
+    def save_model(self, request, obj, form, change):
+        from content.services.blog_service import date_after_take_down
+        from content.services.frontend_build import schedule_rebuild_after_publish
+        # Whoever only unticks the box sends the old date back with the rest of the form.
+        if form.initial.get('is_published') and not obj.is_published:
+            obj.published_at = date_after_take_down(form.initial['published_at'], obj.published_at)
+            # The nightly check of the site only looks at live posts: it would never take this page away.
+            transaction.on_commit(lambda: schedule_rebuild_after_publish(reason='blog'))
+        super().save_model(request, obj, form, change)
+
 
 class ProposalSectionInline(admin.TabularInline):
     """
@@ -153,8 +164,9 @@ class BusinessProposalAdmin(admin.ModelAdmin):
     )
     list_filter = ('status', 'currency', 'is_active')
     search_fields = ('title', 'client_name', 'client_email')
+    # The link is written in the panel: emptied here, the client would lose the one they have.
     readonly_fields = (
-        'uuid', 'view_count', 'first_viewed_at', 'sent_at',
+        'uuid', 'slug', 'view_count', 'first_viewed_at', 'sent_at',
         'responded_at', 'revisit_alert_sent_at',
         'reminder_sent_at', 'created_at', 'updated_at',
     )
@@ -190,6 +202,14 @@ class BusinessProposalAdmin(admin.ModelAdmin):
             'fields': ('created_at', 'updated_at'),
         }),
     )
+
+
+class WebAppDiagnosticAdmin(admin.ModelAdmin):
+    """
+    Custom admin configuration for the WebAppDiagnostic model.
+    """
+    # The link is written in the panel: emptied here, the client would lose the one they have.
+    readonly_fields = ('slug',)
 
 
 class CompanySettingsForm(forms.ModelForm):
@@ -617,7 +637,7 @@ admin_site.register(Task)
 admin_site.register(ProposalAlert)
 admin_site.register(ProposalProjectStage)
 admin_site.register(ProposalShareLink)
-admin_site.register(WebAppDiagnostic)
+admin_site.register(WebAppDiagnostic, WebAppDiagnosticAdmin)
 admin_site.register(DiagnosticSection)
 admin_site.register(EmailLog)
 admin_site.register(EmailCopyRecipient)

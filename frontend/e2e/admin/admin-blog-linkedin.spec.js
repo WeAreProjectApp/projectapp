@@ -14,6 +14,7 @@
  *   - Publish button triggers API and shows success message.
  *   - Last-published timestamp shown after successful publish.
  *   - API error renders inline error message.
+ *   - A publication that LinkedIn never confirmed is not shown as published.
  */
 
 import { test, expect } from '../helpers/test.js';
@@ -84,14 +85,18 @@ const connectedStatus = {
   profile_email: 'gustavo@example.com',
 };
 
-function setupEditPageMock(page, { linkedinStatus = disconnectedStatus } = {}) {
+function setupEditPageMock(page, {
+  linkedinStatus = disconnectedStatus,
+  post = basePost,
+  publishResponse = null,
+} = {}) {
   return mockApi(page, async ({ apiPath, route }) => {
     if (apiPath === 'auth/check/') return authCheck;
     if (apiPath === 'blog/admin/json-template/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(categoriesMock) };
     }
     if (apiPath === 'blog/admin/1/detail/') {
-      return { status: 200, contentType: 'application/json', body: JSON.stringify(basePost) };
+      return { status: 200, contentType: 'application/json', body: JSON.stringify(post) };
     }
     if (apiPath === 'linkedin/status/') {
       return { status: 200, contentType: 'application/json', body: JSON.stringify(linkedinStatus) };
@@ -112,6 +117,7 @@ function setupEditPageMock(page, { linkedinStatus = disconnectedStatus } = {}) {
       };
     }
     if (apiPath.match(/^blog\/admin\/1\/publish-linkedin\//)) {
+      if (publishResponse) return publishResponse();
       return {
         status: 200,
         contentType: 'application/json',
@@ -324,6 +330,32 @@ test.describe('Admin Blog LinkedIn — Publish', () => {
     await page.getByRole('button', { name: /Publicar en LinkedIn/ }).click();
 
     await expect(page.getByText(/Error al publicar en LinkedIn|LinkedIn token expired/)).toBeVisible();
+  });
+
+  // Falla si un envío que LinkedIn no confirmó figura como publicado al volver a abrir el artículo.
+  test('a publication that LinkedIn never confirmed asks to check the profile', {
+    tag: [...ADMIN_BLOG_LINKEDIN_PUBLISH, '@role:admin', '@outcome:failure'],
+  }, async ({ page }) => {
+    const warning = 'LinkedIn no contestó, así que no sabemos si se publicó. Revisa tu perfil antes de volver a intentarlo.';
+    const post = { ...basePost, linkedin_summary_en: 'This article is about LinkedIn.', linkedin_post_id: '' };
+    await setupEditPageMock(page, {
+      linkedinStatus: connectedStatus,
+      post,
+      publishResponse: () => {
+        post.linkedin_published_at = '2026-12-24T09:00:00Z';
+        return { status: 502, contentType: 'application/json', body: JSON.stringify({ error: warning }) };
+      },
+    });
+    await page.goto('/panel/blog/1/edit');
+    await waitForLinkedInSection(page);
+
+    await page.getByRole('button', { name: /Publicar en LinkedIn/ }).click();
+    await expect(page.getByText(warning)).toBeVisible();
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const lastSent = page.getByTestId('blog-linkedin-last-sent');
+    await expect(lastSent).toContainText('LinkedIn no lo confirmó. Revisa tu perfil antes de volver a publicarlo.');
+    await expect(lastSent).not.toContainText('Última publicación');
   });
 
   test('character counter reflects typed summary length', {

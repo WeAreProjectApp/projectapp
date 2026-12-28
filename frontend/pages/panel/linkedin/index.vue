@@ -66,7 +66,7 @@
           <p class="line-clamp-3 min-w-0 max-w-full text-sm text-text-default [overflow-wrap:anywhere]">{{ post.commentary }}</p>
           <p v-if="post.status === 'failed' && post.error_message" class="mt-1 truncate text-xs text-danger-strong" :title="post.error_message">{{ post.error_message }}</p>
         </template>
-        <template #cell-status="{ row: post }"><span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClass(post.status)">{{ statusLabel(post.status) }}</span></template>
+        <template #cell-status="{ row: post }"><span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" :class="statusClass(shownStatus(post))">{{ statusLabel(shownStatus(post)) }}</span></template>
         <template #cell-scheduled_at="{ row: post }">{{ post.scheduled_at ? formatDateTime(post.scheduled_at) : '—' }}</template>
         <template #cell-published_at="{ row: post }">
           <a v-if="post.status === 'published' && post.linkedin_post_id" :href="linkedinPostUrl(post)" target="_blank" rel="noopener noreferrer" class="text-text-brand hover:underline">{{ formatDateTime(post.published_at) }}</a>
@@ -397,9 +397,11 @@ async function savePost() {
 // ── Publish / delete ──
 
 function askPublish(post, fromModal = false) {
+  // The row cuts this text to one line, and it may ask to check the profile before publishing again.
+  const lastFailure = post.status === 'failed' && post.error_message ? `Último intento: ${post.error_message} ` : '';
   requestConfirm({
     title: 'Publicar en LinkedIn',
-    message: 'El post se publicará inmediatamente en tu perfil de LinkedIn. ¿Continuar?',
+    message: `${lastFailure}El post se publicará inmediatamente en tu perfil de LinkedIn. ¿Continuar?`,
     confirmText: 'Publicar',
     variant: 'warning',
     onConfirm: () => publishNow(post, fromModal),
@@ -455,10 +457,16 @@ function flashMessage(text) {
   msgTimeout = setTimeout(() => { actionMsg.value = ''; }, 5000);
 }
 
+/** A post on its way is already 'published' for the server, but the date only comes with the answer of LinkedIn. */
+function shownStatus(post) {
+  return post.status === 'published' && !post.published_at ? 'publishing' : post.status;
+}
+
 function statusLabel(status) {
   return {
     draft: 'Borrador',
     scheduled: 'Programado',
+    publishing: 'Publicando…',
     published: 'Publicado',
     failed: 'Fallido',
   }[status] || status;
@@ -468,6 +476,7 @@ function statusClass(status) {
   return {
     draft: 'bg-surface-muted text-text-muted',
     scheduled: 'bg-warning-soft text-warning-strong',
+    publishing: 'bg-warning-soft text-warning-strong',
     published: 'bg-primary-soft text-text-brand',
     failed: 'bg-danger-soft text-danger-strong',
   }[status] || 'bg-surface-muted text-text-muted';

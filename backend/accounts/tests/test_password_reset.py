@@ -16,7 +16,6 @@ from accounts.services.tokens import (
     PASSWORD_RESET_REQUEST_PURPOSE,
     PASSWORD_RESET_VERIFIED_PURPOSE,
     decode_password_reset_token,
-    get_decoy_password_reset_request_token,
     get_password_reset_request_token,
     get_password_reset_verified_token,
 )
@@ -113,12 +112,11 @@ def locmem_mailer(settings):
     }
 
 
-def test_request_token_contains_user_id_and_purpose(reset_user):
-    """Fails if a step-one token cannot be tied to its account and purpose."""
-    raw = get_password_reset_request_token(reset_user)
-    decoded = AccessToken(raw)
+def test_request_token_names_the_typed_address_and_its_purpose(reset_user):
+    """Fails if a step-one token cannot be tied to its request and purpose."""
+    decoded = AccessToken(request_password_reset(reset_user.email))
     assert decoded['purpose'] == PASSWORD_RESET_REQUEST_PURPOSE
-    assert int(decoded['user_id']) == reset_user.pk
+    assert decoded['email'] == reset_user.email
 
 
 def test_verified_token_contains_user_id(reset_user):
@@ -150,32 +148,24 @@ def test_verified_token_version_changes_after_password_change(reset_user):
     assert current_version != initial_version
 
 
-def test_decoy_token_has_no_user_id_but_correct_purpose():
-    """Fails if unknown-email tokens reveal an account identifier."""
-    raw = get_decoy_password_reset_request_token()
-    decoded = AccessToken(raw)
-    assert decoded['purpose'] == PASSWORD_RESET_REQUEST_PURPOSE
-    assert decoded.payload.get('user_id') is None
-
-
 def test_decoder_rejects_wrong_purpose(reset_user):
     """Fails if a request token can satisfy verified-token decoding."""
-    raw = get_password_reset_request_token(reset_user)
+    raw = get_password_reset_request_token(reset_user.email, reset_user)
     with pytest.raises(TokenError):
         decode_password_reset_token(raw, expected_purpose=PASSWORD_RESET_VERIFIED_PURPOSE)
 
 
 def test_decoder_returns_payload_when_purpose_matches(reset_user):
-    """Fails if a correctly scoped password-reset token loses its user ID."""
-    raw = get_password_reset_request_token(reset_user)
+    """Fails if a correctly scoped password-reset token loses its address."""
+    raw = get_password_reset_request_token(reset_user.email, reset_user)
     payload = decode_password_reset_token(raw, expected_purpose=PASSWORD_RESET_REQUEST_PURPOSE)
-    assert int(payload['user_id']) == reset_user.pk
+    assert payload['email'] == reset_user.email
 
 
 def test_request_token_expires_after_10_minutes(reset_user):
     """Fails if the request step remains usable beyond its ten-minute limit."""
     with freeze_time('2026-05-16 10:00:00'):
-        raw = get_password_reset_request_token(reset_user)
+        raw = get_password_reset_request_token(reset_user.email, reset_user)
     with freeze_time('2026-05-16 10:11:00'):
         with pytest.raises(TokenError):
             decode_password_reset_token(raw, expected_purpose=PASSWORD_RESET_REQUEST_PURPOSE)
@@ -259,12 +249,10 @@ def test_request_with_existing_email_creates_code_and_sends_email(reset_user):
 
 
 def test_request_with_nonexistent_email_returns_decoy_token():
-    """Fails if an unknown address gets a real account-linked recovery token."""
+    """Fails if an unknown address gets an email, or no token."""
     mail.outbox = []
     token = request_password_reset('ghost@example.com')
-    assert token
-    decoded = AccessToken(token)
-    assert decoded.payload.get('user_id') is None
+    assert AccessToken(token)['email'] == 'ghost@example.com'
     assert len(mail.outbox) == 0
 
 
@@ -279,7 +267,7 @@ def test_request_with_profileless_email_returns_decoy_token():
 
     token = request_password_reset(user.email)
 
-    assert AccessToken(token).payload.get('user_id') is None
+    assert AccessToken(token)['email'] == user.email
     assert not VerificationCode.objects.filter(user=user).exists()
     assert len(mail.outbox) == 0
 
@@ -292,7 +280,7 @@ def test_request_cooldown_skips_resend(reset_user):
     assert len(mail.outbox) == 1
     # Even on the second call we still hand back a valid token.
     second = request_password_reset(reset_user.email)
-    assert int(AccessToken(second)['user_id']) == reset_user.pk
+    assert verify_reset_code(second, VerificationCode.objects.get(user=reset_user).code)
 
 
 def test_request_cooldown_lapsed_resends(reset_user):
@@ -357,8 +345,7 @@ def request_with_failed_delivery(monkeypatch):
     def request(user):
         with monkeypatch.context() as patch:
             patch.setattr(EmailDeliveryGateway, 'send_plain', refuse)
-            with pytest.raises(SMTPException):
-                request_password_reset(user.email)
+            assert request_password_reset(user.email)
 
     return request
 
@@ -390,7 +377,7 @@ def test_failed_delivery_leaves_the_previous_code_working(
 
 def test_code_is_not_valid_until_its_email_has_left(reset_user, monkeypatch):
     """Fails if a code can be tried while its delivery may still fail."""
-    request_token = get_password_reset_request_token(reset_user)
+    request_token = get_password_reset_request_token(reset_user.email, reset_user)
     errors_while_sending = []
 
     def try_the_code(**kwargs):
@@ -418,26 +405,24 @@ def test_verify_with_valid_code_returns_verified_token(reset_user):
     assert int(AccessToken(verified_token)['user_id']) == reset_user.pk
 
 
-def test_verify_with_wrong_code_decrements_attempts(reset_user):
-    """Fails if an invalid OTP does not expose the remaining attempt count."""
-    mail.outbox = []
+def test_verify_with_wrong_code_uses_up_an_attempt(reset_user):
+    """Fails if an invalid OTP is not counted."""
     request_token = request_password_reset(reset_user.email)
     with pytest.raises(PasswordResetError) as exc:
-        verify_reset_code(request_token, '000000')
+        verify_reset_code(request_token, 'no-code')
     assert exc.value.code == 'invalid_code'
-    assert exc.value.extra.get('attempts_left') == 4
+    assert VerificationCode.objects.get(user=reset_user).attempts == 1
 
 
-def test_verify_with_wrong_code_5_times_returns_too_many_attempts(reset_user):
+def test_five_wrong_codes_void_the_right_one(reset_user):
     """Fails if five invalid OTP submissions leave recovery available."""
-    mail.outbox = []
     request_token = request_password_reset(reset_user.email)
-    for _ in range(4):
+    for _ in range(5):
         with pytest.raises(PasswordResetError):
-            verify_reset_code(request_token, '000000')
+            verify_reset_code(request_token, 'no-code')
     with pytest.raises(PasswordResetError) as exc:
-        verify_reset_code(request_token, '000000')
-    assert exc.value.code == 'too_many_attempts'
+        verify_reset_code(request_token, VerificationCode.objects.get(user=reset_user).code)
+    assert exc.value.code == 'invalid_code'
 
 
 @pytest.fixture
@@ -478,7 +463,7 @@ def test_verify_counts_a_wrong_guess_on_top_of_a_simultaneous_one(
     with pytest.raises(PasswordResetError) as exc:
         verify_reset_code(request_token, 'no-code')
 
-    assert exc.value.extra == {'attempts_left': 1}
+    assert exc.value.code == 'invalid_code'
     assert VerificationCode.objects.get(user=reset_user).attempts == 4
 
 
@@ -486,10 +471,7 @@ def test_verify_with_expired_code_returns_expiry_error(reset_user):
     """Reject recovery after both the OTP and request token expire.
 
     At +11min both the OTP (10-min EXPIRY) and the request token (10-min
-    lifetime) have expired. The decoder rejects the token first → service
-    raises `invalid_or_expired_token`. If lifetimes ever diverge so the
-    request token still validates, the code-level checks would surface
-    `code_expired` instead — accept both.
+    lifetime) have expired, and the decoder rejects the token first.
     """
     mail.outbox = []
     with freeze_time('2026-05-16 10:00:00'):
@@ -498,12 +480,12 @@ def test_verify_with_expired_code_returns_expiry_error(reset_user):
     with freeze_time('2026-05-16 10:11:00'):
         with pytest.raises(PasswordResetError) as exc:
             verify_reset_code(request_token, real_code)
-        assert exc.value.code in {'code_expired', 'invalid_or_expired_token'}
+        assert exc.value.code == 'invalid_or_expired_token'
 
 
 def test_verify_with_decoy_token_returns_invalid_code():
     """Fails if a decoy token can reach OTP verification."""
-    decoy = get_decoy_password_reset_request_token()
+    decoy = request_password_reset('ghost@example.com')
     with pytest.raises(PasswordResetError) as exc:
         verify_reset_code(decoy, '123456')
     assert exc.value.code == 'invalid_code'
@@ -765,24 +747,6 @@ def test_verify_view_happy_path(api_client, reset_user):
     )
     assert r2.status_code == 200
     assert r2.json()['reset_verified_token']
-
-
-def test_verify_view_wrong_code_surfaces_attempts_left(api_client, reset_user):
-    """Fails if the verification endpoint hides remaining OTP attempts."""
-    mail.outbox = []
-    r1 = api_client.post(
-        '/api/accounts/password-reset/request/',
-        {'email': reset_user.email}, format='json',
-    )
-    request_token = r1.json()['reset_request_token']
-    r2 = api_client.post(
-        '/api/accounts/password-reset/verify-code/',
-        {'reset_request_token': request_token, 'code': '000000'}, format='json',
-    )
-    assert r2.status_code == 400
-    body = r2.json()
-    assert body['detail'] == 'invalid_code'
-    assert body['attempts_left'] == 4
 
 
 def test_confirm_view_completes_flow_and_returns_session(api_client, reset_user):

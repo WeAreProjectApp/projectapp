@@ -120,7 +120,12 @@ def package_order_action(request, project_id, order_key, action):
             raise ValidationError('No se pudo verificar el pago. No se acreditaron cupos.') from None
         if not isinstance(canonical, dict):
             raise ValidationError('La pasarela no devolvió una transacción válida.')
-        result = commerce.apply_transaction(project_id, request.user, order_id, data, canonical)
+        # The purchase keeps an earlier «failed» while a new payment is on its way, so the answer also says how this
+        # payment is, as the other ones of the portal do.
+        result = {
+            **commerce.apply_transaction(project_id, request.user, order_id, data, canonical),
+            'transaction_status': canonical.get('status', ''),
+        }
     else:
         raise NotFound('Operación no encontrada.')
     return Response(result)

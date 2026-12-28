@@ -9,5 +9,7 @@
   1. Admin navigates to the Actividad tab.
   2. Selects a change_type, types a description, clicks "Registrar" → POST `/activity/create/`.
   3. New entry appears at the top of the timeline with icon + color + timestamp.
+- **Branches:**
+  - [Branch A — The entry is not stored] A notice says so and the description stays in the field.
 - **Coverage:** ✅ Covered
 - **E2E Spec:** `e2e/admin/admin-diagnostic-sections.spec.js`

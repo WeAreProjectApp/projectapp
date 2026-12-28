@@ -97,6 +97,21 @@
               </li>
             </ul>
           </section>
+          <section
+            v-if="testData.count && !isBlocked"
+            class="px-3 py-2"
+            data-testid="project-change-client-test-data"
+          >
+            <p class="text-xs font-semibold text-text-default mb-1">
+              Datos de prueba generales y de categoría ({{ testData.count }}):
+              siguen en su sitio o quedan aparte, sólo para el equipo, según lo
+              que elijas.
+            </p>
+            <ul class="text-xs text-text-muted space-y-0.5">
+              <li>{{ testData.passwords ? `Con contraseña: ${testData.passwords}` : 'Ninguno tiene contraseña' }}</li>
+              <li>Los de cada caso van con su propuesta</li>
+            </ul>
+          </section>
           <section v-if="movable.length" class="px-3 py-2">
             <p class="text-xs font-semibold uppercase tracking-wide text-text-subtle mb-1">
               Registros del proyecto ({{ movable.length }})
@@ -276,12 +291,12 @@ const MODE_OPTIONS = [
   {
     value: 'move',
     label: 'El cliente estaba mal puesto',
-    detail: 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente.',
+    detail: 'Los registros, la propuesta y los recursos se van con el proyecto al nuevo cliente. Los datos de prueba generales y de categoría, también.',
   },
   {
     value: 'detach',
     label: 'El proyecto pasa a otro cliente',
-    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
+    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
   },
 ];
 
@@ -305,6 +320,7 @@ const needsNewProject = computed(() => blockers.value.some(
 
 const proposals = computed(() => preview.value?.proposals || []);
 const resources = computed(() => preview.value?.resources || { count: 0, files: [] });
+const testData = computed(() => preview.value?.test_data || { count: 0, passwords: 0 });
 
 const movable = computed(() => {
   if (!preview.value) return [];
@@ -382,6 +398,7 @@ async function confirmChange() {
     if (movedTotal) parts.push(`${movedTotal} movidos al nuevo cliente`);
     if (detachedTotal) parts.push(`${detachedTotal} desvinculados`);
     if (result.data.archived_resources) parts.push(`${result.data.archived_resources} recursos archivados`);
+    if (result.data.test_data_apart) parts.push(`${result.data.test_data_apart} datos de prueba aparte, sólo para el equipo`);
     if (result.data.detached_communications) {
       parts.push(`${result.data.detached_communications} comunicaciones preservadas`);
     }

@@ -186,6 +186,23 @@ test.describe('Admin Proposal Inline Status Change', () => {
     await expect(page.getByText('El cliente no tiene un email real configurado.').first()).toBeVisible();
   });
 
+  // Falla si finalizar sin a quién avisar se anuncia como si hubiera salido el correo, u ofrece un «Reenviar» que el servidor siempre rechaza.
+  test('finishing a proposal without a client email says that nobody was told', {
+    tag: ['@outcome:failure', ...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin'],
+  }, async ({ page }) => {
+    const detail = 'No salió el aviso al cliente porque la propuesta no tiene correo.';
+    await setupMock(page, { emailDelivery: { ok: false, reason: 'placeholder_email', detail } });
+    await gotoProposals(page);
+
+    const row = page.getByRole('row').filter({ hasText: 'Proposal C' });
+    await chooseStatus(page, row.getByRole('combobox'), 'Finalizada');
+    await page.getByTestId('confirm-modal-confirm').click();
+
+    const notice = page.getByRole('alert').filter({ hasText: `Proposal C: ${detail}` });
+    await expect(notice).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Reenviar', exact: true })).toHaveCount(0);
+  });
+
   test('actions modal exposes the Cambiar estado row with the same select', {
     tag: [...ADMIN_PROPOSAL_INLINE_STATUS_CHANGE, '@role:admin', '@outcome:success'],
   }, async ({ page }) => {

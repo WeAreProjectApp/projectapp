@@ -711,11 +711,16 @@ def publish_single_scheduled_linkedin_post(post_id):
 def publish_scheduled_linkedin_posts():
     """
     Periodic safety-net (every minute) for scheduled LinkedIn posts whose
-    time has passed (Huey down at ETA, migrated data, etc.).
+    time has passed (Huey down at ETA, migrated data, etc.), and for the
+    posts whose publication was cut halfway.
     """
     from content.models import LinkedInPost
-    from content.services.linkedin_post_service import publish_linkedin_post_now
+    from content.services.linkedin_post_service import (
+        publish_linkedin_post_now,
+        release_abandoned_posts,
+    )
 
+    release_abandoned_posts()
     now = timezone.now()
     due = list(LinkedInPost.objects.filter(
         status=LinkedInPost.STATUS_SCHEDULED,
@@ -1776,6 +1781,13 @@ def cleanup_mcp_document_pdf_deliveries():
     from content.mcp.upload_tools import purge_expired_document_pdf_deliveries
 
     return purge_expired_document_pdf_deliveries()
+
+
+@periodic_task(crontab(minute='*/5'))
+def cleanup_mcp_temporary_files():
+    from content.mcp.upload_tools import purge_expired_temporary_files
+
+    return purge_expired_temporary_files()
 
 
 @task()

@@ -31,8 +31,10 @@
 
         <div v-if="errorMessage" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
           {{ errorMessage }}
-          <span v-if="attemptsLeft !== null"> Te quedan {{ attemptsLeft }} intentos.</span>
         </div>
+        <p v-else-if="resent" role="status" class="mt-6 text-sm text-text-brand">
+          Si tu correo está registrado, te enviamos otro código.
+        </p>
 
         <form class="mt-8 space-y-5" @submit.prevent="handleSubmit">
           <div>
@@ -87,7 +89,7 @@ const authStore = usePlatformAuthStore()
 const localePath = useLocalePath()
 const code = ref('')
 const localError = ref('')
-const attemptsLeft = ref(null)
+const resent = ref(false)
 
 onMounted(() => {
   if (!authStore.passwordReset.requestToken) {
@@ -100,11 +102,11 @@ const canSubmit = computed(() => /^\d{6}$/.test(code.value.trim()))
 
 async function handleSubmit() {
   localError.value = ''
-  attemptsLeft.value = null
   const result = await authStore.verifyResetCode({ code: code.value.trim() })
   if (!result.success) {
-    localError.value = result.message === 'invalid_code' ? 'Código incorrecto.' : result.message
-    if (typeof result.attemptsLeft === 'number') attemptsLeft.value = result.attemptsLeft
+    localError.value = result.message === 'invalid_code'
+      ? 'El código no es válido o ha vencido. Solicita uno nuevo.'
+      : result.message
     if (result.code === 'invalid_or_expired_token') {
       await navigateTo(localePath('/platform/forgot-password'))
     }
@@ -115,7 +117,10 @@ async function handleSubmit() {
 
 async function handleResend() {
   if (!authStore.passwordReset.email) return
-  await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  localError.value = ''
+  resent.value = false
+  const result = await authStore.requestPasswordReset({ email: authStore.passwordReset.email })
+  resent.value = result.success
 }
 </script>
 

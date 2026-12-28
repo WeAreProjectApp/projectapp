@@ -34,6 +34,12 @@ const place = (status, extra = {}) => ({ requirement_id: 1, stage_id: 3, stage: 
 function delivered(...places) {
   const outline = library()
   outline.requirements.forEach((row, index) => { row.delivery = places[index] || null })
+  const published = outline.requirements.filter(row => row.delivery && row.delivery.status !== 'pending')
+  const count = published.filter(row => row.categories.some(tag => tag.subcategory === 'lector')).length
+  outline.client_visibility = {
+    reason: null, client_reads_project: published.length > 0, general: published.length,
+    levels: [{ category: 'roles', subcategory: 'lector', count }], published: published.map(row => row.id),
+  }
   return outline
 }
 const APPROVED = place('approved', { answer: { decision: 'approved', by: 'Nora Díaz', at: '2026-12-20T15:00:00Z', message: '' } })
@@ -132,6 +138,56 @@ it('says that the client already reads a published case', async () => {
   await openFirst()
   await press('requirement-edit-text')
   expect(writer().props()).toMatchObject({ live: true, mode: 'case' })
+})
+
+it('explains that the proposal belongs to another client', async () => {
+  team.client_visibility.reason = 'other_client'
+  await render()
+  expect(wrapper.find('[data-testid="requirement-share"]').exists()).toBe(false)
+  expect(wrapper.get('[data-testid="requirement-client-view"]').attributes('disabled')).toBe('')
+  expect(wrapper.get('[data-testid="requirement-published"]').text()).toBe(
+    'Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.')
+})
+
+// El servidor no deja cambiar desde aquí lo que lee el cliente del proyecto: tampoco se ofrece.
+it('offers to change only the data of each case when the proposal belongs to another client', async () => {
+  team.client_visibility.reason = 'other_client'
+  await render()
+  await openFirst()
+  expect(wrapper.find('[data-testid="requirement-edit-level"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="requirement-add-level"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="requirement-edit-case"]').exists()).toBe(true)
+})
+
+// Con otra fase a la vista, el cliente ya puede leer lo general y lo de cada categoría: se dice aquí y al editarlos.
+it('warns that the client already reads the data of the project', async () => {
+  team.client_visibility = {
+    ...team.client_visibility, client_reads_project: true, general: 1,
+    levels: [{ category: 'roles', subcategory: 'lector', count: 1 }],
+  }
+  await render()
+  expect(wrapper.get('[data-testid="requirement-published"]').text()).toBe(
+    'Este levantamiento sólo lo ve el equipo. Los datos generales y los de una categoría son del proyecto: el cliente ya puede verlos, porque se le muestra otra fase.')
+  await wrapper.get('button[aria-label="Editar datos de prueba de Lector"]').trigger('click')
+  expect(editor().props('live')).toBe('El cliente los verá al guardar: 1 caso publicado los usa.')
+})
+
+// Los datos de un caso siguen a su propuesta: si no se muestra, el editor no avisa de más.
+it('keeps the data of a private requirement private', async () => {
+  team.client_visibility = { ...team.client_visibility, client_reads_project: true, general: 1 }
+  await render()
+  await openFirst()
+  await press('requirement-edit-case')
+  expect(editor().props('live')).toBe('')
+})
+
+// Lo de una categoría interna nunca le llega al cliente: ahí tampoco se avisa.
+it('does not warn about an internal category', async () => {
+  team = delivered(place('in_review'))
+  await render()
+  await wrapper.get('[data-testid="requirement-group-by"]').setValue('modulos')
+  await wrapper.get('button[aria-label="Agregar datos de prueba a Catálogo"]').trigger('click')
+  expect(editor().props('live')).toBe('')
 })
 
 // La vista del cliente es otra lectura del servidor y no ofrece editar.

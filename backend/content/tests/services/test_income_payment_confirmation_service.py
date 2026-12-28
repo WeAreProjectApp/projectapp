@@ -6,6 +6,8 @@ from unittest.mock import patch
 import pytest
 from accounts.models import Project, UserProfile
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from content.models import (
     Document,
@@ -18,7 +20,7 @@ from content.services import income_payment_confirmation_service as service
 from content.services.document_type_utils import (
     get_collection_account_document_type,
 )
-from content.services.income_settlement_policy import MISSING_ACCOUNT_REASON
+from content.services.income_settlement_policy import MISSING_ACCOUNT_REASON, billed_by_its_origin
 from content.utils import format_bogota_date
 
 User = get_user_model()
@@ -63,6 +65,7 @@ def issue_account(income, *, email='pagos@acme.co', project=None,
         project=income.project if project is None else project,
         public_number=f'PA-ACME-{Document.objects.count() + 1:03d}',
         total=income.total_amount,
+        metadata={accounting_settlement_service.INCOME_TOTAL_AT_ISSUE: str(income.total_amount)},
     )
     DocumentCollectionAccount.objects.create(
         document=document,
@@ -295,6 +298,154 @@ def test_pending_after_still_counts_an_earlier_follow_up(billed_income, superuse
     facts = service.settlement_values(billed_income, result['liquid'], data, context)
 
     assert facts['pending_after'] == '300000.00'
+
+
+def test_paying_one_instalment_still_counts_the_other_one(billed_income, superuser):
+    """Two parts of one charge on different dates: paying the first is not being 'al día'."""
+    split, _ = settle(
+        billed_income, superuser,
+        total_amount=Decimal('500000.00'),
+        expected_incomes=[
+            {'concept': 'Portal Acme - Cuota 2', 'period_date': date(2026, 9, 1),
+             'amount': Decimal('250000.00')},
+            {'concept': 'Portal Acme - Cuota 3', 'period_date': date(2026, 10, 1),
+             'amount': Decimal('250000.00')},
+        ],
+    )
+    instalment = split['expected_incomes'][0]
+    issue_account(instalment)
+    result, data = settle(instalment, superuser, total_amount=Decimal('250000.00'))
+    instalment.refresh_from_db()
+    context = service.confirmation_context(instalment)
+
+    facts = service.settlement_values(instalment, result['liquid'], data, context)
+
+    assert facts['pending_after'] == '250000.00'
+    assert service.confirmation_contexts([instalment])[instalment.pk] == context
+
+
+def moved_rest(income, user, received='600000.00', moved='400000.00'):
+    """The part of a charge left on another date, without an account of its own."""
+    split, _ = settle(
+        income, user, total_amount=Decimal(received),
+        expected_incomes=[{
+            'concept': 'Portal Acme - Saldo', 'period_date': date(2026, 9, 1),
+            'amount': Decimal(moved),
+        }],
+    )
+    return split['expected_incomes'][0]
+
+
+def rests_of_other_clients(user, count):
+    """The moved rest of each client, charged by the account that client already holds."""
+    incomes = [make_income(client=make_client(f'cliente{number}@acme.co')) for number in range(count)]
+    for income in incomes:
+        issue_account(income)
+    return [moved_rest(income, user) for income in incomes]
+
+
+def queries_to_confirm(incomes):
+    with CaptureQueriesContext(connection) as captured:
+        service.confirmation_contexts(incomes)
+    return len(captured)
+
+
+@pytest.mark.parametrize(('received', 'closing'), [
+    ('150000.00', 'Saldo pendiente: $250.000 COP'),
+    ('400000.00', 'Con este pago quedaste al día'),
+], ids=['part-of-the-rest', 'the-whole-rest'])
+def test_the_rest_is_confirmed_with_the_account_that_charges_it(
+    billed_income, superuser, mailoutbox, received, closing,
+):
+    """Fails if the payment of a balance moved to another date cannot be confirmed to the client."""
+    rest = moved_rest(billed_income, superuser)
+    result, data = settle(rest, superuser, total_amount=Decimal(received))
+
+    block = service.confirm_settlement(result, data)
+
+    account = billed_income.collection_documents.get()
+    log = EmailLog.objects.get(template_key=service.TEMPLATE_KEY)
+    assert (block['status'], block['recipient']) == ('sent', 'pagos@acme.co')
+    assert mailoutbox[0].subject == 'Confirmación de pago — Cuenta de cobro PA-ACME-001'
+    assert closing in mailoutbox[0].body
+    assert log.targets.get(entity_type='collection_account').object_id == account.pk
+
+
+def test_a_grouped_payment_names_the_same_account_for_the_rest(billed_income, superuser):
+    """Fails if paying several incomes at once leaves the rest without its confirmation."""
+    rest = moved_rest(billed_income, superuser)
+
+    contexts = service.confirmation_contexts([rest])
+
+    assert contexts[rest.pk]['collection_account_number'] == 'PA-ACME-001'
+    assert contexts[rest.pk] == service.confirmation_context(rest)
+
+
+def test_more_rests_in_one_payment_do_not_add_queries(superuser):
+    """Fails if reviewing a payment of several moved balances looks up the account of each one apart."""
+    rests = rests_of_other_clients(superuser, 3)
+
+    assert queries_to_confirm(rests) == queries_to_confirm(rests[:1])
+
+
+def test_a_rest_handed_to_another_client_says_nothing_of_the_first_one(billed_income, superuser):
+    """Fails if a client is confirmed at the address, or told the balance, of the one who owed it before."""
+    rest = moved_rest(billed_income, superuser, received='500000.00')
+    IncomeRecord.objects.filter(pk=rest.pk).update(client=make_client('otra@acme.co'), project=None)
+    rest.refresh_from_db()
+
+    context = service.confirmation_context(rest)
+
+    assert (context['recipient'], context['rescheduled_pending']) == ('', '0.00')
+    assert context['blocked_reason'] == MISSING_ACCOUNT_REASON
+
+
+def test_a_rest_left_without_a_client_is_still_part_of_the_charge(billed_income, superuser):
+    """Fails if the client reads 'al día', or another account is asked for, because the rest names no client."""
+    rest = moved_rest(billed_income, superuser)
+    IncomeRecord.objects.filter(pk=rest.pk).update(client=None, project=None)
+    rest.refresh_from_db()
+
+    context = service.confirmation_context(billed_income)
+
+    assert context['rescheduled_pending'] == '400000.00'
+    assert billed_by_its_origin(rest) is True
+
+
+def test_a_rest_with_its_own_account_is_confirmed_with_it(billed_income, superuser):
+    """Guard: fails if the original account answers for a balance that has one of its own."""
+    rest = moved_rest(billed_income, superuser)
+    issue_account(rest, email='cuotas@acme.co')
+
+    context = service.confirmation_context(rest)
+
+    assert context['collection_account_number'] == 'PA-ACME-002'
+    assert context['recipient'] == 'cuotas@acme.co'
+
+
+def test_what_leaves_a_rest_with_its_own_account_is_confirmed_with_that_one(billed_income, superuser):
+    """Guard: fails if the first account answers for a part the client already owes in the one of the rest."""
+    rest = moved_rest(billed_income, superuser)
+    issue_account(rest, email='cuotas@acme.co')
+    later = moved_rest(rest, superuser, received='100000.00', moved='300000.00')
+
+    context = service.confirmation_context(later)
+
+    assert context['collection_account_number'] == 'PA-ACME-002'
+    assert context['recipient'] == 'cuotas@acme.co'
+
+
+def test_a_rest_that_no_account_charges_still_needs_one(superuser):
+    """Guard: fails if an account issued for what stayed confirms the payment of the rest."""
+    income = make_income(client=make_client())
+    rest = moved_rest(income, superuser)
+    income.refresh_from_db()
+    issue_account(income, status=Document.CommercialStatus.PAID)
+
+    context = service.confirmation_context(rest)
+
+    assert context['can_send'] is False
+    assert context['blocked_reason'] == MISSING_ACCOUNT_REASON
 
 
 def test_schedule_waits_for_the_commit(

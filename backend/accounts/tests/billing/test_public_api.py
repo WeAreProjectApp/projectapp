@@ -1,7 +1,7 @@
 import pytest
 from accounts.models import Project
 from accounts.services.billing_context import associate_account
-from content.models import Document
+from accounts.tests.collection_account_helpers import draft_account
 
 pytestmark = pytest.mark.django_db
 
@@ -64,19 +64,10 @@ def test_client_filters_by_explicit_contract(api_client, client_headers, account
     assert [row['id'] for row in response.json()] == [account.pk]
 
 
-def test_new_project_account_requires_context(api_client, admin_headers, project):
-    before = Document.objects.count()
-    response = api_client.post('/api/accounts/collection-accounts/', {'title': 'Nuevo', 'project_id': project.pk},
-                               format='json', **admin_headers)
-    assert response.status_code == 400
-    assert Document.objects.count() == before
-
-
-def test_new_project_account_has_contract_relation(api_client, admin_headers, project, contract):
-    response = api_client.post('/api/accounts/collection-accounts/', {
-        'title': 'Nuevo', 'project_id': project.pk, 'billing_nature': 'contract', 'contract_id': contract.pk,
-    }, format='json', **admin_headers)
-    assert response.status_code == 201
+def test_new_project_account_has_contract_relation(api_client, admin_user, admin_headers, project, contract):
+    account = draft_account(admin_user, project=project, contract_id=contract.pk)
+    response = api_client.get(f'/api/accounts/collection-accounts/{account.pk}/', **admin_headers)
+    assert response.status_code == 200
     assert response.json()['context']['contract']['id'] == contract.pk
 
 

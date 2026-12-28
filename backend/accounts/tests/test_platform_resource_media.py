@@ -43,7 +43,7 @@ def test_resource_file_rejects_anonymous_download(media_context, kind):
 
 @pytest.mark.parametrize('token_factory', [
     get_verification_token_for_user,
-    get_password_reset_request_token,
+    lambda user: get_password_reset_request_token(user.email, user),
     get_password_reset_verified_token,
 ], ids=['verification', 'password_reset_request', 'password_reset_verified'])
 @pytest.mark.parametrize('kind', KINDS)

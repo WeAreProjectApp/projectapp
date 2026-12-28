@@ -11,6 +11,7 @@ from content.mcp.context import current_mcp_context
 from content.models import IncomeRecord
 from content.serializers.accounting import IncomeRecordSerializer
 from content.services import accounting_expected_income_service as service
+from content.services.income_settlement_policy import attach_origin_accounts
 
 
 def _income(arguments):
@@ -65,7 +66,7 @@ def _list(arguments):
     count = queryset.count()
     rows = service.with_income_relations(queryset.order_by('-period_date', '-pk'))[(page - 1) * size:page * size]
     data = []
-    for income in rows:
+    for income in attach_origin_accounts(rows):
         item = dict(IncomeRecordSerializer(income).data)
         item['editability'] = service.json_safe(service.income_editability(income))
         data.append(item)

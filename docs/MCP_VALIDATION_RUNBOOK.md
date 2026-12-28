@@ -4,7 +4,7 @@
 
 ### COMERCIAL
 
-Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 8.0.0 y se mantienen en `proposals` 8.0.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
+Las seis operaciones nuevas del catálogo y del levantamiento figuran en **Propuestas y documentos comerciales**. Las publica `commercial` 9.0.0 y se mantienen en `proposals` 9.0.0 para credenciales anteriores. Consulta las huellas de ambas versiones en [el registro de contratos](../backend/content/mcp/connector_contracts.json).
 
 `get_proposal_requirement_catalog`, `manage_proposal_requirement_catalog` y `query_requirement_discovery` admiten exactamente uno de `proposal_id` o `project_id`. Las operaciones sobre el texto y las sugerencias reciben `proposal_id`. Una fase comercial identifica el proyecto propietario. Antes de vincular hay un catálogo privado por propuesta. La disponibilidad del Panel sigue las reglas de negociación existentes.
 
@@ -117,7 +117,7 @@ inventario estático y matriz: [PA-221](audits/PA-221/README.md).
    con `tools/list`, permisos y confirmaciones reales. Los pendientes de retiro
    siguen visibles; los retirados se excluyen del catálogo operativo, no ofrecen
    herramientas y rechazan el acceso con 410.
-4. En Operations **3.2.0**, comprobar las ocho acciones de Monitoring para
+4. En Operations **4.0.0**, comprobar las ocho acciones de Monitoring para
    catálogo, casos, notas, estados, reportes y vínculo de recursos. Usan las
    mismas vistas y validaciones administrativas del Panel. Estado y vínculo
    exigen confirmación sensible; el estado exige además versión vigente.
@@ -621,9 +621,12 @@ despliegue ni asignación de una versión nueva.
 4. **Framework — validación central.** En schemas cerrados, probar un campo
    desconocido y uno required ausente: `details.errors` conserva `field`,
    `code` (`unknown_field` o `required`) y `message`. La validación central
-   cubre el nivel superior, usa `accepted_arguments_schema` si existe y, por
-   defecto, se activa en `documents`/`projects`; una tool puede optar mediante
-   `strict_arguments`. Un schema abierto queda fuera de este control y los
+   cubre el nivel superior y usa `accepted_arguments_schema` si existe. Un campo
+   desconocido se rechaza en todos los conectores, también en una consulta: una
+   lista sin filtrar no se contesta como si lo estuviera. Lo que falta lo dice
+   la validación central en `documents`/`projects`/`data-integrity` y en las
+   tools con `strict_arguments`; en las demás, su handler. Con
+   `strict_arguments=False` una tool queda afuera. Un schema abierto también, y los
    serializers/handlers conservan la validación de tipos y reglas de negocio.
    Comprobar que `blockers`, `planned`, `impact_hash` y `can_apply` mantienen
    su estructura al normalizar un error. Si el serializer tiene un campo
@@ -1076,8 +1079,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - Las herramientas nativas de propuestas actualizadas publican argumentos planos. Los sobres
   `data`/`query` y aliases históricos admitidos siguen funcionando en ejecución;
   el uso de sobres se registra como `deprecated_envelope`. Su forma privada
-  `accepted_arguments_schema` nunca se publica. Los adaptadores genéricos
-  pendientes permanecen en el backlog. El puente Panel compartido aún publica
+  `accepted_arguments_schema` nunca se publica. No queda ningún adaptador
+  genérico: todos publican sus campos. El puente Panel compartido aún publica
   `data` en algunos payloads explícitos (por ejemplo, `update_proposal_settings`
   y `review_proposal_approval`); su proyección plana depende del trabajo paralelo.
 - La confirmación depende de cada herramienta y de sus instrucciones. Las que
@@ -1090,9 +1093,17 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
   `upload_asset_chunk`, `complete_upload` y `abort_upload`. Tamaño, MIME y
   SHA-256 se verifican antes de que un `asset_id` pueda consumirse; descargas y
   exports se entregan como artefactos firmados temporales.
+- Esos archivos se guardan en almacenamiento privado, en `mcp-temporary/`, hasta
+  que vencen: quince minutos, o una hora si es un video.
+  `cleanup_mcp_temporary_files` los retira cada cinco minutos, también los que
+  una herramienta ya usó, y conserva su registro. Hasta entonces, una petición
+  repetida se reconoce por el contenido del mismo asset. Los que se guardaron
+  antes con otro nombre no cambian de lugar.
 - La auditoría conserva las 200 entradas más recientes por conector con
   request ID, credencial, herramienta, riesgo, resultado/error, duración e IDs
   de objetos afectados. No persiste cuerpos completos ni secretos.
+  Esas 200 son de sus credenciales: los pedidos rechazados en la entrada tienen
+  su propia lista, con los 50 más recientes.
 
 ## Invariantes
 
@@ -1105,7 +1116,8 @@ La retención y recuperación de tokens se comprueban en las pruebas del servici
 - La política de `schema_policy.py` exige objetos cerrados, argumentos tipados y
   descritos, sin combinadores de raíz; los objetos libres necesitan motivo
   documentado. `schema_backlog.py` mantiene excepciones que sólo pueden reducirse
-  para adaptadores genéricos, descripciones pendientes y esquemas diferidos.
+  para descripciones pendientes y esquemas diferidos; la de adaptadores genéricos
+  está vacía y no admite ninguno.
   Los objetos de propuestas con campos definidos rechazan claves desconocidas
   también en listas y objetos anidados.
 - Los esquemas publicados son el contrato; esta rama no añade un validador
@@ -1772,9 +1784,9 @@ real y su historial, pero no renueva hosting ni crea nuevos avisos o cargos.
    `project_reassignment_required = true`; `review_proposal_approval` (salvo
    `action=defer`) responde `RETAINED_PROJECT` antes de crear una confirmación.
 5. Un `PermissionDenied` de un servicio llamado por una herramienta nativa
-   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR` y el log
-   técnico guarda sólo el tipo de excepción y los frames `archivo:línea:función`,
-   nunca su mensaje.
+   responde `FORBIDDEN`; un fallo inesperado responde `INTERNAL_ERROR`, deshace
+   lo que la herramienta alcanzó a guardar y el log técnico guarda sólo el tipo
+   de excepción y los frames `archivo:línea:función`, nunca su mensaje.
 
 ### Proyectos: traslado auditado de datos conservados
 
@@ -3248,7 +3260,12 @@ Comercial/Propuestas: `get_proposal`, `create_proposal`, `update_proposal`,
 `update_proposal_settings` y el import/export JSON conservan
 `service_contract_approved`. En split false exige producto, true producto y
 servicio; single conserva el contrato único. La previsualización de aprobación
-expone `contracts.service_contract_approved` y `required_document_types`.
+expone `contracts.service_contract_approved` y `required_document_types`, y dice
+a nombre de quién están los contratos (`signer_name`) y si alguno del paquete
+lleva texto propio (`has_own_text`). También dice a qué correo escribe la
+propuesta (`proposal.client_email`) y qué nombre lee su saludo
+(`greeting_client_name`): al confirmar con otro cliente sin correo, el primero
+queda vacío; con el mismo cliente, la propuesta conserva el suyo.
 Guardar la decisión no reemplaza los archivos aprobados: requiere reconfirmar.
 
 Documentos: consultar `preview_proposal_document_reconciliation` con proposal_id;
@@ -3385,8 +3402,10 @@ Verificar un PDF Documental mediante su enlace firmado por Nginx, su huella y `C
 - Una confirmación consumida no se repite. Si `confirm_action` responde `status: unknown`, el recibo dice de qué propuesta o diagnóstico se trata: consultar su estado con `get_proposal` o `get_diagnostic`, y sus correos con `list_client_emails` o `list_diagnostic_emails`, antes de pedir otra vista previa.
 - Un rechazo también la consume. Si el PDF de un reenvío no se puede generar, no sale el correo ni se guarda el mensaje nuevo. Un correo de documentos o de oferta que falla queda en Emails como intento fallido.
 - Si el correo de una propuesta no sale, la propuesta igual queda enviada y la respuesta trae `email_delivery.ok: false` con el motivo, como en el panel: corregirlo y usar `resend_proposal`. En un reenvío masivo, `affected` cuenta sólo las que salieron y `not_sent` nombra las demás con su motivo. Cada reenvío queda en la actividad de la propuesta.
+- Finalizar con `update_proposal_status` una propuesta sin correo cambia el estado y responde `email_delivery.reason: placeholder_email`: no salió ningún aviso. `resend_proposal` no sirve para eso: rechaza una propuesta finalizada.
 - 2 envíos de la misma propuesta a la vez mandan 1 solo correo; el segundo se rechaza. Si iba en un envío conjunto, se rechaza entero y dice cuál se acaba de enviar.
 - `send_initial` y `send_final` rechazan un diagnóstico incompleto en la vista previa, y otra vez al confirmar. Piden lo mismo que el panel: correo y nombre del cliente, inversión, 1 sección habilitada y, si su sección lo está, la radiografía. La respuesta dice qué falta: se completa con `update_diagnostic` o `update_diagnostic_section`.
+- Si el correo de un diagnóstico no sale, el diagnóstico vuelve a como estaba y la respuesta trae `email_delivery.reason: send_failed`: se puede enviar otra vez. Si el servidor de correo deja de contestar en medio del envío, queda enviado con `reason: unconfirmed`, porque no sabemos si el correo salió: preguntarle al cliente antes de reenviarlo.
 - Verificar: enviar una propuesta de prueba y confirmar 2 veces la misma vista previa manda 1 solo correo. Pruebas focales: `content/tests/views/test_mcp_client_delivery.py`.
 
 ## Correos escritos desde el asistente, con archivos (2026-12-23)

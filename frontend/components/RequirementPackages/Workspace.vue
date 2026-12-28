@@ -52,6 +52,8 @@ const orderState = (state) =>
   );
 const dateText = (date) =>
   date ? new Date(date).toLocaleDateString(locale.value) : "—";
+// How the bank left this payment. The purchase is another thing: it may keep the failure of an earlier attempt.
+const REFUSED_PAYMENTS = ["DECLINED", "ERROR", "VOIDED"];
 let loadSequence = 0;
 let selectionSequence = 0;
 
@@ -83,15 +85,17 @@ async function load() {
     if (seq === loadSequence) loading.value = false;
   }
 }
-async function perform(action) {
+async function perform(action, refusal = () => "") {
   if (busy.value) return null;
   busy.value = true;
   error.value = "";
   success.value = "";
   try {
     const result = await action();
-    success.value = tr("saved");
+    const refused = refusal(result);
+    if (!refused) success.value = tr("saved");
     await load();
+    if (refused) error.value = refused; // after the reload, which clears the last error
     return result;
   } catch (err) {
     error.value = packageError(err);
@@ -164,7 +168,13 @@ async function verifyReturn() {
   const order = route.query.order;
   const tx = route.query.id || route.query.transaction_id;
   if (typeof order === "string" && typeof tx === "string")
-    await perform(() => props.api.verify(order, tx));
+    await perform(
+      () => props.api.verify(order, tx),
+      (result) =>
+        REFUSED_PAYMENTS.includes(result?.transaction_status)
+          ? tr("paymentNotApproved")
+          : "",
+    );
 }
 async function changePage(key, amount) {
   pages.value[key] = Math.max(0, pages.value[key] + amount);

@@ -12,3 +12,7 @@
 #### IVA opcional
 
 IVA editable del pago por ciclo, 19% al crear y null histórico. Total incluido por defecto o base antes del impuesto; las siguientes cuentas heredan el porcentaje y muestran el desglose sin recalcular ciclos históricos.
+
+#### Pago por ciclo al editar (2026-12-25)
+
+Si cambia el valor por mes o la modalidad, el formulario calcula el pago por ciclo, dice de cuánto a cuánto pasa y deja corregirlo antes de guardar. Un valor por mes escrito en la tabla abre ese mismo formulario. Un pago escrito a mano se conserva y el calculado se ofrece al lado. Con el mismo valor y la misma modalidad, el pago guardado no se toca. Los ciclos ya registrados no cambian.

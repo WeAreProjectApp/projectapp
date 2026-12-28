@@ -29,7 +29,7 @@ class Command(BaseCommand):
             candidates = approved_adjustments(texts, source.content_markdown)
             entries = [{'variant': key, 'markdown': value, 'if_match': template_etag(template, key)} for key, value in candidates.items()]
             arguments = {**entries[0], 'related_updates': entries[1:],
-                'change_note': f'Ajustes del documento {source.pk} (SHA256 {source_hash(source.content_markdown)}). Confidencialidad y no circunvención: tres años en las tres variantes. Garantía del producto: tres años. Confidencialidad del servicio ampliada por instrucción del operador.'}
+                'change_note': f'Ajustes del documento {source.pk} (SHA256 {source_hash(source.content_markdown)}). Confidencialidad y no circunvención: tres años en las tres variantes. Garantía del producto: un año. Confidencialidad del servicio ampliada por instrucción del operador.'}
             preview = prepare_update(arguments, require_match=True)
             if not options['apply']:
                 self.stdout.write(json.dumps(preview, ensure_ascii=False))

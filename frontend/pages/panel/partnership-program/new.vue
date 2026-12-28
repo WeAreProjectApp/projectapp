@@ -11,8 +11,13 @@ const notify = usePanelNotify()
 const localePath = useLocalePath()
 const { t } = useI18n()
 const errors = ref({})
+const ready = ref(false)
 
-onMounted(() => Promise.all([store.fetchTemplates(), store.fetchSettings()]))
+onMounted(async () => {
+  // Both first: the form starts over when its templates or its policy arrive, and what was typed would go.
+  await Promise.all([store.fetchTemplates(), store.fetchSettings()])
+  ready.value = true
+})
 
 async function createAgreement(payload) {
   errors.value = {}
@@ -42,7 +47,9 @@ async function createAgreement(payload) {
       {{ t('financing.agreement.newPage.createError') }}
     </BaseAlert>
 
+    <div v-if="!ready" class="flex min-h-80 items-center justify-center" role="status" data-testid="financing-agreement-loading"><span class="h-8 w-8 animate-spin rounded-full border-2 border-border-default border-t-primary" /></div>
     <FinancingAgreementForm
+      v-else
       :templates="store.templates"
       :policy="store.currentPolicy"
       :exchange-rate="store.financingSettings?.usd_exchange_rate"

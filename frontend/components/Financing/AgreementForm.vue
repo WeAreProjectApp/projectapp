@@ -106,6 +106,8 @@ watch(
       agreementStore.fetchClientContext(props.agreement.client)
     } else {
       form.value = emptyForm()
+      // The proposals and projects of the last client seen are not offered before one is chosen.
+      agreementStore.fetchClientContext(null)
     }
   },
   { immediate: true, deep: false },

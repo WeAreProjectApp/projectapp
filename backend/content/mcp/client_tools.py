@@ -136,9 +136,17 @@ def create_client(arguments):
         raise ToolError('Debes proporcionar al menos un nombre, email o empresa.')
 
     try:
-        profile = proposal_client_service.get_or_create_client_for_proposal(
+        profile = proposal_client_service.create_standalone_client(
             name=name, email=email, phone=phone, company=company,
         )
+    except proposal_client_service.ClientEmailTaken as exc:
+        if exc.client is None:
+            raise ToolError(f'{exc} No se creó ningún cliente.') from exc
+        raise ToolError(
+            f'{exc} No se creó ningún cliente: usa client_id={exc.client.pk}, '
+            'o update_client para cambiar sus datos.',
+            details={'client_id': exc.client.pk},
+        ) from exc
     except ValueError as exc:
         raise ToolError(f'Datos de cliente inválidos: {exc}')
 

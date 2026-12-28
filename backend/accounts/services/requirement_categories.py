@@ -22,6 +22,8 @@ DEFAULT_AXES = ('Roles', 'Módulos', 'Funcionalidades', 'Integraciones', 'Compon
 DERIVATIONS = {'roles': 'role_labels', 'modulos': 'module_labels'}
 ENTRY = ('key', 'name', 'name_es', 'name_en', 'description', 'aliases', 'order', 'archived')
 AXIS = (*ENTRY, 'selection', 'required', 'client_visible', 'derive_from')
+# The key of the categories that keep what a project had when its client changed. Only the team ever reads them.
+APART = 'cliente-anterior-'
 
 
 def normalized(value):
@@ -275,6 +277,9 @@ def _entry(catalog, data):
     labels = [item.name, *(name for name in (item.name_es, item.name_en) if name), *item.aliases]
     if any(not isinstance(v, str) or not v.strip() or len(v) > 120 or re.search(r'[;›<>|\r\n]', v) for v in labels):
         fail('Revisa el nombre y los alias.')
+    if not is_sub and item.client_visible and item.key.startswith(APART):
+        fail('Esta categoría guarda los datos de un cliente anterior, y sólo la ve el equipo. Para mostrar uno, escríbelo en su nivel.',
+             'previous_client_data')
     if not is_sub and item.pk and item.selection == 'single':
         from django.db.models import Count
         if in_use(subcategory__category=item).values(
@@ -289,13 +294,6 @@ def _entry(catalog, data):
         return False
     item.save()
     return True
-
-
-def _published(catalog, level):
-    """How many published cases are in a group, for whoever is about to move it. Nothing is said when no client reads it."""
-    from accounts.services.delivery_cases import readers
-    count = readers(catalog, [level])
-    return {'published_cases': count} if count else {}
 
 
 def _archive_preview(catalog, entries):
@@ -333,11 +331,14 @@ def merge_options(catalog, actor, data):
     if not src or not dst:
         fail('Selecciona dos subcategorías activas.')
     from accounts.services import requirement_test_data as test_data
+    from accounts.services.delivery_cases import readership
+    audience = readership(catalog)
+    source = audience['subcategory', src.pk]
     preview = {'from': entry(src, ENTRY), 'into': entry(dst, ENTRY),
                'assignments': in_use(subcategory=src).count(), 'categories_etag': etag(catalog),
-               **_published(catalog, ('subcategory', src.pk))}
+               **({'published_cases': len(source)} if source else {})}
     if moving := test_data.merge_summary(src, dst):
-        preview['test_data'] = moving
+        preview.update(test_data=moving, client_reads_target=bool(source or audience['subcategory', dst.pk]))
     if data.get('confirm') is not True:
         return {'requires_confirmation': True, 'preview': preview, 'preview_hash': digest(preview)}
     if data.get('preview_hash') != digest(preview):

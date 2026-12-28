@@ -184,11 +184,13 @@ import ConfidentialityParamsModal from '~/components/WebAppDiagnostic/Confidenti
 import MarkdownPreviewModal from '~/components/panel/documents/MarkdownPreviewModal.vue';
 import { useDiagnosticsStore } from '~/stores/diagnostics';
 import { useMarkdownPreview } from '~/composables/useMarkdownPreview';
+import { usePanelNotify } from '~/composables/usePanelNotify';
 import { get_request } from '~/stores/services/request_http';
 import { canPreviewFile, isPdfUrl, isImageUrl } from '~/utils/filePreview';
 import { formatDateTime } from '~/utils/formatDate';
 
 const { parseMarkdown } = useMarkdownPreview();
+const notify = usePanelNotify();
 
 const { t } = useI18n();
 
@@ -230,7 +232,13 @@ const previewUrl = ref('');
 const previewHtml = computed(() => parseMarkdown(previewMarkdown.value || ''));
 
 async function openMarkdownPreview(template) {
-  const content = await ensureTemplateContent(template.slug);
+  let content;
+  try {
+    content = await ensureTemplateContent(template.slug);
+  } catch {
+    notify.error({ title: 'No se pudo abrir la plantilla', detail: 'Intenta de nuevo.' });
+    return;
+  }
   previewKind.value = 'markdown';
   previewTitle.value = template.title || 'Vista previa';
   previewMarkdown.value = content || '';
@@ -287,14 +295,25 @@ async function ensureTemplateContent(slug) {
 }
 
 async function copyTemplate(slug) {
-  const content = await ensureTemplateContent(slug);
-  await navigator.clipboard.writeText(content);
+  try {
+    const content = await ensureTemplateContent(slug);
+    await navigator.clipboard.writeText(content);
+  } catch {
+    notify.error({ title: 'No se pudo copiar la plantilla', detail: 'Intenta de nuevo o descárgala.' });
+    return;
+  }
   templateCopied[slug] = true;
   setTimeout(() => { templateCopied[slug] = false; }, 2000);
 }
 
 async function downloadTemplate(slug, filename) {
-  const content = await ensureTemplateContent(slug);
+  let content;
+  try {
+    content = await ensureTemplateContent(slug);
+  } catch {
+    notify.error({ title: 'No se pudo descargar la plantilla', detail: 'Intenta de nuevo.' });
+    return;
+  }
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

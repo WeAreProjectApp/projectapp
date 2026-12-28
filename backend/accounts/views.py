@@ -45,7 +45,13 @@ from accounts.services.impersonation import (
     create_exchange_code,
     impersonate,
 )
-from accounts.services.onboarding import create_admin, create_client, resend_invitation
+from accounts.services.onboarding import (
+    AlreadyOnboardedError,
+    DisabledAccountError,
+    create_admin,
+    create_client,
+    resend_invitation,
+)
 from accounts.services.password_reset import (
     PasswordResetError,
     confirm_password_reset,
@@ -288,8 +294,8 @@ def token_refresh_view(request):
 def password_reset_request_view(request):
     """Step 1: receives `{email}`, always responds 200 with a request token.
 
-    Outside the request transaction, so the account is not locked while the
-    email is being delivered.
+    It writes nothing. Outside the request transaction, so that where tasks run
+    at once the account is not locked while the email is being delivered.
     """
     serializer = PasswordResetRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -326,6 +332,7 @@ def password_reset_confirm_view(request):
         payload = confirm_password_reset(
             serializer.validated_data['reset_verified_token'],
             serializer.validated_data['new_password'],
+            request=request,
         )
     except PasswordResetError as exc:
         body = {'detail': exc.code, **exc.extra}
@@ -577,6 +584,15 @@ def client_detail_view(request, user_id):
     return Response(ClientListSerializer(profile, context={'request': request}).data)
 
 
+def _resend_invitation_response(user):
+    """Resend the invitation, or say why this account does not get one."""
+    try:
+        resend_invitation(user)
+    except (AlreadyOnboardedError, DisabledAccountError) as e:
+        return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({'detail': 'Invitación reenviada.'})
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdminRole])
 def client_resend_invite_view(request, user_id):
@@ -589,8 +605,7 @@ def client_resend_invite_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    resend_invitation(profile.user)
-    return Response({'detail': 'Invitación reenviada.'})
+    return _resend_invitation_response(profile.user)
 
 
 # ==========================================================================
@@ -742,8 +757,7 @@ def admin_resend_invite_view(request, user_id):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    resend_invitation(profile.user)
-    return Response({'detail': 'Invitación reenviada.'})
+    return _resend_invitation_response(profile.user)
 
 
 @api_view(['POST'])
@@ -830,9 +844,19 @@ def _project_list_projects(queryset, *, for_client=False):
         legacy_proposals = legacy_proposals.filter(
             Q(client__isnull=True) | Q(client__user=F('deliverable__project__client')),
         )
-    phase_totals = phases.order_by().values('project_id').annotate(
-        total=Sum('business_proposal__total_investment'),
-    ).values('total')
+    # One total per currency: pesos and dollars never add up to anything.
+    phase_totals = {
+        currency: Coalesce(
+            Subquery(
+                phases.filter(business_proposal__currency=currency).order_by()
+                .values('project_id').annotate(total=Sum('business_proposal__total_investment'))
+                .values('total'),
+            ),
+            Value(0),
+            output_field=DecimalField(max_digits=20, decimal_places=2),
+        )
+        for currency in BusinessProposal.Currency.values
+    }
     first_phase_proposal = phases.order_by('order').values('business_proposal_id')[:1]
     legacy_proposal = legacy_proposals.order_by('deliverable_id').values('pk')[:1]
     projects = list(queryset.select_related(
@@ -851,14 +875,11 @@ def _project_list_projects(queryset, *, for_client=False):
     ).annotate(
         _list_bugs_open_count=Coalesce(Subquery(open_bugs), Value(0)),
         _list_changes_pending_count=Coalesce(Subquery(pending_changes), Value(0)),
-        _list_phases_total_amount=Coalesce(
-            Subquery(phase_totals), Value(0),
-            output_field=DecimalField(max_digits=20, decimal_places=2),
-        ),
         _list_business_proposal_id=Coalesce(
             Subquery(first_phase_proposal), Subquery(legacy_proposal),
             output_field=BusinessProposal._meta.pk,
         ),
+        **{f'_list_phases_total_{currency}': total for currency, total in phase_totals.items()},
     ).order_by('-updated_at'))
     proposal_ids = {
         project._list_business_proposal_id for project in projects
@@ -870,6 +891,9 @@ def _project_list_projects(queryset, *, for_client=False):
     } if proposal_ids else {}
     for project in projects:
         project._list_business_proposal = proposals.get(project._list_business_proposal_id)
+        project._list_phase_totals = {
+            currency: getattr(project, f'_list_phases_total_{currency}') for currency in phase_totals
+        }
     return projects
 
 

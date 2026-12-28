@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useMessages } from '~/composables/useMessages'
 import { LEGAL_ENTITY as L, WAITER_LEGAL_ROUTES as R } from '~/config/legalEntity'
+import { withBogotaYear } from '~/utils/formatDate'
 
 // Legal strip required by Meta's app review: the same legal name, ID,
 // address and phone as the verified business portfolio, plus the public
@@ -26,6 +27,8 @@ const links = computed(() => [
 ])
 
 const isOverlay = computed(() => props.variant === 'overlay')
+const copyright = computed(() =>
+  withBogotaYear(footer.value.copyright || '© {year} ProjectApp. Waiter is a ProjectApp product.'))
 </script>
 
 <template>
@@ -67,7 +70,7 @@ const isOverlay = computed(() => props.variant === 'overlay')
         v-if="!isOverlay"
         class="mt-2 text-sm font-light text-text-muted"
       >
-        {{ footer.copyright || '© 2026 ProjectApp. Waiter is a ProjectApp product.' }}
+        {{ copyright }}
       </p>
     </div>
   </div>

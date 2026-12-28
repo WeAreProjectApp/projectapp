@@ -9,46 +9,17 @@
  * The tags previously lived in nuxt.config.ts `head`, which loaded them on
  * every route. They were moved here so the route can gate them.
  *
+ * A document belongs to one area, public or private, from the first page to the
+ * last. Going to the other area opens a new document, and only a public one
+ * loads the tags.
+ *
  * Note: Cal.com (the booking widget) is NOT analytics and stays global in
  * nuxt.config.ts. The Google Ads conversion helpers in useGtagConversions.js
  * keep working because `window.gtag` is defined here before any conversion can
  * fire (conversions only happen on public pages).
  */
-
-// Same private-route set used by app.vue (showNavbar/showWhatsApp). `includes`
-// is robust to optional locale prefixes (e.g. /en-us/... never matches these).
-const PRIVATE_SEGMENTS = [
-  '/panel',
-  '/platform',
-  '/proposal',
-  '/diagnostic',
-  '/additional-modules/share',
-  '/secure-link',
-]
-
-const isPublicRoute = (path) =>
-  !PRIVATE_SEGMENTS.some((segment) => path.includes(segment))
-
-// Egress shield: hosts/paths used PURELY for analytics/marketing ingestion.
-// Matched against outbound request URLs so that, while on a private route, any
-// straggler hit (e.g. a GA4/GTM history-change pageview that fires after the
-// tags were loaded on a public page) is dropped. Deliberately narrow — it
-// never matches first-party `/api`, app assets, or anything else.
-const ANALYTICS_HOSTS = [
-  'google-analytics.com',
-  'analytics.google.com',
-  'googletagmanager.com',
-  'googleadservices.com',
-  'clarity.ms',
-  'connect.facebook.net',
-  'facebook.com/tr',
-]
-
-const isAnalyticsUrl = (url) => {
-  if (!url) return false
-  const u = String(url)
-  return ANALYTICS_HOSTS.some((h) => u.includes(h))
-}
+import { openDocument } from '~/utils/openDocument'
+import { isPrivateRoute } from '~/utils/privateRoute'
 
 const loadGoogleTagManager = () => {
   /* eslint-disable */
@@ -120,64 +91,25 @@ const loadFacebookPixel = () => {
   window.fbq('track', 'PageView')
 }
 
-// Install the egress shield once. While `onPrivate` is true, analytics-only
-// requests are silently dropped; every other request passes through untouched.
-let onPrivate = false
-let shieldInstalled = false
-
-const installEgressShield = () => {
-  if (shieldInstalled || typeof window === 'undefined') return
-  shieldInstalled = true
-
-  // navigator.sendBeacon — GA4/Clarity's primary transport.
-  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-    const originalBeacon = navigator.sendBeacon.bind(navigator)
-    navigator.sendBeacon = (url, data) => {
-      if (onPrivate && isAnalyticsUrl(url)) return true // pretend success, send nothing
-      return originalBeacon(url, data)
-    }
+const loadTags = () => {
+  // They read where a visit comes from, and the pages of this site are not for them to know.
+  if (document.referrer.startsWith(`${window.location.origin}/`)) {
+    Reflect.defineProperty(document, 'referrer', { value: '', configurable: true })
   }
-
-  // window.fetch — GA4 keepalive fallback. Pass everything else (incl. /api).
-  if (typeof window.fetch === 'function') {
-    const originalFetch = window.fetch.bind(window)
-    window.fetch = (input, init) => {
-      const url = typeof input === 'string' ? input : input?.url
-      if (onPrivate && isAnalyticsUrl(url)) {
-        return Promise.resolve(new Response(null, { status: 204, statusText: 'No Content' }))
-      }
-      return originalFetch(input, init)
-    }
-  }
+  loadGoogleTagManager()
+  loadClarity()
+  loadGoogleAds()
+  loadFacebookPixel()
 }
 
 export default defineNuxtPlugin(() => {
-  const router = useRouter()
-  let loaded = false
+  // The area comes from the address: the router stays on "/" when the first page fails to load.
+  const isPrivate = isPrivateRoute(window.location.pathname)
+  if (!isPrivate) loadTags()
 
-  const loadAll = () => {
-    if (loaded) return
-    loaded = true
-    loadGoogleTagManager()
-    loadClarity()
-    loadGoogleAds()
-    loadFacebookPixel()
-  }
-
-  installEgressShield()
-
-  const applyRoute = (path) => {
-    onPrivate = !isPublicRoute(path)
-    if (!onPrivate) loadAll()
-  }
-
-  // Initial route: set the shield state and load tags if public...
-  applyRoute(router.currentRoute.value.path)
-
-  // ...and keep both in sync on every navigation. Tags load the first time a
-  // public route is seen (guarded against duplicates); the shield blocks
-  // analytics egress whenever the current route is private.
-  router.afterEach((to) => {
-    applyRoute(to.path)
+  useRouter().beforeEach((to) => {
+    const sameArea = isPrivateRoute(to.path) === isPrivate
+    if (!sameArea) openDocument(to.fullPath)
+    return sameArea
   })
 })

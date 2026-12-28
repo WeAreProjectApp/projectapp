@@ -1,4 +1,4 @@
-{% load editorial %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %}, {{ client_name }}{% endif %},
 
 {% editorial_plain_value body|default:"Nos quedó pendiente la conversación sobre tu proyecto. ¿Es buen momento para retomar?" "body" %}
 {% if body_secondary %}
@@ -11,4 +11,4 @@ O escríbenos por WhatsApp: https://wa.me/573238122373
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

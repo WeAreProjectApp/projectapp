@@ -101,7 +101,8 @@ test.describe('Admin Proposal — Defaults Slug Pattern', () => {
     await expect(input).toBeVisible({ timeout: 15000 });
     await input.fill('promo-2026');
 
-    await expect(page.getByText('/proposal/promo-2026')).toBeVisible({ timeout: 5000 });
+    // The last eight letters stand for the random ones each new proposal gets.
+    await expect(page.getByText('/proposal/promo-2026-kdtrmwbz')).toBeVisible({ timeout: 5000 });
   });
 
   test('saving sends PUT to proposals/defaults/ with the new pattern', {

@@ -36,7 +36,7 @@ def _joined(parts):
 
 
 def _reassignment_tool(name, proposal_id):
-    return {'connector': 'proposals', 'name': name, 'arguments': {'proposal_id': proposal_id}}
+    return {'connector': 'commercial', 'name': name, 'arguments': {'proposal_id': proposal_id}}
 
 
 # ── PR1 · stale client snapshot ──────────────────────────────────────────────

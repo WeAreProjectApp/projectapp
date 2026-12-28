@@ -1,4 +1,4 @@
-[ALTO INTERÉS] Visita post-expiración: {{ proposal_title }} — {{ client_name }}
+{% autoescape off %}[ALTO INTERÉS] Visita post-expiración: {{ proposal_title }} — {{ client_name }}
 
 🔥 El cliente {{ client_name }} abrió la propuesta expirada "{{ proposal_title }}".
 
@@ -11,4 +11,4 @@ Contacta de inmediato para reactivar la propuesta.
 
 Ver propuesta: {{ edit_url }}
 
-© 2026 ProjectApp.co
+© {% bogota_year %} ProjectApp.co{% endautoescape %}

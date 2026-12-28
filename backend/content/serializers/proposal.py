@@ -547,7 +547,8 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         - ``propagate_client_updates``: write-only boolean. When ``true``
           AND a client is being updated inline, the service propagates the
           new values to the ``UserProfile`` (cascading to all linked
-          proposals). Default ``false``.
+          proposals). Send only the fields that changed: the ones left out
+          keep what is written on this proposal. Default ``false``.
     """
 
     client_id = serializers.PrimaryKeyRelatedField(
@@ -590,9 +591,11 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         return _validate_client_email_mx(value)
 
     def validate_slug(self, value):
-        return validate_editable_slug(
+        slug = validate_editable_slug(
             value, BusinessProposal, self.instance, conflict_phrase='otra propuesta',
         )
+        # An emptied field writes no link, so the proposal keeps the one it has.
+        return slug or getattr(self.instance, 'slug', '')
 
     def validate_expires_at(self, value):
         """Ensure expiration date is in the future when actually being changed.
@@ -608,7 +611,7 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
             return value
         if value < timezone.now():
             raise serializers.ValidationError(
-                'Expiration date must be in the future.'
+                'La fecha de expiración debe ser futura.'
             )
         return value
 
@@ -637,7 +640,7 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
                 client_email = attrs.get('client_email', getattr(self.instance, 'client_email', ''))
             if not client_email:
                 raise serializers.ValidationError({
-                    'client_email': 'Client email is required when sending a proposal.',
+                    'client_email': 'Una propuesta enviada necesita el correo del cliente.',
                 })
         return attrs
 
@@ -685,10 +688,11 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         explicit_profile = client_inputs['client']
 
         # Caller explicitly asked to create a brand-new client from the inline
-        # fields (and did not pick an existing one). Resolve/create the profile
-        # and (re)assign it WITHOUT touching the previously linked client.
+        # fields (and did not pick an existing one). Create the profile and
+        # (re)assign it WITHOUT touching the previously linked client. An email
+        # that somebody else has is refused before anything is written.
         if client_inputs['create_new'] and explicit_profile is None:
-            new_profile = proposal_client_service.get_or_create_client_for_proposal(
+            new_profile = proposal_client_service.create_standalone_client(
                 name=client_inputs['name'],
                 email=client_inputs['email'],
                 phone=client_inputs['phone'],
@@ -713,9 +717,12 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         # Optional propagation: when the admin opted in via the checkbox,
         # push the inline edits up to the canonical UserProfile so all other
         # proposals stay in sync.
+        own_copy = {}
         if client_inputs['propagate']:
             target = explicit_profile or instance.client
             if target is not None:
+                if target.pk == instance.client_id:
+                    own_copy = proposal_client_service.untouched_client_copy(instance, validated_data)
                 proposal_client_service.update_client_profile(
                     target,
                     name=client_inputs['name'] or None,
@@ -727,9 +734,14 @@ class ProposalCreateUpdateSerializer(EditorialModelSerializer):
         proposal = super().update(instance, validated_data)
 
         # When we just switched FK or propagated upstream, reset the snapshot
-        # so this proposal mirrors the canonical client identity.
+        # so this proposal mirrors the canonical client identity, except for
+        # what was written only on it and this save did not send.
         if explicit_profile is not None or client_inputs['propagate']:
             proposal_client_service.sync_snapshot(proposal)
+        if own_copy:
+            for name, value in own_copy.items():
+                setattr(proposal, name, value)
+            proposal.save(update_fields=[*own_copy])
 
         return proposal
 
@@ -904,7 +916,7 @@ class ProposalFromJSONSerializer(serializers.Serializer):
             return value
         if value < timezone.now():
             raise serializers.ValidationError(
-                'Expiration date must be in the future.'
+                'La fecha de expiración debe ser futura.'
             )
         return value
 

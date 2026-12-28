@@ -39,7 +39,7 @@
                 :key="cycle.id"
                 class="border-t border-border-muted"
               >
-                <td class="px-3 py-2 whitespace-nowrap">{{ cycle.paid_at }}</td>
+                <td class="px-3 py-2 whitespace-nowrap">{{ formatDate(cycle.paid_at) }}</td>
                 <td class="px-3 py-2">
                   {{ cycle.modality_label }}
                   <span
@@ -99,6 +99,7 @@ import HostingCycleReceiptForm from './billing/HostingCycleReceiptForm.vue';
 import ConfirmModal from '~/components/ConfirmModal.vue';
 import { usePanelNotify } from '~/composables/usePanelNotify';
 import { useAccountingStore } from '~/stores/accounting';
+import { formatDate } from '~/utils/formatDate';
 import { formatMoney } from '~/utils/formatMoney';
 
 const props = defineProps({
@@ -148,7 +149,7 @@ const deleteMessage = computed(() => {
   const cycle = cycleToDelete.value;
   if (!cycle) return '';
   return (
-    `Se eliminará el ciclo del ${cycle.paid_at} por ${formatMoney(cycle.amount, 'COP')} ` +
+    `Se eliminará el ciclo del ${formatDate(cycle.paid_at)} por ${formatMoney(cycle.amount, 'COP')} ` +
     'y se recalculará el total pagado. La vigencia del hosting no se revierte.'
   );
 });

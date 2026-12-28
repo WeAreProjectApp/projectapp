@@ -114,6 +114,30 @@ test.describe('Diagnostic Public — PDF Download', () => {
     expect(ct).toMatch(/pdf/i);
   });
 
+  test('a PDF that cannot be made says so and can be tried again', {
+    tag: [...DIAGNOSTIC_PUBLIC_PDF_DOWNLOAD, '@role:guest', '@outcome:failure'],
+  }, async ({ page }) => {
+    await mockApi(page, async ({ apiPath, method }) => {
+      if (apiPath === `diagnostics/public/${TEST_UUID}/` && method === 'GET') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_DIAGNOSTIC) };
+      }
+      if (apiPath === `diagnostics/public/${TEST_UUID}/track/` && method === 'POST') {
+        return { status: 200, contentType: 'application/json', body: JSON.stringify({ view_count: 1 }) };
+      }
+      if (apiPath === `diagnostics/public/${TEST_UUID}/pdf/` && method === 'GET') {
+        return { status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'No se pudo generar el PDF.' }) };
+      }
+      return null;
+    });
+    await loadDiagnosticPage(page);
+
+    const pdfBtn = page.getByTestId('download-diagnostic-pdf-btn');
+    await pdfBtn.click();
+
+    await expect(page.getByText('No se pudo descargar el PDF. Inténtalo nuevamente.')).toBeVisible();
+    await expect(pdfBtn).toBeEnabled();
+  });
+
   for (const [status, notice] of [
     ['expired', 'Este diagnóstico ha expirado.'],
     ['finished', 'Este diagnóstico ya fue finalizado.'],

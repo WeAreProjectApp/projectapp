@@ -1,8 +1,5 @@
-from decimal import Decimal
-
 from rest_framework import serializers
 from accounts.services.billing_context import context_data
-from accounts.serializers_billing_context import BillingContextFields
 
 from content.models import (
     Document,
@@ -21,7 +18,7 @@ class DocumentTypeBriefSerializer(serializers.ModelSerializer):
 
 
 class DocumentCollectionAccountSerializer(serializers.ModelSerializer):
-    """Snapshot payer/customer fields are filled on issue; editable in draft: billing, terms, support."""
+    """Snapshot payer/customer fields are filled on issue."""
 
     class Meta:
         model = DocumentCollectionAccount
@@ -73,27 +70,6 @@ class DocumentItemSerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'created_at', 'updated_at')
 
 
-class DocumentItemWriteSerializer(serializers.ModelSerializer):
-    """Payload for replacing line items on draft update (no id)."""
-
-    class Meta:
-        model = DocumentItem
-        fields = (
-            'position',
-            'item_type',
-            'description',
-            'quantity',
-            'unit_price',
-            'discount_amount',
-            'tax_amount',
-            'line_total',
-            'period_start',
-            'period_end',
-            'reference_type',
-            'reference_id',
-        )
-
-
 class DocumentPaymentMethodSerializer(serializers.ModelSerializer):
     class Meta:
         model = DocumentPaymentMethod
@@ -111,21 +87,6 @@ class DocumentPaymentMethodSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = ('id', 'created_at', 'updated_at')
-
-
-class DocumentPaymentMethodWriteSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = DocumentPaymentMethod
-        fields = (
-            'payment_method_type',
-            'bank_name',
-            'account_type',
-            'account_number',
-            'account_holder_name',
-            'account_holder_identification',
-            'payment_instructions',
-            'is_primary',
-        )
 
 
 class CollectionAccountListSerializer(serializers.ModelSerializer):
@@ -234,67 +195,3 @@ class CollectionAccountDetailSerializer(serializers.ModelSerializer):
 
     def get_is_overdue(self, obj):
         return commercial_is_overdue(obj)
-
-
-class CollectionAccountCreateSerializer(BillingContextFields):
-    vat_rate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal('0'), max_value=Decimal('100'), required=False, allow_null=True)
-    title = serializers.CharField(max_length=255)
-    project_id = serializers.IntegerField(required=False, allow_null=True)
-    deliverable_id = serializers.IntegerField(required=False, allow_null=True)
-    client_user_id = serializers.IntegerField(required=False, allow_null=True)
-    currency = serializers.CharField(max_length=3, default='COP')
-    city = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
-    discount_total = serializers.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
-    notes = serializers.CharField(required=False, allow_blank=True, default='')
-    terms_and_conditions = serializers.CharField(required=False, allow_blank=True, default='')
-    billing_concept = serializers.CharField(required=False, allow_blank=True, default='')
-    payment_term_type = serializers.ChoiceField(
-        choices=DocumentCollectionAccount.PaymentTermType.choices,
-        default=DocumentCollectionAccount.PaymentTermType.DAYS_AFTER_ISSUE,
-    )
-    payment_term_days = serializers.IntegerField(required=False, allow_null=True, min_value=0)
-    support_reference = serializers.CharField(required=False, allow_blank=True, default='')
-
-    def validate(self, attrs):
-        if not attrs.get('project_id') and not attrs.get('client_user_id'):
-            raise serializers.ValidationError(
-                'Either project_id or client_user_id is required.',
-            )
-        pid = attrs.get('project_id')
-        did = attrs.get('deliverable_id')
-        if did is not None and pid is None:
-            raise serializers.ValidationError(
-                {'deliverable_id': 'deliverable_id requires project_id.'},
-            )
-        if did is not None:
-            from accounts.models import Deliverable
-
-            d = Deliverable.objects.filter(pk=did, project_id=pid).first()
-            if not d:
-                raise serializers.ValidationError(
-                    {'deliverable_id': 'Entregable no encontrado en este proyecto.'},
-                )
-        return attrs
-
-
-class CollectionAccountUpdateSerializer(serializers.Serializer):
-    vat_rate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=Decimal('0'), max_value=Decimal('100'), required=False, allow_null=True)
-    title = serializers.CharField(max_length=255, required=False)
-    project_id = serializers.IntegerField(required=False, allow_null=True)
-    client_user_id = serializers.IntegerField(required=False, allow_null=True)
-    currency = serializers.CharField(max_length=3, required=False)
-    city = serializers.CharField(max_length=120, required=False, allow_blank=True)
-    discount_total = serializers.DecimalField(max_digits=14, decimal_places=2, required=False)
-    due_date = serializers.DateField(required=False, allow_null=True)
-    notes = serializers.CharField(required=False, allow_blank=True)
-    terms_and_conditions = serializers.CharField(required=False, allow_blank=True)
-    billing_concept = serializers.CharField(required=False, allow_blank=True)
-    payment_term_type = serializers.ChoiceField(
-        choices=DocumentCollectionAccount.PaymentTermType.choices,
-        required=False,
-    )
-    payment_term_days = serializers.IntegerField(required=False, allow_null=True, min_value=0)
-    support_reference = serializers.CharField(required=False, allow_blank=True)
-    observations = serializers.CharField(required=False, allow_blank=True)
-    items = DocumentItemWriteSerializer(many=True, required=False)
-    payment_methods = DocumentPaymentMethodWriteSerializer(many=True, required=False)

@@ -2,14 +2,11 @@ import uuid
 
 from django.db import models
 
-from content.video_upload_storage import McpUploadStorage
+from content.video_upload_storage import TEMPORARY_FILE_PREFIX, McpUploadStorage
 
 
 def mcp_upload_path(instance, filename):
-    prefix = 'mcp-video-uploads' if instance.content_type == 'video/mp4' else 'mcp-uploads'
-    if instance.content_type == 'application/pdf' and instance.connector.slug == 'documents':
-        prefix = 'mcp-document-uploads'
-    return f'{prefix}/{instance.connector.slug}/{instance.id}/{filename}'
+    return f'{TEMPORARY_FILE_PREFIX}{instance.connector.slug}/{instance.id}/{filename}'
 
 
 class McpUpload(models.Model):

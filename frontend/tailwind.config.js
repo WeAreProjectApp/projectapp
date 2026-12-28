@@ -116,6 +116,7 @@ export default {
         'profile-avatar': 'rgb(var(--color-profile-avatar-rgb) / <alpha-value>)',
         'on-profile-avatar': 'rgb(var(--color-on-profile-avatar-rgb) / <alpha-value>)',
         'on-accent': 'rgb(var(--color-on-accent-rgb) / <alpha-value>)',
+        'on-brand': 'rgb(var(--color-on-brand-rgb) / <alpha-value>)',
         'on-danger': 'rgb(var(--color-on-danger-rgb) / <alpha-value>)',
         'success-soft': 'var(--color-success-soft)',
         'success-strong': 'rgb(var(--color-success-strong-rgb) / <alpha-value>)',

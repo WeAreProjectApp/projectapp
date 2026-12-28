@@ -1,9 +1,21 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { nextTick, reactive } from 'vue';
 import BaseInput from '~/components/base/BaseInput.vue';
 import BaseSelect from '~/components/base/BaseSelect.vue';
 import ProposalGeneralTab from '~/components/panel/proposal/ProposalGeneralTab.vue';
+
+const ConfirmModalStub = {
+  props: ['modelValue', 'title', 'message', 'confirmText', 'cancelText', 'variant'],
+  emits: ['update:modelValue', 'confirm', 'cancel'],
+  template: `
+    <div v-if="modelValue" data-testid="confirm-stub">
+      <p>{{ message }}</p>
+      <button type="button" data-testid="confirm-no" @click="$emit('cancel')">{{ cancelText }}</button>
+      <button type="button" data-testid="confirm-yes" @click="$emit('confirm')">{{ confirmText }}</button>
+    </div>
+  `,
+};
 
 function createForm(overrides = {}) {
   return reactive({
@@ -204,5 +216,109 @@ describe('ProposalGeneralTab registered client details', () => {
 
     expect(new Set(links)).toEqual(new Set([`/proposal/${identifier}`]));
     wrapper.unmount();
+  });
+
+  // Fails if «Regenerar» writes the name alone, or offers again the letters of the link it replaces.
+  it('regenerates the link with the client name and other letters', async () => {
+    const wrapper = mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz' }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+    });
+
+    await wrapper.findAll('button').find((button) => button.text() === 'Regenerar').trigger('click');
+
+    const link = wrapper.get('[data-testid="proposal-slug-input"]').element.value;
+    expect(link).toMatch(/^ana-vega-[bcdfghjkmnpqrstvwxz]{8}$/);
+    expect(link).not.toBe('ana-vega-kdtrmwbz');
+    wrapper.unmount();
+  });
+
+  // Fails if «Regenerar» replaces a link the client has without saying it stops opening, or does it after a «no».
+  it.each([
+    ['was sent', { status: 'sent', sent_at: '2026-12-01T15:00:00Z' }],
+    ['was opened', { status: 'expired', sent_at: null, view_count: 1 }],
+    ['was taken out of draft by hand', { status: 'negotiating', sent_at: null }],
+  ])('asks before regenerating the link of a proposal that %s', async (_label, state) => {
+    const wrapper = mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz', ...state }, {
+      TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+      PanelDownloadLink: true,
+      ProposalExplainerToggle: true,
+      ConfirmModal: ConfirmModalStub,
+    });
+    const regenerate = () => wrapper.findAll('button').find((button) => button.text() === 'Regenerar').trigger('click');
+    const link = wrapper.get('[data-testid="proposal-slug-input"]').element;
+
+    await regenerate();
+    expect(wrapper.get('[data-testid="confirm-stub"] p').text())
+      .toBe('Esta propuesta ya se envió. Si cambias la dirección, el enlace que tiene el cliente deja de abrir.');
+    await wrapper.get('[data-testid="confirm-no"]').trigger('click');
+    await flushPromises();
+    expect(link.value).toBe('ana-vega-kdtrmwbz');
+
+    await regenerate();
+    await wrapper.get('[data-testid="confirm-yes"]').trigger('click');
+    await flushPromises();
+    expect(link.value).toMatch(/^ana-vega-[bcdfghjkmnpqrstvwxz]{8}$/);
+    expect(link.value).not.toBe('ana-vega-kdtrmwbz');
+    wrapper.unmount();
+  });
+
+  describe('when another client is saved', () => {
+    const address = (wrapper) => wrapper.get('[data-testid="proposal-slug-input"]').element;
+    const button = (wrapper, text) => wrapper.findAll('button').find((candidate) => candidate.text() === text);
+
+    function mountDraft() {
+      return mountClient({ client_name: 'Ana Vega', slug: 'ana-vega-kdtrmwbz' }, {
+        TabSplitLayout: { template: '<div><slot name="aside" /></div>' },
+        PanelDownloadLink: true,
+        ProposalExplainerToggle: true,
+      });
+    }
+
+    // The page passes the proposal as the server answers it: nobody had the link, so it was made again.
+    function saveAnotherClient(wrapper) {
+      return wrapper.setProps({
+        proposal: {
+          ...wrapper.props('proposal'), client: { id: 18, name: 'Luis Mora' }, client_name: 'Luis Mora', slug: 'luis-mora-bcdfghjk',
+        },
+      });
+    }
+
+    // Fails if the link made for the new client replaces the address that was being written.
+    it('keeps the address typed and not saved', async () => {
+      const wrapper = mountDraft();
+      await wrapper.get('[data-testid="proposal-slug-input"]').setValue('lanzamiento-de-marzo');
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('lanzamiento-de-marzo');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(false);
+      wrapper.unmount();
+    });
+
+    // Fails if, with nothing typed, the field stays with the link that names the previous client.
+    it('shows the new link when nobody was writing another', async () => {
+      const wrapper = mountDraft();
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('luis-mora-bcdfghjk');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(true);
+      wrapper.unmount();
+    });
+
+    // Fails if what «Regenerar» wrote stays, and one click gives the new client a link with the name of the previous one.
+    it('shows the new link over the one that «Regenerar» wrote and nobody saved', async () => {
+      const wrapper = mountDraft();
+      await button(wrapper, 'Regenerar').trigger('click');
+      expect(address(wrapper).value).not.toBe('ana-vega-kdtrmwbz');
+
+      await saveAnotherClient(wrapper);
+
+      expect(address(wrapper).value).toBe('luis-mora-bcdfghjk');
+      expect(button(wrapper, 'Guardar').element.disabled).toBe(true);
+      wrapper.unmount();
+    });
   });
 });

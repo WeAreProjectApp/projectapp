@@ -38,6 +38,7 @@
                 />
                 <span v-if="phaseSaving[phase.id]" class="text-xs text-text-muted">Guardando…</span>
                 <span v-else-if="phaseSaved[phase.id]" class="text-xs text-text-brand">✓ Guardado</span>
+                <span v-else-if="phaseFailed[phase.id]" role="alert" class="text-xs text-danger-strong">{{ phaseFailed[phase.id] }}</span>
               </div>
             </div>
 
@@ -81,7 +82,7 @@
 
           <p class="text-center text-xs text-text-muted">El cliente aún no ha activado su plan de hosting.</p>
         </div>
-        <!-- A started phase in another currency: there is no plan to activate online -->
+        <!-- A started phase in another currency, or no other kind: there is no plan to activate online -->
         <div v-else-if="phaseByAgreement" class="rounded-2xl border border-border-default bg-surface p-6" data-testid="hosting-by-agreement">
           <h2 class="mb-1 text-lg font-bold text-text-default">El hosting de tu proyecto lo acordamos contigo</h2>
           <p class="text-sm text-text-muted">
@@ -182,6 +183,7 @@
           <BaseButton variant="primary" size="sm" :disabled="payStore.isUpdating" @click="handleRestoreSubscription">
             {{ payStore.isUpdating ? '…' : 'Restaurar suscripción' }}
           </BaseButton>
+          <p v-if="restoreError" role="alert" class="w-full text-xs text-danger-strong">{{ restoreError }}</p>
         </div>
 
         <!-- Subscription summary -->
@@ -778,10 +780,13 @@ const phaseRows = computed(() => {
   })
 })
 // With one of these among the phases of the plan, the server neither activates
-// it nor changes its frequency.
-const phaseByAgreement = computed(
-  () => phaseRows.value.find((r) => r.active && r.agreedCurrency) || null,
-)
+// it nor changes its frequency. When every phase is one, there is no plan to wait
+// for either, whatever their start dates.
+const phaseByAgreement = computed(() => {
+  const agreed = phaseRows.value.filter((r) => r.agreedCurrency)
+  const onlyAgreed = !sub.value && agreed.length === phaseRows.value.length
+  return agreed.find((r) => r.active) || (onlyAgreed && agreed[0]) || null
+})
 
 const hostingTotal = computed(
   () => phaseRows.value.filter((r) => r.active).reduce((sum, r) => sum + r.amount, 0),
@@ -801,6 +806,7 @@ const futurePhaseCount = computed(
 const phaseEditDates = reactive({})
 const phaseSaving = reactive({})
 const phaseSaved = reactive({})
+const phaseFailed = reactive({})
 
 // Manual payment form (admin only)
 const showManualForm = ref(false)
@@ -827,6 +833,7 @@ async function savePhasDate(phaseId) {
   phaseSaved[phaseId] = false
   const result = await payStore.patchPhaseHostingDate(projectId.value, phaseId, dateVal || null)
   phaseSaving[phaseId] = false
+  phaseFailed[phaseId] = result.success ? '' : result.message
   if (result.success) {
     phaseSaved[phaseId] = true
     setTimeout(() => { phaseSaved[phaseId] = false }, 2500)
@@ -1155,8 +1162,11 @@ async function handleCreateSubscription() {
   }
 }
 
+const restoreError = ref('')
+
 async function handleRestoreSubscription() {
   const result = await payStore.updateSubscription(projectId.value, { is_archived: false })
+  restoreError.value = result.success ? '' : result.message
   if (result.success) {
     await payStore.fetchProjectSubscription(projectId.value)
   }
@@ -1189,6 +1199,8 @@ async function handleRegisterManualPayment() {
 
 watch(projectId, async id => {
   Object.keys(phaseEditDates).forEach(key => delete phaseEditDates[key])
+  Object.keys(phaseFailed).forEach(key => delete phaseFailed[key])
+  restoreError.value = ''
   await Promise.all([payStore.fetchProjectSubscription(id), payStore.fetchProjectPhases(id), projectsStore.fetchProject(id)])
   if (sub.value) selectedPlan.value = sub.value.plan
 })

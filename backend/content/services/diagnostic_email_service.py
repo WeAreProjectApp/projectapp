@@ -14,7 +14,9 @@ from django.template.loader import render_to_string
 
 from accounts.services.proposal_client_service import build_client_display_name
 from content.models import EmailLog, WebAppDiagnostic
+from content.services.diagnostic_privacy import email_diagnostic_message
 from content.services.email_delivery_service import (
+    UNANSWERED_ERRORS,
     DeliveryClassification,
     EmailDeliveryGateway,
     EmailMultiAlternatives,
@@ -23,6 +25,7 @@ from content.services.proposal_email_service import (
     ProposalEmailService,
     _is_unsendable_client_email,
 )
+from content.utils import format_cop_email
 
 logger = logging.getLogger(__name__)
 
@@ -35,14 +38,29 @@ class DiagnosticEmailService:
     TEMPLATE_DOCUMENTS = 'diagnostic_documents_sent'
 
     @classmethod
+    def is_switched_off(cls, kind: str) -> bool:
+        """Whether the panel turned off the email of this kind of send."""
+        template_key = cls.TEMPLATE_INITIAL if kind == 'initial' else cls.TEMPLATE_FINAL
+        return not ProposalEmailService._is_template_active(template_key)
+
+    @classmethod
+    def has_client_email(cls, diagnostic: WebAppDiagnostic) -> bool:
+        """Whether there is a real address to write to: a generated placeholder is not one."""
+        return not _is_unsendable_client_email((diagnostic.client.user.email or '').strip())
+
+    @classmethod
     def _send(cls, diagnostic: WebAppDiagnostic, template_key: str,
               subject: str) -> bool:
+        """Whether the email left. Raises ``UNANSWERED_ERRORS`` when nobody can tell."""
         recipient = (diagnostic.client.user.email or '').strip()
         if _is_unsendable_client_email(recipient):
             logger.warning(
                 'Cannot send %s: no usable client email for diagnostic %s',
                 template_key, diagnostic.uuid,
             )
+            return False
+        if not ProposalEmailService._is_template_active(template_key):
+            logger.info('Skipping %s: template disabled', template_key)
             return False
 
         from content.services.proposal_email_service import _build_design_context
@@ -51,12 +69,16 @@ class DiagnosticEmailService:
             'client_name': build_client_display_name(diagnostic.client),
             'diagnostic_url': diagnostic.public_url,
             'title': diagnostic.title,
-            'investment_amount': diagnostic.investment_amount,
+            'investment_amount': format_cop_email(diagnostic.investment_amount),
             'currency': diagnostic.currency,
             'duration_label': diagnostic.duration_label,
         }
         # Diagnostics no tienen Proposal asociada — usa firmante por defecto.
         context.update(_build_design_context())
+        # Texts saved in the panel; empty for the templates it does not list.
+        resolved = ProposalEmailService._resolve_content(template_key, context)
+        context.update(resolved)
+        subject = resolved.get('subject', subject)
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'team@projectapp.co')
 
         # Bound before the try: the failure path logs from the except, and a
@@ -72,7 +94,8 @@ class DiagnosticEmailService:
                 to=[recipient],
             )
             email.attach_alternative(html_body, 'text/html')
-            EmailDeliveryGateway.send(email, template_key=template_key)
+            if not EmailDeliveryGateway.send(email, template_key=template_key):
+                raise RuntimeError(email_diagnostic_message('email_backend_rejected'))
             ProposalEmailService._log_email(
                 template_key, recipient, subject=subject, status='sent',
                 metadata={'diagnostic_uuid': str(diagnostic.uuid)},
@@ -83,15 +106,21 @@ class DiagnosticEmailService:
                         template_key, recipient, diagnostic.uuid)
             return True
         except Exception as exc:
+            unanswered = isinstance(exc, UNANSWERED_ERRORS)
             ProposalEmailService._log_email(
                 template_key, recipient, subject=subject, status='failed',
-                error_message=str(exc)[:1000],
+                error_message=(
+                    email_diagnostic_message('email_unconfirmed') if unanswered
+                    else str(exc)[:1000]
+                ),
                 metadata={'diagnostic_uuid': str(diagnostic.uuid)},
                 client=diagnostic.client_id,
                 html_body=html_body, text_body=text_body,
             )
             logger.exception('Failed sending %s for diagnostic %s',
                              template_key, diagnostic.uuid)
+            if unanswered:
+                raise
             return False
 
     @classmethod

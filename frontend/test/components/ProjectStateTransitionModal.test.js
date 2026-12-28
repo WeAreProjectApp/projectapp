@@ -127,6 +127,23 @@ async function choose(wrapper, testid, value) {
   await flushPromises();
 }
 
+async function reviewReactivation(closed) {
+  create_request.mockResolvedValueOnce({ data: {
+    target_effect: 'operating', pending_incomes: [], future_incomes: [], future_payments: [],
+    active_hostings: [], blockers: [], ...closed,
+  } });
+  const { wrapper } = mountModal();
+  const suspended = STATES.find((state) => state.operational_effect === 'suspended');
+  await wrapper.setProps({
+    open: true,
+    project: { ...PROJECT, status_label: suspended.name, current_state: suspended },
+  });
+  await choose(wrapper, 'project-state-target', '2');
+  await wrapper.get('[data-testid="project-state-preview"]').trigger('click');
+  await flushPromises();
+  return wrapper.get('[data-testid="project-state-impact"]').text();
+}
+
 describe('ProjectStateTransitionModal', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -260,6 +277,45 @@ describe('ProjectStateTransitionModal', () => {
     );
     expect(wrapper.emitted('changed')).toHaveLength(1);
   });
+
+  it('tells which bills stay closed before a suspended project resumes', async () => {
+    // Falla si al reactivar un proyecto suspendido nada dice que sus cobros no vuelven solos.
+    const impact = await reviewReactivation({
+      cancelled_incomes: [{ id: 41 }, { id: 42 }], archived_payments: [51],
+    });
+
+    expect(impact).toContain('Ingresos esperados que se cancelaron al suspender: 2. No vuelven solos');
+    expect(impact).toContain('Cobros de hosting que se archivaron al suspender: 1. No vuelven solos');
+  });
+
+  it('names only the kind of bill that the suspension closed', async () => {
+    // Falla si el aviso habla de ingresos que esa suspensión no canceló.
+    const impact = await reviewReactivation({ cancelled_incomes: [], archived_payments: [51] });
+
+    expect(impact).toContain('Cobros de hosting que se archivaron al suspender: 1. No vuelven solos y reactivar el proyecto no programa otros: define cómo se cobrará el próximo período.');
+    expect(impact).not.toContain('Ingresos esperados que se cancelaron');
+  });
+
+  it('says that paying the pending charge schedules the next one', async () => {
+    // Falla si el aviso manda a cobrar aparte un período que el sistema va a cobrar solo.
+    const impact = await reviewReactivation({
+      archived_payments: [51], open_payments: [{ id: 61 }], subscription: { id: 7, status: 'active' },
+    });
+
+    expect(impact).toContain('el siguiente se programa cuando se pague el cobro que quedó pendiente');
+    expect(impact).not.toContain('define cómo se cobrará');
+  });
+
+  it.each(['suspended', 'cancelled'])('does not promise the next charge of a %s subscription', async (status) => {
+    // Falla si el aviso promete un cobro que una suscripción pausada o cancelada no va a programar.
+    const impact = await reviewReactivation({
+      archived_payments: [51], open_payments: [{ id: 61 }], subscription: { id: 7, status },
+    });
+
+    expect(impact).toContain('define cómo se cobrará el próximo período');
+    expect(impact).not.toContain('el siguiente se programa');
+  });
+
   it('omits cancellation messages for an operating transition', async () => {
     create_request.mockResolvedValueOnce({ data: {
       target_effect: 'operating', future_incomes: [{ id: 41 }], future_payments: [51],

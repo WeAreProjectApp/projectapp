@@ -15,3 +15,11 @@ export function clientContactFields(client) {
     client_company: company || '',
   };
 }
+
+// `UserProfile.PLACEHOLDER_EMAIL_DOMAIN` in the server, which sends nothing to it.
+const MADE_UP_EMAIL_DOMAIN = '@temp.example.com';
+
+/** The address, as long as mail can reach it: one made up for a client without email counts as none. */
+export function sendableEmail(email) {
+  return !email || email.endsWith(MADE_UP_EMAIL_DOMAIN) ? '' : email;
+}

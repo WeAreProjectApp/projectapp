@@ -143,6 +143,27 @@ test.describe('Platform Bug Reports — Client', () => {
     await expect(title).toHaveCount(0);
   });
 
+  test('a list that does not load says so and loads on retry', {
+    // Bug this catches: the failed request reads as an empty list.
+    tag: ['@outcome:failure', ...PLATFORM_BUG_REPORTS, '@role:platform-client'],
+  }, async ({ page }) => {
+    await setupMocks(page, { user: mockPlatformClient });
+    let answers = false;
+    await page.route('**/api/accounts/projects/1/bug-reports/**', (route) => (answers
+      ? route.fallback()
+      : route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })));
+    await page.goto('/platform/projects/1/bugs', { waitUntil: 'domcontentloaded' });
+
+    const alert = page.getByRole('alert').filter({ hasText: 'No pudimos cargar los reportes de bugs.' });
+    await expect(alert).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText('No hay bugs reportados aún.')).toHaveCount(0);
+
+    answers = true;
+    await alert.getByRole('button', { name: 'Reintentar' }).click();
+    await expect(page.getByText('Botón no responde en móvil')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+  });
+
   test('client can create a new bug report', {
     tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:success'],
   }, async ({ page }) => {

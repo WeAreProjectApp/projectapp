@@ -1,4 +1,4 @@
-{% load editorial %}⚠️ ETAPA DE {{ stage_label|upper }} CERCA DE VENCER — {{ proposal_title }}
+{% load editorial %}{% autoescape off %}⚠️ ETAPA DE {{ stage_label|upper }} CERCA DE VENCER — {{ proposal_title }}
 
 {% editorial_plain_value intro "intro" %}
 
@@ -14,4 +14,4 @@ Ver el cronograma en el panel:
 {{ edit_url }}
 
 ---
-Notificación automática — ProjectApp.co
+Notificación automática — ProjectApp.co{% endautoescape %}

@@ -234,8 +234,7 @@
           <AccountingInlineCell
             type="money"
             :value="row.monthly_value"
-            :saving="inlineSavingKey === `${row.id}:monthly_value`"
-            @save="saveInline(row, 'monthly_value', $event)"
+            @save="reviewMonthlyValue(row, $event)"
           >
             <span class="tabular-nums">{{ formatMoney(row.monthly_value, 'COP') }}</span>
             <span
@@ -346,6 +345,7 @@
     <HostingFormModal
       :open="isModalOpen"
       :record="editingRecord"
+      :monthly-value="typedMonthlyValue"
       :saving="store.isUpdating"
       @close="closeModal"
       @submit="handleSubmit"
@@ -929,6 +929,21 @@ async function saveInline(row, field, value) {
     notify.error({ title: 'No se pudo actualizar', detail: result.message });
   }
 }
+
+/**
+ * A Valor/mes typed in the table changes what each cycle charges too, so it
+ * is not saved alone: the form opens with it, next to the new payment.
+ */
+const typedMonthlyValue = ref(null);
+
+function reviewMonthlyValue(row, value) {
+  typedMonthlyValue.value = value;
+  openEditModal(row);
+}
+
+watch(isModalOpen, (open) => {
+  if (!open) typedMonthlyValue.value = null;
+});
 
 // -------------------------------------------------------------------
 // Cycle history modal

@@ -3,6 +3,7 @@
 - L1: ETA task skips when scheduled_at is still in the future (reschedule race).
 - L2: task is a no-op when the post was already published (atomic claim).
 - L3: periodic sweep publishes due scheduled posts and skips drafts.
+- L4: a publication cut halfway is neither left as published nor sent again.
 """
 from datetime import timedelta
 from unittest.mock import patch
@@ -95,3 +96,46 @@ def test_failed_publish_marks_failed_and_sweep_does_not_retry(mock_pub):
     assert post.status == LinkedInPost.STATUS_FAILED
     _run_periodic()
     assert mock_pub.call_count == 1  # failed posts require manual retry
+
+
+@patch(SVC, side_effect=SystemExit(1))
+def test_publication_cut_halfway_ends_as_unknown_and_is_not_sent_again(mock_pub):
+    """Fails if a post stays published for good when the server is killed while LinkedIn answers."""
+    with freeze_time('2026-01-15 12:00:00') as clock:
+        post = LinkedInPost.objects.create(
+            commentary='a medias', status=LinkedInPost.STATUS_SCHEDULED,
+            scheduled_at=timezone.now() - timedelta(minutes=1),
+        )
+        with pytest.raises(SystemExit):
+            _run_single(post.id)
+
+        clock.tick(timedelta(minutes=4))
+        _run_periodic()
+        post.refresh_from_db()
+        still_on_its_way = (post.status, post.published_at)
+
+        clock.tick(timedelta(minutes=2))
+        _run_periodic()
+        post.refresh_from_db()
+
+    assert still_on_its_way == (LinkedInPost.STATUS_PUBLISHED, None)
+    assert post.status == LinkedInPost.STATUS_FAILED
+    assert 'no sabemos si se publicó' in post.error_message
+    assert mock_pub.call_count == 1
+
+
+@freeze_time('2026-01-15 12:00:00')
+@patch(SVC)
+def test_sweep_leaves_a_confirmed_publication_alone(mock_pub):
+    """Fails if an old post that LinkedIn did confirm is taken for one that was cut halfway."""
+    post = LinkedInPost.objects.create(
+        commentary='ya salió', status=LinkedInPost.STATUS_PUBLISHED,
+        published_at=timezone.now() - timedelta(days=30), linkedin_post_id='urn:li:share:5',
+    )
+    LinkedInPost.objects.filter(pk=post.pk).update(updated_at=timezone.now() - timedelta(days=30))
+
+    _run_periodic()
+
+    post.refresh_from_db()
+    assert post.status == LinkedInPost.STATUS_PUBLISHED
+    mock_pub.assert_not_called()

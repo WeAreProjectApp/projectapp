@@ -1,4 +1,4 @@
-{% load editorial %}Hola {{ client_name }},
+{% load editorial %}{% autoescape off %}{% editorial_plain_value greeting|default:"Hola" "greeting" %}{% if not greeting %} {{ client_name }}{% endif %},
 
 Terminamos el diagnóstico de tu plataforma. Entregamos tres documentos: propuesta comercial, detalle técnico ampliado y radiografía del repositorio.
 
@@ -11,4 +11,4 @@ Terminamos el diagnóstico de tu plataforma. Entregamos tres documentos: propues
 {{ signature_name }}
 {{ signature_role }}
 
-projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373
+projectapp.co · team@projectapp.co · WhatsApp +57 323 812 2373{% endautoescape %}

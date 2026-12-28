@@ -12,6 +12,13 @@ function responseErrors(error) {
 
 // Only the context of the last client asked for is kept, whatever order they arrive in.
 let contextRequest = 0
+// The same for the agreement on screen: the last one opened.
+let agreementRequest = 0
+
+/** Show what a change left, unless another agreement was opened meanwhile: registering a PDF takes seconds. */
+function showSaved(store, id, data) {
+  if (!store.currentAgreement || store.currentAgreement.id === Number(id)) store.currentAgreement = data
+}
 
 export const useFinancingAgreementsStore = defineStore('financingAgreements', {
   state: () => ({
@@ -57,12 +64,14 @@ export const useFinancingAgreementsStore = defineStore('financingAgreements', {
       }
     },
 
+    /** Open an agreement. The answer of one left behind is returned, but not shown. */
     async fetchAgreement(id) {
+      const request = ++agreementRequest
       this.isLoading = true
       this.error = null
       try {
         const response = await get_request(`financing/agreements/${id}/`)
-        this.currentAgreement = response.data
+        if (request === agreementRequest) this.currentAgreement = response.data
         return { success: true, data: response.data }
       } catch (error) {
         this.error = responseErrors(error)
@@ -127,10 +136,11 @@ export const useFinancingAgreementsStore = defineStore('financingAgreements', {
     },
 
     async createAgreement(payload) {
+      const request = agreementRequest
       this.isSaving = true
       try {
         const response = await create_request('financing/agreements/', payload)
-        this.currentAgreement = response.data
+        if (request === agreementRequest) this.currentAgreement = response.data
         this.agreements = [response.data, ...this.agreements]
         return { success: true, data: response.data }
       } catch (error) {
@@ -144,7 +154,7 @@ export const useFinancingAgreementsStore = defineStore('financingAgreements', {
       this.isSaving = true
       try {
         const response = await patch_request(`financing/agreements/${id}/`, payload)
-        this.currentAgreement = response.data
+        showSaved(this, id, response.data)
         const index = this.agreements.findIndex((row) => row.id === response.data.id)
         if (index >= 0) this.agreements.splice(index, 1, response.data)
         return { success: true, data: response.data }
@@ -159,7 +169,7 @@ export const useFinancingAgreementsStore = defineStore('financingAgreements', {
       this.isSaving = true
       try {
         const response = await create_request(`financing/agreements/${id}/${action}/`, payload)
-        this.currentAgreement = response.data
+        showSaved(this, id, response.data)
         return { success: true, data: response.data }
       } catch (error) {
         return { success: false, errors: responseErrors(error) }

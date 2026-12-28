@@ -8,6 +8,7 @@
  * Strategy: Set useHead/useRoute as globals (Nuxt auto-import pattern),
  * then resetModules + require() to pick up the mocks.
  */
+import { ref } from 'vue';
 
 let mockUseHead;
 let mod;
@@ -21,9 +22,14 @@ beforeEach(() => {
   mod = require('../../composables/useSeoJsonLd');
 });
 
+/** The scripts of the last useHead call, as the page has them now. */
+function getHeadScripts() {
+  const [head] = mockUseHead.mock.calls[mockUseHead.mock.calls.length - 1];
+  return (typeof head === 'function' ? head() : head).script;
+}
+
 function getHeadScript() {
-  const call = mockUseHead.mock.calls[mockUseHead.mock.calls.length - 1];
-  return call[0].script[0];
+  return getHeadScripts()[0];
 }
 
 function getJsonLd() {
@@ -122,10 +128,24 @@ describe('useSeoJsonLd', () => {
       updated_at: '2026-02-01',
     };
 
-    it('does nothing when post is null', () => {
+    it('adds no structured data when post is null', () => {
       mod.useBlogPostJsonLd(null, 'en');
 
-      expect(mockUseHead).not.toHaveBeenCalled();
+      expect(getHeadScripts()).toEqual([]);
+    });
+
+    it('follows the article of the page, and leaves with it', () => {
+      // Bug caught: the data of one article stays for search engines while another one loads, or fails to.
+      const post = ref(basePost);
+      mod.useBlogPostJsonLd(post, ref('en-us'));
+      expect(getJsonLd()['@graph'][0].headline).toBe('Meta Title');
+
+      post.value = null;
+      expect(getHeadScripts()).toEqual([]);
+
+      post.value = { ...basePost, slug: 'next-post', meta_title: 'Next Title' };
+      expect(getJsonLd()['@graph'][0].headline).toBe('Next Title');
+      expect(getJsonLd()['@graph'][0].url).toBe('https://projectapp.co/en-us/blog/next-post');
     });
 
     it('creates BlogPosting with headline and dates', () => {

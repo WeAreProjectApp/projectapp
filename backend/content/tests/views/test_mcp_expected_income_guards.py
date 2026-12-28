@@ -84,7 +84,7 @@ def test_unknown_amount_argument_preserves_field_code(api_client, accounting_con
     }))
     assert error['code'] == 'unknown_field'
     assert error['details']['errors'] == [{
-        'field': 'amount', 'code': 'unknown_field', 'message': 'Campo desconocido para esta herramienta.',
+        'field': 'amount', 'code': 'unknown_field', 'message': 'Campo desconocido o de solo lectura.',
     }]
 
 

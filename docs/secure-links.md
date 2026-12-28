@@ -118,8 +118,8 @@ con credenciales ficticias guardadas en el navegador afectado.
   fechas; no hay tarea programada de expiración. El campo `status` conserva
   `active/consumed/expired/revoked`. `lifecycle_status` añade
   `ready/sent/opened/expired/revoked`, con `sent_at` y `sent_by` como metadatos.
-- **Sin analítica:** `/secure-link` está en `PRIVATE_SEGMENTS`
-  (`plugins/analytics.client.js`), sin navbar ni botón de WhatsApp, fuera del
+- **Sin analítica:** `/secure-link` es una página privada
+  (`utils/privateRoute.js`), sin navbar ni botón de WhatsApp, fuera del
   prerender y con `noindex` y `referrer=no-referrer`. Silk omite
   `/api/secure-links`.
 - **Página pública:** reCAPTCHA (`verify_captcha`, fail-closed), honeypot,

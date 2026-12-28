@@ -38,6 +38,9 @@
       <p class="mt-4 text-sm text-text-muted">Cargando proyectos...</p>
     </div>
 
+    <!-- Load failure: only when there is no list to keep on screen -->
+    <PlatformLoadError v-else-if="loadFailed && !projectsStore.projects.length" message="No pudimos cargar los proyectos." @retry="loadProjects" />
+
     <!-- Empty state -->
     <div
       v-else-if="filteredProjects.length === 0"
@@ -276,6 +279,7 @@ function goToProject(id) {
 }
 
 const activeFilter = ref('')
+const loadFailed = ref(false)
 const isCreateModalOpen = ref(false)
 const createError = ref('')
 const createForm = reactive({
@@ -415,8 +419,13 @@ async function handleCreateProject() {
   closeCreateModal()
 }
 
+async function loadProjects() {
+  const result = await projectsStore.fetchProjects()
+  loadFailed.value = !result.success
+}
+
 onMounted(async () => {
-  await projectsStore.fetchProjects()
+  await loadProjects()
   if (authStore.isAdmin) {
     await Promise.all([
       clientsStore.fetchClients('all'),

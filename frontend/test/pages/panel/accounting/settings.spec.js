@@ -16,19 +16,10 @@ jest.mock('~/composables/usePanelNotify', () => ({
   usePanelNotify: () => ({ success: jest.fn(), error: jest.fn() }),
 }));
 jest.mock('~/composables/usePanelRefresh', () => ({ usePanelRefresh: jest.fn() }));
-jest.mock('~/composables/useUnsavedGuard', () => {
-  const { ref } = jest.requireActual('vue');
-  return {
-    useUnsavedGuard: () => ({
-      hasChanges: ref(false), unsavedTitle: ref(''), unsavedDetail: ref(''), canSaveNow: ref(true),
-      commit: jest.fn(), guardedReload: jest.fn(), discardChanges: jest.fn(),
-      confirmState: ref({ open: false }),
-      handleConfirmed: jest.fn(), handleSecondaryAction: jest.fn(), handleCancelled: jest.fn(),
-    }),
-  };
-});
+jest.mock('vue-router', () => ({ onBeforeRouteLeave: jest.fn() }));
 
 import AccountingErrorState from '~/components/accounting/AccountingErrorState.vue';
+import UnsavedChangesNotice from '~/components/panel/UnsavedChangesNotice.vue';
 import SettingsPage from '~/pages/panel/accounting/settings.vue';
 
 const SAVED = {
@@ -53,6 +44,11 @@ function mountPage() {
         BaseButton: {
           emits: ['click'],
           template: '<button v-bind="$attrs" type="button" @click="$emit(\'click\')"><slot /></button>',
+        },
+        BaseToggle: {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: '<button type="button" :aria-checked="String(modelValue)" @click="$emit(\'update:modelValue\', !modelValue)" />',
         },
         NuxtLink: true,
       },
@@ -107,6 +103,28 @@ describe('accounting settings page', () => {
 
     expect(wrapper.getComponent(AccountingErrorState).props('title')).toBe('No se pudo cargar la configuración');
     expect(wrapper.find('[data-testid="settings-save-button"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  // Fails if the answer of a save puts back the switch that was moved while it was on its way.
+  it('keeps as not saved what is changed while a save is answering', async () => {
+    mockStore.fetchSettings.mockImplementation(async () => {
+      mockStore.settings = { ...SAVED };
+      return { success: true, data: { ...SAVED } };
+    });
+    let answer;
+    mockStore.updateSettings.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const wrapper = mountPage();
+    await flushPromises();
+    const cardReminder = () => wrapper.get('[data-testid="settings-card-reminder-toggle"]');
+
+    await wrapper.get('[data-testid="settings-save-button"]').trigger('click');
+    await cardReminder().trigger('click');
+    answer({ success: true, data: { ...SAVED, usd_exchange_rate: '4200.00' } });
+    await flushPromises();
+
+    expect(cardReminder().attributes('aria-checked')).toBe('true');
+    expect(wrapper.getComponent(UnsavedChangesNotice).props('title')).toBe('Recordatorio de tarjetas sin guardar');
     wrapper.unmount();
   });
 });

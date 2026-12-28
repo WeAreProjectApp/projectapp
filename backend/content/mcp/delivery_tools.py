@@ -310,9 +310,29 @@ def _prepare(arguments, actor):
 def _publish_impact(arguments):
     """What the client is about to receive, counted before anybody confirms it."""
     reach = _call(delivery.publication_reach, arguments['project_id'], _actor(), arguments['stage_id'])
-    return {'summary': 'Publica la etapa para el cliente y conserva lo que ya aprobó.', 'operation': 'publish_delivery_stage',
+    summary = 'Publica la etapa para el cliente y conserva lo que ya aprobó.'
+    if 'test_data' in reach:
+        from content.mcp.requirement_test_data_tools import LIVE
+        summary += f" Casos: {reach['requirements']}. Datos de prueba: {reach['test_data']}. {LIVE}"
+    return {'summary': summary, 'operation': 'publish_delivery_stage',
             'project_id': arguments['project_id'], 'stage_id': arguments['stage_id'],
             'expected_version': arguments['expected_version'], **reach}
+
+
+def _publish_etags(arguments):
+    """Shared test data may change without a new workspace version. Bind the preview to this phase's reading."""
+    from accounts.models import ProjectPhase
+    from accounts.services import requirement_categories, requirement_outline
+    from accounts.services.archive import OWN_CLIENT_PHASE
+    etags = _workspace_etag(arguments)
+    phases = ProjectPhase.objects.filter(
+        OWN_CLIENT_PHASE, project_id=arguments['project_id'],
+        business_proposal__requirement_cases__delivery__stage_id=arguments['stage_id'],
+    ).select_related('business_proposal', 'project').distinct()
+    for phase in phases:
+        reading = _call(requirement_outline.for_proposal, phase.business_proposal, client_preview=True)
+        etags[f'discovery:{phase.business_proposal_id}'] = requirement_categories.digest([phase.project.client_id, reading])
+    return etags
 
 
 def _import(arguments, actor, *, apply):
@@ -547,7 +567,7 @@ def _tool(name, description, handler, properties=None, required=(), *, risk='rea
         tool.update({
             'requires_confirmation': True,
             'prepare_arguments': prepare,
-            'etag_resolver': _workspace_etag,
+            'etag_resolver': _publish_etags if name == 'publish_delivery_stage' else _workspace_etag,
             'impact_builder': lambda arguments: {
                 'summary': description, 'operation': name,
                 'project_id': arguments['project_id'],

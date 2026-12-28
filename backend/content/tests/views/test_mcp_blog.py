@@ -334,11 +334,48 @@ class TestMcpEndpointFlow:
         serialized_response = json.dumps(response.data, ensure_ascii=False)
         assert response.status_code == 200
         assert error == {
+            'code': 'unknown_field',
+            'message': 'private_id: Campo desconocido o de solo lectura.',
+            'details': {
+                'private_id': ['Campo desconocido o de solo lectura.'],
+                'errors': [{
+                    'field': 'private_id', 'code': 'unknown_field',
+                    'message': 'Campo desconocido o de solo lectura.',
+                }],
+            },
+        }
+        assert marker not in f'{serialized_response}{caplog.text}'
+        assert {
+            'object_refs': audit.object_refs,
+            'detail': audit.detail,
+            'error_code': audit.error_code,
+            'request_id': audit.request_id,
+            'has_duration': audit.duration_ms >= 0,
+        } == {
+            'object_refs': [{'field': 'post_id', 'value': blog_post.pk}],
+            'detail': 'delete_blog_post: unknown_field',
+            'error_code': 'unknown_field',
+            'request_id': result['_meta']['requestId'],
+            'has_duration': True,
+        }
+
+    def test_failed_confirmation_keeps_what_it_was_about_in_audit(
+        self, api_client, blog_connector, blog_post,
+    ):
+        """Fails if the audit row of a refused confirmation does not say which tool and post."""
+        _, token = blog_connector
+        response = _call_confirmed(
+            api_client, token, 'delete_blog_post', {'post_id': blog_post.pk},
+        )
+
+        result = response.data['result']
+        audit = McpRequestLog.objects.get(event='tool_call', ok=False)
+        assert response.status_code == 200
+        assert result['structuredContent']['error'] == {
             'code': 'VALIDATION_ERROR',
             'message': 'Este post está publicado. Despublícalo primero con update_blog_post (is_published=false) o elimínalo desde el panel.',
             'details': {},
         }
-        assert marker not in f'{serialized_response}{caplog.text}'
         assert {
             'object_refs': audit.object_refs,
             'detail': audit.detail,

@@ -16,6 +16,7 @@ from content.mcp.proposal_schemas import (
     writable_schema,
 )
 from content.mcp.protocol import ToolError
+from content.mcp.schemas.proposals_bridge import PROPOSALS_BRIDGE_SCHEMAS
 from content.mcp.upload_tools import store_artifact
 from content.models import BusinessProposal, ProposalFormalization
 from content.serializers.formalization import FormalizationPrepareSerializer
@@ -191,17 +192,11 @@ def _tool(name, description, handler, *, prepare_tool=False, file_tool=False, se
 
 
 PROPOSAL_FORMALIZATION_TOOLS = [
-    _op('get_proposal_formalization_options', 'Consulta los documentos disponibles y el correo predeterminado para formalizar la propuesta.', 'formalization-options', path=('proposal_id',)),
-    _op('render_proposal_formalization_pdf', 'Genera el PDF contractual, comercial o técnico disponible para formalizar la propuesta.', 'formalization-pdf', path=('proposal_id', 'kind')),
-    _op('read_proposal_formalization_markdown', 'Consulta el Markdown de los anexos comercial o técnico de la propuesta.', 'formalization-markdown', path=('proposal_id', 'kind')),
+    _op('get_proposal_formalization_options', 'Consulta los documentos disponibles y el correo predeterminado para formalizar la propuesta.', 'formalization-options', path=('proposal_id',), **PROPOSALS_BRIDGE_SCHEMAS['get_proposal_formalization_options']),
+    _op('render_proposal_formalization_pdf', 'Genera el PDF contractual, comercial o técnico disponible para formalizar la propuesta.', 'formalization-pdf', path=('proposal_id', 'kind'), **PROPOSALS_BRIDGE_SCHEMAS['render_proposal_formalization_pdf']),
+    _op('read_proposal_formalization_markdown', 'Consulta el Markdown de los anexos comercial o técnico de la propuesta.', 'formalization-markdown', path=('proposal_id', 'kind'), **PROPOSALS_BRIDGE_SCHEMAS['read_proposal_formalization_markdown']),
     _tool('prepare_proposal_formalization', 'Prepara un paquete privado para esta credencial durante 24 horas; devuelve correo y archivos para revisar sin enviar.', prepare, prepare_tool=True),
     _tool('get_proposal_formalization', 'Consulta el correo y los adjuntos exactos de una preparación propia aún vigente.', get_preparation),
     _tool('download_proposal_formalization_file', 'Descarga un adjunto exacto del paquete preparado como archivo temporal de esta credencial.', download_file, file_tool=True),
     _tool('send_proposal_formalization', 'Previsualiza el envío del paquete revisado; confirm_action envía una sola vez y rechaza cambios posteriores.', send, sensitive=True),
 ]
-
-for _tool_definition in PROPOSAL_FORMALIZATION_TOOLS:
-    if _tool_definition['name'] == 'render_proposal_formalization_pdf':
-        _tool_definition['input_schema']['properties']['kind']['enum'] = list(service.DOCUMENTS)
-    elif _tool_definition['name'] == 'read_proposal_formalization_markdown':
-        _tool_definition['input_schema']['properties']['kind']['enum'] = ['commercial', 'technical']

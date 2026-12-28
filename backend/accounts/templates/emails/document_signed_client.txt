@@ -1,4 +1,4 @@
-Firma registrada — ProjectApp
+{% autoescape off %}Firma registrada — ProjectApp
 
 Hola {{ client_name }},
 
@@ -6,4 +6,4 @@ Confirmamos que tu firma para el documento "{{ document_title }}" quedó registr
 
 Gracias por confiar en nosotros.
 
-{% include "emails/_branded_footer.txt" %}
+{% include "emails/_branded_footer.txt" %}{% endautoescape %}

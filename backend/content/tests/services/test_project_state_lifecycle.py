@@ -185,6 +185,14 @@ def hosting_payment(project, *, due_date):
     )
 
 
+def suspend_with_bills_ahead(project, client_profile, actor):
+    """Suspend a project that still had one income and one hosting charge to come."""
+    income = expected_income(project, client_profile, days=30)
+    payment = hosting_payment(project, due_date=timezone.localdate() + timedelta(days=30))
+    transition(project, state('suspended'), actor)
+    return income, payment
+
+
 def transition(project, target, actor, *, note='', resolutions=None):
     preview = preview_transition(project, target)
     result, episode = apply_transition(
@@ -410,6 +418,85 @@ def test_suspended_transition_cancels_future_projection(
 
     future.refresh_from_db()
     assert (future.kind, future.is_receivable_candidate) == (IncomeRecord.Kind.CANCELLED, False)
+
+
+def test_reactivation_preview_lists_what_the_suspension_closed(project, client_profile, actor):
+    """Falla si al reactivar un proyecto suspendido nada dice qué cobros no vuelven solos."""
+    income, payment = suspend_with_bills_ahead(project, client_profile, actor)
+
+    preview = preview_transition(project, state('active'))
+
+    assert preview['cancelled_incomes'] == [{
+        'id': income.pk,
+        'concept': 'Hosting pendiente',
+        'due_date': income.period_date.isoformat(),
+        'total_amount': '900000.00',
+    }]
+    assert preview['archived_payments'] == [payment.pk]
+
+
+def test_reactivation_leaves_the_closed_bills_closed(project, client_profile, actor):
+    """Falla si reactivar repone cobros por su cuenta y el aviso deja de ser cierto."""
+    income, payment = suspend_with_bills_ahead(project, client_profile, actor)
+
+    transition(project, state('active'), actor)
+
+    income.refresh_from_db()
+    payment.refresh_from_db()
+    assert project.current_state.system_key == 'active'
+    assert income.kind == IncomeRecord.Kind.CANCELLED
+    assert payment.is_archived is True
+
+
+def test_reactivation_preview_looks_past_a_second_suspended_state(project, client_profile, actor):
+    """Falla si pasar por dos estados suspendidos seguidos esconde lo que cerró el primero."""
+    income, payment = suspend_with_bills_ahead(project, client_profile, actor)
+    second = custom_project_state(state('suspended').group, 'Suspendido por mora', effect='suspended')
+    transition(project, second, actor)
+
+    preview = preview_transition(project, state('active'))
+
+    assert [item['id'] for item in preview['cancelled_incomes']] == [income.pk]
+    assert preview['archived_payments'] == [payment.pk]
+
+
+def test_reactivation_preview_covers_a_project_that_came_from_paused(project, client_profile):
+    """Falla si un proyecto que venía de Pausado, sin registro de lo que se cerró, se reactiva sin aviso."""
+    income = expected_income(project, client_profile, days=30)
+    IncomeRecord.objects.filter(pk=income.pk).update(kind=IncomeRecord.Kind.CANCELLED)
+    project.state_episodes.update(state=state('suspended'), opened_at=None)
+    project.current_state = state('suspended')
+    project.save(update_fields=('current_state', 'updated_at'))
+
+    preview = preview_transition(project, state('active'))
+
+    assert [item['id'] for item in preview['cancelled_incomes']] == [income.pk]
+
+
+def test_reactivation_preview_skips_bills_older_than_the_suspension(project, client_profile, actor):
+    """Falla si la segunda reactivación vuelve a contar un cobro de antes de esa suspensión."""
+    expected_income(project, client_profile, days=10)
+    transition(project, state('suspended'), actor)
+    transition(project, state('active'), actor)
+    with freeze_time(timezone.now() + timedelta(days=20)):
+        recent = expected_income(project, client_profile, days=10)
+        transition(project, state('suspended'), actor)
+
+        preview = preview_transition(project, state('active'))
+
+    assert [item['id'] for item in preview['cancelled_incomes']] == [recent.pk]
+
+
+@pytest.mark.parametrize('target', ['completed', 'decommissioned'])
+def test_closing_a_suspended_project_lists_no_bill_to_register_again(
+    project, client_profile, actor, target,
+):
+    """Falla si al cerrar un proyecto suspendido se ofrece registrar de nuevo cobros que ya no van."""
+    suspend_with_bills_ahead(project, client_profile, actor)
+
+    preview = preview_transition(project, state(target))
+
+    assert (preview['cancelled_incomes'], preview['archived_payments']) == ([], [])
 
 
 def test_transition_rejects_a_stale_preview(project, actor):

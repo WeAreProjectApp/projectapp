@@ -49,7 +49,15 @@ const PLACES = {
 
 /** The same library after its delivery. The team also knows what is locked. */
 export const delivered = (library, { team = false } = {}) => ({
-  ...library, requirements: library.requirements.map((row) => ({
+  ...library,
+  ...(team ? { client_visibility: {
+    reason: null, client_reads_project: true, general: library.count, published: library.requirements.map((row) => row.id),
+    levels: library.dimensions.flatMap((axis) => [
+      { category: axis.key, count: axis.count },
+      ...axis.subcategories.map((sub) => ({ category: axis.key, subcategory: sub.key, count: sub.count })),
+    ]),
+  } } : {}),
+  requirements: library.requirements.map((row) => ({
     ...row, delivery: { ...PLACES[row.id], ...(team ? { project_id: 5, locked: PLACES[row.id].status === 'approved' } : {}) },
   })),
 });
@@ -77,5 +85,6 @@ export function teamLibrary() {
     categories_etag: 'c1', test_data_etag: 'd1', shared_catalog: false, text_locked: false, previous_version: [],
     notices: [{ rule: 'test_data_repeated', message: '«ana.ruiz@example.test» está en 2 casos. Escríbelo una sola vez en Roles › Lector.', requirement_ids: ['REQ-001', 'REQ-002'] }],
     project: { id: 5, name: 'Biblioteca del Parque' },
+    client_visibility: { reason: null, client_reads_project: false, general: 0, levels: [], published: [] },
   };
 }

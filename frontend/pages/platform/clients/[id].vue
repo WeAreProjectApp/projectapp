@@ -69,7 +69,7 @@
         <article class="rounded-3xl border border-border-default bg-surface p-6 shadow-sm">
           <h2 class="text-base font-medium text-text-default">Acciones rápidas</h2>
           <div class="mt-5 flex flex-col gap-3">
-            <BaseButton variant="secondary" size="md" :disabled="platformClientsStore.isUpdating" @click="handleResendInvite">
+            <BaseButton variant="secondary" size="md" v-if="!platformClientsStore.currentClient.is_onboarded && platformClientsStore.currentClient.is_active" :disabled="platformClientsStore.isUpdating" @click="handleResendInvite">
               Reenviar invitación
             </BaseButton>
 
@@ -248,23 +248,24 @@ async function handleSave() {
   }
 }
 
+// loadClient() clears the message, so the result of an action goes after it.
+function showResult(result, successMessage) {
+  pageMessageVariant.value = result.success ? 'success' : 'error'
+  pageMessage.value = result.success ? successMessage : result.message
+}
+
 async function handleResendInvite() {
   pageMessage.value = ''
   const result = await platformClientsStore.resendInvite(clientId.value)
-  pageMessageVariant.value = result.success ? 'success' : 'error'
-  pageMessage.value = result.success ? result.message : result.message
   await loadClient()
+  showResult(result, result.message)
 }
 
 async function handleReactivate() {
   pageMessage.value = ''
   const result = await platformClientsStore.updateClient(clientId.value, { is_active: true })
-  pageMessageVariant.value = result.success ? 'success' : 'error'
-  pageMessage.value = result.success
-    ? 'Cliente reactivado correctamente.'
-    : result.message
-
   await loadClient()
+  showResult(result, 'Cliente reactivado correctamente.')
 }
 
 function requestDeactivate() {
@@ -275,12 +276,8 @@ function requestDeactivate() {
     variant: 'danger',
     onConfirm: async () => {
       const result = await platformClientsStore.deactivateClient(clientId.value)
-      pageMessageVariant.value = result.success ? 'success' : 'error'
-      pageMessage.value = result.success
-        ? 'Cliente desactivado correctamente.'
-        : result.message
-
       await loadClient()
+      showResult(result, 'Cliente desactivado correctamente.')
     },
   })
 }

@@ -16,6 +16,7 @@ LinkedIn API docs:
 
 import logging
 from datetime import timedelta
+from functools import wraps
 from urllib.parse import urlencode
 
 import requests
@@ -39,6 +40,13 @@ LINKEDIN_API_VERSION = '202603'
 
 # LinkedIn refresh tokens last 60 days
 _REFRESH_TOKEN_LIFETIME_DAYS = 60
+
+NOT_SENT_MESSAGE = 'No se pudo enviar a LinkedIn y no se publicó nada. Intenta de nuevo.'
+
+
+def unconfirmed_message(reason: str) -> str:
+    """What to say when nobody can tell whether a post is out: never that it was not published."""
+    return f'{reason}, así que no sabemos si se publicó. Revisa tu perfil antes de volver a intentarlo.'
 
 
 def _api_headers(access_token: str, content_type: str = 'application/json') -> dict:
@@ -391,6 +399,68 @@ def _upload_image_to_linkedin(image_url: str) -> str | None:
 # Publishing
 # ---------------------------------------------------------------------------
 
+def _send_post(access_token: str, post_data: dict) -> dict:
+    """
+    Send the post: the last step of a publication, and the only one that can leave it out there.
+
+    Only a 4xx says that LinkedIn did not publish it. Without an answer, or with an error of its
+    own, the post may be on the profile: 'unconfirmed' asks the caller not to send it again blindly.
+    """
+    try:
+        resp = requests.post(
+            LINKEDIN_POSTS_URL,
+            json=post_data,
+            headers=_api_headers(access_token),
+            timeout=15,
+        )
+    except requests.RequestException as exc:
+        logger.error('LinkedIn publish got no answer: %s', type(exc).__name__)
+        return {
+            'success': False,
+            'post_id': '',
+            'unconfirmed': True,
+            'message': unconfirmed_message('LinkedIn no contestó'),
+        }
+
+    if resp.status_code in (200, 201):
+        post_id = resp.headers.get('x-restli-id', '')
+        logger.info('LinkedIn post published: %s', post_id)
+        return {
+            'success': True,
+            'post_id': post_id,
+            'message': 'Post published to LinkedIn successfully.',
+        }
+
+    logger.error('LinkedIn publish failed: %s %s', resp.status_code, resp.text)
+    if resp.status_code >= 500:
+        return {
+            'success': False,
+            'post_id': '',
+            'unconfirmed': True,
+            'message': unconfirmed_message(f'LinkedIn respondió con un error suyo ({resp.status_code})'),
+        }
+    return {
+        'success': False,
+        'post_id': '',
+        'message': f'LinkedIn API error ({resp.status_code}): {resp.text}',
+    }
+
+
+def _not_sent_without_connection(publish):
+    """A network cut before `_send_post` is an ordinary failure: nothing was published."""
+
+    @wraps(publish)
+    def wrapper(*args, **kwargs):
+        try:
+            return publish(*args, **kwargs)
+        except requests.RequestException as exc:
+            logger.error('LinkedIn unreachable before publishing: %s', type(exc).__name__)
+            return {'success': False, 'post_id': '', 'message': NOT_SENT_MESSAGE}
+
+    return wrapper
+
+
+@_not_sent_without_connection
 def publish_blog_to_linkedin(
     summary: str,
     blog_url: str,
@@ -409,7 +479,8 @@ def publish_blog_to_linkedin(
         description: Short description for the article preview.
 
     Returns:
-        dict with 'success', 'post_id' (LinkedIn URN), and 'message'.
+        dict with 'success', 'post_id' (LinkedIn URN), and 'message'; and
+        'unconfirmed' when it may be published although it did not succeed.
 
     Raises:
         ValueError: If not connected to LinkedIn or missing required data.
@@ -460,31 +531,10 @@ def publish_blog_to_linkedin(
         'lifecycleState': 'PUBLISHED',
         'isReshareDisabledByAuthor': False,
     }
-
-    resp = requests.post(
-        LINKEDIN_POSTS_URL,
-        json=post_data,
-        headers=_api_headers(access_token),
-        timeout=15,
-    )
-
-    if resp.status_code in (200, 201):
-        post_id = resp.headers.get('x-restli-id', '')
-        logger.info('LinkedIn post published: %s', post_id)
-        return {
-            'success': True,
-            'post_id': post_id,
-            'message': 'Post published to LinkedIn successfully.',
-        }
-
-    logger.error('LinkedIn publish failed: %s %s', resp.status_code, resp.text)
-    return {
-        'success': False,
-        'post_id': '',
-        'message': f'LinkedIn API error ({resp.status_code}): {resp.text}',
-    }
+    return _send_post(access_token, post_data)
 
 
+@_not_sent_without_connection
 def publish_post_to_linkedin(commentary: str, image_url: str = '') -> dict:
     """
     Publish a freeform post (text, optionally one image) to LinkedIn.
@@ -493,7 +543,7 @@ def publish_post_to_linkedin(commentary: str, image_url: str = '') -> dict:
     text-only post sends no 'content' key; with an image the media URN
     from the Images API is attached as content.media.
 
-    Returns dict with 'success', 'post_id' (LinkedIn URN) and 'message'.
+    Returns the same dict as publish_blog_to_linkedin.
     Raises ValueError if not connected or commentary is empty.
     """
     access_token = get_access_token()
@@ -530,29 +580,7 @@ def publish_post_to_linkedin(commentary: str, image_url: str = '') -> dict:
     }
     if image_urn:
         post_data['content'] = {'media': {'id': image_urn}}
-
-    resp = requests.post(
-        LINKEDIN_POSTS_URL,
-        json=post_data,
-        headers=_api_headers(access_token),
-        timeout=15,
-    )
-
-    if resp.status_code in (200, 201):
-        post_id = resp.headers.get('x-restli-id', '')
-        logger.info('LinkedIn freeform post published: %s', post_id)
-        return {
-            'success': True,
-            'post_id': post_id,
-            'message': 'Post published to LinkedIn successfully.',
-        }
-
-    logger.error('LinkedIn freeform publish failed: %s %s', resp.status_code, resp.text)
-    return {
-        'success': False,
-        'post_id': '',
-        'message': f'LinkedIn API error ({resp.status_code}): {resp.text}',
-    }
+    return _send_post(access_token, post_data)
 
 
 # ---------------------------------------------------------------------------

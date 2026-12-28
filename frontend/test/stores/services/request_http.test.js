@@ -112,11 +112,35 @@ describe('delete_request', () => {
   });
 });
 
+describe('language of a request', () => {
+  afterEach(() => window.history.pushState({}, '', '/'));
+
+  it.each([
+    ['/en-us/panel/clients', 'es'],
+    ['/en-us/contact', 'en'],
+  ])('asks from %s for the reasons in %s', async (address, language) => {
+    // Bug caught: the server answers «This field is required.» to a team that reads Spanish.
+    window.history.pushState({}, '', address);
+
+    await create_request('contacts/', {});
+
+    expect(mockAxios.post.mock.calls[0][2].headers['Accept-Language']).toBe(language);
+  });
+
+  it('leaves the language of the browser when the address names none', async () => {
+    await get_request('products/');
+
+    expect(Object.keys(mockAxios.get.mock.calls[0][1].headers)).toEqual(['X-CSRFToken', 'Content-Type']);
+  });
+});
+
 describe('error handling', () => {
   it.each([
     'secure-links/create/',
     'secure-links/public/create/',
     'secure-links/public/reveal/',
+    'proposals/12/requirements-discovery/test-data/',
+    'projects/7/access/',
   ])('does not log sensitive request failures for %s', async (url) => {
     const log = jest.spyOn(console, 'error').mockImplementation(() => {});
     const error = Object.assign(new Error('Request failed'), {

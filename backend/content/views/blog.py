@@ -3,10 +3,10 @@ import logging
 import math
 from xml.sax.saxutils import escape as xml_escape
 
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from django.utils import timezone as tz
 from django.utils.dateparse import parse_date
 from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
@@ -34,6 +34,7 @@ from content.serializers.blog import (
     BlogPostFromJSONSerializer,
     BlogPostListSerializer,
 )
+from content.utils import bogota_days
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +266,7 @@ def list_admin_blog_posts(request):
     }, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def create_blog_post(request):
@@ -297,6 +299,7 @@ def retrieve_admin_blog_post(request, post_id):
     return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+@transaction.non_atomic_requests
 @api_view(['PATCH'])
 @permission_classes([IsAdminUser])
 def update_blog_post(request, post_id):
@@ -335,6 +338,7 @@ def delete_blog_post(request, post_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@transaction.non_atomic_requests
 @api_view(['POST'])
 @permission_classes([IsAdminUser])
 def create_blog_post_from_json(request):
@@ -463,9 +467,5 @@ def blog_calendar(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    from datetime import datetime, time
-    start_dt = tz.make_aware(datetime.combine(start_date, time.min))
-    end_dt = tz.make_aware(datetime.combine(end_date, time.max))
-
-    data = get_calendar_posts(start_dt, end_dt)
+    data = get_calendar_posts(*bogota_days(start_date, end_date))
     return Response(data, status=status.HTTP_200_OK)

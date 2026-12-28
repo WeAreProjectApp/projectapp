@@ -176,7 +176,7 @@ instrucciones y produce un lote con los nuevos parágrafos de duración/renovaci
 y terminación de la cláusula XXI y los ajustes de XVII, XIX y XXIV. Incluye la
 instrucción adicional del operador: confidencialidad y no circunvención de tres
 años en las tres variantes, confidencialidad ampliada del servicio y garantía del
-producto de tres años desde la aceptación final, conservando sus demás condiciones.
+producto de un año desde la aceptación final, conservando sus demás condiciones.
 La instrucción adicional prevalece sobre la excepción de confidencialidad que
 el documento 237 originalmente proponía conservar.
 

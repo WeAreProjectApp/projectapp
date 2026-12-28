@@ -671,7 +671,7 @@ def detect_cuenta_without_context(scope):
             message=f'La cuenta de cobro «{name}»{location} está '
                     f'{STATUS_LABELS[document.commercial_status]}, pero no dice a qué contrato, otrosí u hosting '
                     f'corresponde.{prerequisite}',
-            tool={'connector': 'projects', 'name': 'associate_collection_account_context',
+            tool={'connector': 'accounting', 'name': 'associate_collection_account_context',
                   'arguments': arguments},
         )
 

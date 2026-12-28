@@ -147,6 +147,18 @@ describe('ProposalProjectDataTab', () => {
     wrapper.unmount();
   });
 
+  // Falla si el servidor rechaza el correo de un cliente nuevo y el motivo no queda junto al campo.
+  it('says under the email why the client could not be saved with it', async () => {
+    const reason = 'Ese correo ya es de «Ana Ruiz». Búscalo en la lista de clientes para usarlo.';
+    const wrapper = mountTab({ proposal: unlinkedProposal('draft'), clientEmailError: reason });
+    await flushPromises();
+
+    const message = wrapper.get('[data-testid="edit-client-email-error"]');
+    expect(message.text()).toBe(reason);
+    expect(wrapper.get('[data-testid="edit-client-email"]').attributes('aria-describedby')).toBe(message.attributes('id'));
+    wrapper.unmount();
+  });
+
   // Falla si «Guardar cliente» cambia de cliente sin decir antes qué pasa con su contrato.
   it.each([
     ['another client is picked', 62, true],
@@ -159,6 +171,25 @@ describe('ProposalProjectDataTab', () => {
 
     expect(wrapper.find('[data-testid="proposal-contract-signer-notice"]').exists()).toBe(told);
     expect(wrapper.text().includes('El contrato ya se firmó o se envió')).toBe(told);
+    wrapper.unmount();
+  });
+
+  // Falla si dice que los correos están pausados mientras la propuesta tiene a quién escribir, si no nombra la dirección que se usa
+  // (en el campo hay otra, sin guardar), o si habla del cliente que ya no está elegido.
+  it.each([
+    ['the proposal has one of its own', 'ana@example.com', 61, true, false],
+    ['the proposal has none either', '', 61, false, true],
+    ['the one of the proposal is made up', 'cliente_61@temp.example.com', 61, false, true],
+    ['another client is picked', 'ana@example.com', 62, false, false],
+  ])('says where the mail goes when the client has no email: %s', async (_label, address, clientId, goes, paused) => {
+    const proposal = {
+      ...unlinkedProposal('viewed'), client: { id: 61, is_email_placeholder: true }, client_email: address,
+    };
+    const wrapper = mountTab({ proposal, form: { ...contactForm, client_id: clientId } });
+    await flushPromises();
+
+    expect(wrapper.text().includes('los correos de esta propuesta van a ana@example.com.')).toBe(goes);
+    expect(wrapper.text().includes('las automatizaciones de correo están pausadas')).toBe(paused);
     wrapper.unmount();
   });
 

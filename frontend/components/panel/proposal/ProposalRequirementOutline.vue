@@ -20,7 +20,8 @@
           <NuxtLink v-if="outline.project" :to="localePath(`/platform/projects/${outline.project.id}/delivery`)" class="font-medium text-text-brand underline" data-testid="requirement-open-delivery">Ir a las entregas de «{{ outline.project.name }}»</NuxtLink>
         </div>
         <div class="flex min-w-0 items-start gap-3">
-          <BaseToggle :model-value="asClient" aria-label="Vista del cliente" data-testid="requirement-client-view" @update:model-value="showAsClient" />
+          <BaseToggle :model-value="asClient" aria-label="Vista del cliente" :disabled="!asClient && access.reason === 'other_client'"
+            :disabled-reason="reason" data-testid="requirement-client-view" @update:model-value="showAsClient" />
           <div class="min-w-0">
             <p class="font-semibold">Vista del cliente</p>
             <p class="text-text-muted">{{ asClient ? 'Así lo verá cuando todo esté publicado. Para editar, apágala.' : 'Compruébalo como lo leerá el cliente, también antes de publicarlo.' }}</p>
@@ -50,10 +51,10 @@
       <div v-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
       <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient" :team="!asClient">
-        <template v-if="!asClient" #level-actions="{ target, entries, label }">
+        <template v-if="!asClient && !reason" #level-actions="{ target, entries, label }">
           <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
-        <template v-if="!asClient" #empty-level="{ target, label }">
+        <template v-if="!asClient && !reason" #empty-level="{ target, label }">
           <div><BaseButton size="sm" variant="ghost" :aria-label="'Agregar datos de prueba a ' + label" data-testid="requirement-add-level" @click="edit(target, label, [])">
             <BaseActionIcon action="create" />Datos de prueba de {{ label }}
           </BaseButton></div>
@@ -167,21 +168,28 @@ const reading = ref(null);
 const create = ref(null);
 let request = 0;
 
-/** The client reads what the team publishes in «Entregas», and each change of it as soon as it is saved. */
-const published = (row) => Boolean(row?.delivery && row.delivery.status !== 'pending');
+const access = computed(() => outline.value.client_visibility);
+const reason = computed(() => access.value.reason === 'other_client'
+  ? 'Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.'
+  : '');
+const published = (row) => Boolean(row && access.value.published.includes(row.id));
 const locked = (row) => Boolean(row.delivery?.locked);
 const publishedRows = computed(() => outline.value.requirements.filter(published));
 const publishedText = computed(() => {
+  if (reason.value) return reason.value;
   if (!outline.value.project) return 'Nada todavía: la propuesta aún no tiene proyecto.';
+  if (!publishedRows.value.length && access.value.client_reads_project) {
+    return 'Este levantamiento sólo lo ve el equipo. Los datos generales y los de una categoría son del proyecto: el cliente ya puede verlos, porque se le muestra otra fase.';
+  }
   if (!publishedRows.value.length) return 'Nada todavía. Lo verá cuando publiques una entrega.';
   return `${publishedRows.value.length} de ${outline.value.count} casos, publicados en Entregas. Cada cambio en ellos le llega al guardarlo.`;
 });
 const approvedText = ({ answer }) => (answer ? `Lo aprobó ${answer.by} (${formatDate(answer.at)}).` : 'El cliente ya lo aprobó.');
 /** How many published cases read the data of a level, because they are in it or because they point to one of them. */
 function readersOf({ general, category, subcategory, req_id: code }) {
-  const reads = (row) => (code ? row.id === code : general || [...row.categories, ...row.uses.map((entry) => entry.from)]
-    .some((tag) => tag.category === category && (!subcategory || tag.subcategory === subcategory)));
-  return publishedRows.value.filter(reads).length;
+  if (code) return access.value.published.includes(code) ? 1 : 0;
+  if (general) return access.value.general;
+  return access.value.levels.find((level) => level.category === category && level.subcategory === subcategory)?.count || 0;
 }
 function liveText(target) {
   const count = readersOf(target);

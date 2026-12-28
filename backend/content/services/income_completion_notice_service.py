@@ -16,7 +16,7 @@ from content.services import email_log_service
 from content.services.email_delivery_service import (
     DeliveryClassification, EmailDeliveryGateway, EmailMultiAlternatives,
 )
-from content.services.income_settlement_policy import issued_collection_account
+from content.services.income_settlement_policy import billed_by_its_origin, issued_collection_account
 from content.services.notification_recipient_service import active_recipient_emails
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ def needs_collection_account(income):
         and income.ledger == 'company' and income.total_amount > 0
         and income_payment_status(income) == 'paid'
         and issued_collection_account(income) is None
+        and not billed_by_its_origin(income)
     )
 
 

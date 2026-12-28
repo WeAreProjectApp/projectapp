@@ -232,6 +232,25 @@ class TestUpdateProposalStatusFinished:
         called_with = mock_send.call_args[0][0]
         assert called_with.id == accepted_proposal.id
 
+    @pytest.mark.parametrize('address', ['', 'cliente_9@temp.example.com'], ids=['blank', 'made-up'])
+    def test_finishing_without_an_address_says_that_nobody_was_told(
+        self, admin_client, accepted_proposal, mailoutbox, address,
+    ):
+        """Fails if the team reads that the client got the notice when the proposal has nobody to write to."""
+        accepted_proposal.client_email = address
+        accepted_proposal.save(update_fields=['client_email'])
+
+        resp = admin_client.patch(self._url(accepted_proposal), {'status': 'finished'}, format='json')
+
+        accepted_proposal.refresh_from_db()
+        assert resp.status_code == 200
+        assert accepted_proposal.status == 'finished'
+        assert resp.json().get('email_delivery') == {
+            'ok': False, 'reason': 'placeholder_email',
+            'detail': 'No salió el aviso al cliente porque la propuesta no tiene correo.',
+        }
+        assert mailoutbox == []
+
     def test_forced_finished_from_sent_does_not_send_finished_email(self, admin_client, sent_proposal):
         with patch(
             'content.services.proposal_email_service.ProposalEmailService.send_finished_confirmation'

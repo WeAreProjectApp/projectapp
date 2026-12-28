@@ -318,12 +318,13 @@ class TestPreviewComposedEmail:
         assert 'Contenido de la sección.' in html
         assert 'contrato.pdf' in html
 
+    @freeze_time('2031-06-15 12:00:00')
     def test_preview_renders_the_elegant_footer(self, admin_client):
         html = self._preview(admin_client).data['html_preview']
-        # Elegant footer: dark contact card + social + copyright.
+        # Elegant footer: dark contact card + social + copyright of the current year.
         assert 'team@projectapp.co' in html
         assert 'background:#001713' in html
-        assert '© 2026 ProjectApp' in html
+        assert '© 2031 ProjectApp' in html
 
     def test_markdown_section_renders_html(self, admin_client):
         url = reverse('preview-composed-email')

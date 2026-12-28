@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatDayMonth } from '../../utils/formatDate';
+import { formatDate, formatDateTime, formatDayMonth, withBogotaYear } from '../../utils/formatDate';
 
 describe('formatDate', () => {
   it('formats a date-only string without day shifting', () => {
@@ -52,5 +52,15 @@ describe('formatDayMonth', () => {
   it('returns the fallback for nullish or invalid values', () => {
     expect(formatDayMonth(null)).toBe('');
     expect(formatDayMonth('bad', { fallback: '—' })).toBe('—');
+  });
+});
+
+describe('withBogotaYear', () => {
+  it('keeps the year of Bogotá while UTC is already in the next one', () => {
+    expect(withBogotaYear('© {year} ProjectApp', new Date('2027-01-01T04:59:59Z'))).toBe('© 2026 ProjectApp');
+  });
+
+  it('changes the year at midnight in Bogotá', () => {
+    expect(withBogotaYear('©{year}', new Date('2027-01-01T05:00:00Z'))).toBe('©2027');
   });
 });

@@ -1,5 +1,7 @@
 import axios from 'axios'
 import { dropErrorPage } from '~/stores/services/normalize_api_error'
+import { endsPlatformSession } from '~/utils/platformSession'
+import { pageLanguage } from '~/utils/requestLanguage'
 
 export const PLATFORM_STORAGE_KEYS = {
   accessToken: 'platform_access_token',
@@ -154,6 +156,9 @@ function getPlatformApiInstance() {
 
   if (!hasPlatformInterceptors) {
     platformApiInstance.interceptors.request.use((config) => {
+      const language = pageLanguage()
+      if (language) config.headers = { 'Accept-Language': language, ...(config.headers || {}) }
+
       if (config.skipPlatformAuth) return config
 
       const hasAuthorizationHeader = config.headers?.Authorization || config.headers?.authorization
@@ -203,8 +208,10 @@ function getPlatformApiInstance() {
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
           dropErrorPage(refreshError)
-          clearPlatformSession()
-          redirectToPlatformLogin()
+          if (endsPlatformSession(refreshError)) {
+            clearPlatformSession()
+            redirectToPlatformLogin()
+          }
           throw refreshError
         }
       },

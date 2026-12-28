@@ -115,13 +115,16 @@
      modes (--color-primary stays #002921 in dark), but `on-danger` is NOT:
      --color-danger-strong flips dark→light (#991B1B → #FCA5A5), so the dark
      block overrides on-danger to a deep red. Always pair bg-danger-strong
-     with text-on-danger, never with text-white. */
+     with text-on-danger, never with text-white. on-brand goes on
+     bg-text-brand, which also flips dark→light. */
   --color-on-primary: #FFFFFF;
   --color-on-accent: #002921;
   --color-on-danger: #FFFFFF;
+  --color-on-brand: #FFFFFF;
   --color-on-primary-rgb: 255 255 255;
   --color-on-accent-rgb: 0 41 33;
   --color-on-danger-rgb: 255 255 255;
+  --color-on-brand-rgb: 255 255 255;
 
   /* Identity initials keep the brand pair even when a personal theme changes primary. */
   --color-profile-avatar-rgb: 0 41 33;
@@ -229,6 +232,8 @@
      white and is not redeclared here. */
   --color-on-danger: #450A0A;
   --color-on-danger-rgb: 69 10 10;      /* #450A0A */
+  --color-on-brand: #002921;
+  --color-on-brand-rgb: 0 41 33;        /* #002921 */
 
   /* Status — dark (slightly muted soft tones) */
   --color-success-soft: rgba(16, 185, 129, 0.15);

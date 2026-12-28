@@ -523,9 +523,11 @@ test.describe('Admin document project/client navigation', () => {
     await expect(page.getByTestId('documents-navigation-all'))
       .not.toHaveAttribute('aria-current', 'page');
 
+    // Nobody edits it, so leaving asks nothing. Its project is not in the list of its client here:
+    // the form used to drop it by itself and call that an unsaved change.
     await page.getByTestId(`document-open-${projectPhaseDocument.id}`).click();
+    await expect(page.getByTestId('document-detail-id')).toHaveText(`#${projectPhaseDocument.id}`);
     await page.getByRole('link', { name: 'Volver a «Fase 1.5»' }).first().click();
-    await page.getByTestId('confirm-modal-secondary').click();
 
     await expectListContext(page, {
       folder: String(PROJECT_PHASE.id),

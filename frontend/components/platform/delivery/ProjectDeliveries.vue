@@ -170,10 +170,6 @@ watch(() => store.version, (now, before) => { if (team.value && state.value === 
 </template>
 
 <style>
-/* In the dark the brand colour is the one of the cards, and saving an answer would look like loose text. Here it takes the accent. */
-.dark .project-deliveries {
-  --color-primary-rgb: var(--color-accent-rgb);
-  --color-primary-strong-rgb: var(--color-accent-strong-rgb);
-  --color-on-primary-rgb: var(--color-on-accent-rgb);
-}
+/* In the dark the brand colour is the one of the cards: the chosen answer and what somebody quotes would lose their edge. */
+.dark .project-deliveries { --color-primary-rgb: var(--color-text-brand-rgb); }
 </style>
