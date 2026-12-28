@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { readChosenLocale } from '~/utils/chosenLocale';
 
 export const useLanguageStore = defineStore("language", {
   /**
@@ -58,14 +59,11 @@ export const useLanguageStore = defineStore("language", {
      * otherwise defaults to en-us. Respects stored preference if available.
      */
     async detectBrowserLanguageAndRegion() {
-      // Check stored preference first
-      if (typeof window !== 'undefined') {
-        const stored = localStorage.getItem('preferred_locale');
-        if (stored && (stored === 'es-co' || stored === 'en-us')) {
-          this.setCurrentLocale(stored);
-          await this.loadMessages(stored.split('-')[0]);
-          return;
-        }
+      const chosen = readChosenLocale();
+      if (chosen) {
+        this.setCurrentLocale(chosen);
+        await this.loadMessages(this.currentLanguage);
+        return;
       }
       // Detect from browser
       /* c8 ignore next */

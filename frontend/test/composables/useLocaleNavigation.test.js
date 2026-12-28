@@ -3,6 +3,8 @@
  *
  * Covers: navigateToRoute, switchLocale, getLocaleUrl,
  * isActiveLocale, currentBaseRouteName, availableLocales.
+ *
+ * @jest-environment-options {"url":"https://example.test/"}
  */
 import { ref } from 'vue';
 
@@ -95,54 +97,45 @@ describe('useLocaleNavigation', () => {
   });
 
   describe('switchLocale', () => {
-    it('pushes the switch locale path to router', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+      localStorage.removeItem('chosen_locale');
+      document.cookie = 'chosen_locale=; path=/; max-age=0';
+    });
+
+    it('remembers the target locale before pushing its route', () => {
+      // Fails if the switch waits for the router to persist the new choice.
+      mockRouterPush.mockImplementation(() => [localStorage.getItem('chosen_locale'), document.cookie]);
       const { switchLocale } = useLocaleNavigation();
 
       switchLocale('es-co');
 
       expect(mockSwitchLocalePath).toHaveBeenCalledWith('es-co');
       expect(mockRouterPush).toHaveBeenCalledWith('/es-co/current-page');
+      expect(mockRouterPush).toHaveReturnedWith(['es-co', 'chosen_locale=es-co']);
     });
 
     it('does not push when switchLocalePath returns falsy', () => {
+      // Fails if an unavailable destination still changes the saved choice.
       mockSwitchLocalePath.mockReturnValue('');
       const { switchLocale } = useLocaleNavigation();
 
       switchLocale('es-co');
 
       expect(mockRouterPush).not.toHaveBeenCalled();
+      expect(localStorage.getItem('chosen_locale')).toBeNull();
+      expect(document.cookie).toBe('');
     });
 
-    it('handles localStorage setItem error gracefully', () => {
-      const original = Storage.prototype.setItem;
-      Storage.prototype.setItem = jest.fn(() => { throw new Error('quota'); });
-      const { switchLocale } = useLocaleNavigation();
-
-      expect(() => switchLocale('es-co')).not.toThrow();
-      expect(mockRouterPush).toHaveBeenCalled();
-
-      Storage.prototype.setItem = original;
-    });
-
-    it('persists target locale in localStorage', () => {
+    it('switches languages when local storage is full', () => {
+      // Fails if a quota error stops navigation or loses the server preference.
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
       const { switchLocale } = useLocaleNavigation();
 
       switchLocale('es-co');
 
-      expect(localStorage.getItem('preferred_locale')).toBe('es-co');
-    });
-
-    it('silently handles localStorage setItem errors', () => {
-      const original = Storage.prototype.setItem;
-      Storage.prototype.setItem = jest.fn(() => { throw new Error('quota'); });
-      try {
-        const { switchLocale } = useLocaleNavigation();
-
-        expect(() => switchLocale('es-co')).not.toThrow();
-        expect(mockRouterPush).toHaveBeenCalledWith('/es-co/current-page');
-      } finally {
-        Storage.prototype.setItem = original;
-      }
+      expect(mockRouterPush).toHaveBeenCalledWith('/es-co/current-page');
+      expect(document.cookie).toBe('chosen_locale=es-co');
     });
   });
 

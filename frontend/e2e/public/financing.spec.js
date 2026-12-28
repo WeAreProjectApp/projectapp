@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/test.js'
 import { mockApi } from '../helpers/api.js'
+import { expectChosenLocale } from '../helpers/chosen-locale.js'
 import { financingProgramFixture } from '../helpers/financing-fixture.js'
 import {
   PUBLIC_FINANCING_EXPLAINER,
@@ -94,6 +95,8 @@ test.describe('Public financing program', () => {
     await page.getByTestId('financing-language-en').click()
 
     await expect(page).toHaveURL(/\/en-us\/partnership-program$/)
+    // Fails if the partnership program switches to English only for this visit.
+    await expectChosenLocale(page, 'en-us')
     await expect(page.getByRole('heading', { name: 'We build today. We grow with you.' })).toBeVisible()
     await expect(page.getByTestId('financing-option-five-year')).toContainText('5-year partnership')
     await expect(page.getByTestId('financing-condition-conceptual-exclusivity')).toContainText('Conceptual exclusivity — five-year option only')

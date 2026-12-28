@@ -59,6 +59,7 @@ function mountNavbar(props = {}) {
 }
 
 afterEach(() => {
+  localStorage.removeItem('chosen_locale');
   document.body.innerHTML = '';
 });
 
@@ -117,14 +118,15 @@ describe('Navbar', () => {
 
   // ── toggleLanguage ─────────────────────────────────────────────────────────
 
-  it('toggleLanguage calls navigateTo with the switched locale path', async () => {
+  it.each(['Main navigation', 'Mobile navigation'])('remembers the language selected in %s', async (label) => {
+    // Fails if the navbar switches pages without remembering the chosen language.
     navigateTo.mockClear();
     const wrapper = mountNavbar();
     await nextTick();
 
-    const langBtn = wrapper.findAll('button').find((b) => b.text() === 'ES');
-    await langBtn.trigger('click');
+    await wrapper.get(`nav[aria-label="${label}"] button[aria-label="Switch to English"]`).trigger('click');
 
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us');
     expect(navigateTo).toHaveBeenCalledWith('/en-us/');
   });
 
@@ -313,27 +315,33 @@ describe('Navbar', () => {
 
   // ── toggleLanguage with open menu ─────────────────────────────────────────
 
-  it('toggleLanguage sets showMenu to false when menu is open', async () => {
+  it('remembers the language selected inside the mobile menu', async () => {
+    // Fails if the mobile overlay bypasses the language choice.
     navigateTo.mockClear();
     const wrapper = mountNavbar();
 
     await wrapper.find('button[aria-label="Open menu"]').trigger('click');
 
-    const langBtn = wrapper.findAll('button').find((b) => b.text() === 'ES');
+    const langBtn = wrapper.get('#mobile-menu').findAll('button').find((b) => b.text() === 'EN');
     await langBtn.trigger('click');
 
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us');
     expect(navigateTo).toHaveBeenCalledWith('/en-us/');
   });
 
-  it('toggleLanguage skips navigateTo when switchLocalePath returns empty string', async () => {
+  it('leaves the menu open when the language has no destination', async () => {
+    // Fails if an unavailable translation dismisses the menu or changes the next visit.
     navigateTo.mockClear();
     global.useSwitchLocalePath.mockReturnValueOnce(jest.fn(() => ''));
     const wrapper = mountNavbar();
+    await wrapper.get('button[aria-label="Open menu"]').trigger('click');
+    const menu = wrapper.get('#mobile-menu');
 
-    const langBtn = wrapper.findAll('button').find((b) => b.text() === 'ES');
-    await langBtn.trigger('click');
+    await menu.findAll('button').find((button) => button.text() === 'EN').trigger('click');
 
+    expect(menu.isVisible()).toBe(true);
     expect(navigateTo).not.toHaveBeenCalled();
+    expect(localStorage.getItem('chosen_locale')).toBeNull();
   });
 
   // ── toggleLanguage branch when menu is open ──────────────────────────────

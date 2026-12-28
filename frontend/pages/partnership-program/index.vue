@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useChooseLocale } from '~/composables/useChooseLocale'
 
 const { theme } = useFinancingTheme()
 const { locale, t } = useI18n()
 const runtimeConfig = useRuntimeConfig()
-const switchLocalePath = useSwitchLocalePath()
+const chooseLocale = useChooseLocale()
 const isEnglish = computed(() => locale.value.startsWith('en'))
 const language = computed(() => (isEnglish.value ? 'en' : 'es'))
 const program = ref(null)
@@ -99,8 +100,7 @@ useHead(() => ({
 
 async function changeLanguage(nextLanguage) {
   if (nextLanguage === language.value) return
-  const path = switchLocalePath(nextLanguage === 'en' ? 'en-us' : 'es-co')
-  if (path) await navigateTo(path)
+  await chooseLocale(nextLanguage === 'en' ? 'en-us' : 'es-co')
 }
 </script>
 

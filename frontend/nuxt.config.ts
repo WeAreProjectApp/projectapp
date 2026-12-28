@@ -200,8 +200,8 @@ export default defineNuxtConfig({
     ],
     defaultLocale: 'en-us',
     strategy: 'prefix',
-    // Django owns the locale decision for unprefixed requests using the
-    // preferred_locale cookie and nginx's country header. Enabling the i18n
+    // Django redirects / using chosen_locale, then Accept-Language, then
+    // X-Country when the browser names no language. Enabling the i18n
     // redirect here also rewrites Nitro's /200.html SPA fallback into a
     // self-referential locale redirect, breaking every deep SPA route.
     detectBrowserLanguage: false,

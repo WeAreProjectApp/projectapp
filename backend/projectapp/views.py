@@ -60,17 +60,20 @@ SPANISH_COUNTRIES = frozenset({
 def _resolve_locale(request):
     """Elige el locale para el redirect de la raíz.
 
-    Prioriza la elección manual guardada en la cookie `preferred_locale`; si no
-    hay, decide por el país del visitante (header `X-Country` que nginx inyecta
-    desde geoip2) y, sólo si el país no llega, por los idiomas del navegador.
-    País hispanohablante o navegador en español → es-co; cualquier otro → en-us.
+    Primero respeta la elección del botón de idioma (`chosen_locale`). Después
+    usa `Accept-Language` del navegador. Sólo si falta, está vacío o es `*`,
+    decide el país, si llega en `X-Country`. Por defecto usa inglés.
     """
-    preferred = request.COOKIES.get('preferred_locale')
-    if preferred in VALID_LOCALES:
-        return preferred
+    chosen = request.COOKIES.get('chosen_locale')
+    if chosen in VALID_LOCALES:
+        return chosen
+
+    languages = request.headers.get('Accept-Language', '').strip()
+    if languages not in ('', '*'):
+        return 'es-co' if get_language_from_request(request) == 'es' else DEFAULT_LOCALE
+
     country = (request.headers.get('X-Country') or '').strip().upper()
-    in_spanish = country in SPANISH_COUNTRIES if country else get_language_from_request(request) == 'es'
-    return 'es-co' if in_spanish else DEFAULT_LOCALE
+    return 'es-co' if country in SPANISH_COUNTRIES else DEFAULT_LOCALE
 
 
 def _renamed_page_redirect(request, clean_path):
@@ -114,9 +117,9 @@ def _short_alias_redirect(request, clean_path):
 def _private_page_redirect(request, clean_path):
     """302 to the same address in Spanish when a page of the portal or of the panel comes without a language.
 
-    Nuxt alone would open it in English, and its content is written in Spanish. The cookie does not decide: it keeps
-    the last page that was opened, not a choice. Never a 301: the browser would remember it, and an account that works
-    in English may come. The address travels whole, because it can carry a payment or a code that works once.
+    These pages are written in Spanish, so they ignore the visitor's chosen locale.
+    A temporary redirect leaves room for accounts in English. Keep the full address
+    because it can carry a payment or a one-time code.
     """
     if request.method not in ('GET', 'HEAD') or clean_path.split('/')[0] not in PRIVATE_PAGES:
         return None

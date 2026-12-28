@@ -265,21 +265,25 @@ describe('BuildingOnDemand public page', () => {
   })
 
   it('switches the sales document to the requested language route', async () => {
+    // Fails if the document switches to English without saving the choice.
     global.$fetch.mockResolvedValue(createBuildingOnDemandProgram())
     const wrapper = await mountPage()
 
     await wrapper.get('[data-testid="building-on-demand-language-en"]').trigger('click')
 
     expect(global.navigateTo).toHaveBeenCalledWith('/en-us/building-on-demand')
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us')
   })
 
   it('leaves the current language route in place', async () => {
+    // Fails if the already active tab starts a switch.
     global.$fetch.mockResolvedValue(createBuildingOnDemandProgram())
     const wrapper = await mountPage()
 
     await wrapper.get('[data-testid="building-on-demand-language-es"]').trigger('click')
 
     expect(global.navigateTo).not.toHaveBeenCalled()
+    expect(localStorage.getItem('chosen_locale')).toBeNull()
     expect(wrapper.get('[data-testid="building-on-demand-language-es"]').attributes('aria-selected')).toBe('true')
   })
 

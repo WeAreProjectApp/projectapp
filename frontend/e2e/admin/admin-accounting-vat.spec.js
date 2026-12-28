@@ -186,7 +186,6 @@ async function authenticate(page) {
     token: 'e2e-vat-token',
     userAuth: { id: 9001, role: 'admin', is_staff: true },
   });
-  await page.addInitScript(() => localStorage.setItem('preferred_locale', 'es-co'));
 }
 
 test.describe('Admin accounting VAT', () => {

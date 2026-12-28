@@ -1035,7 +1035,7 @@ compatibility redirect.
 - Two locales: `en-us` (English, default) and `es-co` (Spanish Colombia)
 - Prefix strategy: `/en-us/about-us`, `/es-co/about-us`
 - Lazy-loaded translation files
-- Geo-locale detection plugin for automatic language suggestion
+- `/` opens in the language picked with a language button or, without one, in the browser's
 - Language store with sync plugin
 
 ### 3.14 Accounting (Superuser Finance)

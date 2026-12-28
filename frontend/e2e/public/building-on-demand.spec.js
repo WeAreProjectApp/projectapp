@@ -1,6 +1,7 @@
 /** Catches incorrect monthly terms, misleading bag estimates and broken public document controls. */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
+import { expectChosenLocale } from '../helpers/chosen-locale.js';
 import { waitForNuxtApp } from '../helpers/navigation.js';
 import {
   buildingOnDemandApiFixture,
@@ -337,6 +338,8 @@ test.describe('Public Building on Demand', () => {
     await page.getByTestId('building-on-demand-language').getByRole('tab', { name: 'English', exact: true }).click();
 
     await expect(page).toHaveURL(/\/en-us\/building-on-demand$/);
+    // Fails if Building on Demand switches to English only for this visit.
+    await expectChosenLocale(page, 'en-us');
     await expect(page.getByRole('heading', { name: englishProgram.hero.title, exact: true })).toHaveText(englishProgram.hero.title);
     await expect(page.getByTestId('building-on-demand-cell')).toContainText(englishProgram.cell.summary);
     await expect(page.getByTestId('building-on-demand-tier-business')).toContainText('192 hours per month');
