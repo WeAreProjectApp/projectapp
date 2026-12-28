@@ -129,7 +129,7 @@
               <BaseButton variant="secondary" size="md" @click="syncFormFromClient">
                 Restablecer
               </BaseButton>
-              <BaseButton variant="accent" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
+              <BaseButton variant="primary" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
                 {{ platformClientsStore.isUpdating ? 'Guardando...' : 'Guardar cambios' }}
               </BaseButton>
             </div>

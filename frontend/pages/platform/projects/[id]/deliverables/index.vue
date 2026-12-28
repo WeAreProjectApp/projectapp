@@ -18,7 +18,7 @@
           <span class="rounded-full border border-border-default px-3 py-1.5 text-xs font-semibold text-text-muted">
             {{ store.totalCount }} archivos
           </span>
-          <BaseButton variant="accent" size="md" @click="openCreateModal">
+          <BaseButton variant="primary" size="md" @click="openCreateModal">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             Subir recurso
           </BaseButton>
@@ -132,7 +132,7 @@
           <svg class="h-8 w-8 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
         </div>
         <p class="text-sm text-text-muted">No hay recursos aún.</p>
-        <BaseButton variant="accent" size="md" class="mt-4" @click="openCreateModal">
+        <BaseButton variant="primary" size="md" class="mt-4" @click="openCreateModal">
           Subir primer recurso
         </BaseButton>
       </div>
@@ -196,7 +196,7 @@
 
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="isCreateOpen = false">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!createForm.title.trim() || !selectedFile || store.isUpdating">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!createForm.title.trim() || !selectedFile || store.isUpdating">
                     {{ store.isUpdating ? 'Subiendo...' : 'Subir' }}
                   </BaseButton>
                 </div>
@@ -339,7 +339,7 @@
               <p v-if="versionError" role="alert" class="mb-4 text-sm text-danger-strong">{{ versionError }}</p>
               <div class="flex justify-end gap-3">
                 <BaseButton variant="ghost" size="md" @click="isVersionUploadOpen = false">Cancelar</BaseButton>
-                <BaseButton variant="accent" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
+                <BaseButton variant="primary" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
                   {{ store.isUpdating ? 'Subiendo...' : 'Subir versión' }}
                 </BaseButton>
               </div>

@@ -8,7 +8,7 @@
         </p>
       </div>
 
-      <BaseButton variant="accent" size="md" @click="openInviteModal">
+      <BaseButton variant="primary" size="md" @click="openInviteModal">
         Invitar cliente
       </BaseButton>
     </section>
@@ -236,7 +236,7 @@
                 <BaseButton variant="ghost" size="md" @click="closeInviteModal">
                   Cancelar
                 </BaseButton>
-                <BaseButton variant="accent" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
+                <BaseButton variant="primary" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
                   {{ platformClientsStore.isUpdating ? 'Enviando...' : 'Crear e invitar' }}
                 </BaseButton>
               </div>

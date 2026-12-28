@@ -621,11 +621,11 @@ with 43 different visual treatments for "delete" alone.
 | Destructive **confirmed** (modal footer, confirm CTA)| `danger`       | filled red                                |
 | Destructive **inline** (row trash icon, quitar ítem) | `danger-ghost` | red text, soft red wash on hover          |
 | Text action inside prose or a list header            | `link`         | brand-coloured text, underline on hover   |
-| Accent CTA — client platform, public site            | `accent`       | filled accent                             |
+| Accent CTA — public site                             | `accent`       | filled accent                             |
 
-`accent` is not decoration: `pages/platform/**` uses accent-yellow as its
-*primary* CTA, the way the panel uses `primary` green. Keep that split —
-migrating a platform CTA to `primary` repaints the client-facing app.
+The main action of `pages/platform/**` is `primary`, like the one of the panel:
+one action, one colour. An account that chose its own colour sees that one.
+`accent` is for the public site; a yellow button in the platform is a mistake.
 
 A soft tint (`bg-primary-soft`) is low-emphasis chrome, so it maps to
 `secondary`, not `primary`: promoting it changes the visual hierarchy of the

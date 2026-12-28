@@ -156,7 +156,7 @@
             {{ planError }}
           </div>
 
-          <BaseButton variant="accent" size="md" class="mt-4 w-full" :disabled="!selectedPlan || isCreatingSub || hostingTotal <= 0" @click="handleCreateSubscription">
+          <BaseButton variant="primary" size="md" class="mt-4 w-full" :disabled="!selectedPlan || isCreatingSub || hostingTotal <= 0" @click="handleCreateSubscription">
             <svg v-if="isCreatingSub" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
             {{ isCreatingSub ? 'Activando...' : `Activar plan ${selectedFrequencyLabel.toLowerCase()}` }}
           </BaseButton>
@@ -316,7 +316,7 @@
               <p class="mt-1 text-xs text-text-muted">
                 Registra una tarjeta una sola vez. Tu hosting se cobrará y renovará automáticamente al vencer cada periodo.
               </p>
-              <BaseButton variant="accent" size="md" class="mt-3" v-if="!authStore.isAdmin" @click="openCardModal">
+              <BaseButton variant="primary" size="md" class="mt-3" v-if="!authStore.isAdmin" @click="openCardModal">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
                 Registrar tarjeta
               </BaseButton>
@@ -358,11 +358,11 @@
             <div class="flex items-center gap-4">
               <p class="text-2xl font-bold text-text-default">${{ formatMoney(currentPayment.amount) }}</p>
               <!-- No card: must register one -->
-              <BaseButton variant="accent" size="md" class="shrink-0" v-if="!authStore.isAdmin && !sub.has_payment_source && canPay(currentPayment)" @click="openCardModal">
+              <BaseButton variant="primary" size="md" class="shrink-0" v-if="!authStore.isAdmin && !sub.has_payment_source && canPay(currentPayment)" @click="openCardModal">
                 Registrar tarjeta
               </BaseButton>
               <!-- Card on file: manual retry / pay now -->
-              <BaseButton variant="accent" size="md" class="shrink-0" v-else-if="!authStore.isAdmin && sub.has_payment_source && canPay(currentPayment)" :disabled="retryingId === currentPayment.id" @click="retryCharge(currentPayment)">
+              <BaseButton variant="primary" size="md" class="shrink-0" v-else-if="!authStore.isAdmin && sub.has_payment_source && canPay(currentPayment)" :disabled="retryingId === currentPayment.id" @click="retryCharge(currentPayment)">
                 <svg v-if="retryingId === currentPayment.id" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
                 {{ retryingId === currentPayment.id ? 'Cobrando…' : (currentPayment.status === 'pending' ? 'Pagar ahora' : 'Reintentar cobro') }}
               </BaseButton>
@@ -519,7 +519,7 @@
               >
                 Limpiar
               </BaseButton>
-              <BaseButton variant="accent" size="sm" :disabled="payStore.isUpdating || !manualFormValid" @click="handleRegisterManualPayment">
+              <BaseButton variant="primary" size="sm" :disabled="payStore.isUpdating || !manualFormValid" @click="handleRegisterManualPayment">
                 <svg v-if="payStore.isUpdating" class="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
                 {{ payStore.isUpdating ? 'Registrando…' : 'Registrar pago' }}
               </BaseButton>
@@ -583,7 +583,7 @@
                   {{ cardError }}
                 </div>
 
-                <BaseButton variant="accent" size="md" type="submit" class="mt-2 w-full" :disabled="cardBusy">
+                <BaseButton variant="primary" size="md" type="submit" class="mt-2 w-full" :disabled="cardBusy">
                   <svg v-if="cardBusy" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
                   <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
                   {{ cardBusy ? 'Registrando…' : 'Guardar tarjeta' }}
@@ -620,7 +620,7 @@
                 </div>
                 <p class="text-sm font-semibold text-text-default">Tarjeta registrada</p>
                 <p class="text-xs text-text-muted">{{ cardDoneMessage }}</p>
-                <BaseButton variant="accent" size="md" class="mt-2 w-full" @click="closeCardModal">
+                <BaseButton variant="primary" size="md" class="mt-2 w-full" @click="closeCardModal">
                   Listo
                 </BaseButton>
               </div>
@@ -632,7 +632,7 @@
                 </div>
                 <p class="text-sm font-semibold text-text-default">No se pudo registrar la tarjeta</p>
                 <p class="text-xs text-danger-strong">{{ cardError }}</p>
-                <BaseButton variant="accent" size="md" class="mt-2 w-full" @click="cardStep = 'form'">
+                <BaseButton variant="primary" size="md" class="mt-2 w-full" @click="cardStep = 'form'">
                   Intentar de nuevo
                 </BaseButton>
               </div>

@@ -148,7 +148,7 @@
         </div>
 
         <div class="mt-6 flex justify-end">
-          <BaseButton variant="accent" size="md" type="submit" :disabled="authStore.isLoading">
+          <BaseButton variant="primary" size="md" type="submit" :disabled="authStore.isLoading">
             {{ authStore.isLoading ? 'Guardando...' : 'Guardar cambios' }}
           </BaseButton>
         </div>
@@ -202,7 +202,7 @@
               <BaseButton variant="ghost" size="md" class="flex-1" @click="cancelCrop">
                 Cancelar
               </BaseButton>
-              <BaseButton variant="accent" size="md" class="flex-1" :disabled="isUploadingAvatar" @click="confirmCrop">
+              <BaseButton variant="primary" size="md" class="flex-1" :disabled="isUploadingAvatar" @click="confirmCrop">
                 {{ isUploadingAvatar ? 'Subiendo...' : 'Guardar' }}
               </BaseButton>
             </div>

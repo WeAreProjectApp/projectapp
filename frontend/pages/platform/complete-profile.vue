@@ -161,7 +161,7 @@
         </div>
 
         <!-- Submit -->
-        <BaseButton variant="accent" size="md" type="submit" class="w-full" :disabled="!canSubmit || authStore.isLoading">
+        <BaseButton variant="primary" size="md" type="submit" class="w-full" :disabled="!canSubmit || authStore.isLoading">
           <svg
             v-if="authStore.isLoading"
             class="mr-2 h-4 w-4 animate-spin"

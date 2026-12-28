@@ -10,7 +10,7 @@
           {{ authStore.isAdmin ? 'Todos los proyectos de tus clientes.' : 'El estado actual de tus proyectos.' }}
         </p>
       </div>
-      <BaseButton variant="accent" size="md" v-if="authStore.isAdmin" @click="isCreateModalOpen = true">
+      <BaseButton variant="primary" size="md" v-if="authStore.isAdmin" @click="isCreateModalOpen = true">
         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
         Nuevo proyecto
       </BaseButton>
@@ -235,7 +235,7 @@
                   <BaseButton variant="ghost" size="md" @click="closeCreateModal">
                     Cancelar
                   </BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!canCreate || projectsStore.isUpdating">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!canCreate || projectsStore.isUpdating">
                     {{ projectsStore.isUpdating ? 'Creando...' : 'Crear proyecto' }}
                   </BaseButton>
                 </div>

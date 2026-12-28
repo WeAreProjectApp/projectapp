@@ -80,7 +80,7 @@
         </div>
 
         <!-- Submit -->
-        <BaseButton variant="accent" size="md" :disabled="!jsonParsed || jsonError || dataModelStore.isUploading" @click="handleSubmit">
+        <BaseButton variant="primary" size="md" :disabled="!jsonParsed || jsonError || dataModelStore.isUploading" @click="handleSubmit">
           {{ t(dataModelStore.isUploading ? 'platformDataModel.upload.submitting' : 'platformDataModel.upload.submit') }}
         </BaseButton>
 

@@ -104,7 +104,7 @@
                   <p v-if="editError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">{{ editError }}</p>
                   <div class="flex justify-end gap-3 pt-2">
                     <BaseButton variant="ghost" size="md" @click="isEditOpen = false">Cancelar</BaseButton>
-                    <BaseButton variant="accent" size="md" type="submit" :disabled="!editForm.name.trim() || projectsStore.isUpdating">
+                    <BaseButton variant="primary" size="md" type="submit" :disabled="!editForm.name.trim() || projectsStore.isUpdating">
                       {{ projectsStore.isUpdating ? 'Guardando…' : 'Guardar cambios' }}
                     </BaseButton>
                   </div>

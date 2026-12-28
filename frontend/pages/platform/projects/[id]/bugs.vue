@@ -35,12 +35,12 @@
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
               Exportar bugs
             </BaseButton>
-            <BaseButton variant="accent" size="md" @click="openImportModal">
+            <BaseButton variant="primary" size="md" @click="openImportModal">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
               Importar respuestas
             </BaseButton>
           </template>
-          <BaseButton variant="accent" size="md" v-else @click="openCreateModal">
+          <BaseButton variant="primary" size="md" v-else @click="openCreateModal">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             Reportar bug
           </BaseButton>
@@ -188,7 +188,7 @@
         <p class="text-sm text-text-muted">
           {{ activeFilter === 'all' ? 'No hay bugs reportados aún.' : 'No hay bugs con este estado.' }}
         </p>
-        <BaseButton variant="accent" size="md" class="mt-4" v-if="!authStore.isAdmin" @click="openCreateModal">
+        <BaseButton variant="primary" size="md" class="mt-4" v-if="!authStore.isAdmin" @click="openCreateModal">
           Reportar primer bug
         </BaseButton>
       </div>
@@ -292,7 +292,7 @@
                 <p v-if="bugStore.error" role="alert" class="text-xs text-danger-strong">{{ bugStore.error }}</p>
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="isCreateOpen = false">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!createForm.title.trim() || bugStore.isUpdating">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!createForm.title.trim() || bugStore.isUpdating">
                     {{ bugStore.isUpdating ? 'Reportando...' : 'Reportar bug' }}
                   </BaseButton>
                 </div>
@@ -344,7 +344,7 @@
 
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="closeImportModal">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!importJson.trim() || importLoading">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!importJson.trim() || importLoading">
                     {{ importLoading ? 'Aplicando...' : 'Aplicar respuestas' }}
                   </BaseButton>
                 </div>
@@ -489,7 +489,7 @@
                       <p v-if="bugStore.error" role="alert" class="text-xs text-danger-strong">{{ bugStore.error }}</p>
                       <div class="flex justify-end gap-2">
                         <BaseButton variant="ghost" size="sm" @click="showEvaluateForm = false">Cancelar</BaseButton>
-                        <BaseButton variant="accent" size="sm" :loading="bugStore.isUpdating" :disabled="!!contractReply && !contractReply.human_reviewed" :disabled-reason="t('platformIssues.reply.humanRequired')" @click="handleEvaluate">
+                        <BaseButton variant="primary" size="sm" :loading="bugStore.isUpdating" :disabled="!!contractReply && !contractReply.human_reviewed" :disabled-reason="t('platformIssues.reply.humanRequired')" @click="handleEvaluate">
                           {{ bugStore.isUpdating ? 'Guardando...' : 'Guardar' }}
                         </BaseButton>
                       </div>
@@ -532,7 +532,7 @@
 
                 <form class="flex gap-2" @submit.prevent="handleAddComment">
                   <input v-model="newComment" type="text" placeholder="Escribe un comentario..." class="flex-1 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!newComment.trim()">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!newComment.trim()">
                     Enviar
                   </BaseButton>
                 </form>

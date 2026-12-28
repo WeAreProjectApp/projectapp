@@ -1,11 +1,14 @@
-/** The states of the portal: each one can be read, and none takes the colour that the account chose. */
+/** The colours of the portal: every state can be read and none takes the one that the account chose; the choice and the main action are of the brand. */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
-import { PLATFORM_ADMIN_CLIENT_DETAIL, PLATFORM_ADMIN_PROJECT_CREATE, PLATFORM_BUG_REPORTS } from '../helpers/flow-tags.js';
+import { PLATFORM_ADMIN_CLIENT_DETAIL, PLATFORM_ADMIN_PROJECT_CREATE, PLATFORM_BUG_REPORTS, PLATFORM_PROJECT_LIST } from '../helpers/flow-tags.js';
 import { setPlatformAuth, mockPlatformAdmin, mockPlatformClient } from '../helpers/platform-auth.js';
 import { textContrast } from '../helpers/text-contrast.js';
 
 const project = { id: 1, name: 'Biblioteca', status: 'active', progress: 0, client_id: 9002 };
+const projects = [[2, 'En curso', 'operating', 'emerald', 'Biblioteca'], [3, 'En pausa', 'suspended', 'orange', 'Museo']].map(([id, state, effect, color, name]) => ({
+  ...project, id, name, status_label: state, current_state: { id, name: state, operational_effect: effect, color },
+}));
 const bugs = [['reported', 'critical'], ['confirmed', 'high'], ['fixing', 'medium'], ['qa', 'low'], ['resolved', 'low']].map(([status, severity], index) => ({
   id: index + 1, title: `Reporte ${index + 1}`, description: '', status, severity, steps_to_reproduce: [], environment: 'production',
   is_recurring: true, source_requirement: { title: 'Reservar un libro' }, comments_count: 0, created_at: '2026-01-10T10:00:00Z',
@@ -15,6 +18,7 @@ const clients = [
   { ...client, user_id: 1, first_name: 'Nora', email: 'nora@example.test', is_onboarded: true },
   { ...client, user_id: 2, first_name: 'Iván', email: 'ivan@example.test', is_onboarded: false },
 ];
+const BRAND = 'rgb(0, 41, 33)';
 const SUCCESS = { light: 'rgb(6, 95, 70)', dark: 'rgb(110, 231, 183)' };
 
 /** The account chose red, the colour of an error: that is where a success painted with it says the opposite. */
@@ -76,6 +80,37 @@ test.describe('Platform state colours', () => {
       await expectReadable({ pendiente: waiting });
     });
   }
+
+  // El menú y el filtro elegidos eran verdes, y el botón principal, amarillo.
+  test('the main action is of the same colour as the chosen page and the chosen filter', {
+    tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the list of projects is what is measured)
+    // quality: allow-no-interaction (what is measured is how the list is drawn)
+    await open(page, '/es-co/platform/projects', { user: mockPlatformAdmin, colour: '', answers: { 'accounts/projects/': projects } });
+    const chosen = page.getByRole('link', { name: 'Proyectos', exact: true });
+    const filter = page.getByRole('button', { name: 'Todos', exact: true });
+    const action = page.getByRole('button', { name: 'Nuevo proyecto' });
+
+    await expect(chosen).toHaveCSS('background-color', BRAND);
+    await expect(filter).toHaveCSS('background-color', BRAND);
+    await expect(action).toHaveCSS('background-color', BRAND);
+    await expectReadable({ página: chosen, filtro: filter, acción: action });
+  });
+
+  test('choosing another filter moves the colour to it', {
+    tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the list of projects is the entry point of its filters)
+    await open(page, '/es-co/platform/projects', { user: mockPlatformAdmin, colour: '', answers: { 'accounts/projects/': projects } });
+    const filter = (name) => page.getByRole('button', { name, exact: true });
+    await filter('En pausa').click();
+
+    await expect(filter('En pausa')).toHaveCSS('background-color', BRAND);
+    await expect(filter('Todos')).not.toHaveCSS('background-color', BRAND);
+    await expect(page.getByText('Museo')).toBeVisible();
+    await expect(page.getByText('Biblioteca')).toHaveCount(0);
+  });
 
   test('a field shows that it is the one in use', {
     tag: [...PLATFORM_ADMIN_PROJECT_CREATE, '@role:platform-admin', '@outcome:display'],
