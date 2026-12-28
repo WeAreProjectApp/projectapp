@@ -819,6 +819,13 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
   `strategy: 'prefix'` but `detectBrowserLanguage: false`; enabling an
   unprefixed browser-language redirect can transform `/200.html` into a
   self-referential meta refresh.
+- `_private_page_redirect()` owns `/platform` and `/panel` when they come without
+  a language: 302 to the same address in `/es-co`, with `no-store`. Links are
+  written that way, also in emails already sent, and the router alone would open
+  them in `en-us`. The cookie does not decide there: it keeps the last page that
+  was opened, not a choice. A new link to those pages needs no language.
+- The `SPA fallback missing` warning reads the segment after the language, which
+  is the one that names the page.
 - `frontend/update-django-template.js` is the publication chokepoint. It validates
   that `200.html` is non-empty, has no meta refresh, and includes the `#__nuxt`
   mount before staging or swapping `backend/static/frontend/`.

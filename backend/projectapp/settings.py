@@ -237,10 +237,6 @@ STORAGES = {
 
 FRONTEND_BASE_URL = config('FRONTEND_BASE_URL', default='http://localhost:3000')
 
-# Default locale segment for building locale-prefixed frontend URLs from the
-# backend (i18n strategy is "prefix", so the segment is always required).
-FRONTEND_DEFAULT_LOCALE = config('FRONTEND_DEFAULT_LOCALE', default='en-us')
-
 # Frontend prerender regeneration (content/services/frontend_build.py). The
 # static build bakes blog posts, the additional-modules catalog and the
 # Partnership Program into HTML, so publishing content asks for a new build.
