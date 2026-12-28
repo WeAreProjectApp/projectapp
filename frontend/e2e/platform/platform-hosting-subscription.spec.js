@@ -191,6 +191,9 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
       const plan = await openHosting(page);
       await plan('Semestral').click();
 
+      const activate = page.getByRole('button', { name: /^Activar plan/ });
+      await expect(activate).toHaveText('Activar plan semestral');
+      await expect(activate).toHaveCSS('background-color', chosen);
       await expect(plan('Semestral')).toHaveCSS('background-color', chosen);
       await expect(plan('Trimestral')).not.toHaveCSS('background-color', chosen);
       await expect.poll(() => textContrast(plan('Semestral'))).toBeGreaterThanOrEqual(4.5);
@@ -205,6 +208,7 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
       await setupMocksWithSubscription(page, { user: mockPlatformClient, subscription: { ...mockSubscription, status: 'pending', status_display: 'Pendiente' } });
       const plan = await openHosting(page);
 
+      await expect(page.getByRole('heading', { level: 2, name: /^Hosting/ })).toHaveText('Hosting Trimestral');
       await expect(plan('Trimestral')).toHaveCSS('background-color', chosen);
       await expect(plan('Semestral')).not.toHaveCSS('background-color', chosen);
       await expect.poll(() => textContrast(plan('Trimestral'))).toBeGreaterThanOrEqual(4.5);
