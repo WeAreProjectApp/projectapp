@@ -30,7 +30,7 @@
       </div>
 
       <RequirementUnsavedChanges v-if="leaving" @discard="emit('close')" @stay="stay" />
-      <RequirementReach v-else-if="asked" :answer="asked" :saving="saving" :confirm-text="asked.preview.removed ? 'Quitar de todas formas' : undefined" @confirm="submit(asked.etag, $event)" @stay="stay" />
+      <RequirementReach v-else-if="asked" :answer="asked" :saving="saving" :confirm-text="asked.preview.removed || asked.preview.apart_removed ? 'Quitar de todas formas' : undefined" @confirm="submit(asked.etag, $event)" @stay="stay" />
       <BaseModalActions>
         <BaseButton ref="cancel" variant="ghost" @click="close">Cancelar</BaseButton>
         <BaseButton type="submit" :loading="saving" data-testid="requirement-data-save">Guardar</BaseButton>

@@ -138,6 +138,8 @@ Lo que queda aparte:
 - El equipo lo lee completo en el levantamiento, siempre al final, y lo quita desde cualquier propuesta del
   proyecto. Ahí no se ofrece empezar un caso ni agregar datos.
 - Un caso que todavía lo usa dice que el cliente no lo ve, y en la ventana de sus datos se le puede quitar.
+- Borrarlo pregunta siempre, en el panel y en el asistente, aunque ningún caso lo use: cuántos se borran, cuántos
+  llevan contraseña y que no se puede deshacer. Un dato de otro nivel sólo se pregunta si un caso lo usa.
 - No cuenta como catálogo: quien empieza puede usar la plantilla de categorías.
 
 Una propuesta que quedó en el proyecto de otro cliente ya no escribe datos generales, de categoría ni

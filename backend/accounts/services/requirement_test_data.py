@@ -322,7 +322,8 @@ def _write_levels(actor, changes, proposal, catalog, data):
     versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
     closed = deliveries.approved(proposal)
     left_behind = catalog.project_id and not proposal.project_phases.filter(OWN_CLIENT_PHASE, project=catalog.project_id).exists()
-    totals, requirements, pointing, losing, upper = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], [], []
+    totals = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}
+    requirements, pointing, losing, apart, upper = [], [], [], [], []
     for change in changes:
         kind, pk, detail = _target(change, items, versions)
         # No client ever reads what is apart, so the team can take it away from any proposal of the project.
@@ -348,7 +349,10 @@ def _write_levels(actor, changes, proposal, catalog, data):
         if kind == 'general' and not catalog.pk:
             catalog.save()
         kept = {entry['id'] for entry in after}
-        losing += _in_use([entry for entry in before if kind != 'case' and entry['id'] not in kept])
+        gone = [entry for entry in before if kind != 'case' and entry['id'] not in kept]
+        losing += _in_use(gone)
+        if detail.get('category', '').startswith(cat.APART):
+            apart += [{'id': entry['id'], 'label': entry['label'], 'has_password': bool(entry.get('password_encrypted'))} for entry in gone]
         store(_owner(kind, pk, catalog=catalog, versions=versions), after)
         totals.update({name: totals[name] + count for name, count in moved.items()})
         if kind == 'case':
@@ -357,7 +361,7 @@ def _write_levels(actor, changes, proposal, catalog, data):
             upper.append((kind, pk))
             cat.event(catalog, actor, 'test_data', **detail, **moved)
     # Asked once for everything that this request does. Refusing it undoes the whole list.
-    stages = cases.settle(proposal, data, None, cases.SAME, own_data=list(dict.fromkeys(requirements)), used=losing)
+    stages = cases.settle(proposal, data, None, cases.SAME, own_data=list(dict.fromkeys(requirements)), used=losing, apart=apart)
     if requirements:
         deliveries.follow(proposal, [])
     _log(actor, proposal, requirements, 'cambió los datos de prueba de')

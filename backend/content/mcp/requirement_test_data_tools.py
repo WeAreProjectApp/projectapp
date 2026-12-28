@@ -158,8 +158,8 @@ REQUIREMENT_TEST_DATA_TOOLS = [
             'Crea, cambia o quita datos de prueba generales, de una categoría, de una sub-categoría o de un caso, '
             'sin tocar el documento. Escribe cada dato una sola vez, en el nivel más alto que cobije a los casos que lo '
             'usan, y señala con point en cada caso la cuenta con que se prueba. Los datos propios de un caso son parte de lo '
-            f'que el cliente aprueba. {FOLLOWS} Lo mismo si quitas un dato que un caso usa. Los de otros niveles y point no '
-            'piden confirmación: published_cases cuenta los casos publicados que usan los datos de nivel superior. '
+            f'que el cliente aprueba. {FOLLOWS} Lo mismo si quitas un dato que un caso usa, o uno de los que dejó un '
+            'cliente anterior. Los demás de otros niveles y point no piden confirmación: published_cases cuenta los casos publicados que usan los datos de nivel superior. '
             'live_notice avisa si el cliente ya los ve, también en otra fase. Un reintento con el mismo '
             'request_id no duplica.'
         ),

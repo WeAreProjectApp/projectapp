@@ -14,10 +14,11 @@ from accounts.models import (
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_test_data as test_data
+from accounts.services.delivery_access import DeliveryConflict
 from accounts.tests.billing.test_admin_transfer_composition import admin_request
 from accounts.tests.delivery_helpers import RECORDED_AT, build_delivery_context
 from accounts.tests.requirement_category_helpers import classify, labels, send as edit_catalog
-from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, deliver, library, node, phase, write
+from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, confirmed, deliver, library, node, phase, write
 from accounts.tests.test_project_handover_privacy import other_client, read, send
 from accounts.tests.test_requirement_test_data_transfer import reassign
 from content.admin import admin_site
@@ -27,6 +28,7 @@ from content.utils import today_bogota
 
 pytestmark = pytest.mark.django_db
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
+LEFT = {'category': f'{cat.APART}1'}  # Where the first client who leaves stays.
 HIS = 'sede-antigua'  # In every datum of the client who leaves.
 ADDRESS = {'label': 'Dirección', 'value': f'https://{HIS}.example.test'}
 ACCOUNT = {'label': 'Cuenta', 'value': f'ana@{HIS}.example.test', 'password': SECRET}
@@ -388,7 +390,8 @@ def through_the_connector(c, change):
     connector = Connector(c.api, 'commercial', c.admin)
     result = connector.rpc('tools/call', {'name': 'set_requirement_discovery_test_data', 'arguments': {
         'proposal_id': c.old.pk, 'if_match': test_data.current_etag(c.old), 'request_id': uuid4().hex, 'changes': [change]}})
-    return not result['isError'], result['structuredContent'].get('error', {})
+    answer = result['structuredContent']
+    return not result['isError'] and answer.get('saved', True), answer.get('error', answer)
 
 
 # La propuesta del anterior ya no escribe arriba, en ningún nivel. El rechazo dice por qué y dónde sí.
@@ -471,10 +474,50 @@ def the_one_left_behind(c):
 def test_the_team_can_remove_what_is_apart(c, proposal):
     pass_on(c, c.second)
 
-    write(c.admin, proposal(c), {'category': f'{cat.APART}1', 'subcategory': 'nivel-1', 'mode': 'replace', 'entries': []})
+    _, receipt = confirmed(write, c.admin, proposal(c), {**LEFT, 'subcategory': 'nivel-1', 'mode': 'replace', 'entries': []})
 
+    assert receipt['removed'] == 1
     assert ADDRESS['value'] not in apart(c)[f'{cat.APART}1']
     assert len(apart(c)[f'{cat.APART}1']) == 4
+
+
+# Borra la fila con su contraseña y nadie más la guarda: se pregunta siempre, aunque ningún caso la use. Vale por las dos puertas.
+@pytest.mark.parametrize(('door', 'remove'), [
+    (through_the_panel, lambda ids: {'mode': 'replace', 'entries': []}), (through_the_connector, lambda ids: {'mode': 'remove', 'ids': ids}),
+], ids=['panel', 'connector'])
+def test_taking_away_what_is_apart_always_asks(c, api_client, door, remove):
+    c.api = api_client
+    write(c.admin, c.old, {'req_id': 'REQ-003', 'mode': 'point', 'ids': []})
+    pass_on(c, c.second)
+    kept = apart(c)
+    level = RequirementDatum.objects.filter(subcategory__category__key=LEFT['category'], subcategory__key='nivel-3')
+
+    saved, answer = door(c, {**LEFT, 'subcategory': 'nivel-3', **remove([str(pk) for pk in level.values_list('pk', flat=True)])})
+
+    assert answer['detail'] == 'Se borran 2 datos de un cliente anterior, 1 con contraseña. No se puede deshacer. Revísalo y confirma.'
+    assert [row['has_password'] for row in answer['preview']['apart_removed']] == [True, False]
+    assert (saved, apart(c)) == (False, kept)
+
+
+# La huella es de esos datos: con ella no se borran otros, aunque sean los mismos en número.
+def test_the_confirmation_is_for_those_data(c):
+    pass_on(c, c.second)
+    first, second = ({**LEFT, 'subcategory': level, 'mode': 'replace', 'entries': []} for level in ('nivel-1', 'nivel-2'))
+    with pytest.raises(DeliveryConflict) as asked:
+        write(c.admin, c.old, first)
+
+    with pytest.raises(DeliveryConflict) as again:
+        write(c.admin, c.old, second, confirm=True, preview_hash=asked.value.detail['preview_hash'])
+
+    assert again.value.detail['detail'] == 'Se borra 1 dato de un cliente anterior, sin contraseña. No se puede deshacer. Revísalo y confirma.'
+    assert len(apart(c)[f'{cat.APART}1']) == 5
+
+
+# Los demás niveles siguen como estaban: si ningún caso usa el dato, se quita sin preguntar.
+def test_any_other_level_is_asked_as_before(c):
+    receipt = write(c.admin, c.old, {**GENERAL, 'mode': 'replace', 'entries': []})
+
+    assert receipt['removed'] == 1
 
 
 # Quien empieza usa la plantilla de categorías, aunque el proyecto guarde lo de un cliente anterior.
