@@ -76,8 +76,8 @@ def test_merging_into_a_client_root_matches_the_reviewed_repair(superuser):
     """Fails if the repair case moves documents with new associations or leaves no revisions and receipt."""
     owner = make_user('folder-owner')
     UserProfile.objects.create(user=owner, role=UserProfile.ROLE_CLIENT)
-    source = make_folder('Littigio', creation_source='unknown')
-    target = make_folder('Littigio', managed_client=owner, client_user=owner)
+    source = make_folder('Molinete', creation_source='unknown')
+    target = make_folder('Molinete', managed_client=owner, client_user=owner)
     documents = [make_document(f'Documento {index}', folder=source) for index in range(3)]
 
     _, result = _merge(superuser, target, source)

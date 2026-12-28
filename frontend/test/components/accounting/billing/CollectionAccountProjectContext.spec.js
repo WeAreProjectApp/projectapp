@@ -55,7 +55,7 @@ function deferred() {
 
 function linkOptions(id = 31) {
   return { contracts: [], delivery_version: 4, contract_sources: [
-    { source_type: 'document', id, title: 'Contrato Litigio', origin_label: 'Documento del proyecto' },
+    { source_type: 'document', id, title: 'Contrato Molinete', origin_label: 'Documento del proyecto' },
   ] };
 }
 
@@ -67,7 +67,7 @@ function sourceRequests() {
 async function startLink(wrapper) {
   await flushPromises();
   await wrapper.get('[data-testid="billing-link-contract-open"]').trigger('click');
-  await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Litigio');
+  await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Molinete');
   await wrapper.get('[data-testid="billing-link-contract-source"]').trigger('keydown', { key: 'Enter' });
   await wrapper.get('[data-testid="billing-link-contract-submit"]').trigger('click');
 }
@@ -153,7 +153,7 @@ describe('CollectionAccountProjectContext', () => {
         contracts: [],
         delivery_version: 4,
         contract_sources: [{
-          source_type: 'document', id: 31, title: 'Contrato Litigio', origin_label: 'Documento del proyecto',
+          source_type: 'document', id: 31, title: 'Contrato Molinete', origin_label: 'Documento del proyecto',
         }],
       } });
     });
@@ -164,7 +164,7 @@ describe('CollectionAccountProjectContext', () => {
     await flushPromises();
 
     await wrapper.get('[data-testid="billing-link-contract-open"]').trigger('click');
-    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Litigio');
+    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Molinete');
     await wrapper.get('[data-testid="billing-link-contract-source"]').trigger('keydown', { key: 'Enter' });
     await wrapper.get('[data-testid="billing-link-contract-submit"]').trigger('click');
     await flushPromises();
@@ -195,7 +195,7 @@ describe('CollectionAccountProjectContext', () => {
         contracts: [],
         delivery_version: 4,
         contract_sources: [{
-          source_type: 'document', id: 31, title: 'Contrato Litigio', origin_label: 'Documento del proyecto',
+          source_type: 'document', id: 31, title: 'Contrato Molinete', origin_label: 'Documento del proyecto',
         }],
       } });
     });
@@ -206,7 +206,7 @@ describe('CollectionAccountProjectContext', () => {
     await flushPromises();
 
     await wrapper.get('[data-testid="billing-link-contract-open"]').trigger('click');
-    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Litigio');
+    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Molinete');
     await wrapper.get('[data-testid="billing-link-contract-source"]').trigger('keydown', { key: 'Enter' });
     await wrapper.get('[data-testid="billing-link-contract-submit"]').trigger('click');
     await flushPromises();
@@ -214,7 +214,7 @@ describe('CollectionAccountProjectContext', () => {
     expect(wrapper.get('[data-testid="billing-link-contract-error"]').text())
       .toBe('El documento ya cambió.');
     expect(wrapper.get('[data-testid="billing-link-contract-source"]').element.value)
-      .toBe('Contrato Litigio');
+      .toBe('Contrato Molinete');
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
   });
 
@@ -331,7 +331,7 @@ describe('CollectionAccountProjectContext', () => {
     const wrapper = mountContext({ modelValue });
     await flushPromises();
     await wrapper.get('[data-testid="billing-link-contract-open"]').trigger('click');
-    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Litigio');
+    await wrapper.get('[data-testid="billing-link-contract-source"]').setValue('Molinete');
     await wrapper.findAll('button').find(button => button.text() === 'Actualizar opciones').trigger('click');
     await flushPromises();
 

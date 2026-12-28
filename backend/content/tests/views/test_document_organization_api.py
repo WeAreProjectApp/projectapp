@@ -80,13 +80,13 @@ def test_mcp_folder_creation_stamps_source(rpc):
 
 def test_mcp_folder_filter_reports_archive_counts(rpc, doc):
     parent = DocumentFolder.objects.create(name='Parent')
-    folder = DocumentFolder.objects.create(name='Littigio', parent=parent)
-    DocumentFolder.objects.create(name='Littigio')
+    folder = DocumentFolder.objects.create(name='Molinete', parent=parent)
+    DocumentFolder.objects.create(name='Molinete')
     DocumentFolder.objects.create(name='Archived child', parent=folder, is_archived=True)
     doc.folder = folder
     doc.is_archived = True
     doc.save()
-    result = rpc('list_folders', {'parent_id': parent.pk, 'name': 'littigio'})
+    result = rpc('list_folders', {'parent_id': parent.pk, 'name': 'molinete'})
     row, = result['structuredContent']['folders']
     assert row['id'] == folder.pk
     assert row['archived_document_count'] == 1

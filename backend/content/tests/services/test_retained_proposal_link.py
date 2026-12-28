@@ -24,11 +24,11 @@ User = get_user_model()
 
 @pytest.fixture
 def retained_proposal(proposal, admin_user):
-    client_user = User.objects.create_user(username='littigio-client', email='littigio@example.test')
+    client_user = User.objects.create_user(username='molinete-client', email='molinete@example.test')
     profile = UserProfile.objects.create(user=client_user, role=UserProfile.ROLE_CLIENT)
-    target = Project.objects.create(name='Littigio', client=client_user)
+    target = Project.objects.create(name='Molinete', client=client_user)
     context = ProjectRetentionContext.objects.create(
-        client=client_user, original_project_id=9015, project_name='Plataforma educativa fase 1',
+        client=client_user, original_project_id=9015, project_name='Plataforma deportiva fase 1',
         retained_records={}, category_counts={}, created_by=admin_user,
     )
     deliverable = Deliverable.objects.create(
@@ -53,7 +53,7 @@ def test_linked_project_names_the_deleted_project(retained_proposal):
     proposal = BusinessProposal.objects.get(pk=retained_proposal['proposal'].pk)
 
     assert proposal.linked_project == {
-        'id': None, 'name': 'Plataforma educativa fase 1', 'retained': True,
+        'id': None, 'name': 'Plataforma deportiva fase 1', 'retained': True,
         'retention_context_id': retained_proposal['context'].pk, 'original_project_id': 9015,
         'client_profile_id': retained_proposal['profile'].pk,
     }
@@ -65,7 +65,7 @@ def test_detail_serializer_keeps_the_retained_link(retained_proposal):
     data = ProposalDetailSerializer(proposal, context={'is_admin': True}).data
 
     assert data['linked_project']['retained'] is True
-    assert data['linked_project']['name'] == 'Plataforma educativa fase 1'
+    assert data['linked_project']['name'] == 'Plataforma deportiva fase 1'
 
 
 def test_approval_preview_answers_and_requires_reassignment(admin_client, retained_proposal):
@@ -74,7 +74,7 @@ def test_approval_preview_answers_and_requires_reassignment(admin_client, retain
 
     assert response.status_code == 200
     assert response.data['project_reassignment_required'] is True
-    assert response.data['linked_project']['name'] == 'Plataforma educativa fase 1'
+    assert response.data['linked_project']['name'] == 'Plataforma deportiva fase 1'
 
 
 def test_review_retry_conflicts_instead_of_crashing(retained_proposal, admin_user):
@@ -83,7 +83,7 @@ def test_review_retry_conflicts_instead_of_crashing(retained_proposal, admin_use
         review_proposal(retained_proposal['proposal'].pk, {'action': 'retry', 'request_id': 'retained-retry'}, actor=admin_user)
 
     assert str(raised.value.detail['code']) == 'retained_project'
-    assert 'Plataforma educativa fase 1' in str(raised.value.detail['detail'])
+    assert 'Plataforma deportiva fase 1' in str(raised.value.detail['detail'])
     assert Project.objects.count() == 1
 
 
@@ -101,20 +101,20 @@ def test_reassignment_preview_starts_from_the_deleted_project(retained_proposal)
     impact = preview_reassignment(retained_proposal['proposal'].pk, retained_proposal['target'].pk)
 
     assert impact['blockers'] == []
-    assert impact['source_project'] == {'id': None, 'name': 'Plataforma educativa fase 1', 'retained': True}
+    assert impact['source_project'] == {'id': None, 'name': 'Plataforma deportiva fase 1', 'retained': True}
 
 
 def test_reassignment_without_any_source_stops_before_moving_anything(retained_proposal, admin_user):
     """Fails if a proposal with no deliverable at all reaches the move (or locks rows of other clients)."""
     orphan = BusinessProposal.objects.create(
-        title='Sin vínculo', client=retained_proposal['profile'], client_name='Littigio',
-        client_email='littigio@example.test', status=BusinessProposal.Status.ACCEPTED,
+        title='Sin vínculo', client=retained_proposal['profile'], client_name='Molinete',
+        client_email='molinete@example.test', status=BusinessProposal.Status.ACCEPTED,
     )
     impact = preview_reassignment(orphan.pk, retained_proposal['target'].pk)
 
     with pytest.raises(ApprovalConflict) as raised:
         reassign_proposal(orphan.pk, {
-            'target_project_id': retained_proposal['target'].pk, 'reason': 'Unificar Littigio',
+            'target_project_id': retained_proposal['target'].pk, 'reason': 'Unificar Molinete',
             'expected_impact_hash': impact['impact_hash'], 'request_id': 'orphan-move',
         }, actor=admin_user)
 
@@ -131,7 +131,7 @@ def test_commercial_phase_names_the_deleted_project(admin_client, retained_propo
     )
 
     assert response.status_code == 400
-    assert 'Plataforma educativa fase 1' in str(response.data['proposal_id'])
+    assert 'Plataforma deportiva fase 1' in str(response.data['proposal_id'])
     assert not ProjectPhase.objects.filter(project=retained_proposal['target']).exists()
 
 

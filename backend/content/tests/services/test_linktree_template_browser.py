@@ -9,7 +9,7 @@ from content.services.linktree_templates.validation import validate_in_browser
 def version(css):
     template = SimpleNamespace(html='<main><h1>{{name}}</h1>{{#links}}<a data-link href="{{url}}">{{label}}</a>{{/links}}</main>',
                                css=css, warnings=[], manifest={'fonts': [], 'motion': False, 'max_width': 480})
-    profile = {'name': 'Marco Camacho', 'contact': {'email': '', 'tel': ''},
+    profile = {'name': 'Elisa Quijano', 'contact': {'email': '', 'tel': ''},
                'buttons': [{'label': 'Visitar sitio', 'url': 'https://example.com', 'key': '1', 'tier': 'primary', 'icon': 'globe', 'kind': 'web'}]}
     row = SimpleNamespace(id=uuid4(), template=template, profile=profile, assets={})
     row.document = render_document(row)

@@ -22,19 +22,19 @@ EntityType = AccountingChangeLog.EntityType
 
 
 @pytest.fixture
-def littigio(admin_user, make_client_profile):
-    profile = make_client_profile(company='Littigio')
-    target = Project.objects.create(name='Littigio', client=profile.user)
+def molinete(admin_user, make_client_profile):
+    profile = make_client_profile(company='Molinete')
+    target = Project.objects.create(name='Molinete', client=profile.user)
     context = ProjectRetentionContext.objects.create(
-        client=profile.user, original_project_id=9014, project_name='Littigio anterior', created_by=admin_user,
+        client=profile.user, original_project_id=9014, project_name='Molinete anterior', created_by=admin_user,
     )
-    folder = DocumentFolder.objects.create(name='Littigio anterior', client_user=profile.user, retention_context=context)
+    folder = DocumentFolder.objects.create(name='Molinete anterior', client_user=profile.user, retention_context=context)
     expected = make_income(profile, concept='Inicio Fase 1', retention_context=context)
     liquid = make_income(profile, concept='Inicio Fase 1 (pago)', kind=IncomeRecord.Kind.LIQUID,
                          expected_income=expected, retention_context=context)
     document = Document.objects.create(title='Contrato firmado', client_user=profile.user, folder=folder,
                                        retention_context=context)
-    thread = CommunicationThread.objects.create(client=profile, title='Littigio', retention_context=context)
+    thread = CommunicationThread.objects.create(client=profile, title='Molinete', retention_context=context)
     context.retained_records = {
         'content.incomerecord': [str(expected.pk), str(liquid.pk)],
         'content.document': [str(document.pk)],
@@ -47,65 +47,65 @@ def littigio(admin_user, make_client_profile):
             'expected': expected, 'liquid': liquid, 'document': document, 'thread': thread}
 
 
-def test_preview_names_the_deleted_project_and_lists_retained_threads(admin_client, littigio):
+def test_preview_names_the_deleted_project_and_lists_retained_threads(admin_client, molinete):
     """Fails if the assign plan hides where retained rows come from or omits the retained thread."""
-    response = admin_client.get(preview_url(littigio['target'].pk))
+    response = admin_client.get(preview_url(molinete['target'].pk))
 
     incomes = {row['id']: row for row in response.data['incomes']}
-    assert incomes[littigio['expected'].pk]['retained'] == {
-        'context_id': littigio['context'].pk, 'project_name': 'Littigio anterior',
+    assert incomes[molinete['expected'].pk]['retained'] == {
+        'context_id': molinete['context'].pk, 'project_name': 'Molinete anterior',
     }
-    root_thread = CommunicationThread.objects.get(managed_project=littigio['target'])
+    root_thread = CommunicationThread.objects.get(managed_project=molinete['target'])
     assert response.data['threads'] == [{
-        'id': littigio['thread'].pk, 'label': 'Littigio', 'status_label': 'Abierto',
-        'retained': {'context_id': littigio['context'].pk, 'project_name': 'Littigio anterior'},
-        'duplicates': [{'id': root_thread.pk, 'label': 'Littigio'}],
+        'id': molinete['thread'].pk, 'label': 'Molinete', 'status_label': 'Abierto',
+        'retained': {'context_id': molinete['context'].pk, 'project_name': 'Molinete anterior'},
+        'duplicates': [{'id': root_thread.pk, 'label': 'Molinete'}],
     }]
     assert response.data['retained_total'] == 4
 
 
-def test_assign_moves_a_retained_income_with_its_liquid_child(admin_client, littigio):
+def test_assign_moves_a_retained_income_with_its_liquid_child(admin_client, molinete):
     """Fails if a retained income stays read-only, or leaves its settlement child behind."""
-    response = admin_client.post(apply_url(littigio['target'].pk), {
-        'income_ids': [littigio['expected'].pk], 'reason': 'Unificar Littigio',
+    response = admin_client.post(apply_url(molinete['target'].pk), {
+        'income_ids': [molinete['expected'].pk], 'reason': 'Unificar Molinete',
     }, format='json')
 
     assert response.status_code == 200
-    for income in (littigio['expected'], littigio['liquid']):
+    for income in (molinete['expected'], molinete['liquid']):
         income.refresh_from_db()
-        assert (income.project_id, income.retention_context_id) == (littigio['target'].pk, None)
+        assert (income.project_id, income.retention_context_id) == (molinete['target'].pk, None)
     operation = ProjectRetentionOperation.objects.get()
     assert (operation.operation, operation.origin, operation.target_project_id, operation.reason) == (
-        'adopt', 'assign_unlinked', littigio['target'].pk, 'Unificar Littigio',
+        'adopt', 'assign_unlinked', molinete['target'].pk, 'Unificar Molinete',
     )
     assert {(item['model'], item['id']) for item in operation.items} == {
-        ('content.incomerecord', littigio['expected'].pk), ('content.incomerecord', littigio['liquid'].pk),
+        ('content.incomerecord', molinete['expected'].pk), ('content.incomerecord', molinete['liquid'].pk),
     }
     assert response.data['adoptions'] == [{
-        'operation_id': operation.pk, 'context_id': littigio['context'].pk,
-        'project_name': 'Littigio anterior', 'records': 2,
+        'operation_id': operation.pk, 'context_id': molinete['context'].pk,
+        'project_name': 'Molinete anterior', 'records': 2,
     }]
-    assert AccountingChangeLog.objects.filter(entity_type=EntityType.INCOME, object_id=littigio['expected'].pk).exists()
+    assert AccountingChangeLog.objects.filter(entity_type=EntityType.INCOME, object_id=molinete['expected'].pk).exists()
 
 
-def test_assign_rehomes_a_retained_document_and_assigns_the_thread(admin_client, littigio):
+def test_assign_rehomes_a_retained_document_and_assigns_the_thread(admin_client, molinete):
     """Fails if an adopted document stays inside the deleted project's folder or the thread keeps no project."""
-    response = admin_client.post(apply_url(littigio['target'].pk), {
-        'document_ids': [littigio['document'].pk], 'thread_ids': [littigio['thread'].pk],
+    response = admin_client.post(apply_url(molinete['target'].pk), {
+        'document_ids': [molinete['document'].pk], 'thread_ids': [molinete['thread'].pk],
     }, format='json')
 
     assert response.status_code == 200
     assert response.data['assigned_threads'] == 1
-    littigio['document'].refresh_from_db()
-    littigio['thread'].refresh_from_db()
-    root = require_project_folder(littigio['target'])
-    assert (littigio['document'].project_id, littigio['document'].folder_id, littigio['document'].retention_context_id) == (
-        littigio['target'].pk, root.pk, None,
+    molinete['document'].refresh_from_db()
+    molinete['thread'].refresh_from_db()
+    root = require_project_folder(molinete['target'])
+    assert (molinete['document'].project_id, molinete['document'].folder_id, molinete['document'].retention_context_id) == (
+        molinete['target'].pk, root.pk, None,
     )
-    assert (littigio['thread'].project_id, littigio['thread'].retention_context_id) == (littigio['target'].pk, None)
+    assert (molinete['thread'].project_id, molinete['thread'].retention_context_id) == (molinete['target'].pk, None)
 
 
-def test_assign_refuses_a_retained_thread_of_another_client(admin_client, admin_user, make_client_profile, littigio):
+def test_assign_refuses_a_retained_thread_of_another_client(admin_client, admin_user, make_client_profile, molinete):
     """Fails if one client's retained conversation can be moved into another client's project."""
     other = make_client_profile(company='Otro cliente')
     other_context = ProjectRetentionContext.objects.create(
@@ -113,7 +113,7 @@ def test_assign_refuses_a_retained_thread_of_another_client(admin_client, admin_
     )
     foreign = CommunicationThread.objects.create(client=other, title='Ajeno', retention_context=other_context)
 
-    response = admin_client.post(apply_url(littigio['target'].pk), {'thread_ids': [foreign.pk]}, format='json')
+    response = admin_client.post(apply_url(molinete['target'].pk), {'thread_ids': [foreign.pk]}, format='json')
 
     assert response.status_code == 409
     assert response.data['code'] == 'records_changed'
@@ -121,51 +121,51 @@ def test_assign_refuses_a_retained_thread_of_another_client(admin_client, admin_
     assert (foreign.project_id, foreign.retention_context_id) == (None, other_context.pk)
 
 
-def test_adopted_rows_leave_the_retained_data_consultation(admin_client, littigio):
+def test_adopted_rows_leave_the_retained_data_consultation(admin_client, molinete):
     """Fails if the client's 'Datos sin proyecto' keeps listing rows that moved to a live project."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
 
-    littigio['context'].refresh_from_db()
-    assert 'content.incomerecord' not in littigio['context'].retained_records
-    response = admin_client.get(f"/api/proposals/client-profiles/{littigio['profile'].pk}/retained-project-data/")
+    molinete['context'].refresh_from_db()
+    assert 'content.incomerecord' not in molinete['context'].retained_records
+    response = admin_client.get(f"/api/proposals/client-profiles/{molinete['profile'].pk}/retained-project-data/")
     counts = {row['key']: row['count'] for row in response.data['contexts'][0]['categories']}
     assert 'incomes' not in counts
     assert counts['documents'] == 1
 
 
-def test_undo_returns_the_records_to_retention_exactly(admin_client, admin_user, littigio):
+def test_undo_returns_the_records_to_retention_exactly(admin_client, admin_user, molinete):
     """Fails if undoing an adoption does not restore project, folder and the read-only marker."""
-    admin_client.post(apply_url(littigio['target'].pk), {
-        'income_ids': [littigio['expected'].pk], 'document_ids': [littigio['document'].pk],
+    admin_client.post(apply_url(molinete['target'].pk), {
+        'income_ids': [molinete['expected'].pk], 'document_ids': [molinete['document'].pk],
     }, format='json')
     operation = ProjectRetentionOperation.objects.get()
     impact = preview_undo(operation.pk)
     assert impact['blockers'] == []
 
     result = undo_adoption(operation.pk, actor=admin_user, reason='Prueba de vuelta atrás',
-                           request_id='undo-littigio', expected_impact_hash=impact['impact_hash'])
+                           request_id='undo-molinete', expected_impact_hash=impact['impact_hash'])
 
-    context = littigio['context']
-    for income in (littigio['expected'], littigio['liquid']):
+    context = molinete['context']
+    for income in (molinete['expected'], molinete['liquid']):
         income.refresh_from_db()
         assert (income.project_id, income.retention_context_id) == (None, context.pk)
-    littigio['document'].refresh_from_db()
-    assert (littigio['document'].project_id, littigio['document'].folder_id, littigio['document'].retention_context_id) == (
-        None, littigio['folder'].pk, context.pk,
+    molinete['document'].refresh_from_db()
+    assert (molinete['document'].project_id, molinete['document'].folder_id, molinete['document'].retention_context_id) == (
+        None, molinete['folder'].pk, context.pk,
     )
     context.refresh_from_db()
     assert sorted(context.retained_records['content.incomerecord']) == sorted(
-        [str(littigio['expected'].pk), str(littigio['liquid'].pk)],
+        [str(molinete['expected'].pk), str(molinete['liquid'].pk)],
     )
     undo = ProjectRetentionOperation.objects.get(pk=result['operation_id'])
     assert (undo.operation, undo.reverts_id) == ('undo', operation.pk)
 
 
-def test_undo_is_refused_after_a_later_edit(admin_client, admin_user, littigio):
+def test_undo_is_refused_after_a_later_edit(admin_client, admin_user, molinete):
     """Fails if undo would silently overwrite an edit made after the adoption."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
     operation = ProjectRetentionOperation.objects.get()
-    income = IncomeRecord.objects.get(pk=littigio['expected'].pk)
+    income = IncomeRecord.objects.get(pk=molinete['expected'].pk)
     income.concept = 'Inicio Fase 1 ajustado'
     income.save(update_fields=['concept', 'updated_at'])
 
@@ -176,12 +176,12 @@ def test_undo_is_refused_after_a_later_edit(admin_client, admin_user, littigio):
         undo_adoption(operation.pk, actor=admin_user, reason='Prueba', request_id='undo-late',
                       expected_impact_hash=impact['impact_hash'])
     income.refresh_from_db()
-    assert (income.project_id, income.retention_context_id) == (littigio['target'].pk, None)
+    assert (income.project_id, income.retention_context_id) == (molinete['target'].pk, None)
 
 
-def test_undo_replay_with_the_same_request_id_is_idempotent(admin_client, admin_user, littigio):
+def test_undo_replay_with_the_same_request_id_is_idempotent(admin_client, admin_user, molinete):
     """Fails if a lost response retried with the same request_id undoes twice or errors."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
     operation = ProjectRetentionOperation.objects.get()
     impact = preview_undo(operation.pk)
     first = undo_adoption(operation.pk, actor=admin_user, reason='Prueba', request_id='undo-replay',
@@ -194,72 +194,72 @@ def test_undo_replay_with_the_same_request_id_is_idempotent(admin_client, admin_
     assert ProjectRetentionOperation.objects.filter(operation='undo').count() == 1
 
 
-def test_cleanup_deletes_empty_retained_folders_leaf_first(admin_client, admin_user, littigio):
+def test_cleanup_deletes_empty_retained_folders_leaf_first(admin_client, admin_user, molinete):
     """Fails if emptied folders of a deleted project cannot be removed, or a parent goes before its child."""
-    child = DocumentFolder.objects.create(name='Contratos', parent=littigio['folder'],
-                                          client_user=littigio['profile'].user, retention_context=littigio['context'])
-    admin_client.post(apply_url(littigio['target'].pk), {'document_ids': [littigio['document'].pk]}, format='json')
-    selection = {'document_folders': [littigio['folder'].pk, child.pk]}
-    impact = preview_discard(littigio['context'].pk, selection)
+    child = DocumentFolder.objects.create(name='Contratos', parent=molinete['folder'],
+                                          client_user=molinete['profile'].user, retention_context=molinete['context'])
+    admin_client.post(apply_url(molinete['target'].pk), {'document_ids': [molinete['document'].pk]}, format='json')
+    selection = {'document_folders': [molinete['folder'].pk, child.pk]}
+    impact = preview_discard(molinete['context'].pk, selection)
     assert [(row['kind'], row['id']) for row in impact['containers']] == [
-        ('document_folders', child.pk), ('document_folders', littigio['folder'].pk),
+        ('document_folders', child.pk), ('document_folders', molinete['folder'].pk),
     ]
     assert impact['blockers'] == []
 
-    result = discard_empty_containers(littigio['context'].pk, actor=admin_user, reason='Limpieza Littigio',
-                                      request_id='cleanup-littigio', expected_impact_hash=impact['impact_hash'],
+    result = discard_empty_containers(molinete['context'].pk, actor=admin_user, reason='Limpieza Molinete',
+                                      request_id='cleanup-molinete', expected_impact_hash=impact['impact_hash'],
                                       selection=selection)
 
-    assert not DocumentFolder.objects.filter(pk__in=[child.pk, littigio['folder'].pk]).exists()
+    assert not DocumentFolder.objects.filter(pk__in=[child.pk, molinete['folder'].pk]).exists()
     operation = ProjectRetentionOperation.objects.get(pk=result['operation_id'])
     assert (operation.operation, len(operation.items)) == ('discard', 2)
 
 
-def test_cleanup_refuses_a_folder_that_still_holds_a_document(admin_user, littigio):
+def test_cleanup_refuses_a_folder_that_still_holds_a_document(admin_user, molinete):
     """Fails if a retained folder with content can be deleted."""
-    selection = {'document_folders': [littigio['folder'].pk]}
-    impact = preview_discard(littigio['context'].pk, selection)
+    selection = {'document_folders': [molinete['folder'].pk]}
+    impact = preview_discard(molinete['context'].pk, selection)
 
     assert [blocker['code'] for blocker in impact['blockers']] == ['not_empty']
     with pytest.raises(RetentionConflict):
-        discard_empty_containers(littigio['context'].pk, actor=admin_user, reason='Limpieza',
+        discard_empty_containers(molinete['context'].pk, actor=admin_user, reason='Limpieza',
                                  request_id='cleanup-blocked', expected_impact_hash=impact['impact_hash'],
                                  selection=selection)
-    assert DocumentFolder.objects.filter(pk=littigio['folder'].pk).exists()
+    assert DocumentFolder.objects.filter(pk=molinete['folder'].pk).exists()
 
 
-def test_cleanup_endpoint_rejects_a_stale_preview(admin_client, littigio):
+def test_cleanup_endpoint_rejects_a_stale_preview(admin_client, molinete):
     """Fails if the panel deletes containers against an impact the operator never saw."""
     response = admin_client.post(
-        f"/api/projects/retained-contexts/{littigio['context'].pk}/cleanup/",
+        f"/api/projects/retained-contexts/{molinete['context'].pk}/cleanup/",
         {'reason': 'Limpieza', 'request_id': 'cleanup-stale', 'expected_impact_hash': '0' * 64,
-         'selection': {'communication_threads': [littigio['thread'].pk]}},
+         'selection': {'communication_threads': [molinete['thread'].pk]}},
         format='json',
     )
 
     assert response.status_code == 409
     assert str(response.data['code']) == 'stale_impact'
-    assert CommunicationThread.objects.filter(pk=littigio['thread'].pk).exists()
+    assert CommunicationThread.objects.filter(pk=molinete['thread'].pk).exists()
 
 
 def cleanup_url(context_id):
     return f'/api/projects/retained-contexts/{context_id}/cleanup/'
 
 
-def _empty_retained_folder(admin_client, littigio):
+def _empty_retained_folder(admin_client, molinete):
     """Adopt the only retained document so its retained folder is left empty."""
-    admin_client.post(apply_url(littigio['target'].pk), {'document_ids': [littigio['document'].pk]}, format='json')
-    return littigio['folder']
+    admin_client.post(apply_url(molinete['target'].pk), {'document_ids': [molinete['document'].pk]}, format='json')
+    return molinete['folder']
 
 
-def test_cleanup_endpoint_previews_the_folders_named_in_the_url_and_deletes_them(admin_client, littigio):
+def test_cleanup_endpoint_previews_the_folders_named_in_the_url_and_deletes_them(admin_client, molinete):
     """Fails if the panel preview ignores the containers chosen in the URL or the apply deletes another set."""
-    folder = _empty_retained_folder(admin_client, littigio)
-    url = cleanup_url(littigio['context'].pk)
+    folder = _empty_retained_folder(admin_client, molinete)
+    url = cleanup_url(molinete['context'].pk)
     preview = admin_client.get(url, {'document_folders': str(folder.pk)})
 
     response = admin_client.post(url, {
-        'reason': 'Limpieza Littigio', 'request_id': 'panel-cleanup',
+        'reason': 'Limpieza Molinete', 'request_id': 'panel-cleanup',
         'expected_impact_hash': preview.data['impact_hash'], 'selection': {'document_folders': [folder.pk]},
     }, format='json')
 
@@ -267,77 +267,77 @@ def test_cleanup_endpoint_previews_the_folders_named_in_the_url_and_deletes_them
     assert [(row['kind'], row['id']) for row in preview.data['containers']] == [('document_folders', folder.pk)]
     assert (response.status_code, response.data['deleted']) == (200, 1)
     assert not DocumentFolder.objects.filter(pk=folder.pk).exists()
-    assert CommunicationThread.objects.filter(pk=littigio['thread'].pk).exists()
+    assert CommunicationThread.objects.filter(pk=molinete['thread'].pk).exists()
 
 
-def test_cleanup_endpoint_rejects_malformed_ids_and_unknown_container_types(admin_client, littigio):
+def test_cleanup_endpoint_rejects_malformed_ids_and_unknown_container_types(admin_client, molinete):
     """Fails if a cleanup with non-numeric ids or a container type it does not handle reaches the service."""
-    url = cleanup_url(littigio['context'].pk)
+    url = cleanup_url(molinete['context'].pk)
 
     malformed = admin_client.get(url, {'document_folders': 'carpeta'})
     unknown = admin_client.post(url, {
         'reason': 'Limpieza', 'request_id': 'panel-cleanup-unknown', 'expected_impact_hash': '0' * 64,
-        'selection': {'projects': [littigio['target'].pk]},
+        'selection': {'projects': [molinete['target'].pk]},
     }, format='json')
 
     assert (malformed.status_code, unknown.status_code) == (400, 400)
     assert 'document_folders' in malformed.data
     assert 'Tipos no válidos: projects.' in str(unknown.data['selection'])
-    assert DocumentFolder.objects.filter(pk=littigio['folder'].pk).exists()
+    assert DocumentFolder.objects.filter(pk=molinete['folder'].pk).exists()
 
 
-def test_cleanup_without_a_selection_weighs_every_retained_container(admin_client, littigio):
+def test_cleanup_without_a_selection_weighs_every_retained_container(admin_client, molinete):
     """Fails if an apply without a selection skips a retained folder that still holds a document."""
-    impact = preview_discard(littigio['context'].pk)
+    impact = preview_discard(molinete['context'].pk)
 
-    response = admin_client.post(cleanup_url(littigio['context'].pk), {
+    response = admin_client.post(cleanup_url(molinete['context'].pk), {
         'reason': 'Limpieza', 'request_id': 'panel-cleanup-all', 'expected_impact_hash': impact['impact_hash'],
     }, format='json')
 
     assert response.status_code == 409
     assert str(response.data['code']) == 'discard_blocked'
-    assert DocumentFolder.objects.filter(pk=littigio['folder'].pk).exists()
+    assert DocumentFolder.objects.filter(pk=molinete['folder'].pk).exists()
 
 
-def test_cleanup_replay_is_idempotent_and_a_reused_request_id_is_refused(admin_client, admin_user, littigio):
+def test_cleanup_replay_is_idempotent_and_a_reused_request_id_is_refused(admin_client, admin_user, molinete):
     """Fails if a retried cleanup deletes twice, or another cleanup can reuse its request_id."""
-    folder = _empty_retained_folder(admin_client, littigio)
+    folder = _empty_retained_folder(admin_client, molinete)
     selection = {'document_folders': [folder.pk]}
-    impact = preview_discard(littigio['context'].pk, selection)
+    impact = preview_discard(molinete['context'].pk, selection)
     arguments = {'actor': admin_user, 'request_id': 'cleanup-once', 'expected_impact_hash': impact['impact_hash'],
                  'selection': selection}
-    first = discard_empty_containers(littigio['context'].pk, reason='Limpieza', **arguments)
+    first = discard_empty_containers(molinete['context'].pk, reason='Limpieza', **arguments)
 
-    again = discard_empty_containers(littigio['context'].pk, reason='Limpieza', **arguments)
+    again = discard_empty_containers(molinete['context'].pk, reason='Limpieza', **arguments)
 
     assert again == {'operation_id': first['operation_id'], 'deleted': 1, 'idempotent': True}
     with pytest.raises(RetentionConflict):
-        discard_empty_containers(littigio['context'].pk, reason='Otra limpieza', **arguments)
+        discard_empty_containers(molinete['context'].pk, reason='Otra limpieza', **arguments)
     assert ProjectRetentionOperation.objects.filter(operation='discard').count() == 1
 
 
-def test_cleanup_preview_flags_containers_of_another_context(admin_user, littigio):
+def test_cleanup_preview_flags_containers_of_another_context(admin_user, molinete):
     """Fails if a selection naming another deleted project's container is not reported as foreign."""
     other_context = ProjectRetentionContext.objects.create(
-        client=littigio['profile'].user, original_project_id=9016, project_name='Otro eliminado', created_by=admin_user,
+        client=molinete['profile'].user, original_project_id=9016, project_name='Otro eliminado', created_by=admin_user,
     )
-    foreign = DocumentFolder.objects.create(name='Otro eliminado', client_user=littigio['profile'].user,
+    foreign = DocumentFolder.objects.create(name='Otro eliminado', client_user=molinete['profile'].user,
                                             retention_context=other_context)
 
-    impact = preview_discard(littigio['context'].pk, {'document_folders': [foreign.pk]})
+    impact = preview_discard(molinete['context'].pk, {'document_folders': [foreign.pk]})
 
     assert impact['containers'] == []
     assert [blocker['code'] for blocker in impact['blockers']] == ['nothing_to_discard', 'not_in_context']
     assert impact['blockers'][1]['records'] == [{'kind': 'document_folders', 'id': foreign.pk}]
 
 
-def test_undo_preview_refuses_a_container_discard(admin_client, admin_user, littigio):
+def test_undo_preview_refuses_a_container_discard(admin_client, admin_user, molinete):
     """Fails if a discard of empty containers can be undone as if it were a move."""
-    folder = _empty_retained_folder(admin_client, littigio)
+    folder = _empty_retained_folder(admin_client, molinete)
     selection = {'document_folders': [folder.pk]}
     discard = discard_empty_containers(
-        littigio['context'].pk, actor=admin_user, reason='Limpieza', request_id='cleanup-final',
-        expected_impact_hash=preview_discard(littigio['context'].pk, selection)['impact_hash'], selection=selection,
+        molinete['context'].pk, actor=admin_user, reason='Limpieza', request_id='cleanup-final',
+        expected_impact_hash=preview_discard(molinete['context'].pk, selection)['impact_hash'], selection=selection,
     )
 
     impact = preview_undo(discard['operation_id'])
@@ -345,9 +345,9 @@ def test_undo_preview_refuses_a_container_discard(admin_client, admin_user, litt
     assert 'not_undoable' in [blocker['code'] for blocker in impact['blockers']]
 
 
-def test_undo_refuses_a_stale_impact_a_second_undo_and_a_borrowed_request_id(admin_client, admin_user, littigio):
+def test_undo_refuses_a_stale_impact_a_second_undo_and_a_borrowed_request_id(admin_client, admin_user, molinete):
     """Fails if a move can be undone against an old preview, twice, or under another undo's request_id."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
     adoption = ProjectRetentionOperation.objects.get()
     with pytest.raises(RetentionConflict):
         undo_adoption(adoption.pk, actor=admin_user, reason='Prueba', request_id='undo-stale',
@@ -363,7 +363,7 @@ def test_undo_refuses_a_stale_impact_a_second_undo_and_a_borrowed_request_id(adm
                       expected_impact_hash=impact['impact_hash'])
 
 
-def test_adoption_refuses_retained_rows_of_another_client(admin_user, make_client_profile, littigio):
+def test_adoption_refuses_retained_rows_of_another_client(admin_user, make_client_profile, molinete):
     """Fails if one client's retained income can be released into another client's project."""
     other = make_client_profile(company='Otro cliente')
     other_context = ProjectRetentionContext.objects.create(
@@ -372,30 +372,30 @@ def test_adoption_refuses_retained_rows_of_another_client(admin_user, make_clien
     foreign = make_income(other, concept='Cuota ajena', retention_context=other_context)
 
     with pytest.raises(RetentionConflict):
-        adopt_for_assignment(littigio['target'], actor=admin_user, income_ids=[foreign.pk])
+        adopt_for_assignment(molinete['target'], actor=admin_user, income_ids=[foreign.pk])
 
     foreign.refresh_from_db()
     assert (foreign.project_id, foreign.retention_context_id) == (None, other_context.pk)
 
 
-def test_audit_lists_the_moves_that_already_touched_a_context(admin_client, littigio):
+def test_audit_lists_the_moves_that_already_touched_a_context(admin_client, molinete):
     """Fails if the retention audit hides that part of a deleted project already moved to a live one."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
     adoption = ProjectRetentionOperation.objects.get()
 
-    response = admin_client.get('/api/projects/retained-data/audit/', {'client_profile_id': littigio['profile'].pk})
+    response = admin_client.get('/api/projects/retained-data/audit/', {'client_profile_id': molinete['profile'].pk})
 
     [row] = response.data['results'][0]['operations']
     assert (row['id'], row['operation'], row['records'], row['reverted_by']) == (adoption.pk, 'adopt', 2, None)
-    assert str(adoption) == 'Traslado a un proyecto vigente · Littigio anterior'
+    assert str(adoption) == 'Traslado a un proyecto vigente · Molinete anterior'
 
 
 @pytest.fixture
 def retained_phase_one(admin_user, make_client_profile, proposal):
-    profile = make_client_profile(company='Littigio')
-    target = Project.objects.create(name='Littigio', client=profile.user)
+    profile = make_client_profile(company='Molinete')
+    target = Project.objects.create(name='Molinete', client=profile.user)
     context = ProjectRetentionContext.objects.create(
-        client=profile.user, original_project_id=9015, project_name='Plataforma educativa fase 1',
+        client=profile.user, original_project_id=9015, project_name='Plataforma deportiva fase 1',
         created_by=admin_user,
     )
     package = Deliverable.objects.create(project=None, retention_context=context, title='Paquete aprobado',
@@ -418,7 +418,7 @@ def test_preview_from_a_deleted_project_has_no_circular_blocker(retained_phase_o
     impact = preview_reassignment(case['proposal'].pk, case['target'].pk)
 
     assert impact['blockers'] == []
-    assert impact['source_project'] == {'id': None, 'name': 'Plataforma educativa fase 1', 'retained': True}
+    assert impact['source_project'] == {'id': None, 'name': 'Plataforma deportiva fase 1', 'retained': True}
     assert impact['phase_ids'] == [case['phase'].pk]
     assert set(impact['deliverable_ids']) == {case['package'].pk, case['epic'].pk}
     assert impact['attributed_resource_ids'] == [case['epic'].pk]
@@ -430,7 +430,7 @@ def test_reassignment_moves_the_retained_graph_keeping_ids(admin_user, retained_
     impact = preview_reassignment(case['proposal'].pk, case['target'].pk)
 
     result = reassign_proposal(case['proposal'].pk, {
-        'target_project_id': case['target'].pk, 'reason': 'Unificar Littigio',
+        'target_project_id': case['target'].pk, 'reason': 'Unificar Molinete',
         'expected_impact_hash': impact['impact_hash'], 'request_id': 'move-117',
     }, actor=admin_user)
 
@@ -480,7 +480,7 @@ def test_a_postponed_hosting_start_is_written_on_the_moved_phase(admin_user, ret
     impact = preview_reassignment(case['proposal'].pk, case['target'].pk, hosting_start_date=start)
 
     reassign_proposal(case['proposal'].pk, {
-        'target_project_id': case['target'].pk, 'reason': 'Unificar Littigio',
+        'target_project_id': case['target'].pk, 'reason': 'Unificar Molinete',
         'expected_impact_hash': impact['impact_hash'], 'request_id': 'move-117-later',
         'hosting_start_date': start.isoformat(),
     }, actor=admin_user)
@@ -513,9 +513,9 @@ def _call(api_client, token, name, arguments, connector='projects'):
     return json.loads(response.data['result']['content'][0]['text'])
 
 
-def test_mcp_undo_needs_the_preview_backed_confirmation(api_client, admin_client, projects_token, littigio):
+def test_mcp_undo_needs_the_preview_backed_confirmation(api_client, admin_client, projects_token, molinete):
     """Fails if MCP can undo an adoption without going through its preview and confirmation."""
-    admin_client.post(apply_url(littigio['target'].pk), {'income_ids': [littigio['expected'].pk]}, format='json')
+    admin_client.post(apply_url(molinete['target'].pk), {'income_ids': [molinete['expected'].pk]}, format='json')
     operation = ProjectRetentionOperation.objects.get()
     preview = _call(api_client, projects_token, 'preview_retained_operation_undo', {'operation_id': operation.pk})
 
@@ -523,23 +523,23 @@ def test_mcp_undo_needs_the_preview_backed_confirmation(api_client, admin_client
         'operation_id': operation.pk, 'reason': 'Prueba MCP', 'request_id': 'mcp-undo',
         'expected_impact_hash': preview['impact_hash'],
     })
-    littigio['expected'].refresh_from_db()
+    molinete['expected'].refresh_from_db()
     assert pending['confirmation_required'] is True
-    assert littigio['expected'].project_id == littigio['target'].pk
+    assert molinete['expected'].project_id == molinete['target'].pk
 
     _call(api_client, projects_token, 'confirm_action', {'confirmation_id': pending['confirmation_id']})
 
-    littigio['expected'].refresh_from_db()
-    assert (littigio['expected'].project_id, littigio['expected'].retention_context_id) == (None, littigio['context'].pk)
+    molinete['expected'].refresh_from_db()
+    assert (molinete['expected'].project_id, molinete['expected'].retention_context_id) == (None, molinete['context'].pk)
 
 
-def test_mcp_cleanup_deletes_only_after_a_preview_backed_confirmation(api_client, admin_client, projects_token, littigio):
+def test_mcp_cleanup_deletes_only_after_a_preview_backed_confirmation(api_client, admin_client, projects_token, molinete):
     """Fails if MCP deletes retained containers against a stale impact, without confirmation, or not at all."""
-    folder = _empty_retained_folder(admin_client, littigio)
-    request = {'context_id': littigio['context'].pk, 'reason': 'Limpieza MCP',
+    folder = _empty_retained_folder(admin_client, molinete)
+    request = {'context_id': molinete['context'].pk, 'reason': 'Limpieza MCP',
                'selection': {'document_folders': [folder.pk]}}
     preview = _call(api_client, projects_token, 'preview_retained_container_cleanup', {
-        'context_id': littigio['context'].pk, 'document_folders': [folder.pk],
+        'context_id': molinete['context'].pk, 'document_folders': [folder.pk],
     })
 
     stale = _call(api_client, projects_token, 'delete_empty_retained_containers', {
@@ -563,7 +563,7 @@ def test_mcp_reassignment_carries_the_hosting_decision_into_its_impact(api_clien
     _active_subscription(case['target'])
     ProjectPhase.objects.filter(pk=case['phase'].pk).update(hosting_start_date=date.today() - timedelta(days=3))
     start = date.today() + timedelta(days=30)
-    move = {'proposal_id': case['proposal'].pk, 'target_project_id': case['target'].pk, 'reason': 'Unificar Littigio'}
+    move = {'proposal_id': case['proposal'].pk, 'target_project_id': case['target'].pk, 'reason': 'Unificar Molinete'}
 
     later = _call(api_client, proposals_token, 'reassign_proposal_project', {
         **move, 'request_id': 'mcp-move-later', 'hosting_start_date': start.isoformat(),

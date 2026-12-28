@@ -111,7 +111,7 @@ Para cada acción con `decision: "pending"`:
 - **rechazar (`skip`) la asignación de ProjectApp (raíz 66 → perfil 29)**: existe
   un perfil de cliente homónimo, pero esa carpeta es de la propia empresa. El
   emparejamiento automático la propone en cada corrida; hay que saltarla siempre;
-- dejar Littigio, Requirement Estimates, Templates, temp, Familia, Aerocivil,
+- dejar la raíz del perfil 61, Requirement Estimates, Templates, temp, Familia, Aerocivil,
   Samuel, Kafe Sistemas Project y cualquier otra raíz sin relación inequívoca
   como **Carpeta propia**;
 - confirmar que el documento 120 ya conserve `project=5` y produzca
@@ -165,7 +165,7 @@ del plan, la aplicación se cancela sin conciliar datos.
   presentan exclusivamente desde su proyecto. Germán Franco tampoco queda como
   raíz propia porque vive bajo Kore.
 - Carlos, Gustavo, Gustavo CLI y Aarón salen de **Carpetas propias** y quedan
-  bajo su cliente. Littigio, ProjectApp, Requirement Estimates, Templates, temp,
+  bajo su cliente. La raíz del perfil 61, ProjectApp, Requirement Estimates, Templates, temp,
   Familia, Aerocivil, Samuel y Kafe Sistemas Project siguen visibles sólo en
   **Carpetas propias**.
 - Cambiar entre proyecto, cliente y carpeta manual limpia los otros dos filtros

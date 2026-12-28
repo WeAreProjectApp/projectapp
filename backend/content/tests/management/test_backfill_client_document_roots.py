@@ -29,7 +29,7 @@ def _run(*args):
 
 def test_dry_run_reports_without_writing():
     user = _client_user('dry@example.com')
-    root = DocumentFolder.objects.create(name='Littigio', client_user=user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=user)
 
     output = _run()
 
@@ -41,7 +41,7 @@ def test_dry_run_reports_without_writing():
 
 def test_apply_adopts_the_root():
     user = _client_user('apply@example.com')
-    root = DocumentFolder.objects.create(name='Littigio', client_user=user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=user)
 
     _run('--apply')
 
@@ -86,7 +86,7 @@ def test_it_never_touches_a_project_space_or_a_subfolder():
 
 def test_is_idempotent():
     user = _client_user('twice@example.com')
-    DocumentFolder.objects.create(name='Littigio', client_user=user)
+    DocumentFolder.objects.create(name='Molinete', client_user=user)
 
     _run('--apply')
     output = _run('--apply')
@@ -101,12 +101,12 @@ def test_retained_project_root_is_reported_not_adopted(admin_user):
 
     user = _client_user('retained@example.com')
     context = ProjectRetentionContext.objects.create(
-        client=user, original_project_id=9014, project_name='Littigio', created_by=admin_user,
+        client=user, original_project_id=9014, project_name='Molinete', created_by=admin_user,
     )
-    root = DocumentFolder.objects.create(name='Littigio', client_user=user, retention_context=context)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=user, retention_context=context)
 
     output = _run('--apply')
 
-    assert f'saltar   carpeta {root.pk} «Littigio» — conservada de un proyecto eliminado' in output
+    assert f'saltar   carpeta {root.pk} «Molinete» — conservada de un proyecto eliminado' in output
     root.refresh_from_db()
     assert root.managed_client_id is None

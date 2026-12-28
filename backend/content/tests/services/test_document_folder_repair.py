@@ -26,8 +26,8 @@ pytestmark = pytest.mark.django_db
 def repair_case(django_user_model):
     owner = django_user_model.objects.create_user(username='folder-owner')
     client = UserProfile.objects.create(user=owner, role=UserProfile.ROLE_CLIENT)
-    source = DocumentFolder.objects.create(name='Littigio', creation_source='unknown')
-    target = DocumentFolder.objects.create(name='Littigio', managed_client=owner, client_user=owner)
+    source = DocumentFolder.objects.create(name='Molinete', creation_source='unknown')
+    target = DocumentFolder.objects.create(name='Molinete', managed_client=owner, client_user=owner)
     kind, _ = DocumentType.objects.get_or_create(code='markdown', defaults={'name': 'Markdown'})
     documents = [Document.objects.create(title=f'Document {i}', folder=source, document_type=kind, content_markdown=f'# Text {i}') for i in range(5)]
     manifest = prepare_repair(source.pk, target.pk, client.pk, [doc.pk for doc in documents])

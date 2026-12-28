@@ -1,8 +1,8 @@
-# Corrección de relaciones de Littigio — 2026-10-07
+# Corrección de relaciones del cliente 61 — 2026-10-07
 
 > **Superado el 07-10-2026.** Después de este procedimiento se eliminaron con
 > eliminación forzada los proyectos 14 y 15 y se conservó el 16. La recuperación
-> vigente está en `littigio-retained-data-recovery.md`.
+> vigente está en `client-61-retained-data-recovery.md`.
 
 Este procedimiento separa la entrega de código de la reparación de producción.
 No elimina las propuestas ni emite documentos contables.
@@ -23,7 +23,7 @@ Guardar fuera de Git las respuestas completas con fecha, IDs y huellas:
 | Registro | Relación esperada |
 | --- | --- |
 | Cliente | Perfil 61, usuario 62 |
-| Proyecto definitivo | 14, Littigio; carpeta raíz 129 |
+| Proyecto definitivo | 14; carpeta raíz 129 |
 | Propuestas que se conservan | 117 y 118 |
 | Proyectos creados por el comportamiento anterior | 15 y 16 |
 | Documentos que se conservan | 201, 202, 203, 208, 209, 227 y 236 |

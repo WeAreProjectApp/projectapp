@@ -1,7 +1,7 @@
 # QA — Documents MCP 3.0.1
 
 Alcance: errores de herramientas y transporte, atomicidad de movimientos,
-descubrimiento, procedencia de carpetas y reparación de Littigio. PR #448.
+descubrimiento, procedencia de carpetas y reparación del cliente 61. PR #448.
 Sólo backend; no se modifican flujos ni contratos de frontend.
 
 ## Validación focal
@@ -33,7 +33,7 @@ La reparación se verificó dentro de la transacción y mediante una conexión
 posterior independiente: documentos 201/202/203/208/209 en 80, carpeta 124 vacía
 y archivada, origen MCP recuperado. Todos los campos documentales conservados,
 salvo ubicación y auditoría de modificación. Reintento sin nuevas escrituras.
-Respaldo, huellas y recibos: [runbook de Littigio](../runbooks/littigio-folder-repair.md).
+Respaldo, huellas y recibos: [runbook del cliente 61](../runbooks/client-61-folder-repair.md).
 
 ## Límites y antecedentes
 

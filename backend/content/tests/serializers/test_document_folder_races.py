@@ -24,8 +24,8 @@ def test_migration_initializes_one_folder_mutex():
 
 
 def test_stale_validation_cannot_create_a_duplicate():
-    first = DocumentFolderSerializer(data={'name': 'Littigio'})
-    second = DocumentFolderSerializer(data={'name': 'littigio'})
+    first = DocumentFolderSerializer(data={'name': 'Molinete'})
+    second = DocumentFolderSerializer(data={'name': 'molinete'})
     assert first.is_valid()
     assert second.is_valid()
     first.save()
@@ -33,7 +33,7 @@ def test_stale_validation_cannot_create_a_duplicate():
     with pytest.raises(ValidationError, match='duplicate_folder_name'):
         second.save()
 
-    assert DocumentFolder.objects.filter(name__iexact='littigio').count() == 1
+    assert DocumentFolder.objects.filter(name__iexact='molinete').count() == 1
 
 
 def test_stale_validation_cannot_create_a_reciprocal_cycle():

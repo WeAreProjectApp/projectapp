@@ -15,8 +15,8 @@ pytestmark = pytest.mark.django_db
 def test_command_preview_writes_reviewable_manifest(django_user_model, tmp_path):
     owner = django_user_model.objects.create_user(username='preview-owner')
     client = UserProfile.objects.create(user=owner, role=UserProfile.ROLE_CLIENT)
-    source = DocumentFolder.objects.create(name='Littigio', creation_source='unknown')
-    target = DocumentFolder.objects.create(name='Littigio', managed_client=owner, client_user=owner)
+    source = DocumentFolder.objects.create(name='Molinete', creation_source='unknown')
+    target = DocumentFolder.objects.create(name='Molinete', managed_client=owner, client_user=owner)
     kind, _ = DocumentType.objects.get_or_create(code='markdown', defaults={'name': 'Markdown'})
     document = Document.objects.create(title='Review me', folder=source, document_type=kind)
     output = tmp_path / 'repair.json'

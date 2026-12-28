@@ -35,9 +35,9 @@ def _context(profile, admin_user, original_project_id, name):
 
 
 @pytest.fixture
-def littigio(admin_user, make_client_profile, proposal):
-    profile = make_client_profile(company='Littigio')
-    context = _context(profile, admin_user, 9014, 'Littigio anterior')
+def molinete(admin_user, make_client_profile, proposal):
+    profile = make_client_profile(company='Molinete')
+    context = _context(profile, admin_user, 9014, 'Molinete anterior')
     still_retained = _income(profile, 'Inicio Fase 1', project=None, retention_context=context)
     # Listed at deletion, no longer carrying the marker (e.g. later adopted).
     adopted = _income(profile, 'Entrega Fase 1')
@@ -58,14 +58,14 @@ def littigio(admin_user, make_client_profile, proposal):
             'deliverable': deliverable, 'phase': phase, 'proposal': proposal}
 
 
-def test_audit_requires_staff(api_client, littigio):
+def test_audit_requires_staff(api_client, molinete):
     """Fails if anyone outside the staff can read client retention data."""
     response = api_client.get(AUDIT_URL)
 
     assert response.status_code in (401, 403)
 
 
-def test_audit_compares_deletion_index_with_live_rows(admin_client, littigio):
+def test_audit_compares_deletion_index_with_live_rows(admin_client, molinete):
     """Fails if the audit trusts the deletion index instead of the rows that still carry the marker."""
     response = admin_client.get(AUDIT_URL)
 
@@ -73,55 +73,55 @@ def test_audit_compares_deletion_index_with_live_rows(admin_client, littigio):
     assert response['Cache-Control'] == 'no-store'
     result = response.data['results'][0]
     assert (result['id'], result['original_project_id'], result['project_name']) == (
-        littigio['context'].pk, 9014, 'Littigio anterior',
+        molinete['context'].pk, 9014, 'Molinete anterior',
     )
-    assert result['client']['profile_id'] == littigio['profile'].pk
+    assert result['client']['profile_id'] == molinete['profile'].pk
     incomes = next(row for row in result['categories'] if row['model'] == 'content.incomerecord')
-    assert (incomes['at_deletion'], incomes['remaining'], incomes['ids']) == (2, 1, [str(littigio['income'].pk)])
+    assert (incomes['at_deletion'], incomes['remaining'], incomes['ids']) == (2, 1, [str(molinete['income'].pk)])
     assert result['pending_total'] == 3
 
 
-def test_audit_lists_proposals_whose_deliverable_or_phase_stayed_retained(admin_client, littigio):
+def test_audit_lists_proposals_whose_deliverable_or_phase_stayed_retained(admin_client, molinete):
     """Fails if a proposal broken by the deletion is missing from the audit."""
     result = admin_client.get(AUDIT_URL).data['results'][0]
 
     assert result['proposals'] == [{
-        'id': littigio['proposal'].pk, 'title': littigio['proposal'].title,
-        'status': littigio['proposal'].status, 'deliverable_id': littigio['deliverable'].pk,
-        'phase_ids': [littigio['phase'].pk],
+        'id': molinete['proposal'].pk, 'title': molinete['proposal'].title,
+        'status': molinete['proposal'].status, 'deliverable_id': molinete['deliverable'].pk,
+        'phase_ids': [molinete['phase'].pk],
     }]
 
 
-def test_audit_filters_by_client_profile(admin_client, admin_user, make_client_profile, littigio):
+def test_audit_filters_by_client_profile(admin_client, admin_user, make_client_profile, molinete):
     """Fails if one client's retention leaks into another client's audit."""
     other = make_client_profile(company='Otro cliente')
     _context(other, admin_user, 9099, 'Proyecto ajeno')
 
-    response = admin_client.get(AUDIT_URL, {'client_profile_id': littigio['profile'].pk})
+    response = admin_client.get(AUDIT_URL, {'client_profile_id': molinete['profile'].pk})
 
     assert response.data['count'] == 1
-    assert [row['project_name'] for row in response.data['results']] == ['Littigio anterior']
+    assert [row['project_name'] for row in response.data['results']] == ['Molinete anterior']
 
 
-def test_audit_rejects_a_non_numeric_client_filter(admin_client, littigio):
+def test_audit_rejects_a_non_numeric_client_filter(admin_client, molinete):
     """Fails if an invalid client filter silently returns every client."""
-    response = admin_client.get(AUDIT_URL, {'client_profile_id': 'littigio'})
+    response = admin_client.get(AUDIT_URL, {'client_profile_id': 'molinete'})
 
     assert response.status_code == 400
     assert 'client_profile_id' in response.data
 
 
-def test_audit_integrity_flags_retained_rows_that_regained_a_project(admin_client, littigio):
+def test_audit_integrity_flags_retained_rows_that_regained_a_project(admin_client, molinete):
     """Fails if a write path that bypassed the guard leaves an undetected half-retained row."""
-    project = Project.objects.create(name='Littigio', client=littigio['profile'].user)
-    IncomeRecord.objects.filter(pk=littigio['income'].pk).update(project=project)
+    project = Project.objects.create(name='Molinete', client=molinete['profile'].user)
+    IncomeRecord.objects.filter(pk=molinete['income'].pk).update(project=project)
 
     response = admin_client.get(AUDIT_URL, {'integrity': '1'})
 
     assert {'model': 'content.incomerecord', 'key': 'incomes', 'issue': 'retained_with_project', 'count': 1} in response.data['integrity']
 
 
-def test_audit_query_count_does_not_grow_with_contexts(admin_client, admin_user, make_client_profile, littigio):
+def test_audit_query_count_does_not_grow_with_contexts(admin_client, admin_user, make_client_profile, molinete):
     """Fails if each retention context adds its own queries (N+1)."""
     admin_client.get(AUDIT_URL)  # warm one-time caches before measuring
     with CaptureQueriesContext(connection) as single:
@@ -146,17 +146,17 @@ def projects_token():
     return connector.generate_token()
 
 
-def test_mcp_tool_returns_the_same_audit(api_client, projects_token, littigio):
+def test_mcp_tool_returns_the_same_audit(api_client, projects_token, molinete):
     """Fails if the MCP connector cannot measure retained data without the panel session."""
     response = api_client.post(f'/api/mcp/projects/{projects_token}/', {
         'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
         'params': {'name': 'list_project_retention_contexts',
-                   'arguments': {'client_profile_id': littigio['profile'].pk}},
+                   'arguments': {'client_profile_id': molinete['profile'].pk}},
     }, format='json')
 
     result = json.loads(response.data['result']['content'][0]['text'])
     assert result['count'] == 1
-    assert result['results'][0]['project_name'] == 'Littigio anterior'
+    assert result['results'][0]['project_name'] == 'Molinete anterior'
 
 
 def test_audit_route_is_named_for_the_panel_bridge():
