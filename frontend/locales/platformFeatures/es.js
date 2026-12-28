@@ -25,6 +25,7 @@ export default {
   "uncheckedTitle": "No pudimos comprobar tu acceso",
   "uncheckedHint": "Tu sesión sigue abierta. Espera un momento y vuelve a intentarlo.",
   "retry": "Reintentar",
+  "checking": "Comprobando…",
   "signOut": "Cerrar sesión",
   "back": "Volver a Proyectos",
   "manage": "Gestionar disponibilidad en Feature flags",

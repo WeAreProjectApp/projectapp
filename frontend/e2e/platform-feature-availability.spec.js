@@ -5,11 +5,12 @@ import catalog from '../../contracts/platform-features.json' with { type: 'json'
 
 const json = (data, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(data) })
 
-/** `server.answers` can change halfway: it is what tells whether the availability arrives. */
+/** `server.answers` can change halfway: it is what tells whether the availability arrives. `server.asked` counts how many times it was asked. */
 async function setup(page, { server = { answers: true }, disabled = 'platform.documents' } = {}) {
   await setPlatformAuth(page, { user: mockPlatformClient })
   await mockApi(page, ({ apiPath }) => {
     if (apiPath === 'accounts/me/') return json(mockPlatformClient)
+    if (apiPath === 'platform/features/') server.asked = (server.asked || 0) + 1
     if (apiPath === 'platform/features/') return json({ user_id: mockPlatformClient.user_id,
       features: { ...Object.fromEntries(catalog.features.map(item => [item.key, item.default_enabled])), [disabled]: false } }, server.answers ? 200 : 503)
     if (apiPath === 'accounts/projects/') return json([])
@@ -82,5 +83,24 @@ test.describe('Client feature availability', () => {
 
     await expect(page.getByRole('heading', { name: 'Mis documentos' })).toBeVisible()
     await expect(page).toHaveURL(/\/platform\/documents$/)
+  })
+
+  test('asking again with the keyboard stays on the button until the page opens', { tag: ['@flow:platform-feature-availability', '@outcome:failure'] }, async ({ page }) => {
+    // Fails if another failure takes the focus away: the next Tab and Enter would sign the client out.
+    const server = { answers: false }
+    await setup(page, { server, disabled: 'platform.bugs' })
+    await page.goto('/es-co/platform/documents', { waitUntil: 'domcontentloaded' })
+    const retry = page.getByRole('alert').getByRole('button', { name: 'Reintentar' })
+    await expect(retry).toBeVisible()
+    const before = server.asked
+
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => server.asked).toBe(before + 1)
+    await expect(retry).toBeFocused()
+
+    server.answers = true
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Mis documentos' })).toBeVisible()
   })
 })

@@ -301,6 +301,30 @@ test.describe('Platform Login', () => {
     await expect(page).toHaveURL(/\/platform\/documents$/);
   });
 
+  test('asking again with the keyboard never leads to signing out', {
+    // Bug this catches: after another failure the button loses the focus, and the next Tab and Enter sign the client out.
+    tag: [...PLATFORM_LOGIN, '@role:platform-client', '@outcome:failure'],
+  }, async ({ page }) => {
+    // quality: allow-flow-tag-mismatch (this failure starts with the session open: what it checks is that the keyboard does not end it)
+    await setPlatformAuth(page, { user: mockPlatformClient });
+    let asked = 0;
+    await mockApi(page, async ({ apiPath }) => {
+      if (apiPath === 'accounts/me/') asked += 1;
+      return { status: 502, contentType: 'text/html', body: '<html><title>502 Bad Gateway</title></html>' };
+    });
+    await page.goto('/es-co/platform/documents', { waitUntil: 'domcontentloaded' });
+    const retry = page.getByRole('button', { name: 'Reintentar' });
+    await expect(retry).toBeVisible({ timeout: 30000 });
+    const before = asked;
+
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => asked).toBe(before + 2);
+
+    await expect(retry).toBeFocused();
+    await expect(page.getByRole('alert')).toContainText('Tu sesión sigue abierta');
+  });
+
   test('shows deactivated account error message', {
     tag: ['@outcome:error', ...PLATFORM_LOGIN, '@role:guest'],
   }, async ({ page }) => {
