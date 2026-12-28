@@ -1,5 +1,7 @@
+/** Reads a colour with six digits or with three. The published stylesheet is minified and writes #FFFFFF as #fff. */
 export function hexToRgb(hex) {
-  const h = hex.replace('#', '')
+  const digits = hex.replace('#', '')
+  const h = digits.length === 3 ? digits.replace(/./g, '$&$&') : digits
   return {
     r: parseInt(h.substring(0, 2), 16),
     g: parseInt(h.substring(2, 4), 16),

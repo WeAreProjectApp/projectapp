@@ -66,6 +66,26 @@ describe('usePlatformCustomTheme', () => {
     expect(document.documentElement.style.getPropertyValue('--theme-color')).toBe('#2874f3')
   })
 
+  it.each([['light', '#fff', '#f1f5f9'], ['dark', '#002921', '#001713']])('keeps the brand readable with every colour over the published %s theme', (mode, card, wash) => {
+    // Fails if the card is not read as the published stylesheet writes it: then no tone passes, and the brand ends up white on white.
+    const root = document.documentElement
+    root.style.setProperty('--color-surface', card)
+    require('../../composables/usePlatformTheme').usePlatformTheme().isDark.value = mode === 'dark'
+    const over = (color) => '#' + ['r', 'g', 'b'].map((channel) => Math.round(hexToRgb(color)[channel] * 0.12 + hexToRgb(card)[channel] * 0.88).toString(16).padStart(2, '0')).join('')
+    const theme = usePlatformCustomTheme()
+
+    const measured = theme.THEME_COLORS.flatMap(({ name, shades }) => shades.map((shade) => {
+      theme.themeColor.value = shade
+      theme.applyTheme()
+      const chosen = mode === 'dark' ? over(shade) : root.style.getPropertyValue('--color-primary-soft')
+      const brand = root.style.getPropertyValue('--color-text-brand')
+      return { shade: `${name} ${shade}`, brand, lowest: Math.min(...[card, wash, chosen].map((background) => contrastRatio(brand, background))) }
+    }))
+
+    expect(measured).toHaveLength(81)
+    expect(measured.filter(({ lowest }) => !(lowest >= 4.5))).toEqual([])
+  })
+
   it('keeps the main button readable in the dark with every colour that somebody can choose', () => {
     // Fails if the letter is chosen for one colour and painted over another one.
     // The colours come from the classes of the button, so the measure follows it if somebody changes them.
