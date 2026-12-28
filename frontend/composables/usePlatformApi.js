@@ -104,7 +104,7 @@ function redirectToPlatformLogin() {
   window.location.href = `${prefix}/platform/login?redirect=${encodeURIComponent(currentPath)}`
 }
 
-async function refreshPlatformAccessToken() {
+async function renewPlatformSession() {
   const session = readPlatformSession()
   if (!session.refreshToken) {
     throw new Error('Refresh token no disponible.')
@@ -135,6 +135,17 @@ async function refreshPlatformAccessToken() {
   writePlatformSession(refreshedSession)
 
   return refreshedSession
+}
+
+let renewal = null
+
+/**
+ * One renewal at a time. Two requests that expire together share it: each on its own, the second one could find
+ * another key saved, and take it for the one of another tab.
+ */
+function refreshPlatformAccessToken() {
+  renewal ??= renewPlatformSession().finally(() => { renewal = null })
+  return renewal
 }
 
 function shouldAttemptRefresh(config = {}, status) {
