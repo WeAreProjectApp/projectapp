@@ -37,7 +37,7 @@
                   @change="savePhasDate(phase.id)"
                 />
                 <span v-if="phaseSaving[phase.id]" class="text-xs text-text-muted">Guardando…</span>
-                <span v-else-if="phaseSaved[phase.id]" class="text-xs text-text-brand">✓ Guardado</span>
+                <span v-else-if="phaseSaved[phase.id]" class="text-xs text-success-strong">✓ Guardado</span>
                 <span v-else-if="phaseFailed[phase.id]" role="alert" class="text-xs text-danger-strong">{{ phaseFailed[phase.id] }}</span>
               </div>
             </div>
@@ -65,7 +65,7 @@
                   >
                     <td class="py-2.5 font-medium text-text-default">{{ tier.label }}</td>
                     <td class="py-2.5 text-right text-text-muted">
-                      <span v-if="tier.discount_percent" class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-text-brand">{{ tier.discount_percent }}%</span>
+                      <span v-if="tier.discount_percent" class="rounded-full bg-success-soft px-2 py-0.5 text-xs text-success-strong">{{ tier.discount_percent }}%</span>
                       <span v-else class="text-xs text-text-muted">—</span>
                     </td>
                     <td class="py-2.5 text-right text-text-default">${{ formatMoney(tier.monthly_equivalent) }}</td>
@@ -125,7 +125,7 @@
                     <p v-if="row.agreedCurrency" class="mt-0.5 text-[11px] text-text-muted">
                       Su propuesta está en {{ row.agreedCurrency }}: el hosting se acuerda aparte
                     </p>
-                    <p v-else-if="!row.active" class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                    <p v-else-if="!row.active" class="mt-0.5 text-[11px] text-warning-strong">
                       Inicia el {{ formatDate(row.startDate) }} — se sumará entonces
                     </p>
                   </td>
@@ -152,7 +152,7 @@
             Las fases con inicio futuro se cobrarán prorrateadas (solo los días que falten del ciclo) cuando llegue su fecha.
           </p>
 
-          <div v-if="planError" class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+          <div v-if="planError" class="mt-4 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-xs text-danger-strong">
             {{ planError }}
           </div>
 
@@ -160,7 +160,7 @@
             <svg v-if="isCreatingSub" class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" /><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
             {{ isCreatingSub ? 'Activando...' : `Activar plan ${selectedFrequencyLabel.toLowerCase()}` }}
           </BaseButton>
-          <p v-if="hostingTotal <= 0" class="mt-2 text-center text-[11px] text-amber-600 dark:text-amber-400">
+          <p v-if="hostingTotal <= 0" class="mt-2 text-center text-[11px] text-warning-strong">
             Ninguna fase tiene su hosting iniciado todavía. Espera a que el equipo configure las fechas de inicio.
           </p>
         </div>
@@ -196,9 +196,9 @@
             <div class="flex items-center gap-4">
               <span
                 v-if="payStore.subscriptionUpToDate"
-                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/10"
+                class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-success-soft"
               >
-                <svg class="h-7 w-7 text-text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <svg class="h-7 w-7 text-success-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
               </span>
               <div>
                 <div class="flex items-center gap-2">
@@ -253,7 +253,7 @@
                   <td class="py-2.5">
                     <span class="text-text-default">Fase {{ row.order }} · {{ row.title }}</span>
                     <span v-if="row.agreedCurrency" class="ml-2 text-[11px] text-text-muted">su propuesta está en {{ row.agreedCurrency }}: el hosting se acuerda aparte</span>
-                    <span v-else-if="!row.active" class="ml-2 text-[11px] text-amber-600 dark:text-amber-400">inicia el {{ formatDate(row.startDate) }}</span>
+                    <span v-else-if="!row.active" class="ml-2 text-[11px] text-warning-strong">inicia el {{ formatDate(row.startDate) }}</span>
                   </td>
                   <td class="py-2.5 text-right">
                     <span v-if="row.active && !row.agreedCurrency" class="font-medium text-text-default">${{ formatMoney(row.amount) }}</span>
@@ -310,7 +310,7 @@
           data-enter
         >
           <div class="flex items-start gap-3">
-            <svg class="h-5 w-5 shrink-0 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
+            <svg class="h-5 w-5 shrink-0 text-warning-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
             <div class="flex-1">
               <p class="text-sm font-semibold text-text-default">Activa el cobro automático</p>
               <p class="mt-1 text-xs text-text-muted">
@@ -339,14 +339,14 @@
                 <p class="mt-0.5 text-xs text-text-muted">
                   {{ formatDate(currentPayment.billing_period_start) }} — {{ formatDate(currentPayment.billing_period_end) }}
                 </p>
-                <p v-if="currentPayment.status === 'failed'" class="mt-1 text-xs text-red-500 dark:text-red-400">
+                <p v-if="currentPayment.status === 'failed'" class="mt-1 text-xs text-danger-strong">
                   {{ currentPayment.last_charge_error || 'El cobro falló.' }}
                   <span v-if="currentPayment.next_retry_at">Reintentaremos el {{ formatDate(currentPayment.next_retry_at) }}.</span>
                 </p>
-                <p v-else-if="currentPayment.status === 'overdue'" class="mt-1 text-xs text-red-500 dark:text-red-400">
+                <p v-else-if="currentPayment.status === 'overdue'" class="mt-1 text-xs text-danger-strong">
                   Cobro vencido. Renueva para mantener tu servicio.
                 </p>
-                <p v-else-if="currentPayment.status === 'processing'" class="mt-1 text-xs text-blue-500 dark:text-blue-400">
+                <p v-else-if="currentPayment.status === 'processing'" class="mt-1 text-xs text-info-strong">
                   Tu pago está siendo procesado. Esto puede tomar unos minutos.
                 </p>
                 <p v-else-if="currentPayment.status === 'pending' && sub.has_payment_source && !authStore.isAdmin" class="mt-1 text-xs text-text-muted">
@@ -368,7 +368,7 @@
               </BaseButton>
             </div>
           </div>
-          <p v-if="retryError" class="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+          <p v-if="retryError" class="mt-3 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-2.5 text-xs text-danger-strong">
             {{ retryError }}
           </p>
           <PlatformPaymentStatusHistory :payment="currentPayment" />
@@ -377,7 +377,7 @@
         <!-- Admin info alert -->
         <div v-if="authStore.isAdmin && currentPayment && canPay(currentPayment)" class="mb-4 rounded-2xl border border-amber-500/20 bg-amber-50/50 px-5 py-3 dark:border-amber-500/15 dark:bg-amber-500/5">
           <div class="flex items-center gap-3">
-            <svg class="h-5 w-5 shrink-0 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="h-5 w-5 shrink-0 text-warning-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -415,7 +415,7 @@
                       <p class="text-xs font-medium text-text-default">
                         {{ formatDate(payment.billing_period_start) }} — {{ formatDate(payment.billing_period_end) }}
                       </p>
-                      <div v-if="payment.status === 'paid' && payment.paid_at" class="mt-0.5 text-[10px] text-text-brand/70">
+                      <div v-if="payment.status === 'paid' && payment.paid_at" class="mt-0.5 text-[10px] text-success-strong">
                         Pagado el {{ formatDate(payment.paid_at) }}
                       </div>
                     </div>
@@ -507,7 +507,7 @@
             </div>
 
             <!-- Error -->
-            <div v-if="manualError" class="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+            <div v-if="manualError" class="mb-3 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-2.5 text-xs text-danger-strong">
               {{ manualError }}
             </div>
 
@@ -558,28 +558,28 @@
               <form v-if="cardStep === 'form'" class="space-y-3" @submit.prevent="submitCard">
                 <div>
                   <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Número de tarjeta</label>
-                  <input :value="cardForm.card_number" type="text" inputmode="numeric" maxlength="19" placeholder="4242 4242 4242 4242" required autocomplete="cc-number" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-sm tracking-wider text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" @input="formatCardNumber" />
+                  <input :value="cardForm.card_number" type="text" inputmode="numeric" maxlength="19" placeholder="4242 4242 4242 4242" required autocomplete="cc-number" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-sm tracking-wider text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" @input="formatCardNumber" />
                 </div>
                 <div>
                   <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Titular de la tarjeta</label>
-                  <input v-model="cardForm.card_holder" type="text" placeholder="Nombre como aparece en la tarjeta" required minlength="5" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <input v-model="cardForm.card_holder" type="text" placeholder="Nombre como aparece en la tarjeta" required minlength="5" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div class="grid grid-cols-3 gap-3">
                   <div>
                     <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Mes</label>
-                    <input v-model="cardForm.exp_month" type="text" inputmode="numeric" maxlength="2" placeholder="MM" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <input v-model="cardForm.exp_month" type="text" inputmode="numeric" maxlength="2" placeholder="MM" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                   <div>
                     <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Año</label>
-                    <input v-model="cardForm.exp_year" type="text" inputmode="numeric" maxlength="2" placeholder="AA" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <input v-model="cardForm.exp_year" type="text" inputmode="numeric" maxlength="2" placeholder="AA" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                   <div>
                     <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">CVC</label>
-                    <input v-model="cardForm.cvc" type="text" inputmode="numeric" maxlength="4" placeholder="123" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <input v-model="cardForm.cvc" type="text" inputmode="numeric" maxlength="4" placeholder="123" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-3 text-center text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                 </div>
 
-                <div v-if="cardError" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+                <div v-if="cardError" class="rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-xs text-danger-strong">
                   {{ cardError }}
                 </div>
 
@@ -615,8 +615,8 @@
 
               <!-- Step: done -->
               <div v-else-if="cardStep === 'done'" class="space-y-3 text-center">
-                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10">
-                  <svg class="h-7 w-7 text-text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-success-soft">
+                  <svg class="h-7 w-7 text-success-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                 </div>
                 <p class="text-sm font-semibold text-text-default">Tarjeta registrada</p>
                 <p class="text-xs text-text-muted">{{ cardDoneMessage }}</p>
@@ -628,10 +628,10 @@
               <!-- Step: error -->
               <div v-else-if="cardStep === 'error'" class="space-y-3 text-center">
                 <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/10">
-                  <svg class="h-7 w-7 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                  <svg class="h-7 w-7 text-danger-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                 </div>
                 <p class="text-sm font-semibold text-text-default">No se pudo registrar la tarjeta</p>
-                <p class="text-xs text-red-500 dark:text-red-400">{{ cardError }}</p>
+                <p class="text-xs text-danger-strong">{{ cardError }}</p>
                 <BaseButton variant="accent" size="md" class="mt-2 w-full" @click="cardStep = 'form'">
                   Intentar de nuevo
                 </BaseButton>
@@ -655,14 +655,14 @@
           <Transition name="modal-content" appear>
             <div v-if="deleteCardOpen" class="w-full max-w-md rounded-3xl border border-border-default bg-surface p-6 shadow-2xl sm:p-8">
               <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-500/10">
-                <svg class="h-7 w-7 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                <svg class="h-7 w-7 text-danger-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
               </div>
               <h2 class="text-center text-lg font-bold text-text-default">¿Eliminar tarjeta?</h2>
               <p class="mt-2 text-center text-sm text-text-muted">
                 Se eliminará la tarjeta {{ sub?.card_brand || '' }} •••• {{ sub?.card_last_four || '••••' }} y se desactivará el cobro automático. Tendrás que registrar una tarjeta de nuevo para reactivarlo.
               </p>
 
-              <div v-if="deleteCardError" class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400">
+              <div v-if="deleteCardError" class="mt-4 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-xs text-danger-strong">
                 {{ deleteCardError }}
               </div>
 
@@ -925,9 +925,9 @@ function canPay(payment) {
 
 function subStatusClass(s) {
   const map = {
-    active: 'bg-emerald-500/15 text-text-brand',
-    pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    suspended: 'bg-red-500/15 text-red-600 dark:text-red-400',
+    active: 'bg-success-soft text-success-strong',
+    pending: 'bg-warning-soft text-warning-strong',
+    suspended: 'bg-danger-soft text-danger-strong',
     cancelled: 'bg-surface-raised text-text-muted',
   }
   return map[s] || map.pending
@@ -961,11 +961,11 @@ function paymentIcon(s) {
 
 function paymentStatusClass(s) {
   const map = {
-    pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    overdue: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    paid: 'bg-emerald-500/15 text-text-brand',
-    processing: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    failed: 'bg-red-500/15 text-red-600 dark:text-red-400',
+    pending: 'bg-warning-soft text-warning-strong',
+    overdue: 'bg-danger-soft text-danger-strong',
+    paid: 'bg-success-soft text-success-strong',
+    processing: 'bg-info-soft text-info-strong',
+    failed: 'bg-danger-soft text-danger-strong',
     voided: 'bg-surface-raised text-text-muted',
   }
   return map[s] || map.pending

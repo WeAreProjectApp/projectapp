@@ -147,16 +147,16 @@
               <h2 class="mb-5 text-lg font-bold text-text-default">Subir recurso</h2>
               <form class="space-y-4" @submit.prevent="handleCreate">
                 <div>
-                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-red-400">*</span></label>
-                  <input v-model="createForm.title" type="text" required placeholder="Nombre del recurso" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-danger-strong">*</span></label>
+                  <input v-model="createForm.title" type="text" required placeholder="Nombre del recurso" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
-                  <textarea v-model="createForm.description" rows="2" placeholder="Descripción opcional..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <textarea v-model="createForm.description" rows="2" placeholder="Descripción opcional..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Categoría</label>
-                  <select v-model="createForm.category" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40" @change="onCategoryChange">
+                  <select v-model="createForm.category" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40" @change="onCategoryChange">
                     <option v-for="opt in uploadableCategories" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                   </select>
                   <p v-if="!authStore.isAdmin" class="mt-1 text-[10px] text-text-muted">
@@ -166,7 +166,7 @@
                 <!-- File upload -->
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">
-                    Archivo <span class="text-red-400">*</span>
+                    Archivo <span class="text-danger-strong">*</span>
                     <span class="ml-1 font-normal text-text-muted">({{ acceptedExtensionLabel }})</span>
                   </label>
                   <div
@@ -252,7 +252,7 @@
                 <span class="text-xs font-medium text-text-brand">{{ downloadingFile === detailItem.file_url ? 'Descargando…' : 'Descargar' }}</span>
               </BaseButton>
 
-              <p v-if="downloadError" role="alert" class="mb-5 text-sm text-red-500">{{ downloadError }}</p>
+              <p v-if="downloadError" role="alert" class="mb-5 text-sm text-danger-strong">{{ downloadError }}</p>
 
               <ProposalApprovalFiles
                 :project-id="projectId"
@@ -462,10 +462,10 @@ function categoryIcon(cat) {
 }
 function categoryBadgeClass(cat) {
   const map = {
-    designs: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
-    documents: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    contract: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
-    amendment: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
+    designs: 'bg-purple-500/15 text-purple-700 dark:text-purple-400',
+    documents: 'bg-info-soft text-info-strong',
+    contract: 'bg-teal-500/15 text-teal-800 dark:text-teal-400',
+    amendment: 'bg-orange-500/15 text-orange-800 dark:text-orange-400',
     legal_annex: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
     other: 'bg-surface-raised text-text-muted',
   }

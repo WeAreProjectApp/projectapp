@@ -162,7 +162,7 @@ const filteredNotifications = computed(() => {
 function typeIconColor(type) {
   const map = {
     bug_reported: 'text-red-500', bug_status_changed: 'text-red-500',
-    cr_created: 'text-amber-500', cr_status_changed: 'text-amber-500', cr_converted: 'text-emerald-500',
+    cr_created: 'text-warning-strong', cr_status_changed: 'text-warning-strong', cr_converted: 'text-success-strong',
     deliverable_uploaded: 'text-purple-500', deliverable_new_version: 'text-purple-500',
     comment_added: 'text-blue-500', general: 'text-text-muted',
   }

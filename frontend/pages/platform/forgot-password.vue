@@ -29,7 +29,7 @@
           Ingresa tu email y te enviaremos un código para restablecerla.
         </p>
 
-        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong">
           {{ errorMessage }}
         </div>
 
@@ -41,7 +41,7 @@
               v-model="email"
               type="email"
               autocomplete="email"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="cliente@empresa.com"
             >
           </div>

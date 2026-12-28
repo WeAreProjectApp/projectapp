@@ -96,11 +96,11 @@
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-1.5">
                     <BaseButton variant="link" size="sm" class="min-w-0 truncate text-left" @click="openDetailModal(cr)">{{ cr.title }}</BaseButton>
-                      <span v-if="cr.is_urgent" class="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-600 dark:text-red-400">Urgente</span>
+                      <span v-if="cr.is_urgent" class="rounded-full bg-danger-soft px-1.5 py-0.5 text-[9px] font-bold uppercase text-danger-strong">Urgente</span>
                       <span v-if="cr.is_archived" class="rounded-full bg-surface-raised px-1.5 py-0.5 text-[9px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivada</span>
-                      <span v-if="cr.linked_requirement_id" class="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-text-brand">Convertida</span>
+                      <span v-if="cr.linked_requirement_id" class="rounded-full bg-success-soft px-1.5 py-0.5 text-[9px] font-semibold text-success-strong">Convertida</span>
                     </div>
-                    <p v-if="cr.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-600 dark:text-teal-300">
+                    <p v-if="cr.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-700 dark:text-teal-300">
                       Sobre: {{ cr.source_requirement.title }}
                     </p>
                     <p v-else-if="cr.module_or_screen" class="mt-0.5 line-clamp-1 text-[10px] text-text-muted">{{ cr.module_or_screen }}</p>
@@ -154,11 +154,11 @@
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <p class="font-medium text-text-default">{{ cr.title }}</p>
-                <span v-if="cr.is_urgent" class="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-600 dark:text-red-400">Urgente</span>
+                <span v-if="cr.is_urgent" class="rounded-full bg-danger-soft px-1.5 py-0.5 text-[9px] font-bold uppercase text-danger-strong">Urgente</span>
                 <span v-if="cr.is_archived" class="rounded-full bg-surface-raised px-1.5 py-0.5 text-[9px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivada</span>
-                <span v-if="cr.linked_requirement_id" class="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-text-brand">Convertida</span>
+                <span v-if="cr.linked_requirement_id" class="rounded-full bg-success-soft px-1.5 py-0.5 text-[9px] font-semibold text-success-strong">Convertida</span>
               </div>
-              <p v-if="cr.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-600 dark:text-teal-300">Sobre: {{ cr.source_requirement.title }}</p>
+              <p v-if="cr.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-700 dark:text-teal-300">Sobre: {{ cr.source_requirement.title }}</p>
               <p v-else-if="cr.module_or_screen" class="mt-0.5 line-clamp-1 text-[10px] text-text-muted">{{ cr.module_or_screen }}</p>
             </div>
             <span class="shrink-0 text-text-muted">›</span>
@@ -215,12 +215,12 @@
                 </BaseFormField>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
-                  <textarea v-model="createForm.description" rows="3" placeholder="Describe el cambio con el mayor detalle posible..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <textarea v-model="createForm.description" rows="3" placeholder="Describe el cambio con el mayor detalle posible..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Módulo / Pantalla</label>
-                    <input v-model="createForm.module_or_screen" type="text" placeholder="Ej: Catálogo" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <input v-model="createForm.module_or_screen" type="text" placeholder="Ej: Catálogo" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                   <div>
                     <label for="change-priority" class="mb-1.5 block text-xs font-medium text-text-muted">Prioridad sugerida</label>
@@ -300,7 +300,7 @@
                     rows="14"
                     spellcheck="false"
                     placeholder='[{"id": 1, "status": "approved", "admin_response": "...", "estimated_time": "2 semanas", "estimated_cost": 500000}]'
-                    class="w-full resize-y rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-xs text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                    class="w-full resize-y rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-xs text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                   />
                 </div>
 
@@ -338,7 +338,7 @@
                     <span class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase" :class="statusBadgeClass(detailCR.status)">{{ statusLabel(detailCR.status) }}</span>
                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase" :class="priorityBadgeClass(detailCR.suggested_priority)">{{ priorityLabel(detailCR.suggested_priority) }}</span>
                     <span v-if="detailCR.is_archived" class="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivado</span>
-                    <span v-if="detailCR.is_urgent" class="rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-red-600 dark:text-red-400">Urgente</span>
+                    <span v-if="detailCR.is_urgent" class="rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-bold uppercase text-danger-strong">Urgente</span>
                   </div>
                   <p v-if="detailCR.is_archived && detailCR.archived_at" class="mb-1 text-[10px] text-text-muted">
                     Archivado el {{ formatDate(detailCR.archived_at) }}
@@ -352,7 +352,7 @@
 
               <!-- Source requirement -->
               <div v-if="detailCR.source_requirement" class="mb-5 rounded-xl border border-teal-500/20 bg-teal-500/5 p-4">
-                <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-300">Sobre el requerimiento</p>
+                <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300">Sobre el requerimiento</p>
                 <p class="text-sm font-medium text-text-default">{{ detailCR.source_requirement.title }}</p>
                 <p v-if="detailCR.source_requirement.phase_title" class="mt-0.5 text-[11px] text-text-muted">
                   Fase: {{ detailCR.source_requirement.phase_title }}
@@ -409,8 +409,8 @@
 
               <!-- Linked requirement -->
               <div v-if="detailCR.linked_requirement_id" class="mb-5 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                <svg class="h-4 w-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                <span class="text-xs font-medium text-text-brand">Convertida en requerimiento #{{ detailCR.linked_requirement_id }}</span>
+                <svg class="h-4 w-4 text-success-strong" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                <span class="text-xs font-medium text-success-strong">Convertida en requerimiento #{{ detailCR.linked_requirement_id }}</span>
               </div>
 
               <!-- Admin actions -->
@@ -428,7 +428,7 @@
                       </div>
                       <div>
                         <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Respuesta</label>
-                        <textarea v-model="evalForm.admin_response" rows="2" :placeholder="t('platformIssues.responsePlaceholder')" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                        <textarea v-model="evalForm.admin_response" rows="2" :placeholder="t('platformIssues.responsePlaceholder')" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                       </div>
                       <IssueEvidenceFields v-model="responseEvidence" :project-id="projectId" kind="change" :ticket-id="detailCR.id" admin id="change-response-evidence" />
                       <IssueContractReply v-model="contractReply" :project-id="projectId" kind="change" :ticket="detailCR" :contract-id="responseEvidence.contract_id" :message="evalForm.admin_response" @draft="evalForm.admin_response = $event" />
@@ -436,11 +436,11 @@
                       <div class="grid grid-cols-2 gap-3">
                         <div>
                           <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Tiempo estimado</label>
-                          <input v-model="evalForm.estimated_time" type="text" placeholder="Ej: 2 semanas" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                          <input v-model="evalForm.estimated_time" type="text" placeholder="Ej: 2 semanas" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                         </div>
                         <div>
                           <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Costo estimado</label>
-                          <input v-model.number="evalForm.estimated_cost" type="number" min="0" step="1000" placeholder="0" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                          <input v-model.number="evalForm.estimated_cost" type="number" min="0" step="1000" placeholder="0" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                         </div>
                       </div>
                       <div class="flex justify-end gap-2">
@@ -485,7 +485,7 @@
                     </div>
                     <p class="text-sm leading-relaxed text-text-muted">{{ comment.content }}</p>
                     <IssueAttachments :attachments="comment.attachments" />
-                    <span v-if="comment.is_internal" class="mt-1 inline-block text-[9px] font-semibold uppercase tracking-wider text-amber-500">Interno</span>
+                    <span v-if="comment.is_internal" class="mt-1 inline-block text-[9px] font-semibold uppercase tracking-wider text-warning-strong">Interno</span>
                   </div>
                 </div>
 
@@ -495,7 +495,7 @@
                     v-model="newComment"
                     type="text"
                     placeholder="Escribe un comentario..."
-                    class="flex-1 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                    class="flex-1 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                   />
                   <BaseButton variant="accent" size="md" type="submit" :disabled="!newComment.trim()">
                     Enviar
@@ -661,11 +661,11 @@ const evalForm = reactive({
 
 function statusBadgeClass(s) {
   const map = {
-    pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    evaluating: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    approved: 'bg-emerald-500/15 text-text-brand',
-    rejected: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    needs_clarification: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
+    pending: 'bg-warning-soft text-warning-strong',
+    evaluating: 'bg-info-soft text-info-strong',
+    approved: 'bg-success-soft text-success-strong',
+    rejected: 'bg-danger-soft text-danger-strong',
+    needs_clarification: 'bg-purple-500/15 text-purple-700 dark:text-purple-400',
     out_of_scope: 'bg-surface-raised text-text-muted',
   }
   return map[s] || map.pending
@@ -685,9 +685,9 @@ function statusLabel(s) {
 
 function priorityBadgeClass(p) {
   const map = {
-    critical: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    high: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    medium: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
+    critical: 'bg-danger-soft text-danger-strong',
+    high: 'bg-warning-soft text-warning-strong',
+    medium: 'bg-info-soft text-info-strong',
     low: 'bg-surface-raised text-text-muted',
   }
   return map[p] || map.medium

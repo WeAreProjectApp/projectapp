@@ -24,7 +24,7 @@
     <span v-if="!isCollapsed" :class="labelClass">{{ item.label }}</span>
     <span
       v-if="!isCollapsed && item.badge"
-      class="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500/15 px-1.5 text-[10px] font-semibold text-red-400"
+      class="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-danger-soft px-1.5 text-[10px] font-semibold text-danger-strong"
     >
       {{ item.badge }}
     </span>

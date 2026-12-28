@@ -97,20 +97,20 @@
 
               <div
                 v-if="createError"
-                class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400"
+                class="mb-4 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong"
               >
                 {{ createError }}
               </div>
 
               <form class="space-y-4" @submit.prevent="handleCreateProject">
                 <div>
-                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Nombre del proyecto <span class="text-red-400">*</span></label>
+                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Nombre del proyecto <span class="text-danger-strong">*</span></label>
                   <input
                     v-model="createForm.name"
                     type="text"
                     required
                     placeholder="Ej: Plataforma E-commerce"
-                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                   />
                 </div>
 
@@ -120,16 +120,16 @@
                     v-model="createForm.description"
                     rows="3"
                     placeholder="Breve descripción del proyecto..."
-                    class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                    class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                   />
                 </div>
 
                 <div>
-                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Cliente <span class="text-red-400">*</span></label>
+                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Cliente <span class="text-danger-strong">*</span></label>
                   <select
                     v-model="createForm.client_id"
                     required
-                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
                   >
                     <option value="" disabled>Selecciona un cliente</option>
                     <option
@@ -147,7 +147,7 @@
                   <div ref="proposalSelectRef" class="relative">
                     <BaseButton unstyled
                       type="button"
-                      class="flex w-full items-center justify-between gap-2 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-left text-sm outline-none transition focus:border-border-default dark:bg-surface-muted dark:focus:border-lemon/40"
+                      class="flex w-full items-center justify-between gap-2 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-left text-sm outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:focus:border-lemon/40"
                       @click="toggleProposalDropdown"
                     >
                       <span class="truncate" :class="createForm.proposal_id ? 'text-text-default' : 'text-text-muted'">
@@ -165,7 +165,7 @@
                           v-model="proposalSearch"
                           type="text"
                           placeholder="Buscar propuesta por nombre..."
-                          class="w-full rounded-lg border border-border-default bg-surface-muted/40 px-3 py-2 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                          class="w-full rounded-lg border border-border-default bg-surface-muted/40 px-3 py-2 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                           @keydown.esc.stop.prevent="closeProposalDropdown"
                         />
                       </div>
@@ -207,7 +207,7 @@
                   <input
                     v-model="createForm.hosting_start_date"
                     type="date"
-                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+                    class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
                   />
                   <p class="mt-1 text-[11px] text-text-muted">Fecha a partir de la cual el cliente puede activar su plan de hosting.</p>
                 </div>
@@ -218,7 +218,7 @@
                     <input
                       v-model="createForm.start_date"
                       type="date"
-                      class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+                      class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
                     />
                   </div>
                   <div>
@@ -226,7 +226,7 @@
                     <input
                       v-model="createForm.estimated_end_date"
                       type="date"
-                      class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+                      class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
                     />
                   </div>
                 </div>

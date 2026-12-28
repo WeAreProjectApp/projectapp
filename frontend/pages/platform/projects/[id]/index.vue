@@ -13,13 +13,13 @@
         </div>
         <div v-if="features.enabled('platform.bugs')" class="rounded-2xl border border-border-default bg-surface p-4">
           <p class="text-xs uppercase tracking-wider text-text-muted">Bugs abiertos</p>
-          <p class="mt-2 text-2xl font-semibold" :class="(project.bugs_open_count || 0) > 0 ? 'text-red-600' : 'text-text-default'">
+          <p class="mt-2 text-2xl font-semibold" :class="(project.bugs_open_count || 0) > 0 ? 'text-danger-strong' : 'text-text-default'">
             {{ project.bugs_open_count ?? 0 }}
           </p>
         </div>
         <div v-if="features.enabled('platform.change_requests')" class="rounded-2xl border border-border-default bg-surface p-4">
           <p class="text-xs uppercase tracking-wider text-text-muted">Solicitudes pendientes</p>
-          <p class="mt-2 text-2xl font-semibold" :class="(project.changes_pending_count || 0) > 0 ? 'text-amber-600' : 'text-text-default'">
+          <p class="mt-2 text-2xl font-semibold" :class="(project.changes_pending_count || 0) > 0 ? 'text-warning-strong' : 'text-text-default'">
             {{ project.changes_pending_count ?? 0 }}
           </p>
         </div>
@@ -94,12 +94,12 @@
                 <h2 :id="editTitleId" class="mb-5 text-lg font-bold text-text-default">Editar proyecto</h2>
                 <form class="space-y-4" @submit.prevent="handleEditSubmit">
                   <div>
-                    <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Nombre <span class="text-red-400">*</span></label>
-                    <input v-model="editForm.name" type="text" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white" />
+                    <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Nombre <span class="text-danger-strong">*</span></label>
+                    <input v-model="editForm.name" type="text" required class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white" />
                   </div>
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
-                    <textarea v-model="editForm.description" rows="3" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-border-default dark:bg-surface-muted dark:text-white" />
+                    <textarea v-model="editForm.description" rows="3" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white" />
                   </div>
                   <p v-if="editError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">{{ editError }}</p>
                   <div class="flex justify-end gap-3 pt-2">

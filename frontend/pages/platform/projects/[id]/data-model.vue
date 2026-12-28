@@ -45,7 +45,7 @@
         </div>
 
         <!-- Template error: apart from the one of the upload, which may still be on screen -->
-        <div v-if="templateError" role="alert" class="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+        <div v-if="templateError" role="alert" class="mb-3 rounded-xl bg-danger-soft px-4 py-2 text-xs text-danger-strong">
           {{ templateError }}
         </div>
 
@@ -70,12 +70,12 @@
         />
 
         <!-- Error -->
-        <div v-if="jsonError" class="mb-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+        <div v-if="jsonError" class="mb-3 rounded-xl bg-danger-soft px-4 py-2 text-xs text-danger-strong">
           {{ jsonError }}
         </div>
 
         <!-- Preview -->
-        <div v-if="jsonParsed && !jsonError" class="mb-3 rounded-xl bg-primary-soft px-4 py-2 text-xs text-text-brand">
+        <div v-if="jsonParsed && !jsonError" class="mb-3 rounded-xl bg-success-soft px-4 py-2 text-xs text-success-strong">
           {{ detectedText }}
         </div>
 
@@ -85,12 +85,12 @@
         </BaseButton>
 
         <!-- Upload error -->
-        <div v-if="uploadError" role="alert" class="mt-3 rounded-xl bg-red-50 px-4 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-400">
+        <div v-if="uploadError" role="alert" class="mt-3 rounded-xl bg-danger-soft px-4 py-2 text-xs text-danger-strong">
           {{ uploadError }}
         </div>
 
         <!-- Upload success -->
-        <div v-if="uploadSuccess" class="mt-3 rounded-xl bg-primary-soft px-4 py-2 text-xs text-text-brand">
+        <div v-if="uploadSuccess" class="mt-3 rounded-xl bg-success-soft px-4 py-2 text-xs text-success-strong">
           {{ t('platformDataModel.upload.success') }}
         </div>
       </div>

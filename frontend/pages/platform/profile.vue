@@ -6,7 +6,7 @@
     <!-- Success message -->
     <div
       v-if="successMessage"
-      class="mb-6 rounded-xl border border-emerald-200 bg-primary-soft px-4 py-3 text-sm text-text-brand dark:border-emerald-500/20 dark:bg-emerald-500/10"
+      class="mb-6 rounded-xl border border-success-strong/30 bg-success-soft px-4 py-3 text-sm text-success-strong"
     >
       {{ successMessage }}
     </div>
@@ -14,7 +14,7 @@
     <!-- Error message -->
     <div
       v-if="errorMessage"
-      class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400"
+      class="mb-6 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong"
     >
       {{ errorMessage }}
     </div>
@@ -67,7 +67,7 @@
               class="mt-2 inline-block rounded-full px-3 py-1 text-[10px] font-semibold uppercase tracking-wider"
               :class="authStore.isAdmin
                 ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-400'
-                : 'bg-primary-soft text-text-brand dark:bg-emerald-500/15'"
+                : 'bg-primary-soft text-text-brand'"
             >
               {{ authStore.isAdmin ? 'Administrador' : 'Cliente' }}
             </span>
@@ -89,7 +89,7 @@
               id="profile-first-name"
               v-model="form.first_name"
               type="text"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
@@ -98,7 +98,7 @@
               id="profile-last-name"
               v-model="form.last_name"
               type="text"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
@@ -107,7 +107,7 @@
               id="profile-company"
               v-model="form.company_name"
               type="text"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
@@ -116,7 +116,7 @@
               id="profile-phone"
               v-model="form.phone"
               type="tel"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
@@ -125,7 +125,7 @@
               id="profile-cedula"
               v-model="form.cedula"
               type="text"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
@@ -134,7 +134,7 @@
               id="profile-birth-date"
               v-model="form.date_of_birth"
               type="date"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
             />
           </div>
           <div>
