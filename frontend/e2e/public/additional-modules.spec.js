@@ -1,5 +1,6 @@
 import { test, expect } from '../helpers/test.js'
 import { mockApi } from '../helpers/api.js'
+import { expectChosenLocale } from '../helpers/chosen-locale.js'
 import { waitForNuxtApp } from '../helpers/navigation.js'
 import {
   PUBLIC_ADDITIONAL_MODULES_CATALOG,
@@ -176,6 +177,8 @@ test.describe('Public additional modules catalog', () => {
     await page.getByTestId('additional-language-en').click()
 
     await expect(page).toHaveURL(/\/en-us\/additional-modules$/)
+    // Fails if the catalog switches to English only for this visit.
+    await expectChosenLocale(page, 'en-us')
     await expect(page.getByRole('heading', { name: 'Additional modules' })).toBeVisible()
     await expect(page.getByTestId('additional-module-card-electronic-invoicing'))
       .toContainText('Electronic invoicing')
@@ -264,6 +267,8 @@ test.describe('Public additional modules catalog', () => {
     await page.getByTestId('additional-language-en').click()
 
     await expect(page).toHaveURL(new RegExp(`/en-us/additional-modules/share/${shareUuid}$`))
+    // Fails if the shared catalog bypasses the language choice.
+    await expectChosenLocale(page, 'en-us')
     await expect(page.getByTestId('additional-module-card-electronic-invoicing'))
       .toContainText('Electronic invoicing')
   })

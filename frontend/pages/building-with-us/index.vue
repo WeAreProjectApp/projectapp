@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useChooseLocale } from '~/composables/useChooseLocale'
 import { buildingWithUsLanguage, buildingWithUsPath, buildingWithUsPdfUrl, isBuildingWithUsProgram } from '~/utils/buildingWithUs'
 
 const { theme } = useBuildingWithUsTheme()
 const { locale, t } = useI18n()
 const runtimeConfig = useRuntimeConfig()
-const switchLocalePath = useSwitchLocalePath()
+const chooseLocale = useChooseLocale()
 const language = computed(() => buildingWithUsLanguage(locale.value))
 const isEnglish = computed(() => language.value === 'en')
 const program = ref(null)
@@ -103,8 +104,7 @@ useHead(() => ({
 
 async function changeLanguage(nextLanguage) {
   if (nextLanguage === language.value) return
-  const path = switchLocalePath(nextLanguage === 'en' ? 'en-us' : 'es-co')
-  if (path) await navigateTo(path)
+  await chooseLocale(nextLanguage === 'en' ? 'en-us' : 'es-co')
 }
 </script>
 

@@ -1,6 +1,7 @@
 /** Catches missing consulting value content, broken public controls, lost preferences, and failed recovery paths. */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
+import { expectChosenLocale } from '../helpers/chosen-locale.js';
 import { waitForNuxtApp } from '../helpers/navigation.js';
 import { consultingApiFixture, consultingProgramFixture } from '../helpers/consulting-fixture.js';
 import {
@@ -64,6 +65,8 @@ test.describe('Public consulting', () => {
     await page.getByTestId('consulting-language-en').click();
 
     await expect(page).toHaveURL(/\/en-us\/consulting$/);
+    // Fails if the presentation switches to English only for this visit.
+    await expectChosenLocale(page, 'en-us');
     await expect(page.getByRole('heading', { name: englishProgram.hero.title, exact: true })).toHaveText(englishProgram.hero.title);
     await expect(page.getByTestId('consulting-areas-economic')).toContainText('Economic');
   });

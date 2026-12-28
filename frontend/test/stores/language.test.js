@@ -76,8 +76,18 @@ describe('useLanguageStore', () => {
   });
 
   describe('detectBrowserLanguageAndRegion', () => {
-    it('sets locale to en-us and loads English messages', async () => {
+    beforeEach(() => {
       jest.spyOn(store, 'loadMessages').mockResolvedValue();
+    });
+
+    afterEach(() => {
+      localStorage.clear();
+      jest.restoreAllMocks();
+    });
+
+    it('loads English messages for an English browser', async () => {
+      // Fails if browser detection creates a choice without a click.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('en-US');
 
       await store.detectBrowserLanguageAndRegion();
 
@@ -85,74 +95,61 @@ describe('useLanguageStore', () => {
       expect(store.currentLanguage).toBe('en');
       expect(store.currentRegion).toBe('us');
       expect(store.loadMessages).toHaveBeenCalledWith('en');
-
-      store.loadMessages.mockRestore();
+      expect(localStorage.getItem('chosen_locale')).toBeNull();
     });
 
-    it('uses stored preference from localStorage when available', async () => {
-      jest.spyOn(store, 'loadMessages').mockResolvedValue();
+    it.each([
+      ['es-co', 'en-US', 'es'],
+      ['en-us', 'es-MX', 'en'],
+    ])('uses the chosen locale %s over the browser language', async (chosen, browser, language) => {
+      // Opposite browser settings expose a missing preference lookup.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue(browser);
+      localStorage.setItem('chosen_locale', chosen);
+
+      await store.detectBrowserLanguageAndRegion();
+
+      expect(store.currentLocale).toBe(chosen);
+      expect(store.loadMessages).toHaveBeenCalledWith(language);
+    });
+
+    it('ignores the last visit before cleanup runs', async () => {
+      // Fails if an old Spanish page overrides an English browser.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('en-US');
       localStorage.setItem('preferred_locale', 'es-co');
 
       await store.detectBrowserLanguageAndRegion();
 
-      expect(store.currentLocale).toBe('es-co');
-      expect(store.loadMessages).toHaveBeenCalledWith('es');
-
-      localStorage.removeItem('preferred_locale');
-      store.loadMessages.mockRestore();
-    });
-
-    it('uses stored en-us preference from localStorage', async () => {
-      jest.spyOn(store, 'loadMessages').mockResolvedValue();
-      localStorage.setItem('preferred_locale', 'en-us');
-
-      await store.detectBrowserLanguageAndRegion();
-
       expect(store.currentLocale).toBe('en-us');
-      expect(store.loadMessages).toHaveBeenCalledWith('en');
-
-      localStorage.removeItem('preferred_locale');
-      store.loadMessages.mockRestore();
     });
 
     it('ignores invalid stored preference', async () => {
-      jest.spyOn(store, 'loadMessages').mockResolvedValue();
-      localStorage.setItem('preferred_locale', 'fr-fr');
+      // Fails if an invalid choice skips browser detection.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('es-MX');
+      localStorage.setItem('chosen_locale', 'fr-fr');
 
       await store.detectBrowserLanguageAndRegion();
 
-      expect(store.currentLocale).not.toBe('fr-fr');
-
-      localStorage.removeItem('preferred_locale');
-      store.loadMessages.mockRestore();
+      expect(store.currentLocale).toBe('es-co');
     });
 
     it('defaults to en-us when navigator.language is empty', async () => {
-      jest.spyOn(store, 'loadMessages').mockResolvedValue();
-      const origLanguage = navigator.language;
-      Object.defineProperty(navigator, 'language', { value: '', writable: true });
+      // Fails if an empty browser setting leaves the store without a locale.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('');
 
       await store.detectBrowserLanguageAndRegion();
 
       expect(store.currentLocale).toBe('en-us');
-
-      Object.defineProperty(navigator, 'language', { value: origLanguage, writable: true });
-      store.loadMessages.mockRestore();
     });
 
-    it('detects Spanish browser language and sets es-co', async () => {
-      jest.spyOn(store, 'loadMessages').mockResolvedValue();
-      const origLanguage = navigator.language;
-      Object.defineProperty(navigator, 'language', { value: 'es-MX', writable: true });
+    it('detects Spanish from a regional browser language', async () => {
+      // Fails if only the exact es-CO browser setting selects Spanish.
+      jest.spyOn(navigator, 'language', 'get').mockReturnValue('es-MX');
 
       await store.detectBrowserLanguageAndRegion();
 
       expect(store.currentLocale).toBe('es-co');
       expect(store.currentLanguage).toBe('es');
       expect(store.loadMessages).toHaveBeenCalledWith('es');
-
-      Object.defineProperty(navigator, 'language', { value: origLanguage, writable: true });
-      store.loadMessages.mockRestore();
     });
   });
 

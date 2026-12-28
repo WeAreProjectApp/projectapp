@@ -182,6 +182,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { gsap } from 'gsap';
 import { XMarkIcon } from '@heroicons/vue/24/outline';
+import { useChooseLocale } from '~/composables/useChooseLocale';
 import { useGlobalMessages } from '~/composables/useMessages';
 import Email from '~/components/layouts/Email.vue';
 
@@ -207,20 +208,11 @@ const menuBox = ref(null);
 const showModalEmail = ref(false);
 const showMenu = ref(false);
 
-/**
- * Toggle between English and Spanish
- */
-const switchLocalePath = useSwitchLocalePath();
+const chooseLocale = useChooseLocale();
 const toggleLanguage = () => {
-  const targetLocale = isEnglish.value ? 'es-co' : 'en-us';
-  const path = switchLocalePath(targetLocale);
-  if (path) {
-    // Close mobile menu immediately to avoid blank screen during navigation
-    if (showMenu.value) {
-      showMenu.value = false;
-    }
-    navigateTo(path);
-  }
+  // Close the mobile menu immediately to avoid a blank screen during navigation.
+  showMenu.value = false;
+  return chooseLocale(isEnglish.value ? 'es-co' : 'en-us');
 };
 
 // Desktop navbar — sliding lemon pill

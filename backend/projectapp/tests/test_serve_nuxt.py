@@ -366,12 +366,14 @@ class TestServeNuxtPrivatePagesWithoutLanguage:
 
         assert response['Cache-Control'] == 'no-store'
 
-    def test_last_language_opened_does_not_decide(self, client):
-        client.cookies['preferred_locale'] = 'en-us'
+    @pytest.mark.parametrize('address', ['/platform/projects', '/panel/'])
+    def test_chosen_language_does_not_decide(self, client, address):
+        """Fails if the public language switch sends a private link to English."""
+        client.cookies['chosen_locale'] = 'en-us'
 
-        response = client.get('/platform/projects')
+        response = client.get(address)
 
-        assert response['Location'] == '/es-co/platform/projects'
+        assert response['Location'] == f'/es-co{address}'
 
     def test_browser_language_does_not_decide(self, client):
         response = client.get('/platform/projects', headers={'accept-language': 'en-US,en;q=0.9'})
@@ -432,29 +434,25 @@ class TestServeNuxtPrivatePagesWithoutLanguage:
 class TestServeNuxtRootRedirect:
     """Tests root path redirect behavior."""
 
-    def test_root_redirects_to_default_locale(self, rf, frontend_dir):
-        import projectapp.views as views_mod
-        original = views_mod.FRONTEND_DIR
-        views_mod.FRONTEND_DIR = frontend_dir
-        try:
-            request = rf.get('/')
-            response = serve_nuxt(request, path='')
-            assert response.status_code == 302
-            assert response['Location'] == '/en-us/'
-        finally:
-            views_mod.FRONTEND_DIR = original
+    def test_home_defaults_to_english(self, client):
+        """Fails if a visit without any language or country loses the English default."""
+        response = client.get('/')
 
-    def test_root_redirects_to_es_co_for_spanish_country(self, rf):
-        request = rf.get('/', HTTP_X_COUNTRY='CO')
-        response = serve_nuxt(request, path='')
-        assert response.status_code == 302
-        assert response['Location'] == '/es-co/'
-
-    def test_root_redirects_to_en_us_for_non_spanish_country(self, rf):
-        request = rf.get('/', HTTP_X_COUNTRY='US')
-        response = serve_nuxt(request, path='')
         assert response.status_code == 302
         assert response['Location'] == '/en-us/'
+
+    @pytest.mark.parametrize(('headers', 'home'), [
+        ({'x-country': 'CO'}, '/es-co/'),
+        ({'x-country': 'CO', 'accept-language': ''}, '/es-co/'),
+        ({'x-country': 'CO', 'accept-language': '*'}, '/es-co/'),
+        ({'x-country': 'US'}, '/en-us/'),
+    ])
+    def test_country_decides_without_a_specific_language(self, client, headers, home):
+        """Fails if Django's default language overrides the country for an unspecified language."""
+        response = client.get('/', headers=headers)
+
+        assert response.status_code == 302
+        assert response['Location'] == home
 
     @pytest.mark.parametrize('visitor', [{'x-country': 'CO'}, {'accept-language': 'es'}])
     def test_root_redirect_is_not_cached(self, rf, visitor):
@@ -463,19 +461,38 @@ class TestServeNuxtRootRedirect:
         assert response.status_code == 302
         assert response['Cache-Control'] == 'no-store'
 
-    def test_preferred_locale_cookie_overrides_country(self, rf):
-        request = rf.get('/', HTTP_X_COUNTRY='CO')
-        request.COOKIES['preferred_locale'] = 'en-us'
-        response = serve_nuxt(request, path='')
-        assert response.status_code == 302
-        assert response['Location'] == '/en-us/'
+    @pytest.mark.parametrize(('chosen', 'languages', 'country'), [
+        ('en-us', 'es-CO', 'CO'),
+        ('es-co', 'en-US', 'US'),
+    ])
+    def test_chosen_locale_overrides_other_signals(self, client, chosen, languages, country):
+        """Fails if a returning visitor has to click the same language button again."""
+        client.cookies['chosen_locale'] = chosen
 
-    def test_invalid_cookie_falls_back_to_country(self, rf):
-        request = rf.get('/', HTTP_X_COUNTRY='CO')
-        request.COOKIES['preferred_locale'] = 'fr-fr'
-        response = serve_nuxt(request, path='')
+        response = client.get('/', headers={'accept-language': languages, 'x-country': country})
+
         assert response.status_code == 302
+        assert response['Location'] == f'/{chosen}/'
+
+    def test_invalid_choice_falls_back_to_the_browser(self, client):
+        """Fails if an unsupported cookie bypasses the browser's Spanish preference."""
+        client.cookies['chosen_locale'] = 'fr-fr'
+
+        response = client.get('/', headers={'accept-language': 'es', 'x-country': 'US'})
+
         assert response['Location'] == '/es-co/'
+
+    @pytest.mark.parametrize(('visited', 'languages', 'home'), [
+        ('en-us', 'es', '/es-co/'),
+        ('es-co', 'en', '/en-us/'),
+    ])
+    def test_last_visit_does_not_choose_the_home(self, client, visited, languages, home):
+        """Fails if a cookie left by an older page visit counts as a choice."""
+        client.cookies['preferred_locale'] = visited
+
+        response = client.get('/', headers={'accept-language': languages})
+
+        assert response['Location'] == home
 
     @pytest.mark.parametrize('languages', [
         'es-CO,es;q=0.9,en;q=0.8', 'es-419', 'pt-BR,es;q=0.5', 'en;q=0.7,es',
@@ -487,29 +504,26 @@ class TestServeNuxtRootRedirect:
         assert response['Location'] == '/es-co/'
 
     @pytest.mark.parametrize('languages', [
-        'en-US,en;q=0.9,es;q=0.8', 'pt-BR,pt;q=0.9', '*', '', 'español', 'es_CO', 'es;q=high',
+        'en-US,en;q=0.9,es;q=0.8', 'pt-BR,pt;q=0.9', 'español', 'es_CO', 'es;q=high',
         pytest.param('es' * 4000, id='endless'),
     ])
     def test_any_other_browser_opens_the_english_home(self, client, languages):
+        """Fails if an unsupported or malformed language selects Spanish."""
         response = client.get('/', headers={'accept-language': languages})
 
         assert response['Location'] == '/en-us/'
 
     @pytest.mark.parametrize(('country', 'languages', 'home'), [
-        ('US', 'es-CO,es;q=0.9', '/en-us/'),
-        ('CO', 'en-US,en;q=0.9', '/es-co/'),
+        ('CO', 'en-US,en;q=0.9', '/en-us/'),
+        ('US', 'es-CO,es;q=0.9', '/es-co/'),
+        ('CO', 'fr', '/en-us/'),
+        ('US', 'fr, es;q=0.8, en;q=0.7', '/es-co/'),
     ])
-    def test_country_decides_before_the_browser(self, client, country, languages, home):
+    def test_browser_decides_before_the_country(self, client, country, languages, home):
+        """Fails if geography overrides negotiation, even when the first language is unsupported."""
         response = client.get('/', headers={'x-country': country, 'accept-language': languages})
 
         assert response['Location'] == home
-
-    def test_saved_language_decides_before_the_browser(self, client):
-        client.cookies['preferred_locale'] = 'en-us'
-
-        response = client.get('/', headers={'accept-language': 'es-CO,es;q=0.9'})
-
-        assert response['Location'] == '/en-us/'
 
     @pytest.mark.parametrize('query', [
         'gclid=Cj0KCQiA_-aBcD',

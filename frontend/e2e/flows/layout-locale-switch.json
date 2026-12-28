@@ -6,7 +6,7 @@
     "shared"
   ],
   "priority": "P2",
-  "description": "Switch the application language between English and Spanish.",
+  "description": "The home page remembers the visitor's choice of English or Spanish in the navbar. Visiting a localized page never sets or replaces that choice. Startup discards the language saved by older page visits.",
   "expectedSpecs": 1,
   "outcomes": [
     "success"

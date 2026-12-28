@@ -1,8 +1,13 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref, Suspense } from 'vue'
 
+import BaseSegmented from '../../components/base/BaseSegmented.vue'
 import FinancingProgramSkeleton from '../../components/Financing/ProgramSkeleton.vue'
+import FinancingProgramView from '../../components/Financing/ProgramView.vue'
+import { financingProgramFixture } from '../../e2e/helpers/financing-fixture'
 import PartnershipProgramPage from '../../pages/partnership-program/index.vue'
+
+enableAutoUnmount(afterEach)
 
 const GLOBAL_NAMES = [
   '$fetch',
@@ -27,14 +32,21 @@ function pending() {
   return new Promise(() => {})
 }
 
-async function mountPage() {
+async function mountPage(programView = ProgramViewStub) {
   const Host = defineComponent({
     render: () => h(Suspense, null, { default: () => h(PartnershipProgramPage) }),
   })
   const wrapper = mount(Host, {
     global: {
-      components: { FinancingProgramSkeleton },
-      stubs: { FinancingProgramView: ProgramViewStub },
+      components: { BaseSegmented, FinancingProgramSkeleton, FinancingProgramView: programView },
+      stubs: {
+        BaseAlert: true,
+        BaseBadge: true,
+        ExplainerVideoCard: true,
+        FinancingOnboarding: { template: '<div />', methods: { start() {} } },
+        PublicDocumentAction: true,
+        PublicDocumentShareButton: true,
+      },
     },
   })
   await flushPromises()
@@ -54,11 +66,26 @@ describe('partnership program public page', () => {
     global.useSwitchLocalePath = () => (code) => `/${code}/partnership-program`
   })
 
+  afterEach(() => {
+    localStorage.clear()
+  })
+
   afterAll(() => {
     Object.entries(originalGlobals).forEach(([name, value]) => {
       if (value === undefined) delete global[name]
       else global[name] = value
     })
+  })
+
+  it('remembers the language selected in the partnership program', async () => {
+    // Fails if the public program behaves like a temporary panel preview.
+    global.$fetch.mockResolvedValue(financingProgramFixture())
+    const wrapper = await mountPage(FinancingProgramView)
+
+    await wrapper.get('[data-testid="financing-language-en"]').trigger('click')
+
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us')
+    expect(global.navigateTo).toHaveBeenCalledWith('/en-us/partnership-program')
   })
 
   it('prerenders a loading skeleton when the build cannot reach the program API', async () => {

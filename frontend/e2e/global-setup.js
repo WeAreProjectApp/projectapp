@@ -435,7 +435,6 @@ export default async function globalSetup() {
       localStorage.setItem('platform_access_token', 'e2e-warmup-platform-token');
       localStorage.setItem('platform_refresh_token', 'e2e-warmup-platform-refresh');
       localStorage.setItem('platform_user', JSON.stringify(admin));
-      localStorage.setItem('preferred_locale', 'en-us');
       localStorage.setItem('projectapp-consulting-guide-seen', 'true');
       localStorage.setItem('projectapp-building-with-us-guide-seen', 'true');
       localStorage.setItem(guideSeenKey, 'true');
