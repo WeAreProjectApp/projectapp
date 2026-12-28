@@ -6,6 +6,8 @@ from django.conf import settings
 from django.http import (
     FileResponse, Http404, HttpResponse, HttpResponseRedirect, HttpResponsePermanentRedirect,
 )
+from django.utils.encoding import iri_to_uri
+from django.utils.translation import get_language_from_request
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,9 @@ DEFAULT_LOCALE = 'en-us'
 SPA_ROUTE_PREFIXES = ('panel', 'platform', 'proposal')
 
 VALID_LOCALES = ('en-us', 'es-co')
+
+# nginx answers an error when a redirect does not fit in its buffer: past this length, / drops the query.
+MAX_HOME_QUERY_LENGTH = 2000
 
 # Private pages whose links are written without a language, also in emails already sent.
 PRIVATE_PAGES = ('panel', 'platform')
@@ -57,15 +62,15 @@ def _resolve_locale(request):
 
     Prioriza la elección manual guardada en la cookie `preferred_locale`; si no
     hay, decide por el país del visitante (header `X-Country` que nginx inyecta
-    desde geoip2). País hispanohablante → es-co; cualquier otro → en-us.
+    desde geoip2) y, sólo si el país no llega, por los idiomas del navegador.
+    País hispanohablante o navegador en español → es-co; cualquier otro → en-us.
     """
     preferred = request.COOKIES.get('preferred_locale')
     if preferred in VALID_LOCALES:
         return preferred
     country = (request.headers.get('X-Country') or '').strip().upper()
-    if country in SPANISH_COUNTRIES:
-        return 'es-co'
-    return DEFAULT_LOCALE
+    in_spanish = country in SPANISH_COUNTRIES if country else get_language_from_request(request) == 'es'
+    return 'es-co' if in_spanish else DEFAULT_LOCALE
 
 
 def _renamed_page_redirect(request, clean_path):
@@ -132,9 +137,14 @@ def serve_nuxt(request, path=''):
     """
     clean_path = path.strip('/')
 
-    # Redirect bare root to the locale that fits the visitor (país / cookie).
+    # Redirect bare root to the locale that fits the visitor, keeping the query.
     if not clean_path:
-        response = HttpResponseRedirect(f'/{_resolve_locale(request)}/')
+        location = f'/{_resolve_locale(request)}/'
+        # Measured as it travels: a browser leaves some characters as they are, and here each one takes three.
+        query_string = iri_to_uri(request.META.get('QUERY_STRING', ''))
+        if 0 < len(query_string) <= MAX_HOME_QUERY_LENGTH:
+            location = f'{location}?{query_string}'
+        response = HttpResponseRedirect(location)
         response['Cache-Control'] = 'no-store'
         return response
 

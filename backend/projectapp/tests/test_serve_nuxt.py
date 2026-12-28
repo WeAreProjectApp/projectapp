@@ -373,6 +373,11 @@ class TestServeNuxtPrivatePagesWithoutLanguage:
 
         assert response['Location'] == '/es-co/platform/projects'
 
+    def test_browser_language_does_not_decide(self, client):
+        response = client.get('/platform/projects', headers={'accept-language': 'en-US,en;q=0.9'})
+
+        assert response['Location'] == '/es-co/platform/projects'
+
     def test_page_is_one_hop_away(self, client):
         response = client.get('/platform/projects?status=active', follow=True)
 
@@ -405,6 +410,18 @@ class TestServeNuxtPrivatePagesWithoutLanguage:
         response = client.get('/panel/guide.txt')
 
         assert b''.join(response.streaming_content) == b'Library guide'
+
+    @pytest.mark.parametrize(('path', 'destination'), [
+        ('//', '/en-us/'),
+        ('//other.example', None),
+        ('/platform\\other.example', None),
+        # What /platform/%2F%2Fother.example becomes when it reaches Django.
+        ('/platform///other.example', '/es-co/platform///other.example'),
+    ])
+    def test_no_address_leads_to_another_site(self, client, path, destination):
+        response = client.get('/', PATH_INFO=path)
+
+        assert response.headers.get('Location') == destination
 
     def test_form_is_not_sent_elsewhere(self, client):
         response = client.post('/platform/projects', {'name': 'Library'})
@@ -439,9 +456,11 @@ class TestServeNuxtRootRedirect:
         assert response.status_code == 302
         assert response['Location'] == '/en-us/'
 
-    def test_root_redirect_is_not_cached(self, rf):
-        request = rf.get('/', HTTP_X_COUNTRY='CO')
+    @pytest.mark.parametrize('visitor', [{'x-country': 'CO'}, {'accept-language': 'es'}])
+    def test_root_redirect_is_not_cached(self, rf, visitor):
+        request = rf.get('/', headers=visitor)
         response = serve_nuxt(request, path='')
+        assert response.status_code == 302
         assert response['Cache-Control'] == 'no-store'
 
     def test_preferred_locale_cookie_overrides_country(self, rf):
@@ -457,6 +476,75 @@ class TestServeNuxtRootRedirect:
         response = serve_nuxt(request, path='')
         assert response.status_code == 302
         assert response['Location'] == '/es-co/'
+
+    @pytest.mark.parametrize('languages', [
+        'es-CO,es;q=0.9,en;q=0.8', 'es-419', 'pt-BR,es;q=0.5', 'en;q=0.7,es',
+    ])
+    def test_browser_in_spanish_opens_the_spanish_home(self, client, languages):
+        """Fails if whoever arrives without a country reads in English a site that speaks their language."""
+        response = client.get('/', headers={'accept-language': languages})
+
+        assert response['Location'] == '/es-co/'
+
+    @pytest.mark.parametrize('languages', [
+        'en-US,en;q=0.9,es;q=0.8', 'pt-BR,pt;q=0.9', '*', '', 'español', 'es_CO', 'es;q=high',
+        pytest.param('es' * 4000, id='endless'),
+    ])
+    def test_any_other_browser_opens_the_english_home(self, client, languages):
+        response = client.get('/', headers={'accept-language': languages})
+
+        assert response['Location'] == '/en-us/'
+
+    @pytest.mark.parametrize(('country', 'languages', 'home'), [
+        ('US', 'es-CO,es;q=0.9', '/en-us/'),
+        ('CO', 'en-US,en;q=0.9', '/es-co/'),
+    ])
+    def test_country_decides_before_the_browser(self, client, country, languages, home):
+        response = client.get('/', headers={'x-country': country, 'accept-language': languages})
+
+        assert response['Location'] == home
+
+    def test_saved_language_decides_before_the_browser(self, client):
+        client.cookies['preferred_locale'] = 'en-us'
+
+        response = client.get('/', headers={'accept-language': 'es-CO,es;q=0.9'})
+
+        assert response['Location'] == '/en-us/'
+
+    @pytest.mark.parametrize('query', [
+        'gclid=Cj0KCQiA_-aBcD',
+        'utm_source=meta&utm_source=google',
+        'q=ni%C3%B1o%20%26%20m%C3%A1s&empty=&flag',
+    ])
+    def test_home_keeps_the_parameters_of_the_link(self, client, query):
+        """Fails if a campaign cannot be told from a visit that came by itself."""
+        response = client.get(f'/?{query}')
+
+        assert response['Location'] == f'/en-us/?{query}'
+
+    @pytest.mark.parametrize(('sent', 'travels'), [
+        ('a' * 1998, 'a' * 1998),
+        ('{' * 666, '%7B' * 666),
+    ], ids=['plain', 'encoded'])
+    def test_home_keeps_a_query_of_two_thousand_characters(self, client, sent, travels):
+        """A browser sends { as it is, and the redirect writes it with three characters."""
+        response = client.get(f'/?q={sent}')
+
+        assert response['Location'] == f'/en-us/?q={travels}'
+
+    @pytest.mark.parametrize('sent', ['a' * 1999, '{' * 667], ids=['plain', 'encoded'])
+    def test_home_opens_without_a_longer_query(self, client, sent):
+        """Fails if a link too long for nginx gives an error where it used to open."""
+        response = client.get(f'/?q={sent}')
+
+        assert response['Location'] == '/en-us/'
+
+    def test_browser_language_only_decides_the_home(self, client, frontend_dir, monkeypatch):
+        monkeypatch.setattr('projectapp.views.FRONTEND_DIR', frontend_dir)
+
+        response = client.get('/about-us', headers={'accept-language': 'es-CO,es;q=0.9'})
+
+        assert response.status_code == 200
 
 
 class TestServeNuxtPathSecurity:
