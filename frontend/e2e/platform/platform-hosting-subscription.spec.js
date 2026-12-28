@@ -176,7 +176,7 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
   });
 
   // El plan elegido era amarillo de día, y el botón que lo activa, verde. De noche es como el filtro elegido de las demás páginas.
-  for (const [theme, chosen] of [['light', 'rgb(0, 41, 33)'], ['dark', 'rgb(240, 255, 61)']]) {
+  for (const [theme, chosen] of [['light', 'rgb(0, 41, 33)'], ['dark', 'rgb(110, 231, 183)']]) {
     const openHosting = async (page) => {
       await page.addInitScript((value) => localStorage.setItem('platform_theme', value), theme);
       await page.goto('/es-co/platform/projects/1/payments', { waitUntil: 'domcontentloaded' });

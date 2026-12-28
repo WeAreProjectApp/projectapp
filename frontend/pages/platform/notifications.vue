@@ -20,7 +20,7 @@
             class="rounded-full px-3.5 py-1.5 text-xs font-medium transition"
             :aria-pressed="activeFilter === tab.value"
             :class="activeFilter === tab.value
-              ? 'bg-primary text-on-primary dark:bg-accent dark:text-on-accent'
+              ? 'bg-primary text-on-primary dark:bg-text-brand dark:text-on-brand'
               : 'text-text-muted hover:bg-surface-muted/50 dark:hover:bg-white/10'"
             @click="activeFilter = tab.value"
           >
@@ -118,7 +118,7 @@
                 {{ notif.title }}
               </BaseButton>
             </h4>
-            <span v-if="!notif.is_read" class="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent" />
+            <span v-if="!notif.is_read" class="mt-1 h-2 w-2 shrink-0 rounded-full bg-text-brand" data-testid="notification-unread" />
           </div>
           <p v-if="notif.message" class="mt-0.5 text-xs text-text-muted">{{ notif.message }}</p>
           <div class="mt-2 flex items-center gap-3 text-[10px] text-text-muted">

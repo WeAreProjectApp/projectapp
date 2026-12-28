@@ -1,7 +1,7 @@
 /** The colours of the portal: every state can be read and none takes the one that the account chose; the choice and the main action are of the brand. */
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
-import { PLATFORM_ADMIN_CLIENT_DETAIL, PLATFORM_ADMIN_PROJECT_CREATE, PLATFORM_BUG_REPORTS, PLATFORM_PROJECT_LIST } from '../helpers/flow-tags.js';
+import { PLATFORM_ADMIN_CLIENT_DETAIL, PLATFORM_ADMIN_PROJECT_CREATE, PLATFORM_BUG_REPORTS, PLATFORM_NOTIFICATIONS, PLATFORM_PROJECT_LIST } from '../helpers/flow-tags.js';
 import { setPlatformAuth, mockPlatformAdmin, mockPlatformClient } from '../helpers/platform-auth.js';
 import { textContrast } from '../helpers/text-contrast.js';
 
@@ -94,22 +94,38 @@ test.describe('Platform state colours', () => {
     await expect.poll(() => textContrast(line, { marker: true })).toBeGreaterThanOrEqual(4.5);
   });
 
-  // El menú y el filtro elegidos eran verdes, y el botón principal, amarillo.
-  test('the main action is of the same colour as the chosen page and the chosen filter', {
-    tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:display'],
-  }, async ({ page }) => {
-    // quality: allow-deep-link (the list of projects is what is measured)
-    // quality: allow-no-interaction (what is measured is how the list is drawn)
-    await open(page, '/es-co/platform/projects', { user: mockPlatformAdmin, colour: '', answers: { 'accounts/projects/': projects } });
-    const chosen = page.getByRole('link', { name: 'Proyectos', exact: true });
-    const filter = page.getByRole('button', { name: 'Todos', exact: true });
-    const action = page.getByRole('button', { name: 'Nuevo proyecto' });
+  // De día el botón era amarillo, y de noche, el filtro. En el menú de noche lo elegido va en gris, porque la marca es la de su fondo.
+  for (const [theme, menu, choice] of [['light', BRAND, BRAND], ['dark', 'rgba(255, 255, 255, 0.1)', 'rgb(110, 231, 183)']]) {
+    test(`the main action is of the same colour as what is chosen in ${theme}`, {
+      tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:display'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the list of projects is what is measured)
+      // quality: allow-no-interaction (what is measured is how the list is drawn)
+      await open(page, '/es-co/platform/projects', { user: mockPlatformAdmin, theme, colour: '', answers: { 'accounts/projects/': projects } });
+      const chosen = page.getByRole('link', { name: 'Proyectos', exact: true });
+      const filter = page.getByRole('button', { name: 'Todos', exact: true });
+      const action = page.getByRole('button', { name: 'Nuevo proyecto' });
 
-    await expect(chosen).toHaveCSS('background-color', BRAND);
-    await expect(filter).toHaveCSS('background-color', BRAND);
-    await expect(action).toHaveCSS('background-color', BRAND);
-    await expectReadable({ página: chosen, filtro: filter, acción: action });
-  });
+      await expect(chosen).toHaveCSS('background-color', menu);
+      await expect(filter).toHaveCSS('background-color', choice);
+      await expect(action).toHaveCSS('background-color', choice);
+      await expectReadable({ página: chosen, filtro: filter, acción: action });
+    });
+
+    test(`what was not read has a mark that can be seen in ${theme}`, {
+      tag: [...PLATFORM_NOTIFICATIONS, '@role:platform-client', '@outcome:display'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the list of notices is what is measured)
+      // quality: allow-no-interaction (what is measured is how the list is drawn)
+      // The palest colour that an account can choose: painted with it, the mark would get lost by day.
+      await open(page, '/es-co/platform/notifications', { user: mockPlatformClient, theme, colour: '#fffde7', answers: { 'accounts/notifications/': [
+        { id: 1, type: 'general', title: 'Sin leer', message: '', is_read: false, created_at: '2026-01-10T10:00:00Z' }, { id: 2, type: 'general', title: 'Leída', message: '', is_read: true, created_at: '2026-01-09T10:00:00Z' }] } });
+      const mark = page.getByTestId('notification-unread');
+
+      await expect(mark).toHaveCount(1);
+      await expect.poll(() => textContrast(mark, { fill: true })).toBeGreaterThanOrEqual(3);
+    });
+  }
 
   test('choosing another filter moves the colour to it', {
     tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:success'],
