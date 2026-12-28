@@ -53,7 +53,7 @@
           <BaseFormField v-if="flow.withNote" label="Aclaración antes de los pasos" :for="flow.key + '-note'"><BaseTextarea :id="flow.key + '-note'" v-model="flow.note" rows="2" /></BaseFormField>
           <ol class="space-y-2">
             <li v-for="(step, index) in flow.steps" :key="step.key" class="flex items-start gap-2" data-testid="requirement-case-step">
-              <span class="w-6 shrink-0 pt-2 text-right font-semibold text-text-brand" aria-hidden="true">{{ index + 1 }}.</span>
+              <span class="w-6 shrink-0 pt-2 text-right font-bold text-text-default" aria-hidden="true">{{ index + 1 }}.</span>
               <!-- On a phone the buttons go below, so the text keeps the whole width. -->
               <div class="flex min-w-0 flex-1 flex-col sm:flex-row sm:gap-2">
                 <BaseTextarea :id="step.key" v-model="step.text" class="w-full min-w-0 sm:flex-1" rows="1" :aria-label="'Paso ' + (index + 1)" />
