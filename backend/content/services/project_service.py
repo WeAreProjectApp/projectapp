@@ -64,7 +64,8 @@ MODE_QUESTION = {
                    'Los datos de prueba generales y de categoría, también.'},
         {'mode': MODE_DETACH, 'reason': 'El proyecto pasa a otro cliente',
          'effect': 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar '
-                   'en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo. '
+                   'en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo: '
+                   'si el proyecto vuelve a este cliente, no regresan solos. '
                    'Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.'},
     ],
 }

@@ -34,6 +34,10 @@ def _names(node):
 UNCATEGORIZED = {'key': None, 'name': None, 'name_es': '', 'name_en': ''}
 
 
+def _is_apart(axis):
+    return axis['key'].startswith(cat.APART)
+
+
 def _overridden(own, tags, axes, levels, pointed):
     """Upper data whose name a closer level also uses. They stay in sight, with a note."""
     named = {axis['key']: (axis['id'], {sub['key']: sub['id'] for sub in axis['subcategories']}) for axis in axes}
@@ -96,13 +100,15 @@ def _dimension(axis, requirements, levels, *, client, render):
             nodes.append({
                 **_names(sub), 'test_data': render(entries), 'count': len(keys), 'requirements': whole,
                 'references': [key for key in keys if key not in whole],
+                # Nothing new can be classified there.
+                **({} if client else {'archived': sub.get('archived', False)}),
             })
     entries = levels.categories.get(axis['id'], [])
     useful = any(node['key'] is not None for node in nodes) or (entries and not client)
     if not useful:
         return None
     node = {**_names(axis), 'test_data': render(entries), 'count': len(requirements), 'subcategories': nodes}
-    return node if client else {**node, 'client_visible': axis['client_visible']}
+    return node if client else {**node, 'client_visible': axis['client_visible'], 'archived': axis['archived']}
 
 
 def _outline(catalog, phases, *, client, render=test_data.public, places=None, delivered=False):
@@ -110,7 +116,9 @@ def _outline(catalog, phases, *, client, render=test_data.public, places=None, d
 
     ``places`` says where each case is in the deliveries. With ``delivered``, whatever is not there is left out.
     """
-    axes, proposals = cat.axes(catalog, client=client), [proposal for proposal, _ in phases]
+    # What a previous client left apart goes last, wherever the catalog keeps it.
+    axes = sorted(cat.axes(catalog, client=client), key=_is_apart)
+    proposals = [proposal for proposal, _ in phases]
     levels, discoveries = test_data.load(catalog, proposals), cases.load(proposals)
     tags = cat.tags(axes, group_by_proposal=True, case__proposal__in=[proposal.pk for proposal in proposals])
     origins = _origins(axes, levels)
@@ -121,11 +129,11 @@ def _outline(catalog, phases, *, client, render=test_data.public, places=None, d
         if not delivered or (proposal.pk, case['code']) in places
     ]
     dimensions = [node for axis in axes if (node := _dimension(axis, requirements, levels, client=client, render=render))]
-    if requirements and not dimensions:
-        # Nothing is classified yet: the reading is a single list.
+    if requirements and all(map(_is_apart, dimensions)):
+        # Nothing is classified yet: the reading starts with a single list.
         keys = [row['key'] for row in requirements]
-        dimensions = [{**UNCATEGORIZED, 'test_data': [], 'count': len(keys), 'subcategories': [
-            {**UNCATEGORIZED, 'test_data': [], 'count': len(keys), 'requirements': keys, 'references': []}]}]
+        dimensions.insert(0, {**UNCATEGORIZED, 'test_data': [], 'count': len(keys), 'subcategories': [
+            {**UNCATEGORIZED, 'test_data': [], 'count': len(keys), 'requirements': keys, 'references': []}]})
     counts = defaultdict(int)
     for row in requirements:
         counts[row['proposal_id']] += 1

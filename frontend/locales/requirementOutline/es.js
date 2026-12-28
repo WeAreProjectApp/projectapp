@@ -85,6 +85,7 @@ export default {
     servesCategory: 'Sirve para todos los casos de {name}.',
     servesGroup: 'Sirve para su único caso. | Sirve para sus {n} casos.',
     generalName: 'todo el levantamiento',
+    hidden: 'Está en «{name}»: el cliente no lo ve',
   },
   copy: {
     email: 'Copiar correo',

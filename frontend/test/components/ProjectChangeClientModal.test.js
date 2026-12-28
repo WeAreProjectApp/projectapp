@@ -256,7 +256,7 @@ describe('ProjectChangeClientModal', () => {
 
     const [moved, detached] = reasons(wrapper).findAll('label').map((option) => option.text());
     expect(moved).toContain('Los datos de prueba generales y de categoría, también.');
-    expect(detached).toContain('Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo.');
+    expect(detached).toContain('Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo: si el proyecto vuelve a este cliente, no regresan solos.');
   });
 
   it.each([

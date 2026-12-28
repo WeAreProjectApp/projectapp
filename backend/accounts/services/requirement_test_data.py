@@ -325,9 +325,10 @@ def _write_levels(actor, changes, proposal, catalog, data):
     totals, requirements, pointing, losing, upper = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], [], []
     for change in changes:
         kind, pk, detail = _target(change, items, versions)
-        if left_behind and kind != 'case':
-            fail('Esta propuesta es de otro cliente. Los datos generales, de categoría y de sub-categoría los verá el cliente actual '
-                 'del proyecto: cámbialos desde una propuesta suya. Desde ésta sólo se cambian los de cada caso.',
+        # No client ever reads what is apart, so the team can take it away from any proposal of the project.
+        if left_behind and kind != 'case' and not detail.get('category', '').startswith(cat.APART):
+            fail('Esta propuesta es de otro cliente. Los datos generales, de categoría y de sub-categoría los puede ver el cliente actual '
+                 'del proyecto: cámbialos desde una propuesta suya. Desde ésta se cambian los de cada caso y los que quedaron aparte.',
                  'proposal_of_another_client')
         levels = load(catalog, [proposal])
         if change['mode'] == 'point':
@@ -556,6 +557,14 @@ def shared(project):
     return rows.exclude(Q(category__key__startswith=cat.APART) | Q(subcategory__category__key__startswith=cat.APART))
 
 
+def _name_of_who_leaves(project, number):
+    """Whose data they were, until when, and which of them: the same client can leave twice on one day. Only the team reads it."""
+    from accounts.services.proposal_client_service import build_client_display_name
+    profile = getattr(project.client, 'profile', None)
+    who = ' '.join(cat.NOT_IN_A_NAME.sub(' ', build_client_display_name(profile)).split())[:70].strip() if profile else ''
+    return f"Cliente anterior {number}{f': {who}' if who else ''}, hasta el {today_bogota():%d/%m/%Y}"
+
+
 def set_apart(project, actor):
     """Keep for the team what a project has above its cases, because its client leaves and his proposals stay with him.
 
@@ -575,7 +584,7 @@ def set_apart(project, actor):
     keys = {axis['key'] for axis in axes}
     number = next(number for number in count(1) if f'{cat.APART}{number}' not in keys)
     home = catalog.categories.create(
-        key=f'{cat.APART}{number}', name=f'Cliente anterior, hasta el {today_bogota():%d/%m/%Y}', client_visible=False, archived=True,
+        key=f'{cat.APART}{number}', name=_name_of_who_leaves(project, number), client_visible=False, archived=True,
         order=max((axis['order'] for axis in axes), default=0) + 1)
     for order, (name, entries) in enumerate(places, 1):
         level = home.subcategories.create(key=f'nivel-{order}', name=name[:MAX_LABEL], order=order)

@@ -2,6 +2,7 @@
 /** One box of test data: each group apart, each name above its values. */
 import { computed, ref, useId } from 'vue'
 import { ChevronDownIcon, ClipboardDocumentListIcon } from '@heroicons/vue/24/outline'
+import BaseBadge from '~/components/base/BaseBadge.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
 import BaseCollapse from '~/components/base/BaseCollapse.vue'
 import PlatformHint from '~/components/platform/PlatformHint.vue'
@@ -22,6 +23,8 @@ const props = defineProps({
   help: { type: String, default: '' },
   /** For which requirements they work, in words. */
   note: { type: String, default: '' },
+  /** What nobody should miss about them, such as that the client does not see them. */
+  warning: { type: String, default: '' },
   /** A box with more data than these starts folded. */
   foldAfter: { type: Number, default: FOLD_AFTER },
 })
@@ -55,6 +58,7 @@ const copyable = label => (label && !isPasswordName(label) ? 'all' : 'targets')
       <slot name="actions" />
     </header>
     <p v-if="note" class="pt-1 text-text-muted" data-testid="requirement-data-note">{{ note }}</p>
+    <p v-if="warning" class="pt-2" data-testid="requirement-data-warning"><BaseBadge variant="warning" textPolicy="wrap">{{ warning }}</BaseBadge></p>
     <BaseCollapse :id="id" :open="open">
       <div v-if="open" class="divide-y divide-border-default pt-3">
         <dl v-for="group in groups" :key="group.group" class="space-y-3 py-3 first:pt-0 last:pb-0" data-testid="requirement-data-group">

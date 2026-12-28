@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { normalize } from '~/utils/requirementFilters'
+import { isApart } from '~/utils/requirementOutline'
 import { formatDateTime } from '~/utils/formatDate'
 import BaseButton from '~/components/base/BaseButton.vue'
 import RequirementDataMove from './RequirementDataMove.vue'
@@ -12,6 +13,8 @@ const aliases = ref('')
 const dragging = ref(null)
 const merge = ref(null)
 const axes = computed(() => props.catalog.categories)
+/** What a previous client left does not count: whoever starts now has no category yet. */
+const starting = computed(() => axes.value.every(axis => isApart(axis.key)))
 function edit(item, parent, name = '') {
   merge.value = null
   editing.value = {
@@ -55,7 +58,7 @@ defineExpose({ edit })
   <section class="space-y-3" aria-label="Catálogo de requerimientos">
     <div class="flex flex-wrap items-center gap-2">
       <BaseButton size="sm" @click="edit()">Nueva categoría</BaseButton>
-      <BaseButton v-if="!axes.length" size="sm" variant="secondary" @click="emit('save', { action: 'seed', template: 'default' })">Usar plantilla global</BaseButton>
+      <BaseButton v-if="starting" size="sm" variant="secondary" @click="emit('save', { action: 'seed', template: 'default' })">Usar plantilla global</BaseButton>
     </div>
     <aside v-if="preview" role="status" class="space-y-2 rounded-lg border border-border-default bg-surface p-3">
       <h4 class="font-semibold">Revisar antes de aplicar</h4>

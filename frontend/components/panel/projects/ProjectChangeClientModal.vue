@@ -296,7 +296,7 @@ const MODE_OPTIONS = [
   {
     value: 'detach',
     label: 'El proyecto pasa a otro cliente',
-    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
+    detail: 'Los registros y la propuesta se quedan con el cliente actual, y los registros dejan de estar en el proyecto. Los datos de prueba generales y de categoría quedan aparte, sólo para el equipo: si el proyecto vuelve a este cliente, no regresan solos. Los recursos quedan archivados. El nuevo no ve la propuesta ni los recursos.',
   },
 ];
 

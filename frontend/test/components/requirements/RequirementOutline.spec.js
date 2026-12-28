@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import RequirementOutline from '~/components/requirements/outline/RequirementOutline.vue'
-import { datum, library, outlineI18n, used } from '../../helpers/requirementOutline'
+import { datum, leftApart, library, outlineI18n, singleList, used } from '../../helpers/requirementOutline'
 
 let wrapper
 async function render(props = {}, options = {}) {
@@ -97,6 +97,27 @@ it('says where a used datum comes from', async () => {
   expect(said(article.get('[data-testid="requirement-inherited"] button'))).toBe('También te sirven · 1')
 })
 
+// Un dato que el cliente no ve no puede parecerse a uno que sí.
+it('tells the team that the client does not see a used datum', async () => {
+  const outline = library()
+  outline.dimensions.push(leftApart(datum('a1', 'Cuenta', 'La de antes')))
+  outline.requirements[1].uses = [used(datum('a1', 'Cuenta', 'La de antes'), 'cliente-anterior-1', 'nivel-1', 'Roles: Lector')]
+  await render({ outline, team: true })
+  const article = caseIn('roles/lector', '12-REQ-002')
+  await toggleOf(article).trigger('click')
+  const box = article.get('[data-testid="requirement-used-data"]')
+  expect(said(box.get('h6'))).toBe('De Roles: Lector · 1')
+  expect(box.get('[data-testid="requirement-data-warning"]').text()).toBe('Está en «Cliente anterior 1: Nora Díaz, hasta el 27/12/2026»: el cliente no lo ve')
+})
+
+it('gives no warning about a used datum that the client sees', async () => {
+  const outline = library()
+  outline.requirements[1].uses = [used(datum('r1', 'Cuenta', '`leo@example.test`'), 'roles', 'lector', 'Lector')]
+  await render({ outline, team: true })
+  await toggleOf(caseIn('roles/lector', '12-REQ-002')).trigger('click')
+  expect(wrapper.find('[data-testid="requirement-data-warning"]').exists()).toBe(false)
+})
+
 // Cada nivel dice con palabras a quién le sirven sus datos.
 it('says for whom the data of each level work', async () => {
   const outline = library()
@@ -145,6 +166,20 @@ it('changes the dimension', async () => {
   await wrapper.get('[data-testid="requirement-group-by"]').setValue('modulos')
   expect(wrapper.find('[data-node="modulos/catalogo"]').exists()).toBe(true)
   expect(wrapper.text()).toContain('Interna: el cliente no la ve')
+})
+
+// Sin clasificar, lo primero son los casos. Lo del cliente anterior se elige aparte, y se puede volver.
+it('starts with the cases before what a previous client left', async () => {
+  const keys = library().requirements.map(row => row.key)
+  await render({ outline: library({ dimensions: [singleList(keys), leftApart(datum('a1', 'Cuenta', 'La de antes'))] }) })
+  const list = wrapper.get('[data-testid="requirement-group-by"]')
+  expect(list.findAll('option').map(option => option.text())).toEqual(['Todos los casos', 'Cliente anterior 1: Nora Díaz, hasta el 27/12/2026'])
+  expect([list.element.value, wrapper.findAll('h3').at(-1).text()]).toEqual(['', 'Todos los casos'])
+  await list.setValue('cliente-anterior-1')
+  expect(wrapper.text()).toContain('La de antes')
+  await list.setValue('')
+  expect(wrapper.text()).not.toContain('La de antes')
+  expect(wrapper.findAll('[data-testid="requirement-toggle"]')).toHaveLength(3)
 })
 
 it('filters by phase', async () => {

@@ -1,6 +1,6 @@
-import { library, datum } from '../helpers/requirementOutline'
+import { datum, leftApart, library } from '../helpers/requirementOutline'
 import {
-  dataGroups, inheritedLevels, isPasswordName, kindOf, localName, losesAsterisks, placeOf, visibleDimension,
+  dataGroups, inheritedLevels, isPasswordName, kindOf, localName, losesAsterisks, placeOf, takesCases, upperLevels, visibleDimension,
 } from '~/utils/requirementOutline'
 
 const shown = (options, axis = 'roles') => visibleDimension(library(), axis, options)
@@ -38,6 +38,24 @@ it.each([
 it('names a category in the language of the page', () => {
   const [axis] = library().dimensions
   expect([localName(axis, 'en-us'), localName(axis, 'es-co')]).toEqual(['Profiles', 'Roles'])
+})
+
+// Un caso nuevo sólo empieza donde el servidor lo deja clasificar.
+it.each([
+  ['a group', { key: 'roles' }, { key: 'lector' }, true],
+  ['the cases without a group', { key: 'roles' }, { key: null }, false],
+  ['a group of an archived category', { key: 'roles', archived: true }, { key: 'lector' }, false],
+  ['an archived group', { key: 'roles' }, { key: 'lector', archived: true }, false],
+  ['what a previous client left', { key: 'cliente-anterior-2' }, { key: 'nivel-1' }, false],
+])('tells whether %s takes a new case', (_name, axis, node, expected) => expect(takesCases(axis, node)).toBe(expected))
+
+// Lo que el cliente no ve sólo se lista si el caso ya lo usa, para poder quitarlo.
+it('lists of an internal category only what the requirement already uses', () => {
+  const outline = library()
+  outline.dimensions.push(leftApart(datum('a1', 'Cuenta', 'La de antes'), datum('a2', 'Sala', 'Norte')))
+  const listed = levels => levels.map(level => [level.name, level.entries.map(entry => entry.id), Boolean(level.hidden)])
+  expect(listed(upperLevels(outline))).toEqual([['Datos generales', ['g1'], false], ['Roles › Lector', ['r1'], false]])
+  expect(listed(upperLevels(outline, ['a1'])).at(-1)).toEqual(['Cliente anterior 1: Nora Díaz, hasta el 27/12/2026 › Roles: Lector', ['a1'], true])
 })
 
 // Lo heredado se lista del nivel más cercano al general, sin repetir la categoría.

@@ -42,6 +42,8 @@ const reachOf = (level) => {
   if (level.whole) return t('requirementOutline.data.servesCategory', { name: nameOf(level) })
   return level.count ? t('requirementOutline.data.servesGroup', { n: level.count }, level.count) : ''
 }
+/** The team sees a datum of an internal category here, and the client of the case does not. */
+const hiddenText = group => (group.hiddenIn ? t('requirementOutline.data.hidden', { name: localName(group.hiddenIn, locale.value) }) : '')
 </script>
 
 <template>
@@ -80,7 +82,7 @@ const reachOf = (level) => {
             <template #actions><slot name="data-actions" /></template>
           </RequirementTestData>
           <RequirementTestData v-for="group in used" :key="group.id" :title="titleOf(group)" :entries="group.entries" :level="6"
-            :reveal="reveal" :note="reachOf(group)" data-testid="requirement-used-data">
+            :reveal="reveal" :note="group.hiddenIn ? '' : reachOf(group)" :warning="hiddenText(group)" data-testid="requirement-used-data">
             <template #actions><slot name="used-actions" /></template>
           </RequirementTestData>
         </section>
