@@ -26,7 +26,7 @@ def client_user(django_user_model):
 
 
 def test_adoption_marks_the_root_and_leaves_its_content_in_place(client_user):
-    root = DocumentFolder.objects.create(name='Littigio', client_user=client_user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=client_user)
     child = DocumentFolder.objects.create(name='Contratos', parent=root)
 
     adopted = adopt_client_folder(root, client_user)
@@ -41,7 +41,7 @@ def test_adoption_marks_the_root_and_leaves_its_content_in_place(client_user):
 
 
 def test_adoption_is_idempotent(client_user):
-    root = DocumentFolder.objects.create(name='Littigio', client_user=client_user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=client_user)
 
     adopt_client_folder(root, client_user)
     adopt_client_folder(DocumentFolder.objects.get(pk=root.pk), client_user)
@@ -88,7 +88,7 @@ def test_require_client_folder_refuses_to_provision_silently(client_user):
 
 
 def test_synchronize_fills_the_client_of_a_later_subfolder(client_user):
-    root = DocumentFolder.objects.create(name='Littigio', client_user=client_user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=client_user)
     adopt_client_folder(root, client_user)
     orphan = DocumentFolder.objects.create(name='Nueva', parent=root)
 
@@ -99,7 +99,7 @@ def test_synchronize_fills_the_client_of_a_later_subfolder(client_user):
 
 
 def test_deleting_the_client_leaves_the_folder_as_manual(client_user):
-    root = DocumentFolder.objects.create(name='Littigio', client_user=client_user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=client_user)
     adopt_client_folder(root, client_user)
 
     client_user.delete()

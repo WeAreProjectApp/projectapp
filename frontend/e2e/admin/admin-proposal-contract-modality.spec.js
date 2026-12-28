@@ -30,7 +30,7 @@ test.describe('Admin proposal contract modality', () => {
         contract_params: {
           ...CONTRACT_PARAMS,
           contract_source: 'custom',
-          custom_contract_markdown: '# Contrato personalizado de Littigio',
+          custom_contract_markdown: '# Contrato personalizado de Molinete',
         },
       }),
     };

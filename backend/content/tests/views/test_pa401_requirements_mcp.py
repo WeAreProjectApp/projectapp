@@ -124,7 +124,7 @@ def _manage(commercial, target, action, **data):
     return commercial.confirm(preview)
 
 
-def test_littigio_workflow_over_mcp(project):
+def test_molinete_workflow_over_mcp(project):
     c = project
     commercial, projects = c.commercial, c.projects
     final = {'proposal_id': c.proposals[-1].pk}
@@ -254,7 +254,7 @@ def _delivery_workflow(c, proposal_id, phase_id):
     projects, target = c.projects, c.scope_args
     overview = projects.call('get_delivery_overview', **target)
     prepared = projects.call('create_delivery_guide_prompt', **target,
-                             expected_version=overview['version'], request_id='prompt-littigio',
+                             expected_version=overview['version'], request_id='prompt-molinete',
                              contract_id=c.contract.pk, sources=[{
                                  'discovery_proposal_id': proposal_id, 'role': 'reference',
                                  'applicability_note': 'Fase de prueba',
@@ -277,7 +277,7 @@ def _delivery_workflow(c, proposal_id, phase_id):
     preview = projects.call('preview_delivery_import', **target, **expected, payload=payload)
     assert preview['valid'] and preview['classification'][0]['categories'] == TEACHER
     payload['categories_etag'] = preview['categories_etag']
-    authorized = projects.call('apply_delivery_import', **target, **expected, payload=payload, request_id='import-littigio')
+    authorized = projects.call('apply_delivery_import', **target, **expected, payload=payload, request_id='import-molinete')
     imported = projects.confirm(authorized)
     phase = next(p for s in imported['scopes'] for p in s['phases'] if p['commercial_phase_id'] == phase_id)
     stage, = phase['stages']
@@ -303,7 +303,7 @@ def _delivery_workflow(c, proposal_id, phase_id):
                              client_statement=True, evidence_message='Apruebo la guía de prueba.',
                              evidence_document_ids=[c.evidence.pk], original_reviewer='Cliente de prueba',
                              occurred_at=RECORDED_AT.isoformat(), evidence_channel='document',
-                             external_reference='fixture-aprobacion-littigio')
+                             external_reference='fixture-aprobacion-molinete')
     approved = projects.confirm(approval)
     node = {**target, 'node_id': requirement['id']}
     before = projects.call('get_delivery_requirement', **node)

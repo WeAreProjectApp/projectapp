@@ -11,7 +11,7 @@ from content.services.client_document_folder_service import adopt_client_folder
 pytestmark = pytest.mark.django_db
 
 
-def _client_user(email, first_name='Marco', last_name='Camacho'):
+def _client_user(email, first_name='Elisa', last_name='Quijano'):
     user = get_user_model().objects.create_user(
         username=email, email=email, password='pass12345',
         first_name=first_name, last_name=last_name,
@@ -25,7 +25,7 @@ def _client_user(email, first_name='Marco', last_name='Camacho'):
 @pytest.fixture
 def client_root():
     user = _client_user('view-client@example.com')
-    root = DocumentFolder.objects.create(name='Littigio', client_user=user)
+    root = DocumentFolder.objects.create(name='Molinete', client_user=user)
     return adopt_client_folder(root, user)
 
 
@@ -43,13 +43,13 @@ def test_client_root_can_still_be_renamed(admin_client, client_root):
     """A diferencia de la raíz de proyecto: el nombre lo pone el operador."""
     response = admin_client.patch(
         reverse('update-document-folder', kwargs={'folder_id': client_root.id}),
-        {'name': 'Littigio S.A.S.'},
+        {'name': 'Molinete S.A.S.'},
         format='json',
     )
 
     assert response.status_code == 200, response.data
     client_root.refresh_from_db()
-    assert client_root.name == 'Littigio S.A.S.'
+    assert client_root.name == 'Molinete S.A.S.'
 
 
 def test_client_root_cannot_change_owner(admin_client, client_root):

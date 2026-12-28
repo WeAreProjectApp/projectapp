@@ -732,13 +732,13 @@ cliente (ingresos con sus hijos y cuentas, hostings, documentos e hilos), con un
 deshacer. Nuevas herramientas para deshacer y para eliminar contenedores
 conservados vacíos; la reasignación de propuestas acepta como origen el proyecto
 eliminado y exige decisión de hosting si una fase vencida entraría a un hosting
-activo. Migración `content.0284` (sólo esquema). Corrección de Littigio en
-`docs/runbooks/littigio-retained-data-recovery.md`, a ejecutar con la cadena del
+activo. Migración `content.0284` (sólo esquema). Corrección del cliente 61 en
+`docs/runbooks/client-61-retained-data-recovery.md`, a ejecutar con la cadena del
 orquestador tras el deploy. Pendiente: opción de trasladar al eliminar (PR-2).
 
 # Datos conservados sin proyecto — PR-0 (2026-10-07)
 
-Caso Littigio: la eliminación forzada de dos proyectos dejó ingresos, documentos,
+Caso del cliente 61: la eliminación forzada de dos proyectos dejó ingresos, documentos,
 carpetas, un hilo y el entregable/fase de la propuesta #117 conservados sin
 proyecto y de sólo consulta. PR-0 (sin migraciones) corrige la lectura del vínculo
 de la propuesta (nombra el proyecto eliminado), cierra el círculo revisión ↔
@@ -747,7 +747,7 @@ traza saneada, vuelve atómica la asignación de registros sin proyecto, hace qu
 comandos de backfill omitan lo conservado y agrega la auditoría global
 `list_project_retention_contexts` / `GET /api/projects/retained-data/audit/`.
 La re-adopción auditada (trasladar lo conservado a un proyecto vigente del mismo
-cliente) y la corrección de los datos de Littigio llegan en PR-1; la opción de
+cliente) y la corrección de los datos del cliente 61 llegan en PR-1; la opción de
 trasladar al eliminar, en PR-2. Ninguna escritura sobre la base desplegada.
 
 # Cobro y liquidación de ingresos (2026-10-06)
@@ -1983,7 +1983,7 @@ carpeta de proyecto se duplique bajo **Carpetas propias**. El manifiesto v5 pued
 promover las raíces conocidas de G&M, Vástago, Xpandia, Kore y Tenndalux, crear
 las de Mimittos, PRUEBA y Candle y anidar Germán bajo Kore. También asocia de
 forma explícita los documentos 1–5/135/157 a Vástago, 154 a Tenndalux y 159 a
-G&M; 120 conserva Mimittos. Carlos, Gustavo, Aarón, Littigio, ProjectApp y
+G&M; 120 conserva Mimittos. Carlos, Gustavo, Aarón, la del cliente 61, ProjectApp y
 Requirement Estimates permanecen propias. Los tooltips de acciones usan una
 sola burbuja horizontal y Actualizar recupera el contraste primario. Producción
 no fue mutada: tras desplegar se debe respaldar, generar y revisar el plan, y
@@ -3317,14 +3317,14 @@ migraciones ni cambios de política financiera. Backend focal y regresión:
 del módulo cubiertas. El estado de navegador y CI se registra en el PR.
 
 
-### Documentos MCP 3.0.1 — correcciones y Littigio (2026-09-28)
+### Documentos MCP 3.0.1 — correcciones y cliente 61 (2026-09-28)
 
 La sesión implementa errores completos también en texto, códigos por documento,
 paridad de esquemas/versiones y procedencia de carpetas. El comando de reparación
 usa manifiesto revisado, huellas, respaldo y transacción. Investigación productiva:
 MCP movió 201/202/203/208/209 de 80 a 124 a las 13:48 UTC; la migración de autoría y
 validación llegó a las 21:36 UTC. Detalle y estado operativo en
-`docs/runbooks/littigio-folder-repair.md`. No atribuir este caso a sincronización.
+`docs/runbooks/client-61-folder-repair.md`. No atribuir este caso a sincronización.
 Reparación aplicada y verificada el 28-09 a las 23:56 UTC: cinco documentos en 80,
 124 vacía/archivada y atribuida al MCP; revisiones 126–130, recibo 797. Contenido y
 asociaciones conservados contra respaldo privado; reintento sin escrituras.
@@ -3389,9 +3389,9 @@ QA focal: 36 casos aprobados en lotes de 20/16 y gate estricto del archivo nuevo
 
 La implementación permite cambiar single/split en todos los estados con revisión y nota fuera de negociación. Conserva personalizados literalmente con su PDF, exige plazos explícitos del servicio y guarda instantáneas permanentes restaurables. Panel y MCP comparten el servicio transaccional. Se preservan paquetes, documentos y firmas históricos sin envío automático. La aceptación real de la propuesta 118 queda después del despliegue y requiere indicar los tres plazos del servicio.
 
-## 2026-10-07 — Propuestas, MCP y relaciones de Littigio
+## 2026-10-07 — Propuestas, MCP y relaciones del cliente 61
 
-Implementación en worktree propio `proposals-littigio-admin` desde `8dc56e24`.
+Implementación en worktree propio desde `8dc56e24`.
 Parche aislado Django 6.1.2 y source-map-js 1.2.2; redistribución Proyecto > Datos,
 Recursos en Propuesta, correo en Comunicación y seguimiento incremental.
 Reasignación administrativa explícita preservará #117/#118 en proyecto #14,

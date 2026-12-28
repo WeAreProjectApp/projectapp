@@ -2349,14 +2349,14 @@ test.describe('Admin Accounting Incomes — cuenta de cobro entry point', () => 
     }, async ({ page }, testInfo) => {
       await page.setViewportSize(viewportUse(profile).viewport);
       const calls = [];
-      const project = { id: 10, name: 'Litigio' };
-      const contract = { id: 91, title: 'Contrato Marco David Camacho García', amendments: [] };
+      const project = { id: 10, name: 'Molinete' };
+      const contract = { id: 91, title: 'Contrato Elisa Paola Quijano Gálvez', amendments: [] };
       const client = {
-        id: 5, name: 'Marco David Camacho García', company: '', email: 'marco@litigio.test',
+        id: 5, name: 'Elisa Paola Quijano Gálvez', company: '', email: 'elisa@molinete.test',
         phone: '', nit: '', cedula: '123456789', is_email_placeholder: false,
       };
       const contractSource = {
-        id: 701, source_type: 'document', title: 'Contrato_Marco_David_Camacho_García',
+        id: 701, source_type: 'document', title: 'Contrato_Elisa_Paola_Quijano_Gálvez',
         origin_label: 'Documento del proyecto', is_contract_like: true,
         created_at: '2026-10-29T12:00:00Z', folder_path: 'Legal / Firmados',
       };
@@ -2392,9 +2392,9 @@ test.describe('Admin Accounting Incomes — cuenta de cobro entry point', () => 
       await search.fill('no existe');
       await expect(options).toContainText('Sin coincidencias');
       await expect(page.getByTestId('billing-link-contract-submit')).toBeDisabled();
-      await search.fill('CAMACHO garcia');
+      await search.fill('QUIJANO galvez');
       await expect(options.getByRole('option')).toHaveCount(2);
-      await expect(options.locator('mark').first()).toHaveText('Camacho_García');
+      await expect(options.locator('mark').first()).toHaveText('Quijano_Gálvez');
       await expect(options.getByRole('option').last()).toContainText('Legal / Anteriores');
       await expect.poll(async () => {
         const box = await options.boundingBox();
@@ -2429,10 +2429,10 @@ test.describe('Admin Accounting Incomes — cuenta de cobro entry point', () => 
     tag: [...ADMIN_ACCOUNTING_COLLECTION_CREATE, '@role:admin', '@outcome:failure'],
   }, async ({ page }) => {
     const calls = [];
-    const project = { id: 10, name: 'Litigio' };
-    const contract = { id: 91, title: 'Contrato Marco David Camacho García', amendments: [] };
+    const project = { id: 10, name: 'Molinete' };
+    const contract = { id: 91, title: 'Contrato Elisa Paola Quijano Gálvez', amendments: [] };
     const client = {
-      id: 5, name: 'Marco David Camacho García', company: '', email: 'marco@litigio.test',
+      id: 5, name: 'Elisa Paola Quijano Gálvez', company: '', email: 'elisa@molinete.test',
       phone: '', nit: '', cedula: '123456789', is_email_placeholder: false,
     };
     const contractSource = {
@@ -2455,7 +2455,7 @@ test.describe('Admin Accounting Incomes — cuenta de cobro entry point', () => 
     await page.getByTestId('income-action-generate-collection-1').click();
     await page.getByTestId('billing-nature').selectOption('contract');
     await page.getByTestId('billing-link-contract-open').click();
-    await page.getByTestId('billing-link-contract-source').fill('Marco David');
+    await page.getByTestId('billing-link-contract-source').fill('Elisa Paola');
     await page.getByTestId('billing-link-contract-source').press('Enter');
     await page.getByTestId('billing-link-contract-submit').click();
 

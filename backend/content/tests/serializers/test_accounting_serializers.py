@@ -92,7 +92,7 @@ class TestIncomeSettlementEligibilityProjection:
     def test_client_expected_with_issued_collection_account_is_settleable(self, make_income, make_client_profile):
         """Falla si una cuenta emitida sigue mostrando un ingreso como bloqueado."""
         profile = make_client_profile()
-        project = Project.objects.create(name='Litigio', client=profile.user)
+        project = Project.objects.create(name='Molinete', client=profile.user)
         income = make_income(client=profile, project=project)
         _collection_account_for(income, Document.CommercialStatus.ISSUED)
 
@@ -158,7 +158,7 @@ class TestAccountingChangeDisplay:
         log = AccountingChangeLog(
             entity_type=AccountingChangeLog.EntityType.INCOME,
             object_id=1,
-            object_repr='Ingreso Litigio',
+            object_repr='Ingreso Molinete',
             action=AccountingChangeLog.Action.UPDATED,
             changes=[
                 {'field': 'vat_rate', 'label': 'IVA', 'old': '$19', 'new': '19 %'},

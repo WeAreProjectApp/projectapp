@@ -1,4 +1,4 @@
-# Littigio — investigación y reparación documental
+# Cliente 61 — investigación y reparación documental
 
 ## Hechos verificados en producción el 28-09-2026
 
@@ -35,7 +35,7 @@ La procedencia de 124 sólo se completa contra la evidencia anterior.
 Preparar desde el backend del entorno de despliegue, con los settings productivos:
 
 ```bash
-DJANGO_SETTINGS_MODULE=projectapp.settings_prod venv/bin/python manage.py repair_document_folder --source-folder-id 124 --target-folder-id 80 --client-profile-id 61 --document-ids 201 202 203 208 209 --creation-request-id 378f5dd7-1ba8-4512-b5fb-7d09874e8d81 --manifest /var/backups/projectapp/littigio-repair.json
+DJANGO_SETTINGS_MODULE=projectapp.settings_prod venv/bin/python manage.py repair_document_folder --source-folder-id 124 --target-folder-id 80 --client-profile-id 61 --document-ids 201 202 203 208 209 --creation-request-id 378f5dd7-1ba8-4512-b5fb-7d09874e8d81 --manifest /var/backups/projectapp/client-61-repair.json
 ```
 
 La previsualización no escribe la base. Revisar el manifiesto y conservar un
@@ -68,7 +68,7 @@ anteriores del respaldo y registrar una nueva operación histórica.
 - Carpeta 80: exactamente **201, 202, 203, 208, 209**. Carpeta 124: vacía y
   archivada, `creation_source=mcp`, `created_by_id=68`.
 - Respaldo privado de las siete filas, manifiesto y resultado:
-  `/var/backups/projectapp/littigio-repair-20260928T234945Z/`.
+  `/var/backups/projectapp/<cliente>-repair-20260928T234945Z/`.
   El gzip se leyó íntegro y los siete objetos se deserializaron antes de aplicar.
 - SHA-256 del respaldo:
   `c2447d106dbd0e138596fbe240d5de7767be2d48a322d702624c49bd2df6061f`.

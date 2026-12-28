@@ -2860,7 +2860,7 @@ permisos MCP. Ejecutar desde worktree y en lotes de hasta 20 tests.
    El conector documents debe anunciar 3.0.1 también en initialize/discover.
 4. Crear desde Panel, MCP y procesos automáticos: origen y operación presentes,
    usuario cuando corresponde; una sincronización no cambia la procedencia.
-5. Para Littigio seguir el [runbook de reparación](runbooks/littigio-folder-repair.md).
+5. Para el cliente 61 seguir el [runbook de reparación](runbooks/client-61-folder-repair.md).
    No repetir ensayos mutantes contra documentos reales como prueba del conector.
 
 ## Platform — revisión contractual de entregas
@@ -3091,7 +3091,7 @@ proyectos del cliente elegido. La ficha y la raíz documental existentes son la
 fuente de la relación; el título de un contrato nunca asigna su proyecto.
 Las operaciones documentales `update_document` y `move_documents` ya permiten
 corregir cliente/proyecto y carpeta respectivamente. El movimiento es atómico;
-no hace falta crear otra carpeta de Littigio.
+no hace falta crear otra carpeta del cliente 61.
 
 Comprobar antes del rollout:
 
@@ -3109,7 +3109,7 @@ Comprobar antes del rollout:
 5. El registro del contrato muestra la fuente concreta y no crea cuenta de
    cobro, pago ni liquidación. Probar la reutilización del mismo vínculo.
 6. Tras el deploy, aplicar el inventario y las verificaciones de
-   `docs/runbooks/littigio-project-reassignment.md`; guardar recibos privados
+   `docs/runbooks/client-61-project-reassignment.md`; guardar recibos privados
    fuera de Git. Hasta entonces no declarar los datos reparados.
 
 

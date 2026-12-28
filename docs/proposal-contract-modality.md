@@ -66,7 +66,7 @@ identificadores y `change_note`, seguido de la confirmación habitual.
 Ejecutar después de integrar y desplegar esta rama, con los tres plazos de
 servicio acordados. Esta implementación no modifica la propuesta real.
 
-1. Guardar el Markdown y PDF actuales del contrato único de Littigio Fase 2,
+1. Guardar el Markdown y PDF actuales del contrato único del cliente 61, fase 2,
    y verificar que corresponden al contrato firmado el 30 de septiembre de 2026.
 2. Preparar `update_proposal_contract_modality` con `proposal_id: 118`,
    `contract_modality: "split"`, nota y los tres parámetros del servicio.

@@ -225,14 +225,14 @@ class TestDocumentsMcpFolders:
         assert project.document_root_folder.name == 'MCP Root'
 
     def test_create_folder_explains_duplicate_name_in_text(self, api_client, documents_connector):
-        DocumentFolder.objects.create(name='Littigio')
+        DocumentFolder.objects.create(name='Molinete')
         _, token = documents_connector
 
-        response = _call(api_client, token, 'create_folder', {'name': 'Littigio'})
+        response = _call(api_client, token, 'create_folder', {'name': 'Molinete'})
 
         assert response.data['result']['isError'] is True
         assert 'Ya existe una carpeta con ese nombre aquí' in response.data['result']['content'][0]['text']
-        assert DocumentFolder.objects.filter(name='Littigio').count() == 1
+        assert DocumentFolder.objects.filter(name='Molinete').count() == 1
 
 
 @pytest.mark.django_db

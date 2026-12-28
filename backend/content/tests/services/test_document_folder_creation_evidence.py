@@ -1,4 +1,4 @@
-"""Evidence-backed provenance for the Littigio folder repair."""
+"""Evidence-backed provenance for the Molinete folder repair."""
 from datetime import timedelta
 
 import pytest
@@ -25,18 +25,18 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def evidence_case(django_user_model):
-    client_user = django_user_model.objects.create_user(username='littigio-client')
+    client_user = django_user_model.objects.create_user(username='molinete-client')
     client = UserProfile.objects.create(user=client_user, role=UserProfile.ROLE_CLIENT)
-    source = DocumentFolder.objects.create(name='Littigio', creation_source='unknown')
+    source = DocumentFolder.objects.create(name='Molinete', creation_source='unknown')
     target = DocumentFolder.objects.create(
-        name='Littigio', managed_client=client_user, client_user=client_user,
+        name='Molinete', managed_client=client_user, client_user=client_user,
     )
     now = timezone.now()
     DocumentFolder.objects.filter(pk=target.pk).update(created_at=now - timedelta(minutes=5))
     DocumentFolder.objects.filter(pk=source.pk).update(created_at=now)
     source.refresh_from_db()
     kind = DocumentType.objects.create(code='evidence-markdown', name='Evidence Markdown')
-    document = Document.objects.create(title='Littigio evidence', folder=source, document_type=kind)
+    document = Document.objects.create(title='Molinete evidence', folder=source, document_type=kind)
     connector, _ = McpConnector.objects.get_or_create(
         slug='documents', defaults={'name': 'Documents', 'is_active': True},
     )

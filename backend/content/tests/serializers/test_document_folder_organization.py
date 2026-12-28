@@ -54,8 +54,8 @@ def test_self_parent_is_rejected():
 
 @pytest.mark.parametrize('archived', [False, True])
 def test_sibling_duplicate_is_rejected(archived):
-    original = DocumentFolder.objects.create(name='Littigio', is_archived=archived)
-    serializer = DocumentFolderSerializer(data={'name': ' littigio '})
+    original = DocumentFolder.objects.create(name='Molinete', is_archived=archived)
+    serializer = DocumentFolderSerializer(data={'name': ' molinete '})
     assert not serializer.is_valid()
     assert serializer.errors['code'][0] == 'duplicate_folder_name'
     assert str(original.pk) in serializer.errors['matching_ids']
@@ -64,8 +64,8 @@ def test_sibling_duplicate_is_rejected(archived):
 
 def test_duplicate_name_in_other_parent_is_allowed():
     parent = DocumentFolder.objects.create(name='Parent')
-    DocumentFolder.objects.create(name='Littigio')
-    serializer = DocumentFolderSerializer(data={'name': 'Littigio', 'parent_id': parent.pk})
+    DocumentFolder.objects.create(name='Molinete')
+    serializer = DocumentFolderSerializer(data={'name': 'Molinete', 'parent_id': parent.pk})
     assert serializer.is_valid(), serializer.errors
     assert serializer.save().parent_id == parent.pk
 

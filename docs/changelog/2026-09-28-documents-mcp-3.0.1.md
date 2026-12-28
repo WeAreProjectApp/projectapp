@@ -56,7 +56,7 @@ Las skills heredan el canal de ejecución: MCP o comando del servidor.
 La migración aditiva 0272 añade el identificador de operación. La aplica el
 despliegue; no correr migraciones ni reparaciones desde un worktree.
 
-## Littigio
+## Cliente 61
 
 La investigación confirmó movimientos MCP anteriores al despliegue de 3.0.0.
 El comando `repair_document_folder` previsualiza un manifiesto de IDs y huellas;
@@ -66,4 +66,4 @@ vacío. La repetición con recibo durable no genera nuevos movimientos.
 La reparación de producción se completó el 28-09-2026 a las 23:56 UTC: cinco
 documentos restaurados a 80, carpeta 124 archivada y autoría MCP recuperada.
 
-Evidencia y procedimiento: [reparación de Littigio](../runbooks/littigio-folder-repair.md).
+Evidencia y procedimiento: [reparación del cliente 61](../runbooks/client-61-folder-repair.md).

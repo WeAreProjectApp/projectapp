@@ -143,7 +143,7 @@ def test_proposal_source_metadata_does_not_fetch_deferred_fields_per_option(proj
         options = contract_source_options(project)
 
     assert [row['id'] for row in options] == [second.pk, source.pk]
-    assert [row['proposal_title'] for row in options] == ['Propuesta Litigio'] * 2
+    assert [row['proposal_title'] for row in options] == ['Propuesta Molinete'] * 2
 
 
 def test_contract_search_only_uses_the_current_title_not_document_content(project):

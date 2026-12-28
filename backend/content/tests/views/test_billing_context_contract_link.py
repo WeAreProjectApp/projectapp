@@ -11,20 +11,20 @@ pytestmark = pytest.mark.django_db
 
 
 def _project_with_client(make_client_profile):
-    profile = make_client_profile(company='Litigio SAS')
-    return Project.objects.create(name='Litigio', client=profile.user)
+    profile = make_client_profile(company='Molinete SAS')
+    return Project.objects.create(name='Molinete', client=profile.user)
 
 
 def _proposal_contract(project, profile, superuser):
     deliverable = Deliverable.objects.create(
         project=project,
-        title='Contrato del proyecto Litigio',
+        title='Contrato del proyecto Molinete',
         uploaded_by=superuser,
     )
     proposal = BusinessProposal.objects.create(
-        title='Propuesta Litigio',
+        title='Propuesta Molinete',
         client=profile,
-        client_name='Litigio SAS',
+        client_name='Molinete SAS',
         client_email=profile.user.email,
         deliverable=deliverable,
     )
@@ -37,7 +37,7 @@ def _proposal_contract(project, profile, superuser):
         proposal=proposal,
         document_type=ProposalDocument.DOC_TYPE_CONTRACT,
         title='Contrato firmado de propuesta',
-        file=ContentFile(b'contract', name='litigio-contract.pdf'),
+        file=ContentFile(b'contract', name='molinete-contract.pdf'),
     )
 
 
@@ -56,7 +56,7 @@ def test_options_list_project_document_and_client_proposal_contract_sources(
     """Falla si el selector oculta contratos reales del proyecto o de su propuesta."""
     project = _project_with_client(make_client_profile)
     direct_contract = Document.objects.create(
-        title='Contrato directo Litigio',
+        title='Contrato directo Molinete',
         project=project,
         client_user=project.client,
     )
@@ -72,11 +72,11 @@ def test_options_list_project_document_and_client_proposal_contract_sources(
             'source_type': 'proposal_document', 'id': proposal_contract.pk,
             'title': 'Contrato firmado de propuesta', 'origin_label': 'Contrato de propuesta',
             'created_at': proposal_contract.created_at.isoformat(), 'folder_path': '',
-            'proposal_title': 'Propuesta Litigio', 'is_contract_like': True,
+            'proposal_title': 'Propuesta Molinete', 'is_contract_like': True,
         },
         {
             'source_type': 'document', 'id': direct_contract.pk,
-            'title': 'Contrato directo Litigio', 'origin_label': 'Documento del proyecto',
+            'title': 'Contrato directo Molinete', 'origin_label': 'Documento del proyecto',
             'created_at': direct_contract.created_at.isoformat(), 'folder_path': '',
             'proposal_title': '', 'is_contract_like': True,
         },

@@ -260,7 +260,7 @@ def test_retained_rows_are_reported_and_never_linked(make_client_profile, admin_
     profile = make_client_profile()
     project = make_project(profile)
     context = ProjectRetentionContext.objects.create(
-        client=profile.user, original_project_id=9014, project_name='Littigio anterior',
+        client=profile.user, original_project_id=9014, project_name='Molinete anterior',
         created_by=admin_user,
     )
     retained = make_income(profile, concept='Inicio Fase 1', retention_context=context)

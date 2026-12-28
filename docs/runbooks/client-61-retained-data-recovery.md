@@ -1,6 +1,6 @@
-# Littigio — recuperación de datos conservados (2026-10-07)
+# Cliente 61 — recuperación de datos conservados (2026-10-07)
 
-Reemplaza a `littigio-project-reassignment.md`: el 07-10 se eliminaron con
+Reemplaza a `client-61-project-reassignment.md`: el 07-10 se eliminaron con
 eliminación forzada los proyectos 14 y 15 del cliente (perfil 61, usuario 62) y
 se conservó el 16, que pasa a ser el definitivo. Este procedimiento usa sólo las
 herramientas MCP con vista previa y confirmación (PR de re-adopción auditada);
@@ -16,7 +16,7 @@ y respuesta se guarda fuera de Git, con fecha, IDs y huellas.
   `hosting_start_date` y `accept_hosting_start`.
 - **G1** — respaldo completo de la base justo antes, con su sha256.
 - **G2** — fuera de las corridas diarias de 06:00 UTC (cobro de hosting) y
-  13:30 UTC (calendario de cobros); sin ediciones de Littigio mientras dura.
+  13:30 UTC (calendario de cobros); sin ediciones del cliente 61 mientras dura.
 - **G3** — visto bueno de revisión y del orquestador por fase, incluida la
   decisión de hosting de S1 con el dato de `get_project_hosting(16)`.
 
@@ -38,7 +38,7 @@ y respuesta se guarda fuera de Git, con fecha, IDs y huellas.
 
 | Paso | Llamada | Verificación | Vuelta atrás |
 |---|---|---|---|
-| S1 | `preview_proposal_project_reassignment(117 → 16)`; si aparece `pending_hosting_start`, decidir con G3 (`hosting_start_date` futura o `accept_hosting_start`). `reassign_proposal_project` con el `expected_impact_hash` vigente, motivo y `request_id` `littigio-117-to-16`; confirmar | `get_proposal_approval(117).linked_project.id == 16`; la fase de la #117 y sus entregables con los mismos ids en el 16; operación `proposal_reassignment` en I1 | Sin deshacer automático (el origen ya no existe): restaurar sus filas desde G1 con la escritura congelada. Por eso S1 va con GO propio |
+| S1 | `preview_proposal_project_reassignment(117 → 16)`; si aparece `pending_hosting_start`, decidir con G3 (`hosting_start_date` futura o `accept_hosting_start`). `reassign_proposal_project` con el `expected_impact_hash` vigente, motivo y `request_id` `<cliente>-117-to-16`; confirmar | `get_proposal_approval(117).linked_project.id == 16`; la fase de la #117 y sus entregables con los mismos ids en el 16; operación `proposal_reassignment` en I1 | Sin deshacer automático (el origen ya no existe): restaurar sus filas desde G1 con la escritura congelada. Por eso S1 va con GO propio |
 | S2 | `reorder_project_commercial_phases(16)` con la fase de la #117 en 1 y la fase 5 (#118) en 2 | Orden en `list_project_commercial_phases(16)` | La misma llamada con el orden inverso |
 | S3 | `assign_project_unlinked_records(16)` con `income_ids` 245–249, `document_ids` 201, 202, 203, 208, 209, 227 y 236, `thread_ids` [12] y `reason`; revisar antes los `duplicates` (201 frente a 208); confirmar | `adoptions` en la respuesta; ingresos y documentos con proyecto 16 y editables; documentos en la raíz 141; hilo 12 en el 16; totales de cartera iguales a I5 | `undo_retained_operation` de cada operación (vista previa y confirmación) |
 | S4 | Opcional: `create_folder(name="Observaciones", parent_id=154)` | Carpeta bajo 154 | `delete_folder` de la nueva carpeta |
@@ -61,4 +61,4 @@ Sin proyecto») no son datos conservados: se mantienen.
 - Hilo 12 en el proyecto 16.
 - `get_proposal_approval(117)` responde sin error.
 - `list_project_unlinked_records(16)` sin registros ni hilos pendientes.
-- `list_project_retention_contexts` de Littigio sin pendientes rastreables.
+- `list_project_retention_contexts` del cliente 61 sin pendientes rastreables.
