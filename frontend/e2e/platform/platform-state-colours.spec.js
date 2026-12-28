@@ -81,6 +81,19 @@ test.describe('Platform state colours', () => {
     });
   }
 
+  // De noche, con ocho de los colores que se pueden elegir, las marcas tomaban uno que no se leía sobre el fondo de la guía.
+  test('the marks of a guide can be read with any colour of the account', {
+    tag: [...PLATFORM_BUG_REPORTS, '@role:platform-client', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the guide of the list is what is measured)
+    // quality: allow-no-interaction (what is measured is how the guide is drawn)
+    await open(page, '/es-co/platform/projects/1/bugs', { user: mockPlatformClient, theme: 'dark', colour: '#8a1c1c', answers: { 'accounts/projects/1/': project, 'accounts/projects/1/bug-reports/': bugs } });
+    const line = page.getByRole('listitem').filter({ hasText: 'Qué contar:' });
+
+    await expect(line).toBeVisible();
+    await expect.poll(() => textContrast(line, { marker: true })).toBeGreaterThanOrEqual(4.5);
+  });
+
   // El menú y el filtro elegidos eran verdes, y el botón principal, amarillo.
   test('the main action is of the same colour as the chosen page and the chosen filter', {
     tag: [...PLATFORM_PROJECT_LIST, '@role:platform-admin', '@outcome:display'],

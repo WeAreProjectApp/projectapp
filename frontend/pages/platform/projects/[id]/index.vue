@@ -101,7 +101,7 @@
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
                     <textarea v-model="editForm.description" rows="3" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition focus:border-focus-ring dark:bg-surface-muted dark:text-white" />
                   </div>
-                  <p v-if="editError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">{{ editError }}</p>
+                  <p v-if="editError" class="rounded-xl border border-danger-strong/30 bg-danger-soft px-3 py-2 text-xs text-danger-strong">{{ editError }}</p>
                   <div class="flex justify-end gap-3 pt-2">
                     <BaseButton variant="ghost" size="md" @click="isEditOpen = false">Cancelar</BaseButton>
                     <BaseButton variant="primary" size="md" type="submit" :disabled="!editForm.name.trim() || projectsStore.isUpdating">

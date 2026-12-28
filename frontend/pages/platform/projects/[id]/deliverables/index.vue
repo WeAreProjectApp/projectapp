@@ -190,7 +190,7 @@
                     </div>
                   </div>
                 </div>
-                <p v-if="createError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                <p v-if="createError" class="rounded-xl border border-danger-strong/30 bg-danger-soft px-3 py-2 text-xs text-danger-strong">
                   {{ createError }}
                 </p>
 

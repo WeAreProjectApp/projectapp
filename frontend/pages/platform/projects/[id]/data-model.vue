@@ -6,7 +6,7 @@
     </div>
 
     <div v-else-if="dataModelStore.loadFailed" class="py-10 text-center" data-enter>
-      <p class="text-sm text-red-600 dark:text-red-400">{{ dataModelStore.error || t('platformDataModel.loadError') }}</p>
+      <p class="text-sm text-danger-strong">{{ dataModelStore.error || t('platformDataModel.loadError') }}</p>
       <BaseButton variant="secondary" size="sm" class="mt-3" @click="dataModelStore.fetchEntities(projectId)">
         {{ t('platformDataModel.retry') }}
       </BaseButton>
