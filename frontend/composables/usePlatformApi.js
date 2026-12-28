@@ -122,6 +122,11 @@ async function refreshPlatformAccessToken() {
     },
   )
 
+  // Another tab signed out, or in again, while this answer was on its way: what that tab left stands.
+  if (readPlatformSession().refreshToken !== session.refreshToken) {
+    throw new Error('La sesión cambió en otra pestaña.')
+  }
+
   const refreshedSession = {
     accessToken: response.data.access,
     refreshToken: response.data.refresh || session.refreshToken,
@@ -208,7 +213,7 @@ function getPlatformApiInstance() {
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
           dropErrorPage(refreshError)
-          if (endsPlatformSession(refreshError)) {
+          if (endsPlatformSession(refreshError) || !readPlatformSession().refreshToken) {
             clearPlatformSession()
             redirectToPlatformLogin()
           }

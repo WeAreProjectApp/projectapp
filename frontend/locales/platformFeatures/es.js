@@ -22,7 +22,10 @@ export default {
   "viewMap": "Mapa de vistas",
   "unavailable": "Funcionalidad no disponible",
   "unavailableHint": "Esta funcionalidad está deshabilitada para tu cuenta. Puedes continuar en tus proyectos.",
-  "loadError": "No se pudo comprobar la disponibilidad. Vuelve a Proyectos para reintentar.",
+  "uncheckedTitle": "No pudimos comprobar tu acceso",
+  "uncheckedHint": "Tu sesión sigue abierta. Espera un momento y vuelve a intentarlo.",
+  "retry": "Reintentar",
+  "signOut": "Cerrar sesión",
   "back": "Volver a Proyectos",
   "manage": "Gestionar disponibilidad en Feature flags",
   "global": "Global"

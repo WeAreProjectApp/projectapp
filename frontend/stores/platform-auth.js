@@ -530,26 +530,6 @@ export const usePlatformAuthStore = defineStore('platformAuth', {
       }
     },
 
-    async refreshTokenAction() {
-      if (!this.refreshToken) {
-        return { success: false, message: 'No hay refresh token disponible.' }
-      }
-
-      try {
-        const { refreshPlatformAccessToken } = usePlatformApi()
-        const session = await refreshPlatformAccessToken()
-        this.accessToken = session.accessToken
-        this.refreshToken = session.refreshToken
-        this.isAuthenticated = Boolean(session.accessToken)
-        return { success: true, accessToken: session.accessToken }
-      } catch (error) {
-        const message = error.response?.data?.detail || 'No pudimos renovar la sesión.'
-        this.error = message
-        this.logout()
-        return { success: false, message }
-      }
-    },
-
     logout() {
       usePlatformFeaturesStore().reset()
       clearPlatformSession()

@@ -6,14 +6,12 @@ jest.mock('../../composables/usePlatformApi', () => {
   const mockGet = jest.fn()
   const mockPatch = jest.fn()
   const mockRequest = jest.fn()
-  const mockRefresh = jest.fn()
   return {
     usePlatformApi: () => ({
       post: mockPost,
       get: mockGet,
       patch: mockPatch,
       request: mockRequest,
-      refreshPlatformAccessToken: mockRefresh,
     }),
     readPlatformSession: jest.fn(() => ({
       accessToken: '',
@@ -28,7 +26,6 @@ jest.mock('../../composables/usePlatformApi', () => {
     __mockGet: mockGet,
     __mockPatch: mockPatch,
     __mockRequest: mockRequest,
-    __mockRefresh: mockRefresh,
   }
 })
 
@@ -40,7 +37,6 @@ const {
   __mockGet: mockGet,
   __mockPatch: mockPatch,
   __mockRequest: mockRequest,
-  __mockRefresh: mockRefresh,
 } = require('../../composables/usePlatformApi')
 
 describe('usePlatformAuthStore', () => {
@@ -765,53 +761,6 @@ describe('usePlatformAuthStore', () => {
 
       expect(store.isAuthenticated).toBe(false)
       expect(store.role).toBe('')
-    })
-  })
-
-  describe('refreshTokenAction', () => {
-    it('returns error when no refresh token', async () => {
-      store.refreshToken = ''
-
-      const result = await store.refreshTokenAction()
-
-      expect(result.success).toBe(false)
-    })
-
-    it('updates tokens on successful refresh', async () => {
-      store.refreshToken = 'old-ref'
-      mockRefresh.mockResolvedValueOnce({
-        accessToken: 'new-acc',
-        refreshToken: 'new-ref',
-      })
-
-      const result = await store.refreshTokenAction()
-
-      expect(result.success).toBe(true)
-      expect(store.accessToken).toBe('new-acc')
-      expect(store.refreshToken).toBe('new-ref')
-    })
-
-    it('logs out on refresh failure', async () => {
-      store.refreshToken = 'old-ref'
-      store.isAuthenticated = true
-      mockRefresh.mockRejectedValueOnce(new Error('expired'))
-
-      const result = await store.refreshTokenAction()
-
-      expect(result.success).toBe(false)
-      expect(store.isAuthenticated).toBe(false)
-    })
-
-    it('uses error detail from response when present', async () => {
-      store.refreshToken = 'old-ref'
-      mockRefresh.mockRejectedValueOnce({
-        response: { data: { detail: 'Refresh token expirado.' } },
-      })
-
-      const result = await store.refreshTokenAction()
-
-      expect(result.success).toBe(false)
-      expect(result.message).toBe('Refresh token expirado.')
     })
   })
 

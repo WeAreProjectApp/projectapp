@@ -7,7 +7,7 @@
     "platform-client"
   ],
   "priority": "P1",
-  "description": "Client or admin authenticates with mandatory reCAPTCHA v2 before JWT or first-login OTP issuance. Provider errors block login with retry; verified users retain onboarding and role-based destinations.",
+  "description": "Client or admin authenticates with mandatory reCAPTCHA v2 before JWT or first-login OTP issuance. Provider errors block login with retry; verified users retain onboarding and role-based destinations. With a session already open, a server that does not answer neither ends it nor changes the address: a notice offers to try again.",
   "expectedSpecs": 1,
   "outcomes": [
     "success",

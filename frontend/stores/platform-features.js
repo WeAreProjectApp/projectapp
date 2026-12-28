@@ -50,8 +50,14 @@ export const usePlatformFeaturesStore = defineStore('platform-features', {
           this.loaded = true
           this.error = false
           return true
-        } catch {
-          if (generation === this.generation) { this.features = {}; this.loaded = false; this.error = true }
+        } catch (error) {
+          if (generation === this.generation) {
+            // A 401 ends the session, and the browser is already on its way to the login page. After any other failure,
+            // what the server had allowed goes on: it decides again in every call.
+            const ended = error.response?.status === 401
+            if (ended) { this.features = {}; this.loaded = false }
+            this.error = !ended
+          }
           return false
         } finally {
           if (generation === this.generation) pending.delete(this)

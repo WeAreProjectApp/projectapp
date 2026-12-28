@@ -274,8 +274,8 @@ test.describe('Platform Login', () => {
     await expect(page).toHaveURL(/\/platform\/dashboard/);
   });
 
-  test('a client keeps the session while the server does not answer, and goes on when it does', {
-    // Bug this catches: opening the portal during a deploy sends the client back to the login page.
+  test('a client keeps the session and the address while the server does not answer, and goes on when it does', {
+    // Bug this catches: opening a link during a deploy sends the client back to the login page, or to another one.
     tag: [...PLATFORM_LOGIN, '@role:platform-client', '@outcome:failure'],
   }, async ({ page }) => {
     // quality: allow-flow-tag-mismatch (this failure starts with the session open: what it checks is that nobody has to type the credentials again)
@@ -289,14 +289,16 @@ test.describe('Platform Login', () => {
     });
     await page.goto('/platform/documents', { waitUntil: 'domcontentloaded' });
 
-    const unavailable = page.getByTestId('platform-feature-unavailable');
-    await expect(unavailable).toBeVisible({ timeout: 30000 });
+    const notice = page.getByRole('alert');
+    // The address has no language, and the browser of the tests is in English.
+    await expect(notice).toContainText('Your session is still open', { timeout: 30000 });
+    await expect(page.getByRole('link', { name: 'Documentos', exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem('platform_access_token'))).not.toBeNull();
 
     answers = true;
-    await unavailable.getByRole('link').click();
-    await expect(page.getByRole('heading', { name: 'Mis proyectos' })).toBeVisible({ timeout: 30000 });
-    await expect(page).toHaveURL(/\/platform\/projects/);
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('heading', { name: 'Mis documentos' })).toBeVisible({ timeout: 30000 });
+    await expect(page).toHaveURL(/\/platform\/documents$/);
   });
 
   test('shows deactivated account error message', {

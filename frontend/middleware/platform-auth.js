@@ -2,6 +2,8 @@ import { usePlatformFeaturesStore } from '~/stores/platform-features'
 
 import { usePlatformAuthStore } from '~/stores/platform-auth'
 
+const SECOND_TRY_AFTER_MS = 1000
+
 export default defineNuxtRouteMiddleware(async (to) => {
   // Strip optional i18n locale prefix (e.g. /en-us, /es-co) for path matching
   const rawPath = to.path.replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/)/, '')
@@ -31,10 +33,20 @@ export default defineNuxtRouteMiddleware(async (to) => {
     || rawPath === '/platform/reset-password'
   const redirectTarget = lp(`/platform/login?redirect=${encodeURIComponent(to.fullPath)}`)
 
+  // The platform layout draws the rest of the pages, and says it when the access could not be checked. These are on their own.
+  const layoutCanTell = !(isLoginPage || isVerifyPage || isPasswordResetPage || isCompleteProfilePage)
+
   if (authStore.accessToken && !authStore.hasValidatedSession) {
-    // Not checked is not ended: with the server down, the page opens with the saved profile and the next one checks again.
-    const { sessionEnded } = await authStore.fetchMe()
-    if (sessionEnded) {
+    const unanswered = ({ success, sessionEnded }) => !success && !sessionEnded
+    let answer = await authStore.fetchMe()
+    if (layoutCanTell && unanswered(answer)) {
+      // A server that is restarting, or that asks to slow down, usually answers the second time. A refusal never waits.
+      await new Promise((resolve) => { setTimeout(resolve, SECOND_TRY_AFTER_MS) })
+      answer = await authStore.fetchMe()
+      // Not checked is not ended, and it is not allowed either: nothing is decided with the profile that the browser keeps.
+      if (unanswered(answer)) return
+    }
+    if (answer.sessionEnded) {
       authStore.logout()
       if (!isLoginPage && !isVerifyPage && !isPasswordResetPage) {
         return navigateTo(redirectTarget)
@@ -98,9 +110,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (authStore.isClient && rawPath !== '/platform/unavailable') {
     const features = usePlatformFeaturesStore()
-    const loaded = await features.refresh()
-    if (!loaded && !features.routeAllowed(rawPath)) return navigateTo(lp('/platform/unavailable?reason=load'))
-    if (!features.routeAllowed(rawPath)) return navigateTo(lp('/platform/unavailable'))
+    // Only an answer takes the person out of the address. Without one, the layout says that it could not be checked.
+    const answered = await features.refresh()
+    if (answered && !features.routeAllowed(rawPath)) return navigateTo(lp('/platform/unavailable'))
   }
 
   if (to.meta.platformRole === 'admin' && authStore.role !== 'admin') {

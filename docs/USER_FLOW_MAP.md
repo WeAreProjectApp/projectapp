@@ -98,11 +98,15 @@ Entries in `flow-definitions.json` with `roles: ["system"]` and `expectedSpecs: 
 - **Failure:** script bloqueado, timeout o respuesta inválida de Google bloquean
   el acceso con Reintentar. No hay fallback sin CAPTCHA. Con una sesión ya
   abierta, un servidor que no responde no la cierra: sólo lo hace un 401 o un 403.
+  La persona sigue en la dirección que pidió, con un aviso, «Reintentar» y «Cerrar
+  sesión»; mientras tanto no se muestra nada con el perfil guardado en el navegador.
 - **Display:** el formulario conserva email y contraseña; el widget informa
   carga, necesidad de verificación, expiración o indisponibilidad.
 - **E2E:** `e2e/platform/platform-login.spec.js` conserva las regresiones de
   navegación; `e2e/captcha/platform-login-captcha.spec.js` usa Django real y base
-  temporal con el proveedor simulado para éxito, errores y recuperación.
+  temporal con el proveedor simulado para éxito, errores y recuperación;
+  `e2e/delivery/case-link-session.spec.js` abre el enlace de un caso con el
+  servidor caído y con la sesión vencida.
 
 #### FLOW: `platform-verify-onboarding`
 
@@ -10014,7 +10018,7 @@ PA-263. Contrato: [Feature flags](../PLATFORM_FEATURE_FLAGS.md).
 
 - success: guardado/persistencia/excepción/herencia o regreso a Proyectos.
 - error: conflicto administrativo o enlace directo deshabilitado.
-- failure: error de servidor o evaluación sin respuesta, con recuperación.
+- failure: error de servidor o evaluación sin respuesta: la dirección se conserva y «Reintentar» abre la página pedida.
 - display: navegación desde el Panel con valores iniciales o navegación de cliente filtrada.
 
 Las pruebas automatizadas se ejecutan sólo en CI. La pausa de QA manual y servicios continúa; este registro no acredita aprobación.
