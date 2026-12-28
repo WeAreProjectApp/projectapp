@@ -616,8 +616,8 @@ describe('usePlatformApi interceptors', () => {
       expect(localStorage.getItem('platform_refresh_token')).toBe('new-ref')
     })
 
-    /** A 401 on the request, and then a refresh that fails with this response (none: the connection dropped). */
-    function requestWhoseRefreshFails(response) {
+    /** A session that has expired: `ask` is a request that meets a 401, and `renew` what the server answers to a refresh. */
+    function expiredSession(renew) {
       jest.resetModules()
       localStorage.clear()
       localStorage.setItem('platform_access_token', 'acc-tok')
@@ -626,28 +626,86 @@ describe('usePlatformApi interceptors', () => {
       requestInterceptor = null
       responseErrorInterceptor = null
 
-      const inst = {
+      const sent = async (config) => ({ url: config.url, authorization: config.headers.Authorization })
+      const inst = Object.assign(sent, {
         interceptors: {
           request: { use: jest.fn((fn) => { requestInterceptor = fn }) },
           response: { use: jest.fn((_s, e) => { responseErrorInterceptor = e }) },
         },
-      }
+      })
+      const post = jest.fn(renew)
 
       jest.doMock('axios', () => ({
         __esModule: true,
-        default: {
-          create: jest.fn(() => inst),
-          post: jest.fn().mockRejectedValue(Object.assign(new Error('refresh failed'), { response })),
-        },
+        default: { create: jest.fn(() => inst), post },
       }))
 
       require('../../composables/usePlatformApi').usePlatformApi()
 
-      return responseErrorInterceptor({
-        config: { url: 'some-url/', headers: {} },
-        response: { status: 401 },
-      })
+      const ask = (url) => responseErrorInterceptor({ config: { url, headers: {} }, response: { status: 401 } })
+      return { ask, post }
     }
+
+    const requestThatRenews = (renew) => expiredSession(renew).ask('some-url/')
+
+    /** A refresh that fails with this response (none: the connection dropped). */
+    const requestWhoseRefreshFails = (response) => requestThatRenews(async () => { throw Object.assign(new Error('refresh failed'), { response }) })
+
+    it('renews once for two requests that expire together', async () => {
+      // Fails if each one renews on its own: with a server that gives another key every time, the second one is lost.
+      let given = 0
+      const { ask, post } = expiredSession(async () => {
+        given += 1
+        return { data: { access: `acc-${given}`, refresh: `ref-${given}` } }
+      })
+
+      const answers = await Promise.all([ask('projects/'), ask('notifications/')])
+
+      expect(answers).toEqual([
+        { url: 'projects/', authorization: 'Bearer acc-1' },
+        { url: 'notifications/', authorization: 'Bearer acc-1' },
+      ])
+      expect(post).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem('platform_refresh_token')).toBe('ref-1')
+    })
+
+    it('stays signed out, for every request, when another tab signs out while the session is being renewed', async () => {
+      // Fails if the answer that was on its way opens again the session that the person had just closed.
+      const { ask } = expiredSession(async () => {
+        await Promise.resolve()
+        localStorage.clear()
+        return { data: { access: 'new-acc', refresh: 'new-ref' } }
+      })
+
+      const results = await Promise.allSettled([ask('projects/'), ask('notifications/')])
+
+      expect(results.map(({ reason }) => reason?.message)).toEqual(['La sesión cambió en otra pestaña.', 'La sesión cambió en otra pestaña.'])
+      expect(localStorage.getItem('platform_access_token')).toBeNull()
+      expect(localStorage.getItem('platform_refresh_token')).toBeNull()
+    })
+
+    it('renews again after a renewal that failed', async () => {
+      // Fails if the renewal that failed is kept, and every later request ends like it.
+      const answers = [Promise.reject(new Error('network')), Promise.resolve({ data: { access: 'new-acc', refresh: 'new-ref' } })]
+      answers[0].catch(() => {})
+      const { ask } = expiredSession(() => answers.shift())
+      await expect(ask('projects/')).rejects.toThrow('network')
+
+      await expect(ask('projects/')).resolves.toEqual({ url: 'projects/', authorization: 'Bearer new-acc' })
+    })
+
+    it('leaves the session that another tab opened while this one was being renewed', async () => {
+      const request = requestThatRenews(async () => {
+        localStorage.setItem('platform_access_token', 'other-acc')
+        localStorage.setItem('platform_refresh_token', 'other-ref')
+        return { data: { access: 'new-acc', refresh: 'ref-tok' } }
+      })
+
+      await expect(request).rejects.toThrow('La sesión cambió en otra pestaña.')
+
+      expect(localStorage.getItem('platform_access_token')).toBe('other-acc')
+      expect(localStorage.getItem('platform_refresh_token')).toBe('other-ref')
+    })
 
     it('clears session and throws when the server refuses the refresh', async () => {
       await expect(requestWhoseRefreshFails({ status: 401, data: { detail: 'Refresh token inválido o expirado.' } }))

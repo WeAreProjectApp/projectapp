@@ -46,7 +46,7 @@ function toggle() {
       </BaseButton>
     </component>
     <BaseCollapse :id="id" :open="open">
-      <component :is="numbered ? 'ol' : 'ul'" class="space-y-1.5 px-3 pb-4 pl-9 leading-relaxed marker:font-semibold marker:text-text-brand sm:pl-10"
+      <component :is="numbered ? 'ol' : 'ul'" class="space-y-1.5 px-3 pb-4 pl-9 leading-relaxed marker:font-semibold marker:text-text-default sm:pl-10"
         :class="numbered ? 'list-decimal' : 'list-disc'">
         <li v-for="line in lines" :key="line.text" class="pl-1"><strong v-if="line.name" class="font-semibold">{{ line.name }}</strong> {{ line.text }}</li>
       </component>

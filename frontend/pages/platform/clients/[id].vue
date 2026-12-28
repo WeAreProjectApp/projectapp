@@ -7,7 +7,7 @@
       <h1 class="mt-3 font-light text-3xl text-text-default">Detalle del cliente</h1>
     </div>
 
-    <div v-if="pageMessage" class="rounded-2xl border px-4 py-3 text-sm" :class="pageMessageVariant === 'success' ? 'border-emerald-500/20 bg-primary-soft text-text-brand dark:bg-emerald-500/10' : 'border-red-500/20 bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-200'">
+    <div v-if="pageMessage" class="rounded-2xl border px-4 py-3 text-sm" :class="pageMessageVariant === 'success' ? 'border-success-strong/30 bg-success-soft text-success-strong' : 'border-danger-strong/30 bg-danger-soft text-danger-strong'">
       {{ pageMessage }}
     </div>
 
@@ -30,7 +30,7 @@
                 alt="Avatar"
                 class="h-full w-full object-cover"
               />
-              <div v-else class="flex h-full w-full items-center justify-center bg-primary text-base font-bold text-on-primary dark:bg-accent dark:text-on-accent">
+              <div v-else class="flex h-full w-full items-center justify-center bg-primary text-base font-bold text-on-primary dark:bg-text-brand dark:text-on-brand">
                 {{ clientInitials }}
               </div>
             </div>
@@ -94,12 +94,12 @@
           <form class="mt-6 grid min-w-0 gap-5 sm:grid-cols-2 [&>div]:min-w-0" @submit.prevent="handleSave">
             <div>
               <label for="client-first-name" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Nombre</label>
-              <input id="client-first-name" v-model="form.first_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
+              <input id="client-first-name" v-model="form.first_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
             </div>
 
             <div>
               <label for="client-last-name" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Apellido</label>
-              <input id="client-last-name" v-model="form.last_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
+              <input id="client-last-name" v-model="form.last_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
             </div>
 
             <div class="sm:col-span-2">
@@ -109,12 +109,12 @@
 
             <div>
               <label for="client-company" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Empresa</label>
-              <input id="client-company" v-model="form.company_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
+              <input id="client-company" v-model="form.company_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
             </div>
 
             <div>
               <label for="client-phone" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Teléfono</label>
-              <input id="client-phone" v-model="form.phone" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
+              <input id="client-phone" v-model="form.phone" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20">
             </div>
 
             <label class="sm:col-span-2 flex items-center justify-between rounded-xl border border-border-default px-4 py-4">
@@ -129,7 +129,7 @@
               <BaseButton variant="secondary" size="md" @click="syncFormFromClient">
                 Restablecer
               </BaseButton>
-              <BaseButton variant="accent" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
+              <BaseButton variant="primary" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
                 {{ platformClientsStore.isUpdating ? 'Guardando...' : 'Guardar cambios' }}
               </BaseButton>
             </div>
@@ -198,8 +198,8 @@ function statusLabel(client) {
 
 function statusClass(client) {
   if (!client?.is_active) return 'bg-white/10 text-text-muted'
-  if (!client?.is_onboarded) return 'bg-amber-100 text-amber-700 dark:bg-primary-soft dark:text-text-brand'
-  return 'bg-emerald-500/15 text-emerald-400'
+  if (!client?.is_onboarded) return 'bg-warning-soft text-warning-strong'
+  return 'bg-success-soft text-success-strong'
 }
 
 function syncFormFromClient() {

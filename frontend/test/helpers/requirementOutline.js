@@ -65,3 +65,15 @@ export function library(extra = {}) {
     ...extra,
   }
 }
+
+/** What a previous client of the project left, as the team reads it: one group for each level that had data. */
+export const leftApart = (...entries) => ({
+  ...names('cliente-anterior-1', 'Cliente anterior 1: Nora Díaz, hasta el 27/12/2026'), client_visible: false, archived: true, count: 3, test_data: [],
+  subcategories: [{ ...names('nivel-1', 'Roles: Lector'), count: 0, test_data: entries, requirements: [], references: [] }],
+})
+
+/** Nothing is classified yet: a single list with every requirement. */
+export const singleList = keys => ({
+  ...names(null, null), count: keys.length, test_data: [],
+  subcategories: [{ ...names(null, null), count: keys.length, test_data: [], requirements: keys, references: [] }],
+})

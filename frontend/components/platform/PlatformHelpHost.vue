@@ -3,7 +3,7 @@
   <div v-if="tour.completedTour.value && store.videoEnabled && videoAvailable && !help.deliveryVisible.value" class="fixed bottom-5 left-4 z-50 max-w-sm rounded-2xl border border-border-default bg-surface p-4 shadow-xl dark:bg-surface" role="status">
     <p class="mb-3 text-sm text-text-default">{{ t('platformHelp.videoInvitation') }}</p>
     <div class="flex gap-2">
-      <BaseButton variant="accent" @click="openVideo">{{ t('platformHelp.video') }}</BaseButton>
+      <BaseButton variant="primary" @click="openVideo">{{ t('platformHelp.video') }}</BaseButton>
       <BaseButton variant="ghost" @click="tour.completedTour.value = null">{{ t('platformHelp.dismiss') }}</BaseButton>
     </div>
   </div>

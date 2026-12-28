@@ -33,7 +33,7 @@
           Ingresa el código y define tu contraseña definitiva.
         </p>
 
-        <div v-if="feedbackMessage" class="mt-6 rounded-2xl border px-4 py-3 text-sm" :class="feedbackVariant === 'success' ? 'border-emerald-500/20 bg-primary-soft text-text-brand' : 'border-red-500/20 bg-red-50 text-red-600'">
+        <div v-if="feedbackMessage" class="mt-6 rounded-2xl border px-4 py-3 text-sm" :class="feedbackVariant === 'success' ? 'border-success-strong/30 bg-success-soft text-success-strong' : 'border-danger-strong/30 bg-danger-soft text-danger-strong'">
           {{ feedbackMessage }}
         </div>
 
@@ -49,7 +49,7 @@
                 type="text"
                 inputmode="numeric"
                 maxlength="1"
-                class="h-12 rounded-xl border border-border-default bg-surface-muted/40 text-center text-lg font-semibold text-text-default outline-none transition focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+                class="h-12 rounded-xl border border-border-default bg-surface-muted/40 text-center text-lg font-semibold text-text-default outline-none transition focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
                 @input="handleDigitInput(index, $event)"
                 @keydown="handleKeydown(index, $event)"
               >
@@ -63,7 +63,7 @@
               v-model="form.newPassword"
               type="password"
               autocomplete="new-password"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="Mínimo 8 caracteres"
             >
           </div>
@@ -75,7 +75,7 @@
               v-model="form.confirmPassword"
               type="password"
               autocomplete="new-password"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="Repite tu contraseña"
             >
           </div>

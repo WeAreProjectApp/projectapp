@@ -18,7 +18,7 @@
           <span class="rounded-full border border-border-default px-3 py-1.5 text-xs font-semibold text-text-muted">
             {{ store.totalCount }} archivos
           </span>
-          <BaseButton variant="accent" size="md" @click="openCreateModal">
+          <BaseButton variant="primary" size="md" @click="openCreateModal">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             Subir recurso
           </BaseButton>
@@ -33,7 +33,7 @@
           type="button"
           class="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition"
           :class="activeCategory === tab.value
-            ? 'bg-primary text-on-primary dark:bg-accent dark:text-on-accent'
+            ? 'bg-primary text-on-primary dark:bg-text-brand dark:text-on-brand'
             : 'text-text-muted hover:bg-surface-muted/50 dark:hover:bg-white/10'"
           @click="activeCategory = tab.value"
         >
@@ -132,7 +132,7 @@
           <svg class="h-8 w-8 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
         </div>
         <p class="text-sm text-text-muted">No hay recursos aún.</p>
-        <BaseButton variant="accent" size="md" class="mt-4" @click="openCreateModal">
+        <BaseButton variant="primary" size="md" class="mt-4" @click="openCreateModal">
           Subir primer recurso
         </BaseButton>
       </div>
@@ -147,16 +147,16 @@
               <h2 class="mb-5 text-lg font-bold text-text-default">Subir recurso</h2>
               <form class="space-y-4" @submit.prevent="handleCreate">
                 <div>
-                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-red-400">*</span></label>
-                  <input v-model="createForm.title" type="text" required placeholder="Nombre del recurso" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-danger-strong">*</span></label>
+                  <input v-model="createForm.title" type="text" required placeholder="Nombre del recurso" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
-                  <textarea v-model="createForm.description" rows="2" placeholder="Descripción opcional..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <textarea v-model="createForm.description" rows="2" placeholder="Descripción opcional..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Categoría</label>
-                  <select v-model="createForm.category" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40" @change="onCategoryChange">
+                  <select v-model="createForm.category" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40" @change="onCategoryChange">
                     <option v-for="opt in uploadableCategories" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                   </select>
                   <p v-if="!authStore.isAdmin" class="mt-1 text-[10px] text-text-muted">
@@ -166,7 +166,7 @@
                 <!-- File upload -->
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">
-                    Archivo <span class="text-red-400">*</span>
+                    Archivo <span class="text-danger-strong">*</span>
                     <span class="ml-1 font-normal text-text-muted">({{ acceptedExtensionLabel }})</span>
                   </label>
                   <div
@@ -190,13 +190,13 @@
                     </div>
                   </div>
                 </div>
-                <p v-if="createError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                <p v-if="createError" class="rounded-xl border border-danger-strong/30 bg-danger-soft px-3 py-2 text-xs text-danger-strong">
                   {{ createError }}
                 </p>
 
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="isCreateOpen = false">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!createForm.title.trim() || !selectedFile || store.isUpdating">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!createForm.title.trim() || !selectedFile || store.isUpdating">
                     {{ store.isUpdating ? 'Subiendo...' : 'Subir' }}
                   </BaseButton>
                 </div>
@@ -252,7 +252,7 @@
                 <span class="text-xs font-medium text-text-brand">{{ downloadingFile === detailItem.file_url ? 'Descargando…' : 'Descargar' }}</span>
               </BaseButton>
 
-              <p v-if="downloadError" role="alert" class="mb-5 text-sm text-red-500">{{ downloadError }}</p>
+              <p v-if="downloadError" role="alert" class="mb-5 text-sm text-danger-strong">{{ downloadError }}</p>
 
               <ProposalApprovalFiles
                 :project-id="projectId"
@@ -339,7 +339,7 @@
               <p v-if="versionError" role="alert" class="mb-4 text-sm text-danger-strong">{{ versionError }}</p>
               <div class="flex justify-end gap-3">
                 <BaseButton variant="ghost" size="md" @click="isVersionUploadOpen = false">Cancelar</BaseButton>
-                <BaseButton variant="accent" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
+                <BaseButton variant="primary" size="md" :disabled="!versionFile || store.isUpdating" @click="handleUploadVersion">
                   {{ store.isUpdating ? 'Subiendo...' : 'Subir versión' }}
                 </BaseButton>
               </div>
@@ -462,10 +462,10 @@ function categoryIcon(cat) {
 }
 function categoryBadgeClass(cat) {
   const map = {
-    designs: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
-    documents: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    contract: 'bg-teal-500/15 text-teal-600 dark:text-teal-400',
-    amendment: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
+    designs: 'bg-purple-500/15 text-purple-700 dark:text-purple-400',
+    documents: 'bg-info-soft text-info-strong',
+    contract: 'bg-teal-500/15 text-teal-800 dark:text-teal-400',
+    amendment: 'bg-orange-500/15 text-orange-800 dark:text-orange-400',
     legal_annex: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
     other: 'bg-surface-raised text-text-muted',
   }

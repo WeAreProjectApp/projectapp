@@ -85,6 +85,7 @@ export default {
     servesCategory: 'It works for every requirement in {name}.',
     servesGroup: 'It works for its only requirement. | It works for its {n} requirements.',
     generalName: 'the whole discovery',
+    hidden: 'It is in “{name}”: the client does not see it',
   },
   copy: {
     email: 'Copy email',

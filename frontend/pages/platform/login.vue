@@ -31,7 +31,7 @@
           Ingresa con tu email y contraseña para acceder al portal.
         </p>
 
-        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong">
           {{ errorMessage }}
         </div>
 
@@ -43,7 +43,7 @@
               v-model="form.email"
               type="email"
               autocomplete="email"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="cliente@empresa.com"
             >
           </div>
@@ -55,7 +55,7 @@
               v-model="form.password"
               type="password"
               autocomplete="current-password"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="••••••••"
             >
           </div>
@@ -106,7 +106,11 @@ const captchaResetKey = ref(0)
 const captchaUnavailable = ref(false)
 const { t } = useI18n()
 
-onMounted(() => localStorage.setItem('platform_theme', 'light'))
+// This page is always light. Whoever arrives from the panel in the dark still brings its mode.
+onMounted(() => {
+  localStorage.setItem('platform_theme', 'light')
+  document.documentElement.classList.remove('dark')
+})
 
 usePageEntrance('#platform-login')
 

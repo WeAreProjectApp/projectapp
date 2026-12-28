@@ -216,6 +216,18 @@ it('asks before removing a datum that is in use', async () => {
   expect(wrapper.emitted('saved')).toHaveLength(1)
 })
 
+// Lo de un cliente anterior se borra para siempre: el botón dice que se quita, no que se guarda.
+it('asks before taking away what a previous client left', async () => {
+  const detail = 'Se borran 2 datos de un cliente anterior, 1 con contraseña. No se puede deshacer. Revísalo y confirma.'
+  save.mockRejectedValueOnce({ response: { status: 409, data: { code: 'cases_confirmation_required', detail, preview_hash: 'h1',
+    preview: { apart_removed: [{ id: 'r1', label: 'Cuenta', has_password: true }, { id: 'r2', label: 'Dónde', has_password: false }] } } } })
+  render({ save })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="requirement-reach"]').text()).toContain(detail)
+  expect(wrapper.get('[data-testid="requirement-reach-confirm"]').text()).toBe('Quitar de todas formas')
+})
+
 // Si el cliente ya ve ese caso, se dice antes de guardar. Seguir editando no guarda nada.
 it('says what the client is about to read before saving', async () => {
   const detail = 'Este cambio llega a la entrega «Préstamos». El cliente verá lo nuevo en REQ-002, en revisión. Revísalo y confirma.'

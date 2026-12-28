@@ -121,6 +121,15 @@ it('tells who saw a password in the history', () => {
   expect(wrapper.text()).toContain('nora vio una contraseña de los datos de prueba generales')
 })
 
+// La plantilla es para quien todavía no tiene categorías. Lo que dejó un cliente anterior no cuenta.
+it.each([
+  ['there is none', [], true], ['the only one is of a previous client', [{ ...axis, key: 'cliente-anterior-1' }], true],
+  ['there is one', [axis], false],
+])('offers the template of categories when %s', (_name, categories, offered) => {
+  wrapper = mount(RequirementCatalog, { props: { catalog: { ...catalog, categories } }, global: { stubs } })
+  expect(Boolean(button('Usar plantilla global'))).toBe(offered)
+})
+
 // Antes de fusionar se dice cuántos datos se mueven y cuáles quedarán dos veces.
 it('explains what a merge does with test data', () => {
   const preview = { from: option, into: { name: 'Estudiante' }, assignments: 1, test_data: { moved: 3, repeated: 1, only_password_differs: ['Cuenta'] } }

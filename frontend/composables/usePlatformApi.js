@@ -104,7 +104,7 @@ function redirectToPlatformLogin() {
   window.location.href = `${prefix}/platform/login?redirect=${encodeURIComponent(currentPath)}`
 }
 
-async function refreshPlatformAccessToken() {
+async function renewPlatformSession() {
   const session = readPlatformSession()
   if (!session.refreshToken) {
     throw new Error('Refresh token no disponible.')
@@ -122,6 +122,11 @@ async function refreshPlatformAccessToken() {
     },
   )
 
+  // Another tab signed out, or in again, while this answer was on its way: what that tab left stands.
+  if (readPlatformSession().refreshToken !== session.refreshToken) {
+    throw new Error('La sesión cambió en otra pestaña.')
+  }
+
   const refreshedSession = {
     accessToken: response.data.access,
     refreshToken: response.data.refresh || session.refreshToken,
@@ -130,6 +135,17 @@ async function refreshPlatformAccessToken() {
   writePlatformSession(refreshedSession)
 
   return refreshedSession
+}
+
+let renewal = null
+
+/**
+ * One renewal at a time. Two requests that expire together share it: each on its own, the second one could find
+ * another key saved, and take it for the one of another tab.
+ */
+function refreshPlatformAccessToken() {
+  renewal ??= renewPlatformSession().finally(() => { renewal = null })
+  return renewal
 }
 
 function shouldAttemptRefresh(config = {}, status) {
@@ -208,7 +224,7 @@ function getPlatformApiInstance() {
           return platformApiInstance(originalRequest)
         } catch (refreshError) {
           dropErrorPage(refreshError)
-          if (endsPlatformSession(refreshError)) {
+          if (endsPlatformSession(refreshError) || !readPlatformSession().refreshToken) {
             clearPlatformSession()
             redirectToPlatformLogin()
           }

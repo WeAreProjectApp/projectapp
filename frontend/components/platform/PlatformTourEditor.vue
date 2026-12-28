@@ -24,7 +24,7 @@
     </fieldset>
     <div class="flex flex-wrap gap-3">
       <BaseButton variant="secondary" :disabled="form.content.steps.length >= 30" @click="addStep">{{ tr('addStep') }}</BaseButton>
-      <BaseButton variant="accent" type="submit" :disabled="busy">{{ tr('save') }}</BaseButton>
+      <BaseButton variant="primary" type="submit" :disabled="busy">{{ tr('save') }}</BaseButton>
       <BaseButton v-if="form.id" variant="secondary" :disabled="busy" @click="$emit('publish', form)">{{ tr('publish') }}</BaseButton>
       <BaseButton v-if="form.id" variant="ghost" @click="$emit('preview', form.id)">{{ tr('preview') }}</BaseButton>
       <BaseButton v-if="form.id" variant="ghost" @click="$emit('revisions', form.id)">{{ tr('revisions') }}</BaseButton>

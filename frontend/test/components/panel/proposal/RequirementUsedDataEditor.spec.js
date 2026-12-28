@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUsedDataEditor.vue'
-import { datum, library, used } from '../../../helpers/requirementOutline'
+import { datum, leftApart, library, used } from '../../../helpers/requirementOutline'
 
 let wrapper
 function render(outline = library(), uses = [], save = jest.fn().mockResolvedValue({}), reload = jest.fn()) {
@@ -27,6 +27,19 @@ it('leaves internal categories out', () => {
   render(outline)
   expect(wrapper.findAll('[data-testid="requirement-used-level"] legend').map(title => title.text())).toEqual(['Datos generales', 'Roles › Lector'])
   expect(wrapper.text()).not.toContain('Sólo para el equipo')
+})
+
+// Lo que quedó aparte y el caso todavía usa se ve aquí, dice que el cliente no lo ve y se puede quitar.
+it('takes away a datum that the client does not see', async () => {
+  const outline = library()
+  outline.dimensions.push(leftApart(datum('a1', 'Cuenta', 'La de antes'), datum('a2', 'Sala', 'Norte')))
+  render(outline, [used(datum('a1', 'Cuenta', 'La de antes'), 'cliente-anterior-1', 'nivel-1', 'Roles: Lector')])
+  const level = wrapper.findAll('[data-testid="requirement-used-level"]').at(-1)
+  expect(level.get('[data-testid="requirement-used-hidden"]').text()).toBe('El cliente no lo ve')
+  expect(wrapper.text()).not.toContain('Norte')
+  await box('a1').setValue(false)
+  await submit()
+  expect(wrapper.props('save')).toHaveBeenCalledWith(expect.objectContaining({ changes: [{ req_id: 'REQ-002', mode: 'point', ids: [] }] }))
 })
 
 // Entre muchos datos se busca, y lo ya elegido no se pierde de vista.

@@ -17,6 +17,8 @@
         <p v-if="levels.length && !found.length" role="status" class="text-text-muted">Ningún dato coincide. Prueba con otra palabra.</p>
         <fieldset v-for="level in found" :key="level.id" class="space-y-2" data-testid="requirement-used-level">
           <legend class="font-semibold">{{ level.name }}</legend>
+          <!-- It is already chosen, and here it can only be taken away. -->
+          <p v-if="level.hidden" data-testid="requirement-used-hidden"><BaseBadge variant="warning" textPolicy="wrap">El cliente no lo ve</BaseBadge></p>
           <!-- One in each row: side by side, nobody could tell which box is of which datum. -->
           <div v-for="entry in level.entries" :key="entry.id">
             <BaseCheckbox :model-value="chosen.has(entry.id)" :data-testid="'requirement-used-' + entry.id" @update:model-value="toggle(entry.id, $event)">
@@ -37,6 +39,7 @@
 <script setup>
 import { computed, nextTick, ref, useId } from 'vue';
 import BaseAlert from '~/components/base/BaseAlert.vue';
+import BaseBadge from '~/components/base/BaseBadge.vue';
 import BaseButton from '~/components/base/BaseButton.vue';
 import BaseCheckbox from '~/components/base/BaseCheckbox.vue';
 import BaseFormField from '~/components/base/BaseFormField.vue';
@@ -71,7 +74,7 @@ const error = ref('');
 const search = ref('');
 const id = useId();
 
-const levels = computed(() => upperLevels(props.outline));
+const levels = computed(() => upperLevels(props.outline, start));
 const long = computed(() => levels.value.reduce((total, level) => total + level.entries.length, 0) > SEARCH_AFTER);
 /** What is chosen stays in sight, so nobody loses a mark while searching. */
 const found = computed(() => {

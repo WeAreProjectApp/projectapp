@@ -22,7 +22,11 @@ export default {
   "viewMap": "View map",
   "unavailable": "Feature unavailable",
   "unavailableHint": "This feature is disabled for your account. You can continue in your projects.",
-  "loadError": "Availability could not be verified. Return to Projects to retry.",
+  "uncheckedTitle": "We could not check your access",
+  "uncheckedHint": "Your session is still open. Wait a moment and try again.",
+  "retry": "Try again",
+  "checking": "Checking…",
+  "signOut": "Sign out",
   "back": "Back to Projects",
   "manage": "Manage availability in Feature flags",
   "global": "Global"

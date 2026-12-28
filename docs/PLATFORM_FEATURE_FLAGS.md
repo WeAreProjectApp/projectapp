@@ -45,8 +45,12 @@ la cuenta autenticada. El estado en memoria se liga a `user_id`, se descartan
 respuestas de cuentas anteriores y se revalida al navegar o recuperar el foco.
 El servidor decide en cada operación. No se promete difusión instantánea entre
 pestañas; una denegación de API invalida la disponibilidad de la superficie.
-Si la evaluación falla, las funcionalidades controladas siguen bloqueadas y el
-cliente puede volver a la estructura básica de Proyectos.
+
+Que la evaluación no conteste no es un «no». Al abrir una página controlada, sin
+respuesta no se muestra: la persona sigue en la misma dirección, con un aviso y
+«Reintentar», y conserva el menú. Al recuperar el foco, la página ya abierta
+sigue como estaba: el servidor la permitió y vuelve a decidir en cada operación.
+A «Funcionalidad no disponible» sólo se llega con una respuesta suya.
 
 Acceso, recuperación, perfil, estructura y resumen de proyectos y administración
 interna están inventariados como exclusiones. Un cliente bloqueado vuelve a

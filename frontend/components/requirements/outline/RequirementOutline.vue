@@ -51,8 +51,9 @@ let drawing
 let foundCases = []
 
 const dimensions = computed(() => props.outline.dimensions)
-const axisOptions = computed(() => dimensions.value.filter(axis => axis.key).map(axis => ({
-  value: axis.key, label: localName(axis, locale.value),
+/** While nothing is classified the reading starts with a single list, which only needs a name next to a category. */
+const axisOptions = computed(() => (dimensions.value.some(axis => axis.key) ? dimensions.value : []).map(axis => ({
+  value: axis.key ?? '', label: axis.key ? localName(axis, locale.value) : t('requirementOutline.allCases'),
 })))
 const phases = computed(() => props.outline.phases)
 const phaseLabel = proposalId => {
@@ -159,7 +160,7 @@ defineExpose({ goTo, goNext, focusOn })
           <label :for="id + 'axis'" class="font-medium">{{ t('requirementOutline.groupBy') }}</label>
           <PlatformHint v-if="help" :about="t('requirementOutline.groupBy')" :text="helpOf('groupBy')" />
         </div>
-        <BaseSelect :id="id + 'axis'" :model-value="axis?.key" :options="axisOptions" data-testid="requirement-group-by" @update:model-value="axisKey = $event" />
+        <BaseSelect :id="id + 'axis'" :model-value="axis?.key ?? ''" :options="axisOptions" data-testid="requirement-group-by" @update:model-value="axisKey = $event || null" />
       </div>
       <label v-if="phases.length > 1" class="min-w-0 space-y-1 sm:w-52"><span class="font-medium">{{ t('requirementOutline.phase') }}</span>
         <BaseSelect v-model="phase" :options="phaseOptions" data-testid="requirement-phase" />

@@ -35,12 +35,12 @@
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
               Exportar bugs
             </BaseButton>
-            <BaseButton variant="accent" size="md" @click="openImportModal">
+            <BaseButton variant="primary" size="md" @click="openImportModal">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
               Importar respuestas
             </BaseButton>
           </template>
-          <BaseButton variant="accent" size="md" v-else @click="openCreateModal">
+          <BaseButton variant="primary" size="md" v-else @click="openCreateModal">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
             Reportar bug
           </BaseButton>
@@ -58,7 +58,7 @@
           type="button"
           class="shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition"
           :class="activeFilter === tab.value
-            ? 'bg-primary text-on-primary dark:bg-accent dark:text-on-accent'
+            ? 'bg-primary text-on-primary dark:bg-text-brand dark:text-on-brand'
             : 'text-text-muted hover:bg-surface-muted/50 dark:hover:bg-white/10'"
           @click="activeFilter = tab.value"
         >
@@ -93,11 +93,11 @@
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <BaseButton variant="link" size="sm" class="min-w-0 truncate text-left" @click="openDetailModal(bug)">{{ bug.title }}</BaseButton>
-                    <span v-if="bug.is_recurring" class="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-600 dark:text-purple-400">Recurrente</span>
+                    <span v-if="bug.is_recurring" class="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-700 dark:text-purple-400">Recurrente</span>
                     <span v-if="bug.is_archived" class="rounded-full bg-surface-raised px-1.5 py-0.5 text-[9px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivado</span>
                     <svg v-if="bug.screenshot_url" class="h-3 w-3 shrink-0 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                   </div>
-                  <p v-if="bug.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-600 dark:text-teal-300">
+                  <p v-if="bug.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-700 dark:text-teal-300">
                     Sobre: {{ bug.source_requirement.title }}
                   </p>
                 </div>
@@ -106,7 +106,7 @@
                 <select
                   v-if="authStore.isAdmin && !bug.is_archived"
                   :value="bug.status"
-                  class="rounded-full border border-border-default bg-surface-muted/40 px-2 py-1 text-[10px] font-medium text-text-default outline-none focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
+                  class="rounded-full border border-border-default bg-surface-muted/40 px-2 py-1 text-[10px] font-medium text-text-default outline-none focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40"
                   @click.stop
                   @change="onQuickStatus(bug, $event.target.value)"
                 >
@@ -156,11 +156,11 @@
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
                 <p class="font-medium text-text-default">{{ bug.title }}</p>
-                <span v-if="bug.is_recurring" class="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-600 dark:text-purple-400">Recurrente</span>
+                <span v-if="bug.is_recurring" class="rounded-full bg-purple-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-purple-700 dark:text-purple-400">Recurrente</span>
                 <span v-if="bug.is_archived" class="rounded-full bg-surface-raised px-1.5 py-0.5 text-[9px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivado</span>
                 <svg v-if="bug.screenshot_url" class="h-3 w-3 shrink-0 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
               </div>
-              <p v-if="bug.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-600 dark:text-teal-300">Sobre: {{ bug.source_requirement.title }}</p>
+              <p v-if="bug.source_requirement" class="mt-0.5 line-clamp-1 text-[10px] text-teal-700 dark:text-teal-300">Sobre: {{ bug.source_requirement.title }}</p>
             </div>
             <span class="shrink-0 text-text-muted">›</span>
           </div>
@@ -188,7 +188,7 @@
         <p class="text-sm text-text-muted">
           {{ activeFilter === 'all' ? 'No hay bugs reportados aún.' : 'No hay bugs con este estado.' }}
         </p>
-        <BaseButton variant="accent" size="md" class="mt-4" v-if="!authStore.isAdmin" @click="openCreateModal">
+        <BaseButton variant="primary" size="md" class="mt-4" v-if="!authStore.isAdmin" @click="openCreateModal">
           Reportar primer bug
         </BaseButton>
       </div>
@@ -210,12 +210,12 @@
                 <VoiceReportInput :project-id="projectId" scenario="bug" :requirement-id="createForm.source_requirement_id" @apply="applyVoiceReport" />
                 <p v-if="sourceError" role="alert" class="text-xs text-danger-strong">{{ sourceError }}</p>
                 <div>
-                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-red-400">*</span></label>
-                  <input v-model="createForm.title" type="text" required placeholder="¿Qué está fallando?" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Título <span class="text-danger-strong">*</span></label>
+                  <input v-model="createForm.title" type="text" required placeholder="¿Qué está fallando?" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
                 <div>
                   <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Descripción</label>
-                  <textarea v-model="createForm.description" rows="2" placeholder="Describe el error con detalle..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <textarea v-model="createForm.description" rows="2" placeholder="Describe el error con detalle..." class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                 </div>
 
                 <!-- Steps to reproduce -->
@@ -224,7 +224,7 @@
                   <div class="space-y-2">
                     <div v-for="(step, i) in createForm.steps_to_reproduce" :key="i" class="flex items-center gap-2">
                       <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-text-muted dark:bg-white/10">{{ i + 1 }}</span>
-                      <input v-model="createForm.steps_to_reproduce[i]" type="text" :placeholder="`Paso ${i + 1}`" class="flex-1 rounded-lg border border-border-default bg-surface-muted/40 px-3 py-2 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                      <input v-model="createForm.steps_to_reproduce[i]" type="text" :placeholder="`Paso ${i + 1}`" class="flex-1 rounded-lg border border-border-default bg-surface-muted/40 px-3 py-2 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                       <BaseButton variant="danger-ghost" icon-only size="sm" class="shrink-0" aria-label="Eliminar" v-if="createForm.steps_to_reproduce.length > 1" @click="createForm.steps_to_reproduce.splice(i, 1)">
                         <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                       </BaseButton>
@@ -238,11 +238,11 @@
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Comportamiento esperado</label>
-                    <textarea v-model="createForm.expected_behavior" rows="2" placeholder="¿Qué debería pasar?" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <textarea v-model="createForm.expected_behavior" rows="2" placeholder="¿Qué debería pasar?" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Comportamiento actual</label>
-                    <textarea v-model="createForm.actual_behavior" rows="2" placeholder="¿Qué pasa realmente?" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <textarea v-model="createForm.actual_behavior" rows="2" placeholder="¿Qué pasa realmente?" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                 </div>
 
@@ -257,7 +257,7 @@
                   </div>
                   <div>
                     <label class="mb-1.5 block text-xs font-medium text-esmerald/70 dark:text-white/70">Navegador</label>
-                    <input v-model="createForm.device_browser" type="text" placeholder="Chrome / iOS" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                    <input v-model="createForm.device_browser" type="text" placeholder="Chrome / iOS" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-3 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                   </div>
                 </div>
 
@@ -292,7 +292,7 @@
                 <p v-if="bugStore.error" role="alert" class="text-xs text-danger-strong">{{ bugStore.error }}</p>
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="isCreateOpen = false">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!createForm.title.trim() || bugStore.isUpdating">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!createForm.title.trim() || bugStore.isUpdating">
                     {{ bugStore.isUpdating ? 'Reportando...' : 'Reportar bug' }}
                   </BaseButton>
                 </div>
@@ -334,17 +334,17 @@
                     rows="14"
                     spellcheck="false"
                     placeholder='[{"id": 1, "status": "fixing", "admin_response": "Reproducido, en corrección."}]'
-                    class="w-full resize-y rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-xs text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
+                    class="w-full resize-y rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 font-mono text-xs text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40"
                   />
                 </div>
 
-                <p v-if="importError" class="rounded-xl border border-red-500/30 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+                <p v-if="importError" class="rounded-xl border border-danger-strong/30 bg-danger-soft px-3 py-2 text-xs text-danger-strong">
                   {{ importError }}
                 </p>
 
                 <div class="flex justify-end gap-3 pt-2">
                   <BaseButton variant="ghost" size="md" @click="closeImportModal">Cancelar</BaseButton>
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!importJson.trim() || importLoading">
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!importJson.trim() || importLoading">
                     {{ importLoading ? 'Aplicando...' : 'Aplicar respuestas' }}
                   </BaseButton>
                 </div>
@@ -368,7 +368,7 @@
                     <span class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase" :class="statusBadgeClass(detailBug.status)">{{ statusLabel(detailBug.status) }}</span>
                     <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase" :class="severityBadgeClass(detailBug.severity)">{{ severityLabel(detailBug.severity) }}</span>
                     <span v-if="detailBug.is_archived" class="rounded-full bg-surface-raised px-2 py-0.5 text-[10px] font-semibold uppercase text-text-muted dark:text-text-subtle">Archivado</span>
-                    <span v-if="detailBug.is_recurring" class="rounded-full bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">Recurrente</span>
+                    <span v-if="detailBug.is_recurring" class="rounded-full bg-purple-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-400">Recurrente</span>
                   </div>
                   <p v-if="detailBug.is_archived && detailBug.archived_at" class="mb-1 text-[10px] text-text-muted">
                     Archivado el {{ formatDate(detailBug.archived_at) }}
@@ -382,7 +382,7 @@
 
               <!-- Source requirement -->
               <div v-if="detailBug.source_requirement" class="mb-5 rounded-xl border border-teal-500/20 bg-teal-500/5 p-4">
-                <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-300">Sobre el requerimiento</p>
+                <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300">Sobre el requerimiento</p>
                 <p class="text-sm font-medium text-text-default">{{ detailBug.source_requirement.title }}</p>
                 <p v-if="detailBug.source_requirement.phase_title" class="mt-0.5 text-[11px] text-text-muted">
                   Fase: {{ detailBug.source_requirement.phase_title }}
@@ -420,11 +420,11 @@
               <!-- Expected vs Actual -->
               <div v-if="detailBug.expected_behavior || detailBug.actual_behavior" class="mb-5 grid grid-cols-2 gap-3">
                 <div v-if="detailBug.expected_behavior" class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                  <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-text-brand">Esperado</p>
+                  <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-success-strong">Esperado</p>
                   <p class="text-xs leading-relaxed text-text-muted">{{ detailBug.expected_behavior }}</p>
                 </div>
                 <div v-if="detailBug.actual_behavior" class="rounded-xl border border-red-500/20 bg-red-500/5 p-3">
-                  <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-red-600 dark:text-red-400">Actual</p>
+                  <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-danger-strong">Actual</p>
                   <p class="text-xs leading-relaxed text-text-muted">{{ detailBug.actual_behavior }}</p>
                 </div>
               </div>
@@ -469,7 +469,7 @@
                     <div class="space-y-3">
                       <div>
                         <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Estado</label>
-                        <select v-model="evalForm.status" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none focus:border-border-default dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40">
+                        <select v-model="evalForm.status" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:focus:border-lemon/40">
                           <option value="reported">Reportado</option>
                           <option value="confirmed">Confirmado</option>
                           <option value="fixing">En corrección</option>
@@ -482,14 +482,14 @@
                       </div>
                       <div>
                         <label class="mb-1 block text-xs font-medium text-esmerald/70 dark:text-white/70">Respuesta</label>
-                        <textarea v-model="evalForm.admin_response" rows="2" :placeholder="t('platformIssues.responsePlaceholder')" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                        <textarea v-model="evalForm.admin_response" rows="2" :placeholder="t('platformIssues.responsePlaceholder')" class="w-full resize-none rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
                       </div>
                       <IssueEvidenceFields v-model="responseEvidence" :project-id="projectId" kind="bug" :ticket-id="detailBug.id" admin id="bug-response-evidence" />
                       <IssueContractReply v-model="contractReply" :project-id="projectId" kind="bug" :ticket="detailBug" :contract-id="responseEvidence.contract_id" :message="evalForm.admin_response" @draft="evalForm.admin_response = $event" />
                       <p v-if="bugStore.error" role="alert" class="text-xs text-danger-strong">{{ bugStore.error }}</p>
                       <div class="flex justify-end gap-2">
                         <BaseButton variant="ghost" size="sm" @click="showEvaluateForm = false">Cancelar</BaseButton>
-                        <BaseButton variant="accent" size="sm" :loading="bugStore.isUpdating" :disabled="!!contractReply && !contractReply.human_reviewed" :disabled-reason="t('platformIssues.reply.humanRequired')" @click="handleEvaluate">
+                        <BaseButton variant="primary" size="sm" :loading="bugStore.isUpdating" :disabled="!!contractReply && !contractReply.human_reviewed" :disabled-reason="t('platformIssues.reply.humanRequired')" @click="handleEvaluate">
                           {{ bugStore.isUpdating ? 'Guardando...' : 'Guardar' }}
                         </BaseButton>
                       </div>
@@ -526,13 +526,13 @@
                     </div>
                     <p class="text-sm leading-relaxed text-text-muted">{{ comment.content }}</p>
                     <IssueAttachments :attachments="comment.attachments" />
-                    <span v-if="comment.is_internal" class="mt-1 inline-block text-[9px] font-semibold uppercase tracking-wider text-amber-500">Interno</span>
+                    <span v-if="comment.is_internal" class="mt-1 inline-block text-[9px] font-semibold uppercase tracking-wider text-warning-strong">Interno</span>
                   </div>
                 </div>
 
                 <form class="flex gap-2" @submit.prevent="handleAddComment">
-                  <input v-model="newComment" type="text" placeholder="Escribe un comentario..." class="flex-1 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
-                  <BaseButton variant="accent" size="md" type="submit" :disabled="!newComment.trim()">
+                  <input v-model="newComment" type="text" placeholder="Escribe un comentario..." class="flex-1 rounded-xl border border-border-default bg-surface-muted/40 px-4 py-2.5 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring dark:bg-surface-muted dark:text-white dark:placeholder:text-text-subtle dark:focus:border-lemon/40" />
+                  <BaseButton variant="primary" size="md" type="submit" :disabled="!newComment.trim()">
                     Enviar
                   </BaseButton>
                 </form>
@@ -664,11 +664,11 @@ const evalForm = reactive({ status: 'confirmed', admin_response: '' })
 
 function statusBadgeClass(s) {
   const map = {
-    reported: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    confirmed: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    fixing: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-    qa: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
-    resolved: 'bg-emerald-500/15 text-text-brand',
+    reported: 'bg-danger-soft text-danger-strong',
+    confirmed: 'bg-warning-soft text-warning-strong',
+    fixing: 'bg-info-soft text-info-strong',
+    qa: 'bg-purple-500/15 text-purple-700 dark:text-purple-400',
+    resolved: 'bg-success-soft text-success-strong',
     not_reproducible: 'bg-surface-raised text-text-muted',
     wont_fix: 'bg-surface-raised text-text-muted',
     duplicate: 'bg-surface-raised text-text-muted',
@@ -687,9 +687,9 @@ function statusLabel(s) {
 
 function severityBadgeClass(sev) {
   const map = {
-    critical: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    high: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    medium: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
+    critical: 'bg-danger-soft text-danger-strong',
+    high: 'bg-warning-soft text-warning-strong',
+    medium: 'bg-info-soft text-info-strong',
     low: 'bg-surface-raised text-text-muted',
   }
   return map[sev] || map.medium

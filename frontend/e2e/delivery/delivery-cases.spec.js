@@ -412,6 +412,24 @@ test.describe('on a phone', () => {
     expect(await textContrast(save)).toBeGreaterThanOrEqual(4.5)
   })
 
+  // Cada cuenta elige su color. Con uno de ellos los números quedaban blancos sobre blanco, y los pasos parecían un texto corrido.
+  test('the steps keep their numbers when the colour of the account hides', {
+    tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],
+  }, async ({ page, request }, testInfo) => {
+    // quality: allow-deep-link (the authenticated projects list is the entry point; the delivery is reached through the project menu)
+    const data = await start(page, request, testInfo)
+    await page.getByTestId('delivery-next-case').click()
+    const row = caseAt(page, data, 'REQ-001')
+    await row.evaluate((card) => {
+      const [red, green, blue] = getComputedStyle(card).backgroundColor.match(/\d+/g)
+      document.documentElement.style.setProperty('--color-text-brand-rgb', `${red} ${green} ${blue}`)
+    })
+    const step = row.getByTestId('requirement-steps').getByRole('listitem').first()
+    expect(await textContrast(step, { marker: true })).toBeGreaterThanOrEqual(4.5)
+    expect(await step.evaluate(item => Number(getComputedStyle(item, '::marker').fontWeight))).toBeGreaterThanOrEqual(700)
+    expect(await textContrast(page.getByTestId('requirement-general-data').getByRole('heading').locator('svg').first())).toBeGreaterThanOrEqual(3)
+  })
+
   // Al volver de reportar, ella sigue en el caso que estaba revisando, con lo que había escrito.
   test('coming back from a report finds the requirement and the words', {
     tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:success'],

@@ -29,7 +29,7 @@
           Al guardar quedarás conectado a la plataforma automáticamente.
         </p>
 
-        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div v-if="errorMessage" class="mt-6 rounded-2xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong">
           {{ errorMessage }}
           <ul v-if="errorList.length" class="mt-2 list-disc space-y-1 pl-4">
             <li v-for="(err, i) in errorList" :key="i">{{ err }}</li>
@@ -45,7 +45,7 @@
               type="password"
               autocomplete="new-password"
               minlength="8"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="Mínimo 8 caracteres"
             >
           </div>
@@ -58,7 +58,7 @@
               type="password"
               autocomplete="new-password"
               minlength="8"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               placeholder="Repite la contraseña"
             >
           </div>

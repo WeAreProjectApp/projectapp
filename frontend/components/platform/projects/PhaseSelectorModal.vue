@@ -28,7 +28,7 @@
                 {{ c.first_name }} {{ c.last_name }} · {{ c.email }}
               </option>
             </select>
-            <p v-if="error" class="mt-2 text-sm text-red-600">{{ error }}</p>
+            <p v-if="error" class="mt-2 text-sm text-danger-strong">{{ error }}</p>
           </section>
 
           <!-- Step 2: proposals -->
@@ -58,7 +58,7 @@
                 <BaseButton variant="danger-ghost" icon-only size="sm" aria-label="Quitar fase" @click="unselect(p.id)">×</BaseButton>
               </div>
             </div>
-            <p v-if="error" class="text-sm text-red-600 sm:col-span-2">{{ error }}</p>
+            <p v-if="error" class="text-sm text-danger-strong sm:col-span-2">{{ error }}</p>
           </section>
 
           <!-- Step 3: confirm -->

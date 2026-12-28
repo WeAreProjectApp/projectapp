@@ -1,5 +1,9 @@
 <template>
+  <div v-if="sessionUnchecked || noticeHeld" class="flex min-h-screen items-center justify-center bg-surface-muted px-4 py-12 text-text-default">
+    <PlatformAccessNotice :checking="checking" @retry="checkAgain" @logout="handleLogout" />
+  </div>
   <div
+    v-else
     :class="[
       hasCover ? 'platform-cover' : '',
       hasCover && isCoverDark ? 'platform-cover-dark' : '',
@@ -74,7 +78,8 @@
       ]"
     >
       <div class="mx-auto max-w-screen-2xl">
-        <slot v-if="featureStore.routeAllowed(route.path)" />
+        <slot v-if="featureStore.routeAllowed(currentRoute.path)" />
+        <PlatformAccessNotice v-else-if="featureStore.error" :checking="checking" @retry="checkAgain" @logout="handleLogout" />
       </div>
     </main>
 
@@ -130,12 +135,15 @@ import AppiWidget from '~/components/platform/AppiWidget.vue'
 import PlatformMobileDrawer from '~/components/platform/PlatformMobileDrawer.vue'
 import ThemePicker from '~/components/platform/ThemePicker.vue'
 import '~/assets/styles/platform-guided-tour.css'
+import PlatformAccessNotice from '~/components/platform/PlatformAccessNotice.vue'
 import PlatformHelpHost from '~/components/platform/PlatformHelpHost.vue'
 import PlatformHelpVideoModal from '~/components/platform/PlatformHelpVideoModal.vue'
 import { usePlatformHelp } from '~/composables/usePlatformHelp'
 
 const featureStore = usePlatformFeaturesStore()
 const route = useRoute()
+// `route` waits for the page to be drawn, and with the notice in its place it is not: this one is the address.
+const { currentRoute } = useRouter()
 const localePath = useLocalePath()
 const authStore = usePlatformAuthStore()
 const { isDark, toggle, hydrate: hydrateTheme } = usePlatformTheme()
@@ -174,11 +182,32 @@ const coverBgStyle = computed(() => {
 
 authStore.hydrate()
 
+/** The server has not said yet whose session this is, so nothing is drawn with what the browser keeps of it. */
+const sessionUnchecked = computed(() => Boolean(authStore.accessToken) && !authStore.hasValidatedSession)
+const checking = ref(false)
+/** The menu and the page cannot appear halfway: neither before the guard decides, nor while the person signs out. */
+const noticeHeld = ref(false)
+
+/** Goes through the guard again, because the role and what is available also have to be checked. */
+async function checkAgain() {
+  const { path, query, hash } = currentRoute.value
+  checking.value = true
+  noticeHeld.value = sessionUnchecked.value
+  try {
+    await navigateTo({ path, query, hash, force: true }, { replace: true })
+  } finally {
+    checking.value = false
+    noticeHeld.value = false
+  }
+}
+
+watch(sessionUnchecked, (unchecked) => { if (!unchecked) hydrateCustomTheme() })
+
 onMounted(() => {
   hydrateTheme()
   applyDocumentTheme()
   hydrateSidebar()
-  hydrateCustomTheme()
+  if (!sessionUnchecked.value) hydrateCustomTheme()
   setupResizeListener()
   window.addEventListener('focus', refreshFeatures)
 })
@@ -212,17 +241,16 @@ watch(() => route.fullPath, () => {
 
 async function refreshFeatures() {
   const actorId = authStore.user?.user_id
-  if (!authStore.isClient) return
-  const ready = await featureStore.refresh()
+  if (!authStore.isClient || sessionUnchecked.value) return
+  // Without an answer the page stays as it is, with what the person was writing: the server decides again in every call.
+  if (!await featureStore.refresh()) return
   const [{ usePlatformAIStore }, { usePlatformChatbotStore }, { usePlatformHelpStore }] = await Promise.all([
     import('~/stores/platform-ai'), import('~/stores/platform-chatbot'), import('~/stores/platform-help'),
   ])
   if (actorId !== authStore.user?.user_id) return
-  if (ready) await Promise.all([usePlatformAIStore().refreshCapabilities(), usePlatformChatbotStore().refreshCapabilities(), usePlatformHelpStore().fetchHelp(route.params.id)])
+  await Promise.all([usePlatformAIStore().refreshCapabilities(), usePlatformChatbotStore().refreshCapabilities(), usePlatformHelpStore().fetchHelp(route.params.id)])
   if (actorId !== authStore.user?.user_id) return
-  if (!ready || !featureStore.routeAllowed(route.path)) {
-    await navigateTo(localePath('/platform/unavailable') + (ready ? '' : '?reason=load'))
-  }
+  if (!featureStore.routeAllowed(currentRoute.value.path)) await navigateTo(localePath('/platform/unavailable'))
 }
 
 watch(() => authStore.user?.user_id, async (id) => {
@@ -239,6 +267,7 @@ watch(() => authStore.user?.user_id, async (id) => {
 
 // A full page load: the next session starts with every store empty.
 async function handleLogout() {
+  noticeHeld.value = sessionUnchecked.value
   authStore.logout()
   await navigateTo(localePath('/platform/login'), { external: true })
 }

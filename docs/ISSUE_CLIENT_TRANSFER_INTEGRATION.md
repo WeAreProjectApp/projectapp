@@ -127,7 +127,7 @@ sabe de quién son. Los datos propios de un caso van con su propuesta y no cambi
 | Respuesta en la ventana | Qué pasa con ellos |
 | --- | --- |
 | El cliente estaba mal puesto (`move`) | Son del nuevo cliente, como la propuesta. Quedan en su nivel. |
-| El proyecto pasa a otro cliente (`detach`) | Quedan aparte, sólo para el equipo, en una categoría interna y archivada: «Cliente anterior, hasta el» y la fecha. |
+| El proyecto pasa a otro cliente (`detach`) | Quedan aparte, sólo para el equipo, en una categoría interna y archivada. Su nombre dice cuál es, de quién era y hasta cuándo: «Cliente anterior 1: Nora Díaz, hasta el 27/12/2026». |
 
 Lo que queda aparte:
 
@@ -135,16 +135,21 @@ Lo que queda aparte:
   servidor no deja hacer visible esa categoría (`previous_client_data`).
 - Conserva cada dato con su contraseña y su grupo. El caso que lo señalaba lo sigue señalando, y uno
   del cliente nuevo no puede señalarlo.
-- El equipo lo lee completo en el levantamiento, y lo quita desde una propuesta del cliente de ahora.
+- El equipo lo lee completo en el levantamiento, siempre al final, y lo quita desde cualquier propuesta del
+  proyecto. Ahí no se ofrece empezar un caso ni agregar datos.
+- Un caso que todavía lo usa dice que el cliente no lo ve, y en la ventana de sus datos se le puede quitar.
+- Borrarlo pregunta siempre, en el panel y en el asistente, aunque ningún caso lo use: cuántos se borran, cuántos
+  llevan contraseña y que no se puede deshacer. Un dato de otro nivel sólo se pregunta si un caso lo usa.
+- No cuenta como catálogo: quien empieza puede usar la plantilla de categorías.
 
 Una propuesta que quedó en el proyecto de otro cliente ya no escribe datos generales, de categoría ni
 de sub-categoría, porque los leería el del proyecto. El panel y el MCP lo rechazan con
-`proposal_of_another_client`, que dice por qué y dónde sí. Los de sus casos se siguen escribiendo. Un
-documento o un JSON nunca escriben por encima de un caso.
+`proposal_of_another_client`, que dice por qué y dónde sí. Los de sus casos se siguen escribiendo, y los que
+quedaron aparte también. Un documento o un JSON nunca escriben por encima de un caso.
 
 Si el proyecto vuelve a un cliente que ya tuvo, lo suyo sigue aparte, como los recursos archivados: no
-vuelve solo a su nivel. Lo del cliente que se va queda en otra categoría. Nada se pierde ni se mezcla,
-y lo que haga falta se escribe otra vez en su nivel.
+vuelve solo a su nivel, y la ventana lo dice antes de confirmar. Lo del cliente que se va queda en otra
+categoría. Nada se pierde ni se mezcla, y lo que haga falta se escribe otra vez en su nivel.
 
 La vista previa dice cuántos hay y cuántos llevan contraseña, sin decir ninguno. La huella incluye
 cada dato: si aparece uno más, hay que revisar de nuevo. El historial de las categorías guarda quién

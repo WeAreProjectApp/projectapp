@@ -9,23 +9,26 @@ from rest_framework.test import APIClient
 
 from accounts.admin import ProjectAdmin
 from accounts.models import (
-    Project, ProjectContract, RequirementCatalog, RequirementCategory, RequirementCategoryEvent, RequirementDatum,
+    Project, ProjectContract, RequirementAssignment, RequirementCatalog, RequirementCategory, RequirementCategoryEvent, RequirementDatum,
 )
 from accounts.services import requirement_categories as cat
 from accounts.services import requirement_outline as outline
 from accounts.services import requirement_test_data as test_data
+from accounts.services.delivery_access import DeliveryConflict
 from accounts.tests.billing.test_admin_transfer_composition import admin_request
 from accounts.tests.delivery_helpers import RECORDED_AT, build_delivery_context
-from accounts.tests.requirement_category_helpers import classify, labels
-from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, deliver, library, node, phase, write
+from accounts.tests.requirement_category_helpers import classify, labels, send as edit_catalog
+from accounts.tests.requirement_test_data_helpers import SECRET, add, case, classified, confirmed, deliver, library, node, phase, write
 from accounts.tests.test_project_handover_privacy import other_client, read, send
 from accounts.tests.test_requirement_test_data_transfer import reassign
 from content.admin import admin_site
 from content.models import Document
 from content.tests.views.test_pa401_requirements_mcp import Connector
+from content.utils import today_bogota
 
 pytestmark = pytest.mark.django_db
 GENERAL, READER = {'general': True}, {'category': 'roles', 'subcategory': 'lector'}
+LEFT = {'category': f'{cat.APART}1'}  # Where the first client who leaves stays.
 HIS = 'sede-antigua'  # In every datum of the client who leaves.
 ADDRESS = {'label': 'Dirección', 'value': f'https://{HIS}.example.test'}
 ACCOUNT = {'label': 'Cuenta', 'value': f'ana@{HIS}.example.test', 'password': SECRET}
@@ -93,10 +96,10 @@ def password(c, proposal, pk):
     return send(c.admin, reverse('proposal-requirements-test-data-password', args=[proposal.pk]), {'id': pk})
 
 
-def his_own(c, order=2):
+def his_own(c):
     """The client of now gets a proposal of his own in the project."""
     proposal = library(status='accepted')
-    phase(c.project, proposal, c.admin, order=order)
+    phase(c.project, proposal, c.admin, order=c.project.phases.count() + 1)
     classify(c.admin, {'proposal': proposal}, 'REQ-001', labels(('roles', 'lector')))
     return proposal
 
@@ -155,6 +158,43 @@ def test_the_team_keeps_every_one(c):
         ('Datos generales', [(1, 'Dirección')]), ('Roles', [(1, 'Horario')]),
         ('Roles: Lector', [(1, 'Cuenta'), (1, 'Dónde')]), ('Equipo', [(1, 'Servidor')])]
     assert password(c, c.old, c.account).json() == {'password': SECRET}
+
+
+# Cada categoría dice de quién era, hasta cuándo y cuál es. Quien se va dos veces el mismo día deja dos que se distinguen.
+def test_each_one_says_whose_it_was(c):
+    for receiver, entry in ((c.second, MINE), (c.first, LATE), (c.second, None)):
+        pass_on(c, receiver)
+        if entry:
+            write(c.admin, his_own(c), add(GENERAL, entry))
+
+    first, second, day = 'Cliente', 'segunda@example.test', f'{today_bogota():%d/%m/%Y}'
+    assert list(RequirementCategory.objects.filter(catalog__project=c.project, key__startswith=cat.APART).order_by('key').values_list('name', flat=True)) == [
+        f'Cliente anterior 1: {first}, hasta el {day}', f'Cliente anterior 2: {second}, hasta el {day}',
+        f'Cliente anterior 3: {first}, hasta el {day}']
+
+
+# El nombre es sólo para el equipo: el cliente nuevo no se entera de quién estuvo antes.
+def test_the_new_client_does_not_learn_who_was_before(c):
+    c.first.first_name = 'Nora Díaz'
+    c.first.save(update_fields=['first_name'])
+    pass_on(c, c.second)
+    delivered(c, his_own(c))
+
+    team, client = (read(person, f'{c.url}discovery/').content.decode() for person in (c.admin, c.second))
+
+    assert 'Nora Díaz' in team
+    assert 'Nora Díaz' not in client
+
+
+# Un signo que separa categorías en un documento dejaría el catálogo sin poder guardarse. Del nombre del cliente no pasa.
+def test_the_name_of_the_client_never_blocks_the_catalog(c):
+    c.first.first_name = 'Libros | Norte; Sede <A>'
+    c.first.save(update_fields=['first_name'])
+    pass_on(c, c.second)
+
+    edit_catalog(c.admin, {'proposal': his_own(c)}, 'upsert', entries=[{'key': f'{cat.APART}1', 'order': 7}])
+
+    assert RequirementCategory.objects.get(key=f'{cat.APART}1').name.startswith('Cliente anterior 1: Libros Norte Sede A, hasta el ')
 
 
 # El caso que señalaba un dato lo sigue señalando.
@@ -220,6 +260,44 @@ def test_a_copy_to_another_project_takes_none(c):
     assert not RequirementDatum.objects.filter(subcategory__category__catalog__project=other).exists()
 
 
+# ── En qué orden lo lee el equipo ──
+
+# Sin clasificar, el levantamiento del cliente nuevo empieza por sus casos y no por lo que dejó el anterior.
+def test_an_unclassified_discovery_starts_with_its_cases(c):
+    pass_on(c, c.second)
+    proposal = library(status='accepted')
+    phase(c.project, proposal, c.admin, order=2)
+
+    listed, home = outline.for_proposal(proposal)['dimensions']
+
+    assert (listed['key'], [sub['requirements'] for sub in listed['subcategories']]) == (
+        None, [[f'{proposal.pk}-{code}' for code in ('REQ-001', 'REQ-002', 'REQ-003')]])
+    assert home['key'] == f'{cat.APART}1'
+
+
+# Y clasificado, lo del anterior va al final, aunque una categoría llegue después con otro orden.
+def test_what_is_apart_goes_last(c):
+    pass_on(c, c.second)
+    proposal = his_own(c)
+    edit_catalog(c.admin, {'proposal': proposal}, 'upsert', entries=[
+        {'key': 'zonas', 'name': 'Zonas', 'order': 50}, {'key': 'norte', 'category': 'zonas', 'name': 'Norte'}])
+    write(c.admin, proposal, add({'category': 'zonas'}, MINE))
+
+    assert [axis['key'] for axis in outline.for_proposal(proposal)['dimensions']] == ['roles', 'zonas', f'{cat.APART}1']
+
+
+# El equipo sabe qué está archivado, porque ahí no se clasifica nada nuevo. Al cliente no se le dice.
+def test_only_the_team_is_told_what_is_archived(c):
+    edit_catalog(c.admin, {'proposal': c.old}, 'upsert', entries=[{'key': 'visitante', 'category': 'roles', 'name': 'Visitante', 'archived': True}])
+    write(c.admin, c.old, add({'category': 'roles', 'subcategory': 'visitante'}, LATE))
+
+    team, client = (node(outline.for_proposal(c.old, client_preview=preview), 'roles') for preview in (False, True))
+
+    assert (team['archived'], {sub['key']: sub['archived'] for sub in team['subcategories']}) == (
+        False, {'lector': False, 'bibliotecario': False, 'visitante': True})
+    assert not [row for row in (client, *client['subcategories']) if 'archived' in row]
+
+
 # ── Lo que se dice antes de cambiar ──
 
 # Dice cuántos hay, cuántos llevan contraseña y qué les pasa con cada respuesta. No dice ninguno.
@@ -230,6 +308,7 @@ def test_the_impact_counts_them(c, door):
     assert told['test_data'] == {'count': 5, 'passwords': 1}
     assert {mode: plan['test_data_apart'] for mode, plan in told['planned'].items()} == {'move': 0, 'detach': 5}
     assert ['datos de prueba' in answer['effect'] for answer in told['mode_question']['answers']] == [True, True]
+    assert ['no regresan solos' in answer['effect'] for answer in told['mode_question']['answers']] == [False, True]
     assert HIS not in json.dumps(told)
 
 
@@ -311,7 +390,8 @@ def through_the_connector(c, change):
     connector = Connector(c.api, 'commercial', c.admin)
     result = connector.rpc('tools/call', {'name': 'set_requirement_discovery_test_data', 'arguments': {
         'proposal_id': c.old.pk, 'if_match': test_data.current_etag(c.old), 'request_id': uuid4().hex, 'changes': [change]}})
-    return not result['isError'], result['structuredContent'].get('error', {})
+    answer = result['structuredContent']
+    return not result['isError'] and answer.get('saved', True), answer.get('error', answer)
 
 
 # La propuesta del anterior ya no escribe arriba, en ningún nivel. El rechazo dice por qué y dónde sí.
@@ -326,8 +406,8 @@ def test_the_proposal_left_behind_writes_nothing_above(c, api_client, door, leve
 
     said = answer.get('detail') or answer.get('message')
     assert (saved, answer['code'].lower()) == (False, 'proposal_of_another_client')
-    assert 'los verá el cliente actual del proyecto: cámbialos desde una propuesta suya' in said
-    assert 'Desde ésta sólo se cambian los de cada caso' in said
+    assert 'los puede ver el cliente actual del proyecto: cámbialos desde una propuesta suya' in said
+    assert 'Desde ésta se cambian los de cada caso y los que quedaron aparte' in said
     assert above(c) == []
 
 
@@ -385,13 +465,75 @@ def test_what_is_apart_never_becomes_visible(c, api_client):
     assert not RequirementCategory.objects.get(key=f'{cat.APART}1').client_visible
 
 
-# El equipo sí lo puede quitar, desde una propuesta del cliente de ahora.
-def test_the_team_can_remove_what_is_apart(c):
+def the_one_left_behind(c):
+    return c.old
+
+
+# El equipo sí lo puede quitar, desde cualquier propuesta del proyecto. Si el cliente nuevo aún no tiene, basta la que quedó.
+@pytest.mark.parametrize('proposal', [his_own, the_one_left_behind])
+def test_the_team_can_remove_what_is_apart(c, proposal):
     pass_on(c, c.second)
 
-    write(c.admin, his_own(c), {'category': f'{cat.APART}1', 'subcategory': 'nivel-1', 'mode': 'replace', 'entries': []})
+    _, receipt = confirmed(write, c.admin, proposal(c), {**LEFT, 'subcategory': 'nivel-1', 'mode': 'replace', 'entries': []})
 
+    assert receipt['removed'] == 1
     assert ADDRESS['value'] not in apart(c)[f'{cat.APART}1']
+    assert len(apart(c)[f'{cat.APART}1']) == 4
+
+
+# Borra la fila con su contraseña y nadie más la guarda: se pregunta siempre, aunque ningún caso la use. Vale por las dos puertas.
+@pytest.mark.parametrize(('door', 'remove'), [
+    (through_the_panel, lambda ids: {'mode': 'replace', 'entries': []}), (through_the_connector, lambda ids: {'mode': 'remove', 'ids': ids}),
+], ids=['panel', 'connector'])
+def test_taking_away_what_is_apart_always_asks(c, api_client, door, remove):
+    c.api = api_client
+    write(c.admin, c.old, {'req_id': 'REQ-003', 'mode': 'point', 'ids': []})
+    pass_on(c, c.second)
+    kept = apart(c)
+    level = RequirementDatum.objects.filter(subcategory__category__key=LEFT['category'], subcategory__key='nivel-3')
+
+    saved, answer = door(c, {**LEFT, 'subcategory': 'nivel-3', **remove([str(pk) for pk in level.values_list('pk', flat=True)])})
+
+    assert answer['detail'] == 'Se borran 2 datos de un cliente anterior, 1 con contraseña. No se puede deshacer. Revísalo y confirma.'
+    assert [row['has_password'] for row in answer['preview']['apart_removed']] == [True, False]
+    assert (saved, apart(c)) == (False, kept)
+
+
+# La huella es de esos datos: con ella no se borran otros, aunque sean los mismos en número.
+def test_the_confirmation_is_for_those_data(c):
+    pass_on(c, c.second)
+    first, second = ({**LEFT, 'subcategory': level, 'mode': 'replace', 'entries': []} for level in ('nivel-1', 'nivel-2'))
+    with pytest.raises(DeliveryConflict) as asked:
+        write(c.admin, c.old, first)
+
+    with pytest.raises(DeliveryConflict) as again:
+        write(c.admin, c.old, second, confirm=True, preview_hash=asked.value.detail['preview_hash'])
+
+    assert again.value.detail['detail'] == 'Se borra 1 dato de un cliente anterior, sin contraseña. No se puede deshacer. Revísalo y confirma.'
+    assert len(apart(c)[f'{cat.APART}1']) == 5
+
+
+# Los demás niveles siguen como estaban: si ningún caso usa el dato, se quita sin preguntar.
+def test_any_other_level_is_asked_as_before(c):
+    receipt = write(c.admin, c.old, {**GENERAL, 'mode': 'replace', 'entries': []})
+
+    assert receipt['removed'] == 1
+
+
+# Quien empieza usa la plantilla de categorías, aunque el proyecto guarde lo de un cliente anterior.
+def test_the_template_ignores_what_is_apart(c):
+    RequirementDatum.objects.filter(category__isnull=False).delete()
+    RequirementDatum.objects.filter(subcategory__isnull=False).delete()
+    RequirementAssignment.objects.all().delete()
+    RequirementCategory.objects.filter(catalog__project=c.project).delete()
+    pass_on(c, c.second)
+    proposal = library(status='accepted')
+    phase(c.project, proposal, c.admin, order=2)
+
+    edit_catalog(c.admin, {'proposal': proposal}, 'seed', template='default', confirm=True)
+
+    keys = [axis['key'] for axis in cat.axes(cat.catalog_for({'project_id': c.project.pk}))]
+    assert (keys.count(f'{cat.APART}1'), len(keys)) == (1, 1 + len(cat.DEFAULT_AXES))
 
 
 # El aviso de un dato repetido no manda a lo apartado, porque ahí nadie lo puede señalar.

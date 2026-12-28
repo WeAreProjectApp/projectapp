@@ -21,6 +21,11 @@ const DISCOVERY_FIELDS = ['requirements_discovery', 'requirement_cases', 'requir
 /** The history of a discovery keeps marks as its values. What people read is the sentence that goes with them. */
 export const isDiscoveryChange = log => DISCOVERY_FIELDS.includes(log.field_name)
 
+/** What a previous client of the project left. Only the team reads it. */
+export const isApart = key => String(key ?? '').startsWith('cliente-anterior-')
+/** Whether a new case can start in a group. The server classifies nothing in an archived one. */
+export const takesCases = (axis, node) => Boolean(node.key) && !axis.archived && !node.archived && !isApart(axis.key)
+
 /** Category names follow the language of the page and fall back to the shared one. */
 export const localName = (node, locale) => (String(locale).startsWith('en') ? node.name_en : node.name_es) || node.name || ''
 
@@ -45,20 +50,25 @@ export function usedGroups(requirement, dimensions) {
     if (groups.at(-1)?.id !== id) {
       const axis = dimensions.find(node => node.key === category)
       const sub = subcategory && axis?.subcategories.find(node => node.key === subcategory)
-      groups.push({ id, node: category ? entry.from : null, whole: Boolean(category && !subcategory), count: sub?.count || 0, entries: [] })
+      groups.push({ id, node: category ? entry.from : null, whole: Boolean(category && !subcategory), count: sub?.count || 0,
+        hiddenIn: axis?.client_visible === false ? axis : null, entries: [] })
     }
     groups.at(-1).entries.push(entry)
   }
   return groups
 }
 
-/** Every upper level with data that a requirement can point to. An internal category has nothing to test with. */
-export const upperLevels = outline => [
+/**
+ * Every upper level with data that a requirement can point to. An internal category has nothing to test with: there
+ * only what the requirement already uses (``kept``) is listed, so that somebody can take it away.
+ */
+export const upperLevels = (outline, kept = []) => [
   { id: 'general', name: 'Datos generales', entries: outline.general },
-  ...outline.dimensions.filter(axis => axis.key && axis.client_visible !== false).flatMap(axis => [
+  ...outline.dimensions.filter(axis => axis.key).flatMap(axis => [
     { id: axis.key, name: axis.name, entries: axis.test_data },
     ...axis.subcategories.map(sub => ({ id: `${axis.key}/${sub.key}`, name: `${axis.name} › ${sub.name}`, entries: sub.test_data })),
-  ]),
+  ].map(level => (axis.client_visible === false
+    ? { ...level, hidden: true, entries: level.entries.filter(entry => kept.includes(entry.id)) } : level))),
 ].filter(level => level.entries.length)
 
 /** The levels above a requirement that have more data, from the closest one to the general one. */

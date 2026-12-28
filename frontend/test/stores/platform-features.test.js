@@ -69,15 +69,41 @@ describe('Platform availability per identity', () => {
     expect(store.loaded).toBe(false)
   })
 
-  it('clears earlier values after a failed refresh', async () => {
+  it.each([
+    ['a dropped connection', new Error('offline')],
+    ['a server that is restarting', { response: { status: 502 } }],
+    ['too many requests', { response: { status: 429 } }],
+  ])('keeps what the server had allowed after %s', async (_case, failure) => {
+    // Fails if coming back to the tab in a bad moment takes away the page that was open.
     api.get.mockResolvedValueOnce(evaluation({ 'platform.documents': true }))
     await store.refresh()
+    api.get.mockRejectedValue(failure)
+
+    expect(await store.refresh()).toBe(false)
+
+    expect(store.routeAllowed('/platform/documents')).toBe(true)
+    expect(store.error).toBe(true)
+  })
+
+  it('allows nothing when the first answer does not arrive', async () => {
     api.get.mockRejectedValue(new Error('offline'))
 
     await store.refresh()
 
     expect(store.routeAllowed('/platform/documents')).toBe(false)
     expect(store.error).toBe(true)
+  })
+
+  it('forgets what it had allowed when the server ends the session', async () => {
+    // Fails too if it counts as a missed answer: the notice would say that the session is still open.
+    api.get.mockResolvedValueOnce(evaluation({ 'platform.documents': true }))
+    await store.refresh()
+    api.get.mockRejectedValue({ response: { status: 401 } })
+
+    await store.refresh()
+
+    expect(store.routeAllowed('/platform/documents')).toBe(false)
+    expect(store.error).toBe(false)
   })
 
   it('hides a route after a server availability denial', async () => {

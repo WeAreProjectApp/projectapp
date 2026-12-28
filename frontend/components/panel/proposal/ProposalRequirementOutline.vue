@@ -51,11 +51,11 @@
       <div v-if="!asClient"><BaseButton ref="create" size="sm" data-testid="requirement-new-case" @click="writeCase()">Nuevo caso</BaseButton></div>
 
       <RequirementOutline :key="asClient ? 'client' : 'team'" ref="reading" :outline="asClient ? clientOutline : outline" :reveal="api.reveal" :focus="focus" :help="asClient" :team="!asClient">
-        <template v-if="!asClient && !reason" #level-actions="{ target, entries, label }">
-          <BaseActionButton action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
+        <template v-if="!asClient" #level-actions="{ target, entries, label }">
+          <BaseActionButton v-if="!reason || isApart(target.category)" action="edit" :label="'Editar datos de prueba de ' + label" data-testid="requirement-edit-level" @click="edit(target, label, entries)" />
         </template>
         <template v-if="!asClient && !reason" #empty-level="{ target, label }">
-          <div><BaseButton size="sm" variant="ghost" :aria-label="'Agregar datos de prueba a ' + label" data-testid="requirement-add-level" @click="edit(target, label, [])">
+          <div v-if="!isApart(target.category)"><BaseButton size="sm" variant="ghost" :aria-label="'Agregar datos de prueba a ' + label" data-testid="requirement-add-level" @click="edit(target, label, [])">
             <BaseActionIcon action="create" />Datos de prueba de {{ label }}
           </BaseButton></div>
         </template>
@@ -104,7 +104,7 @@
           </section>
         </template>
         <template v-if="!asClient" #node-end="{ category, node }">
-          <div v-if="node.key"><BaseButton size="sm" variant="ghost" :aria-label="'Nuevo caso en ' + node.name" data-testid="requirement-new-in-node" @click="writeCase(null, category, node)">
+          <div v-if="takesCases(category, node)"><BaseButton size="sm" variant="ghost" :aria-label="'Nuevo caso en ' + node.name" data-testid="requirement-new-in-node" @click="writeCase(null, category, node)">
             <BaseActionIcon action="create" />Nuevo caso en {{ node.name }}
           </BaseButton></div>
         </template>
@@ -143,7 +143,7 @@ import { createPanelOutlineApi } from '~/services/requirementOutlineApi';
 import { normalizeApiError } from '~/stores/services/normalize_api_error';
 import { create_request, get_request } from '~/stores/services/request_http';
 import { formatDate } from '~/utils/formatDate';
-import { upperLevels } from '~/utils/requirementOutline';
+import { isApart, takesCases, upperLevels } from '~/utils/requirementOutline';
 
 const props = defineProps({
   proposalId: { type: Number, required: true },
@@ -169,8 +169,10 @@ const create = ref(null);
 let request = 0;
 
 const access = computed(() => outline.value.client_visibility);
+/** The team can tidy up from here what the previous client left, because no client reads it. */
+const alsoApart = computed(() => (outline.value.dimensions.some((axis) => isApart(axis.key)) ? ' y los de «Cliente anterior»' : ''));
 const reason = computed(() => access.value.reason === 'other_client'
-  ? 'Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.'
+  ? `Esta propuesta es de otro cliente, y el del proyecto no la ve. De los datos de prueba, aquí sólo puedes cambiar los de cada caso${alsoApart.value}. Los generales y los de una categoría visible los verá el cliente actual: cámbialos desde una propuesta suya.`
   : '');
 const published = (row) => Boolean(row && access.value.published.includes(row.id));
 const locked = (row) => Boolean(row.delivery?.locked);

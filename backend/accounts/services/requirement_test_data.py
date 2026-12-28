@@ -322,12 +322,14 @@ def _write_levels(actor, changes, proposal, catalog, data):
     versions = dict(_in_force([proposal]).values_list('case__code', 'pk'))
     closed = deliveries.approved(proposal)
     left_behind = catalog.project_id and not proposal.project_phases.filter(OWN_CLIENT_PHASE, project=catalog.project_id).exists()
-    totals, requirements, pointing, losing, upper = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}, [], [], [], []
+    totals = {'added': 0, 'updated': 0, 'removed': 0, 'pointed': 0}
+    requirements, pointing, losing, apart, upper = [], [], [], [], []
     for change in changes:
         kind, pk, detail = _target(change, items, versions)
-        if left_behind and kind != 'case':
-            fail('Esta propuesta es de otro cliente. Los datos generales, de categoría y de sub-categoría los verá el cliente actual '
-                 'del proyecto: cámbialos desde una propuesta suya. Desde ésta sólo se cambian los de cada caso.',
+        # No client ever reads what is apart, so the team can take it away from any proposal of the project.
+        if left_behind and kind != 'case' and not detail.get('category', '').startswith(cat.APART):
+            fail('Esta propuesta es de otro cliente. Los datos generales, de categoría y de sub-categoría los puede ver el cliente actual '
+                 'del proyecto: cámbialos desde una propuesta suya. Desde ésta se cambian los de cada caso y los que quedaron aparte.',
                  'proposal_of_another_client')
         levels = load(catalog, [proposal])
         if change['mode'] == 'point':
@@ -347,7 +349,10 @@ def _write_levels(actor, changes, proposal, catalog, data):
         if kind == 'general' and not catalog.pk:
             catalog.save()
         kept = {entry['id'] for entry in after}
-        losing += _in_use([entry for entry in before if kind != 'case' and entry['id'] not in kept])
+        gone = [entry for entry in before if kind != 'case' and entry['id'] not in kept]
+        losing += _in_use(gone)
+        if detail.get('category', '').startswith(cat.APART):
+            apart += [{'id': entry['id'], 'label': entry['label'], 'has_password': bool(entry.get('password_encrypted'))} for entry in gone]
         store(_owner(kind, pk, catalog=catalog, versions=versions), after)
         totals.update({name: totals[name] + count for name, count in moved.items()})
         if kind == 'case':
@@ -356,7 +361,7 @@ def _write_levels(actor, changes, proposal, catalog, data):
             upper.append((kind, pk))
             cat.event(catalog, actor, 'test_data', **detail, **moved)
     # Asked once for everything that this request does. Refusing it undoes the whole list.
-    stages = cases.settle(proposal, data, None, cases.SAME, own_data=list(dict.fromkeys(requirements)), used=losing)
+    stages = cases.settle(proposal, data, None, cases.SAME, own_data=list(dict.fromkeys(requirements)), used=losing, apart=apart)
     if requirements:
         deliveries.follow(proposal, [])
     _log(actor, proposal, requirements, 'cambió los datos de prueba de')
@@ -556,6 +561,14 @@ def shared(project):
     return rows.exclude(Q(category__key__startswith=cat.APART) | Q(subcategory__category__key__startswith=cat.APART))
 
 
+def _name_of_who_leaves(project, number):
+    """Whose data they were, until when, and which of them: the same client can leave twice on one day. Only the team reads it."""
+    from accounts.services.proposal_client_service import build_client_display_name
+    profile = getattr(project.client, 'profile', None)
+    who = ' '.join(cat.NOT_IN_A_NAME.sub(' ', build_client_display_name(profile)).split())[:70].strip() if profile else ''
+    return f"Cliente anterior {number}{f': {who}' if who else ''}, hasta el {today_bogota():%d/%m/%Y}"
+
+
 def set_apart(project, actor):
     """Keep for the team what a project has above its cases, because its client leaves and his proposals stay with him.
 
@@ -575,7 +588,7 @@ def set_apart(project, actor):
     keys = {axis['key'] for axis in axes}
     number = next(number for number in count(1) if f'{cat.APART}{number}' not in keys)
     home = catalog.categories.create(
-        key=f'{cat.APART}{number}', name=f'Cliente anterior, hasta el {today_bogota():%d/%m/%Y}', client_visible=False, archived=True,
+        key=f'{cat.APART}{number}', name=_name_of_who_leaves(project, number), client_visible=False, archived=True,
         order=max((axis['order'] for axis in axes), default=0) + 1)
     for order, (name, entries) in enumerate(places, 1):
         level = home.subcategories.create(key=f'nivel-{order}', name=name[:MAX_LABEL], order=order)

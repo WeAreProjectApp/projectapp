@@ -35,7 +35,7 @@
               <span class="font-medium text-text-default">{{ store.email }}</span>.
             </p>
 
-            <div v-if="feedback" class="mt-4 rounded-2xl border px-4 py-3 text-sm" :class="feedbackOk ? 'border-emerald-500/20 bg-primary-soft text-text-brand' : 'border-red-500/20 bg-red-50 text-red-600'">
+            <div v-if="feedback" class="mt-4 rounded-2xl border px-4 py-3 text-sm" :class="feedbackOk ? 'border-success-strong/30 bg-success-soft text-success-strong' : 'border-danger-strong/30 bg-danger-soft text-danger-strong'">
               {{ feedback }}
             </div>
 
@@ -52,7 +52,7 @@
                 inputmode="numeric"
                 maxlength="6"
                 placeholder="Código de 6 dígitos"
-                class="w-full max-w-[200px] rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-center text-lg font-semibold tracking-[0.3em] text-text-default outline-none transition focus:border-border-default focus:ring-1 focus:ring-esmerald/10"
+                class="w-full max-w-[200px] rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-center text-lg font-semibold tracking-[0.3em] text-text-default outline-none transition focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10"
               >
               <BaseButton variant="primary" size="md" type="submit" :disabled="store.isSending || code.length !== 6">
                 {{ store.isSending ? 'Validando...' : 'Validar correo' }}
@@ -72,7 +72,7 @@
 
       <div
         v-else
-        class="mb-6 flex items-center gap-2 rounded-2xl border border-emerald-500/20 bg-primary-soft px-4 py-3 text-sm text-text-brand"
+        class="mb-6 flex items-center gap-2 rounded-2xl border border-success-strong/30 bg-success-soft px-4 py-3 text-sm text-success-strong"
         data-enter
       >
         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
@@ -101,7 +101,7 @@
           <div>
             <span v-if="store.signableDocuments.length === 1" class="text-xs font-semibold uppercase tracking-wider text-text-muted">Documento principal</span>
             <h2 class="mt-1 text-lg font-semibold text-text-default">{{ doc.title }}</h2>
-            <p v-if="doc.signed" class="mt-1 flex items-center gap-1.5 text-sm text-text-brand">
+            <p v-if="doc.signed" class="mt-1 flex items-center gap-1.5 text-sm text-success-strong">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
               Firmado el {{ formatDate(doc.signed_at) }}
             </p>
@@ -157,7 +157,7 @@
           <span>He leído el documento y acepto sus términos.</span>
         </label>
 
-        <div v-if="feedback && !feedbackOk" class="mt-4 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600">
+        <div v-if="feedback && !feedbackOk" class="mt-4 rounded-2xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong">
           {{ feedback }}
         </div>
 

@@ -55,7 +55,8 @@ export default defineComponent({
       if (!safeHref(token.href)) return text
       const link = h('a', {
         href: token.href, target: '_blank', rel: 'noopener noreferrer',
-        class: 'text-text-brand underline underline-offset-2',
+        // The address to test is often a link: it is read with any colour that the account chooses.
+        class: 'text-text-default underline underline-offset-2',
       }, inline(token.tokens))
       return target(link, address)
     }

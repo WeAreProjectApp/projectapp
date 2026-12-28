@@ -22,8 +22,11 @@ DEFAULT_AXES = ('Roles', 'Módulos', 'Funcionalidades', 'Integraciones', 'Compon
 DERIVATIONS = {'roles': 'role_labels', 'modulos': 'module_labels'}
 ENTRY = ('key', 'name', 'name_es', 'name_en', 'description', 'aliases', 'order', 'archived')
 AXIS = (*ENTRY, 'selection', 'required', 'client_visible', 'derive_from')
-# The key of the categories that keep what a project had when its client changed. Only the team ever reads them.
+# The key of the categories that keep what a project had when its client changed. Only the team ever reads them, and the
+# screens know them by this beginning too (utils/requirementOutline.js).
 APART = 'cliente-anterior-'
+# They separate one category from another where a document names them.
+NOT_IN_A_NAME = re.compile(r'[;›<>|\r\n]')
 
 
 def normalized(value):
@@ -275,7 +278,7 @@ def _entry(catalog, data):
     if not item.name:
         item.name = item.name_es or item.name_en
     labels = [item.name, *(name for name in (item.name_es, item.name_en) if name), *item.aliases]
-    if any(not isinstance(v, str) or not v.strip() or len(v) > 120 or re.search(r'[;›<>|\r\n]', v) for v in labels):
+    if any(not isinstance(v, str) or not v.strip() or len(v) > 120 or NOT_IN_A_NAME.search(v) for v in labels):
         fail('Revisa el nombre y los alias.')
     if not is_sub and item.client_visible and item.key.startswith(APART):
         fail('Esta categoría guarda los datos de un cliente anterior, y sólo la ve el equipo. Para mostrar uno, escríbelo en su nivel.',
@@ -424,8 +427,8 @@ def write(actor, data, *, proposal=None, project=None, require_workspace_version
         if preview := merge_options(catalog, actor, data):
             return preview
     elif action == 'seed':
-        # General test data can exist before the first category.
-        if data.get('template') != 'default' or (catalog.pk and catalog.categories.exists()):
+        # General test data can exist before the first category, and so can what a previous client left apart.
+        if data.get('template') != 'default' or (catalog.pk and catalog.categories.exclude(key__startswith=APART).exists()):
             fail('Elige la plantilla predeterminada para un catálogo nuevo.')
         if data.get('confirm') is not True:
             return {'requires_confirmation': True, 'preview': list(DEFAULT_AXES)}

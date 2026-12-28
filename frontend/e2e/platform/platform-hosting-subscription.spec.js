@@ -9,6 +9,7 @@
 import { test, expect } from '../helpers/test.js';
 import { mockApi } from '../helpers/api.js';
 import { PLATFORM_HOSTING_SUBSCRIPTION } from '../helpers/flow-tags.js';
+import { textContrast } from '../helpers/text-contrast.js';
 import {
   setPlatformAuth,
   mockPlatformAdmin,
@@ -173,6 +174,46 @@ test.describe('Platform Hosting Subscription — Client selects plan', () => {
     await expect(page.getByRole('button', { name: 'Semestral', exact: true })).toHaveText('Semestral');
     await expect(page.getByRole('button', { name: 'Cada 9 meses', exact: true })).toHaveText('Cada 9 meses');
   });
+
+  // El plan elegido era amarillo de día, y el botón que lo activa, verde. De noche es como el filtro elegido de las demás páginas.
+  for (const [theme, chosen] of [['light', 'rgb(0, 41, 33)'], ['dark', 'rgb(110, 231, 183)']]) {
+    const openHosting = async (page) => {
+      await page.addInitScript((value) => localStorage.setItem('platform_theme', value), theme);
+      await page.goto('/es-co/platform/projects/1/payments', { waitUntil: 'domcontentloaded' });
+      return (name) => page.getByRole('button', { name, exact: true });
+    };
+
+    test(`the plan that the client chooses is told apart from the others in ${theme}`, {
+      tag: [...PLATFORM_HOSTING_SUBSCRIPTION, '@outcome:success', '@role:platform-client'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the way in from the menu is another test; here the plans are measured)
+      await setupMocksNoSubscription(page, { user: mockPlatformClient });
+      const plan = await openHosting(page);
+      await plan('Semestral').click();
+
+      const activate = page.getByRole('button', { name: /^Activar plan/ });
+      await expect(activate).toHaveText('Activar plan semestral');
+      await expect(activate).toHaveCSS('background-color', chosen);
+      await expect(plan('Semestral')).toHaveCSS('background-color', chosen);
+      await expect(plan('Trimestral')).not.toHaveCSS('background-color', chosen);
+      await expect.poll(() => textContrast(plan('Semestral'))).toBeGreaterThanOrEqual(4.5);
+      await expect.poll(() => textContrast(plan('Semestral'), { fill: true })).toBeGreaterThanOrEqual(3);
+    });
+
+    test(`the plan that waits for its first payment is told apart from the others in ${theme}`, {
+      tag: [...PLATFORM_HOSTING_SUBSCRIPTION, '@outcome:display', '@role:platform-client'],
+    }, async ({ page }) => {
+      // quality: allow-deep-link (the way in from the menu is another test; here the plans are measured)
+      // quality: allow-no-interaction (the plan was chosen before, and what is measured is how it is drawn)
+      await setupMocksWithSubscription(page, { user: mockPlatformClient, subscription: { ...mockSubscription, status: 'pending', status_display: 'Pendiente' } });
+      const plan = await openHosting(page);
+
+      await expect(page.getByRole('heading', { name: /^Desglose por fase/ })).toHaveText('Desglose por fase · Trimestral');
+      await expect(plan('Trimestral')).toHaveCSS('background-color', chosen);
+      await expect(plan('Semestral')).not.toHaveCSS('background-color', chosen);
+      await expect.poll(() => textContrast(plan('Trimestral'))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 
   test('client can select a plan and activate subscription', {
     tag: [...PLATFORM_HOSTING_SUBSCRIPTION, '@role:platform-client'],

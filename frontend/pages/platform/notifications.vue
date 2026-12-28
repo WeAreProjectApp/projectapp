@@ -20,7 +20,7 @@
             class="rounded-full px-3.5 py-1.5 text-xs font-medium transition"
             :aria-pressed="activeFilter === tab.value"
             :class="activeFilter === tab.value
-              ? 'bg-primary text-on-primary dark:bg-accent dark:text-on-accent'
+              ? 'bg-primary text-on-primary dark:bg-text-brand dark:text-on-brand'
               : 'text-text-muted hover:bg-surface-muted/50 dark:hover:bg-white/10'"
             @click="activeFilter = tab.value"
           >
@@ -118,7 +118,7 @@
                 {{ notif.title }}
               </BaseButton>
             </h4>
-            <span v-if="!notif.is_read" class="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent" />
+            <span v-if="!notif.is_read" class="mt-1 h-2 w-2 shrink-0 rounded-full bg-text-brand" data-testid="notification-unread" />
           </div>
           <p v-if="notif.message" class="mt-0.5 text-xs text-text-muted">{{ notif.message }}</p>
           <div class="mt-2 flex items-center gap-3 text-[10px] text-text-muted">
@@ -162,7 +162,7 @@ const filteredNotifications = computed(() => {
 function typeIconColor(type) {
   const map = {
     bug_reported: 'text-red-500', bug_status_changed: 'text-red-500',
-    cr_created: 'text-amber-500', cr_status_changed: 'text-amber-500', cr_converted: 'text-emerald-500',
+    cr_created: 'text-warning-strong', cr_status_changed: 'text-warning-strong', cr_converted: 'text-success-strong',
     deliverable_uploaded: 'text-purple-500', deliverable_new_version: 'text-purple-500',
     comment_added: 'text-blue-500', general: 'text-text-muted',
   }

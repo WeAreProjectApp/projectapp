@@ -8,7 +8,7 @@
         </p>
       </div>
 
-      <BaseButton variant="accent" size="md" @click="openInviteModal">
+      <BaseButton variant="primary" size="md" @click="openInviteModal">
         Invitar cliente
       </BaseButton>
     </section>
@@ -20,7 +20,7 @@
           :key="filter.value"
           type="button"
           class="rounded-full px-4 py-2 text-sm font-medium transition"
-          :class="activeFilter === filter.value ? 'bg-primary text-on-primary dark:bg-accent dark:text-on-accent' : 'text-text-muted hover:text-text-default dark:hover:text-white'"
+          :class="activeFilter === filter.value ? 'bg-primary text-on-primary dark:bg-text-brand dark:text-on-brand' : 'text-text-muted hover:text-text-default dark:hover:text-white'"
           @click="activeFilter = filter.value"
         >
           {{ filter.label }}
@@ -32,12 +32,12 @@
           v-model="search"
           type="text"
           placeholder="Buscar por nombre, email o empresa"
-          class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20"
+          class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20"
         >
       </div>
     </section>
 
-    <div v-if="pageMessage" class="rounded-2xl border px-4 py-3 text-sm" :class="pageMessageVariant === 'success' ? 'border-emerald-500/20 bg-primary-soft text-text-brand dark:bg-emerald-500/10' : 'border-red-500/20 bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-200'">
+    <div v-if="pageMessage" class="rounded-2xl border px-4 py-3 text-sm" :class="pageMessageVariant === 'success' ? 'border-success-strong/30 bg-success-soft text-success-strong' : 'border-danger-strong/30 bg-danger-soft text-danger-strong'">
       {{ pageMessage }}
     </div>
 
@@ -202,41 +202,41 @@
               </BaseButton>
             </div>
 
-            <div v-if="inviteError" role="alert" class="mt-6 rounded-2xl border border-red-500/20 bg-red-50 px-4 py-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-200">
+            <div v-if="inviteError" role="alert" class="mt-6 rounded-2xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong">
               {{ inviteError }}
             </div>
 
             <form class="mt-6 grid gap-5 sm:grid-cols-2" @submit.prevent="handleCreateClient">
               <div class="sm:col-span-2">
                 <label for="invite-email" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Email</label>
-                <input id="invite-email" v-model="inviteForm.email" type="email" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="cliente@empresa.com">
+                <input id="invite-email" v-model="inviteForm.email" type="email" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="cliente@empresa.com">
               </div>
 
               <div>
                 <label for="invite-first-name" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Nombre</label>
-                <input id="invite-first-name" v-model="inviteForm.first_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Nombre">
+                <input id="invite-first-name" v-model="inviteForm.first_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Nombre">
               </div>
 
               <div>
                 <label for="invite-last-name" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Apellido</label>
-                <input id="invite-last-name" v-model="inviteForm.last_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Apellido">
+                <input id="invite-last-name" v-model="inviteForm.last_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Apellido">
               </div>
 
               <div>
                 <label for="invite-company" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Empresa</label>
-                <input id="invite-company" v-model="inviteForm.company_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Empresa">
+                <input id="invite-company" v-model="inviteForm.company_name" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="Empresa">
               </div>
 
               <div>
                 <label for="invite-phone" class="mb-2 block text-sm font-medium text-esmerald/70 dark:text-white/70">Teléfono</label>
-                <input id="invite-phone" v-model="inviteForm.phone" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="+57 300 000 0000">
+                <input id="invite-phone" v-model="inviteForm.phone" type="text" class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring focus:ring-1 focus:ring-esmerald/10 dark:bg-surface-muted dark:text-white dark:placeholder:text-text-muted dark:focus:border-lemon/40 dark:focus:ring-lemon/20" placeholder="+57 300 000 0000">
               </div>
 
               <div class="flex flex-col gap-3 sm:col-span-2 sm:flex-row sm:justify-end">
                 <BaseButton variant="ghost" size="md" @click="closeInviteModal">
                   Cancelar
                 </BaseButton>
-                <BaseButton variant="accent" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
+                <BaseButton variant="primary" size="md" type="submit" :disabled="platformClientsStore.isUpdating">
                   {{ platformClientsStore.isUpdating ? 'Enviando...' : 'Crear e invitar' }}
                 </BaseButton>
               </div>
@@ -349,18 +349,6 @@ function initials(client) {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() || '')
     .join('') || 'PA'
-}
-
-function statusLabel(client) {
-  if (!client.is_active) return 'Inactivo'
-  if (!client.is_onboarded) return 'Pendiente'
-  return 'Activo'
-}
-
-function statusClass(client) {
-  if (!client.is_active) return 'bg-white/10 text-text-muted'
-  if (!client.is_onboarded) return 'bg-amber-100 text-amber-700 dark:bg-primary-soft dark:text-text-brand'
-  return 'bg-emerald-500/15 text-emerald-400'
 }
 
 const PLAN_LABELS = {

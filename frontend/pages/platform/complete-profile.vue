@@ -22,7 +22,7 @@
         <!-- Error message -->
         <div
           v-if="errorMessage"
-          class="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+          class="mb-6 rounded-xl border border-danger-strong/30 bg-danger-soft px-4 py-3 text-sm text-danger-strong"
         >
           {{ errorMessage }}
         </div>
@@ -69,7 +69,7 @@
               v-model="form.first_name"
               type="text"
               placeholder="Tu nombre"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
             />
           </div>
           <div>
@@ -79,67 +79,67 @@
               v-model="form.last_name"
               type="text"
               placeholder="Tu apellido"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
             />
           </div>
         </div>
 
         <!-- Company -->
         <div class="mb-4">
-          <label for="profile-company" class="mb-1.5 block text-xs font-medium text-esmerald/70">Empresa <span class="text-red-400">*</span></label>
+          <label for="profile-company" class="mb-1.5 block text-xs font-medium text-esmerald/70">Empresa <span class="text-danger-strong">*</span></label>
           <input
             id="profile-company"
             v-model="form.company_name"
             type="text"
             required
             placeholder="Nombre de tu empresa"
-            class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+            class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
           />
         </div>
 
         <!-- Phone + Cedula row -->
         <div class="mb-4 grid grid-cols-2 gap-3">
           <div>
-            <label for="profile-phone" class="mb-1.5 block text-xs font-medium text-esmerald/70">Teléfono <span class="text-red-400">*</span></label>
+            <label for="profile-phone" class="mb-1.5 block text-xs font-medium text-esmerald/70">Teléfono <span class="text-danger-strong">*</span></label>
             <input
               id="profile-phone"
               v-model="form.phone"
               type="tel"
               required
               placeholder="+57 300 000 0000"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
             />
           </div>
           <div>
-            <label for="profile-cedula" class="mb-1.5 block text-xs font-medium text-esmerald/70">Cédula <span class="text-red-400">*</span></label>
+            <label for="profile-cedula" class="mb-1.5 block text-xs font-medium text-esmerald/70">Cédula <span class="text-danger-strong">*</span></label>
             <input
               id="profile-cedula"
               v-model="form.cedula"
               type="text"
               required
               placeholder="1020304050"
-              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+              class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
             />
           </div>
         </div>
 
         <!-- Date of birth -->
         <div class="mb-4">
-          <label for="profile-birth-date" class="mb-1.5 block text-xs font-medium text-esmerald/70">Fecha de nacimiento <span class="text-red-400">*</span></label>
+          <label for="profile-birth-date" class="mb-1.5 block text-xs font-medium text-esmerald/70">Fecha de nacimiento <span class="text-danger-strong">*</span></label>
           <input
             id="profile-birth-date"
             v-model="form.date_of_birth"
             type="date"
             required
             data-testid="date-of-birth"
-            class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-border-default"
+            class="w-full rounded-xl border border-border-default bg-surface-muted/40 px-4 py-3 text-sm text-text-default outline-none transition placeholder:text-text-muted focus:border-focus-ring"
           />
         </div>
 
         <!-- Gender + Education row -->
         <div class="mb-6 grid grid-cols-2 gap-3">
           <div>
-            <label for="profile-gender" class="mb-1.5 block text-xs font-medium text-esmerald/70">Sexo <span aria-hidden="true" class="text-red-400">*</span></label>
+            <label for="profile-gender" class="mb-1.5 block text-xs font-medium text-esmerald/70">Sexo <span aria-hidden="true" class="text-danger-strong">*</span></label>
             <BaseChoiceSelect
               id="profile-gender"
               v-model="form.gender"
@@ -149,7 +149,7 @@
             />
           </div>
           <div>
-            <label for="profile-education" class="mb-1.5 block text-xs font-medium text-esmerald/70">Nivel de educación <span aria-hidden="true" class="text-red-400">*</span></label>
+            <label for="profile-education" class="mb-1.5 block text-xs font-medium text-esmerald/70">Nivel de educación <span aria-hidden="true" class="text-danger-strong">*</span></label>
             <BaseChoiceSelect
               id="profile-education"
               v-model="form.education_level"
@@ -161,7 +161,7 @@
         </div>
 
         <!-- Submit -->
-        <BaseButton variant="accent" size="md" type="submit" class="w-full" :disabled="!canSubmit || authStore.isLoading">
+        <BaseButton variant="primary" size="md" type="submit" class="w-full" :disabled="!canSubmit || authStore.isLoading">
           <svg
             v-if="authStore.isLoading"
             class="mr-2 h-4 w-4 animate-spin"

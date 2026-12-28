@@ -516,12 +516,12 @@ def write(actor, data, proposal):
     return result
 
 
-def settle(proposal, data, current, difference, *, incoming=None, own_data=(), leaving=(), used=()):
+def settle(proposal, data, current, difference, *, incoming=None, own_data=(), leaving=(), used=(), apart=()):
     """Refuse what cannot change and ask once about what somebody has to know. Return what it does to the deliveries.
 
     ``incoming`` is the discovery that would be saved, when its texts change. ``own_data`` are the cases whose own test
-    data change with the same write, ``leaving`` the data that it removes from them and ``used`` the upper data that it
-    removes while some case points to them.
+    data change with the same write, ``leaving`` the data that it removes from them, ``used`` the upper data that it
+    removes while some case points to them and ``apart`` the ones that it removes from what a previous client left.
     """
     from content.services.discovery_categories import refuse_if_signed, signed_since
     changed = {code: list(difference['changed'].get(code, ())) + (['test_data'] if code in own_data else [])
@@ -539,6 +539,9 @@ def settle(proposal, data, current, difference, *, incoming=None, own_data=(), l
     if difference['withdrawn'] or leaving:
         preview.update(removal_preview(proposal, current, difference), test_data_removed=list(leaving))
         message.append(_goes_away(preview))
+    if apart:
+        preview['apart_removed'] = list(apart)
+        message.append(_goes_from_apart(apart))
     if used:
         preview['removed'] = list(used)
         message.append('Hay casos que usan un dato que se va a quitar.')
@@ -559,6 +562,14 @@ def _goes_away(preview):
     data = ', '.join(dict.fromkeys(row['req_id'] for row in preview['test_data_removed']))
     return ' '.join(filter(None, (
         cases and f'Se retiran del levantamiento: {cases}.', data and f'Se borran datos de prueba de {data}.', 'No se puede deshacer.')))
+
+
+def _goes_from_apart(entries):
+    """Nobody else keeps what a previous client left, so it is asked even when no case uses it."""
+    total, secrets = len(entries), sum(entry['has_password'] for entry in entries)
+    goes = 'Se borra 1 dato' if total == 1 else f'Se borran {total} datos'
+    with_secrets = 'sin contraseña' if not secrets else 'con su contraseña' if total == 1 else f'{secrets} con contraseña'
+    return f'{goes} de un cliente anterior, {with_secrets}. No se puede deshacer.'
 
 
 def removal_preview(proposal, current, difference):

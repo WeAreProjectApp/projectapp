@@ -5,7 +5,7 @@ import RequirementCaseEditor from '~/components/panel/proposal/RequirementCaseEd
 import RequirementTestDataEditor from '~/components/panel/proposal/RequirementTestDataEditor.vue'
 import RequirementUsedDataEditor from '~/components/panel/proposal/RequirementUsedDataEditor.vue'
 import RequirementVersions from '~/components/panel/proposal/RequirementVersions.vue'
-import { datum, library, outlineI18n, requirement } from '../../../helpers/requirementOutline'
+import { datum, leftApart, library, outlineI18n, requirement } from '../../../helpers/requirementOutline'
 
 const mockGet = jest.fn()
 const mockPost = jest.fn()
@@ -157,6 +157,27 @@ it('offers to change only the data of each case when the proposal belongs to ano
   expect(wrapper.find('[data-testid="requirement-edit-level"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="requirement-add-level"]').exists()).toBe(false)
   expect(wrapper.find('[data-testid="requirement-edit-case"]').exists()).toBe(true)
+})
+
+// Lo que dejó el cliente anterior no lo lee ningún cliente: desde cualquier propuesta del proyecto se puede ordenar.
+it('lets the team tidy up what was left apart from the proposal of another client', async () => {
+  team.client_visibility.reason = 'other_client'
+  team.dimensions.push(leftApart(datum('a1', 'Cuenta', 'La de antes')))
+  await render()
+  expect(wrapper.get('[data-testid="requirement-published"]').text()).toContain('aquí sólo puedes cambiar los de cada caso y los de «Cliente anterior».')
+  await wrapper.get('[data-testid="requirement-group-by"]').setValue('cliente-anterior-1')
+  expect(wrapper.findAll('[data-testid="requirement-edit-level"]').map(button => button.attributes('aria-label'))).toEqual(['Editar datos de prueba de Roles: Lector'])
+  await press('requirement-edit-level')
+  expect(editor().props()).toMatchObject({ target: { category: 'cliente-anterior-1', subcategory: 'nivel-1' }, live: '' })
+})
+
+// Ahí no se empieza nada nuevo: ni un caso, que el servidor rechaza, ni un dato.
+it('starts nothing new in what was left apart', async () => {
+  team.dimensions.push(leftApart(datum('a1', 'Cuenta', 'La de antes')))
+  await render()
+  await wrapper.get('[data-testid="requirement-group-by"]').setValue('cliente-anterior-1')
+  expect(wrapper.find('[data-testid="requirement-new-in-node"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="requirement-add-level"]').exists()).toBe(false)
 })
 
 // Con otra fase a la vista, el cliente ya puede leer lo general y lo de cada categoría: se dice aquí y al editarlos.

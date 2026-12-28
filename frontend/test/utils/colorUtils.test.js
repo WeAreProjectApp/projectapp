@@ -10,6 +10,10 @@ describe('hexToRgb', () => {
     expect(hexToRgb('047857')).toEqual({ r: 4, g: 120, b: 87 });
   });
 
+  it.each([['#fff', { r: 255, g: 255, b: 255 }], ['#1af', { r: 17, g: 170, b: 255 }]])('reads %s, the way a published stylesheet writes it', (hex, colour) => {
+    expect(hexToRgb(hex)).toEqual(colour);
+  });
+
   it('handles lowercase and uppercase', () => {
     expect(hexToRgb('#abcdef')).toEqual({ r: 171, g: 205, b: 239 });
     expect(hexToRgb('#ABCDEF')).toEqual({ r: 171, g: 205, b: 239 });
