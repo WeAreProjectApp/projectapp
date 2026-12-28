@@ -1,8 +1,11 @@
 /** The link of a case, and the session that opens it, when the server stumbles or closes it. Real API, JWT and database. */
 import { test, expect } from '../helpers/test.js'
 import { PLATFORM_DELIVERY_CASES, PLATFORM_LOGIN } from '../helpers/flow-tags.js'
+import { waitForNuxtApp } from '../helpers/navigation.js'
 import { setPlatformAuth } from '../helpers/platform-auth.js'
-import { authenticate, fixture, frontendUrl } from './helpers.js'
+import { selectProposalDestination } from '../helpers/proposal-navigation.js'
+import { textContrast } from '../helpers/text-contrast.js'
+import { authenticate, authenticatePanel, fixture, frontendUrl } from './helpers.js'
 
 test.setTimeout(60_000)
 
@@ -56,6 +59,26 @@ test('an expired session comes back to the same case after signing in', {
   await page.keyboard.press('Enter')
   await expect(caseAt(page, data, 'REQ-003').getByTestId('requirement-toggle')).toBeFocused()
   await expect(page).toHaveURL(link(data, 'REQ-003'))
+})
+
+// El ingreso siempre es claro. Desde el panel oscuro, y sin haber entrado a la plataforma, la letra llegaba clara también.
+test('the sign-in can be read when it is opened from the dark panel', {
+  tag: [...PLATFORM_LOGIN, '@role:guest', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the proposal editor is the entry point; the link to the deliveries is in its discovery)
+  // quality: allow-flow-tag-mismatch (what is checked is that the form can be read, before anybody types in it)
+  const data = await fixture(request, testInfo, 'discovery-delivered')
+  await authenticatePanel(page, data)
+  await page.addInitScript(() => localStorage.setItem('projectapp-dark-mode', 'true'))
+  await page.goto(`${frontendUrl}/es-co/panel/proposals/${data.discovery.first}/edit`, { waitUntil: 'domcontentloaded' })
+  await waitForNuxtApp(page)
+  await selectProposalDestination(page, 'proposal', 'requirements-discovery')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+
+  await page.getByTestId('requirement-open-delivery').click()
+  const title = page.getByRole('heading', { name: 'Inicia sesión' })
+  await expect(title).toBeVisible()
+  await expect.poll(() => textContrast(title)).toBeGreaterThanOrEqual(4.5)
 })
 
 test('a tab that finds the server down leaves the other one working', {

@@ -106,7 +106,11 @@ const captchaResetKey = ref(0)
 const captchaUnavailable = ref(false)
 const { t } = useI18n()
 
-onMounted(() => localStorage.setItem('platform_theme', 'light'))
+// This page is always light. Whoever arrives from the panel in the dark still brings its mode.
+onMounted(() => {
+  localStorage.setItem('platform_theme', 'light')
+  document.documentElement.classList.remove('dark')
+})
 
 usePageEntrance('#platform-login')
 
