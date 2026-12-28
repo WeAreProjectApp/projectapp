@@ -171,6 +171,19 @@ def test_other_client_is_told_nothing(c):
     assert APIClient().get(discovery_url(c)).status_code == 401
 
 
+# El caso tiene un solo texto. La página se abre en el idioma en que está escrito, así que cada fase lo dice, a los dos.
+def test_each_phase_says_the_language_of_its_cases(c):
+    second = library()
+    phase(c.project, second, c.admin, order=2)
+    BusinessProposal.objects.filter(pk=second.pk).update(language='en')
+    deliver(c.proposal)
+    deliver(second)
+
+    read = [api(actor).get(discovery_url(c)).json()['phases'] for actor in (c.client, c.admin)]
+
+    assert [[(row['proposal_id'], row['language']) for row in phases] for phases in read] == [[(c.proposal.pk, 'es'), (second.pk, 'en')]] * 2
+
+
 # Una fase que no se ha entregado no se nota.
 def test_undelivered_phase_stays_out(c):
     second = library()

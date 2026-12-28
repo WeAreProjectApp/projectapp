@@ -53,6 +53,25 @@ test('the team delivers a phase of the discovery', {
   expect((await clientReading(request, data)).requirements.map(row => row.id)).toEqual(['REQ-001', 'REQ-002', 'REQ-003', 'REQ-004'])
 })
 
+// Los otros dos rótulos de la tarjeta que salían en inglés: el estado y la fase.
+test('the team reads the state and the phase in the language of the requirements', {
+  tag: [...PLATFORM_DELIVERY_FROM_DISCOVERY, '@role:platform-admin', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the address in the other language is the behaviour under test)
+  const data = await openDeliveries(page, request, testInfo, 'discovery-private')
+  await prepare(page, 'Catálogo y préstamos · 4')
+  // Only one phase is left, so nobody asks which.
+  await page.getByTestId('delivery-prepare').click()
+  await expect(page.getByTestId('delivery-undelivered')).toHaveCount(0)
+
+  await page.goto(`${frontendUrl}/en-us/platform/projects/${data.project.id}/delivery`, { waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL(`${frontendUrl}/es-co/platform/projects/${data.project.id}/delivery`)
+  await page.getByTestId('requirement-open-all').click()
+  const first = page.locator(`[data-requirement="${data.discovery.first}-REQ-001"]`)
+  await expect(first).toContainText('Sin publicar')
+  await expect(first).toContainText('Fase 1')
+})
+
 // Un grupo entero sale del borrador de una vez, y queda por entregar.
 test('the team leaves a group out of the delivery', {
   tag: [...PLATFORM_DELIVERY_FROM_DISCOVERY, '@role:platform-admin', '@outcome:success'],

@@ -14,6 +14,7 @@ import {
   mockPlatformAdmin,
   mockPlatformClient,
 } from '../helpers/platform-auth.js';
+import { textContrast } from '../helpers/text-contrast.js';
 
 const meResponse = (user) => ({
   status: 200,
@@ -104,6 +105,78 @@ test.describe('Platform Sidebar — Admin', () => {
     await page.getByRole('link', { name: /proyectos/i }).click();
     await page.waitForURL('**/platform/projects', { timeout: 30000 });
     await expect(page).toHaveURL(/\/platform\/projects/);
+  });
+});
+
+// El tema iba centrado y «Contraer» se iba al otro extremo: cada fila empezaba en un sitio.
+test.describe('Platform Sidebar — Lower block', () => {
+  test.setTimeout(60_000);
+
+  /** The account, the theme and the three actions, on what the eye sees: the circle and the drawing of each button. */
+  function lowerBlock(page) {
+    const bar = page.getByRole('complementary');
+    // «Personalizar apariencia» is also in the menu above: the one of this block is the last one.
+    const drawing = (name) => bar.getByRole('button', { name }).last().locator('svg');
+    return [bar.getByText('AE', { exact: true }), drawing(/^Activar modo/), drawing('Personalizar apariencia'), drawing('Cerrar sesión'), drawing(/^(Colapsar|Expandir) barra lateral$/)];
+  }
+  const boxes = (page) => Promise.all(lowerBlock(page).map((part) => part.boundingBox()));
+  const spread = (values) => Math.max(...values) - Math.min(...values);
+  const startsApart = async (page) => spread((await boxes(page)).slice(0, 3).map(({ x }) => x));
+
+  async function openProjects(page, user = mockPlatformAdmin) {
+    await setPlatformAuth(page, { user });
+    await setupSidebarMocks(page, user);
+    await page.goto('/es-co/platform/projects', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('complementary').getByText('AE', { exact: true })).toHaveText('AE');
+  }
+
+  test('the account, the theme and the actions start on the same line', {
+    tag: [...PLATFORM_SIDEBAR_NAVIGATION, '@role:platform-admin', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bar is on every page of the portal)
+    // quality: allow-no-interaction (what is measured is how the block is drawn)
+    await openProjects(page);
+
+    await expect.poll(() => startsApart(page)).toBeLessThanOrEqual(1);
+    const [, , customize, leave, collapse] = (await boxes(page)).map(({ x }) => x);
+    expect(Math.abs((collapse - leave) - (leave - customize))).toBeLessThanOrEqual(1);
+  });
+
+  test('folded, every control stays in one column and comes back to its place', {
+    tag: [...PLATFORM_SIDEBAR_NAVIGATION, '@role:platform-admin', '@outcome:success'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bar is on every page of the portal)
+    await openProjects(page);
+    const bar = page.getByRole('complementary');
+    await bar.getByRole('button', { name: 'Colapsar barra lateral' }).click();
+    await expect.poll(async () => spread((await boxes(page)).map(({ x, width }) => x + width / 2))).toBeLessThanOrEqual(1);
+
+    const edges = await bar.boundingBox();
+    const parts = await boxes(page);
+    expect(parts.filter(({ x, width }) => x < edges.x || x + width > edges.x + edges.width)).toEqual([]);
+    expect(parts.slice(1).filter(({ y }, index) => y < parts[index].y + parts[index].height)).toEqual([]);
+
+    await bar.getByRole('button', { name: 'Expandir barra lateral' }).click();
+    await expect.poll(() => startsApart(page)).toBeLessThanOrEqual(1);
+    await expect(bar.getByText('Admin E2E', { exact: true })).toHaveText('Admin E2E');
+  });
+
+  test('the name of the account can be read with its own colour', {
+    tag: [...PLATFORM_SIDEBAR_NAVIGATION, '@role:platform-admin', '@outcome:display'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bar is on every page of the portal)
+    // quality: allow-no-interaction (what is measured is how the block is drawn)
+    // The published stylesheet is minified and says #fff. With that value the name was white on white.
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+      const published = document.createElement('style');
+      published.textContent = 'html:not(.dark) { --color-surface: #fff }';
+      document.head.append(published);
+    }));
+    await openProjects(page, { ...mockPlatformAdmin, theme_color: '#fac6d9' });
+    const bar = page.getByRole('complementary');
+
+    await expect.poll(() => textContrast(bar.getByText('Admin E2E', { exact: true }))).toBeGreaterThanOrEqual(4.5);
+    await expect.poll(() => textContrast(bar.getByText('ProjectApp', { exact: true }))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

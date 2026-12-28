@@ -139,7 +139,9 @@ def _outline(catalog, phases, *, client, render=test_data.public, places=None, d
         counts[row['proposal_id']] += 1
     return {
         # A case takes its module from the title above it. A new one at the end takes the last of them.
-        'phases': [{'proposal_id': proposal.pk, 'title': proposal.title, 'order': order, 'count': counts[proposal.pk],
+        # Its cases have one text, in this language.
+        'phases': [{'proposal_id': proposal.pk, 'title': proposal.title, 'language': proposal.language, 'order': order,
+                    'count': counts[proposal.pk],
                     **({} if client else {'end_place': document.places(discoveries[proposal.pk])[None]})}
                    for proposal, order in phases],
         'count': len(requirements), 'general': render(levels.general), 'dimensions': dimensions,

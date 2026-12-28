@@ -87,7 +87,7 @@
       <div
         :class="[
           'mb-3 flex items-center',
-          isCollapsed ? 'justify-center' : 'gap-2 px-1',
+          isCollapsed ? 'justify-center' : 'gap-2 px-2',
         ]"
         :title="isCollapsed ? 'Internal admin' : undefined"
       >
@@ -116,10 +116,11 @@
         <span v-if="!isCollapsed" class="truncate">{{ isBridging ? 'Abriendo...' : 'Plataforma' }}</span>
       </button>
 
-      <PanelPwaInstallButton :collapsed="isCollapsed" />
+      <!-- The shared button centres its content. Here every row starts at the left, and without the `!` its own classes win. -->
+      <PanelPwaInstallButton :collapsed="isCollapsed" :class="isCollapsed ? '' : '!justify-start !px-2'" />
 
       <!-- Theme toggle with label (expanded only) -->
-      <BaseButton variant="secondary" size="sm" class="mb-1.5 w-full" v-if="!isCollapsed" :aria-label="themeToggleLabel(isDark)" @click="$emit('toggle-theme')">
+      <BaseButton variant="secondary" size="sm" class="mb-1.5 w-full !justify-start !px-2" v-if="!isCollapsed" :aria-label="themeToggleLabel(isDark)" @click="$emit('toggle-theme')">
         <BaseActionIcon :action="isDark ? 'enable-light-theme' : 'enable-dark-theme'" />
         <span class="truncate">{{ isDark ? 'Modo claro' : 'Modo oscuro' }}</span>
       </BaseButton>

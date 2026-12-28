@@ -76,6 +76,30 @@ def test_unknown_adapter_path_never_serves_product(local_state):
     assert result.content == b''
 
 
+@pytest.fixture
+def suspended_site(client, settings, local_state, tmp_path, monkeypatch):
+    """The whole site with its hosting suspended, asked as a browser does."""
+    (tmp_path / '200.html').write_text('<html><head></head><body>Producto</body></html>')
+    monkeypatch.setattr('projectapp.views.FRONTEND_DIR', str(tmp_path))
+    settings.HOSTING_CONTROL_ENABLED = True
+    settings.HOSTING_CONTROL_TARGET = 'fixture'
+    settings.HOSTING_CONTROL_STATE_FILE = local_state()
+    settings.ALLOWED_HOSTS = ['fixture.example']
+    return lambda url: client.get(url, HTTP_HOST='fixture.example', HTTP_ACCEPT='text/html')
+
+
+@pytest.mark.parametrize('url', ['/platform/projects', '/es-co/platform/projects'])
+def test_suspension_does_not_depend_on_the_language(suspended_site, url):
+    """Fails if a link without a language is redirected instead of showing the notice."""
+    assert suspended_site(url).status_code == 503
+
+
+def test_exempt_link_without_language_reaches_its_page(suspended_site):
+    result = suspended_site('/panel/projects')
+    assert (result.status_code, result['Location']) == (302, '/es-co/panel/projects')
+    assert b'Producto' in b''.join(suspended_site(result['Location']))
+
+
 def test_nuxt_document_consumes_banner(local_state, tmp_path, monkeypatch):
     from projectapp import views
     path = local_state(mode='banner')

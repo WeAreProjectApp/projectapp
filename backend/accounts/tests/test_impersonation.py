@@ -6,6 +6,7 @@ endpoint, and the Django admin button/view.
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, Lock, local
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -216,6 +217,16 @@ def test_build_redirect_url_carries_only_code(superuser, client_user):
     assert 'access=' not in url
     assert 'refresh=' not in url
     assert 'redirect=%2Fplatform' in url
+
+
+def test_redirect_url_opens_the_portal_in_spanish(client, superuser, client_user):
+    """Fails if the entry as a client opens in English, or its code is lost on the way."""
+    code = create_exchange_code(impersonate(superuser, client_user))
+    address = urlsplit(build_impersonation_redirect_url(code))
+
+    response = client.get(f'{address.path}?{address.query}')
+
+    assert response['Location'] == f'/es-co/platform/admin-login?code={code}&redirect=%2Fplatform'
 
 
 # ---------------------------------------------------------------------------

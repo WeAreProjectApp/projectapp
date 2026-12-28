@@ -6,6 +6,8 @@ from django.conf import settings
 from django.http import (
     FileResponse, Http404, HttpResponse, HttpResponseRedirect, HttpResponsePermanentRedirect,
 )
+from django.utils.encoding import iri_to_uri
+from django.utils.translation import get_language_from_request
 
 logger = logging.getLogger(__name__)
 
@@ -23,9 +25,15 @@ DEFAULT_LOCALE = 'en-us'
 
 # Known SPA route prefixes that should always resolve to the SPA fallback
 # instead of returning 404 when no pre-rendered file exists.
-SPA_ROUTE_PREFIXES = ('panel', 'proposal')
+SPA_ROUTE_PREFIXES = ('panel', 'platform', 'proposal')
 
 VALID_LOCALES = ('en-us', 'es-co')
+
+# nginx answers an error when a redirect does not fit in its buffer: past this length, / drops the query.
+MAX_HOME_QUERY_LENGTH = 2000
+
+# Private pages whose links are written without a language, also in emails already sent.
+PRIVATE_PAGES = ('panel', 'platform')
 
 # Public pages renamed after they were shared and indexed: old slug → new slug.
 # /financing became /partnership-program when the module was renamed
@@ -54,15 +62,15 @@ def _resolve_locale(request):
 
     Prioriza la elección manual guardada en la cookie `preferred_locale`; si no
     hay, decide por el país del visitante (header `X-Country` que nginx inyecta
-    desde geoip2). País hispanohablante → es-co; cualquier otro → en-us.
+    desde geoip2) y, sólo si el país no llega, por los idiomas del navegador.
+    País hispanohablante o navegador en español → es-co; cualquier otro → en-us.
     """
     preferred = request.COOKIES.get('preferred_locale')
     if preferred in VALID_LOCALES:
         return preferred
     country = (request.headers.get('X-Country') or '').strip().upper()
-    if country in SPANISH_COUNTRIES:
-        return 'es-co'
-    return DEFAULT_LOCALE
+    in_spanish = country in SPANISH_COUNTRIES if country else get_language_from_request(request) == 'es'
+    return 'es-co' if in_spanish else DEFAULT_LOCALE
 
 
 def _renamed_page_redirect(request, clean_path):
@@ -103,6 +111,20 @@ def _short_alias_redirect(request, clean_path):
     return HttpResponsePermanentRedirect(location)
 
 
+def _private_page_redirect(request, clean_path):
+    """302 to the same address in Spanish when a page of the portal or of the panel comes without a language.
+
+    Nuxt alone would open it in English, and its content is written in Spanish. The cookie does not decide: it keeps
+    the last page that was opened, not a choice. Never a 301: the browser would remember it, and an account that works
+    in English may come. The address travels whole, because it can carry a payment or a code that works once.
+    """
+    if request.method not in ('GET', 'HEAD') or clean_path.split('/')[0] not in PRIVATE_PAGES:
+        return None
+    response = HttpResponseRedirect(f'/es-co{request.get_full_path()}')
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
 def serve_nuxt(request, path=''):
     """
     Serve pre-rendered Nuxt pages and public assets from backend/static/frontend/.
@@ -115,9 +137,14 @@ def serve_nuxt(request, path=''):
     """
     clean_path = path.strip('/')
 
-    # Redirect bare root to the locale that fits the visitor (país / cookie).
+    # Redirect bare root to the locale that fits the visitor, keeping the query.
     if not clean_path:
-        response = HttpResponseRedirect(f'/{_resolve_locale(request)}/')
+        location = f'/{_resolve_locale(request)}/'
+        # Measured as it travels: a browser leaves some characters as they are, and here each one takes three.
+        query_string = iri_to_uri(request.META.get('QUERY_STRING', ''))
+        if 0 < len(query_string) <= MAX_HOME_QUERY_LENGTH:
+            location = f'{location}?{query_string}'
+        response = HttpResponseRedirect(location)
         response['Cache-Control'] = 'no-store'
         return response
 
@@ -148,6 +175,10 @@ def serve_nuxt(request, path=''):
         content_type, _ = mimetypes.guess_type(resolved)
         return _frontend_response(resolved, content_type)
 
+    private_page = _private_page_redirect(request, clean_path)
+    if private_page:
+        return private_page
+
     # 2. Directory with index.html (e.g. /en-us/about-us/ → index.html)
     index_file = os.path.join(resolved, 'index.html')
     if os.path.isfile(index_file):
@@ -170,9 +201,11 @@ def serve_nuxt(request, path=''):
         return response
 
     # Log a warning for known SPA routes that couldn't be served — this
-    # indicates 200.html is missing from the Nuxt build output.
-    first_segment = clean_path.split('/')[0]
-    if first_segment in SPA_ROUTE_PREFIXES:
+    # indicates 200.html is missing from the Nuxt build output. Those routes
+    # carry their locale first, so what names the page is the next segment.
+    segments = clean_path.split('/')
+    page = segments[1] if segments[0] in VALID_LOCALES and len(segments) > 1 else segments[0]
+    if page in SPA_ROUTE_PREFIXES:
         logger.warning(
             'SPA fallback missing for route /%s — 200.html not found in %s. '
             'Ensure "nuxt generate" produces 200.html '

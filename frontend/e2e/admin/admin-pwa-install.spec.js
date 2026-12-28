@@ -38,6 +38,31 @@ test.describe('Panel installation', () => {
     await expect(page.getByTestId('panel-pwa-invitation')).toHaveCount(0)
   })
 
+  // El botón común centra lo que lleva dentro: instalar y el tema empezaban en otro sitio que las dos filas de arriba.
+  test('starts on the same line as the other rows of the lower block', {
+    tag: [...ADMIN_PWA_INSTALL, '@outcome:display', '@role:admin'],
+  }, async ({ page }) => {
+    // quality: allow-deep-link (the bar is on every page of the panel)
+    await openPanel(page)
+    await installEvent(page, 'accepted')
+    const bar = page.getByTestId('panel-sidebar')
+    // What the eye sees at the left of each row: the circle of the identity and the drawing of the other three.
+    const circle = bar.getByText('Internal admin', { exact: true }).locator('..').locator('div')
+    const buttons = [bar.getByRole('button', { name: 'Plataforma', exact: true }), bar.getByTestId('panel-pwa-install'), bar.getByRole('button', { name: /^Cambiar a modo/ })]
+    const rows = [circle, ...buttons.map(button => button.locator('svg'))]
+    const startsApart = async () => {
+      const edges = (await Promise.all(rows.map(row => row.boundingBox()))).map(({ x }) => x)
+      return Math.max(...edges) - Math.min(...edges)
+    }
+    await expect(page.getByTestId('panel-pwa-install')).toHaveText('Instalar ProjectApp')
+    await expect.poll(startsApart).toBeLessThanOrEqual(2)
+
+    await bar.getByRole('button', { name: 'Cambiar a modo oscuro' }).click()
+    await expect(bar.getByRole('button', { name: 'Cambiar a modo claro' })).toHaveText('Modo claro')
+    await expect(page.locator('html')).toHaveClass(/dark/)
+    await expect.poll(startsApart).toBeLessThanOrEqual(2)
+  })
+
   test('opens installation help from the mobile menu', {
     tag: [...ADMIN_PWA_INSTALL, '@outcome:display', '@role:admin'],
   }, async ({ page }) => {
