@@ -6,6 +6,8 @@ import { usePlatformDeliveryStore } from '~/stores/platform-delivery'
 import { usePlatformHelpStore } from '~/stores/platform-help'
 import { library, outlineI18n } from '../../helpers/requirementOutline'
 
+let mockAskForAnotherPage
+jest.mock('vue-router', () => ({ ...jest.requireActual('vue-router'), onBeforeRouteLeave: (leave) => { mockAskForAnotherPage = leave } }))
 jest.mock('~/composables/usePlatformApi', () => ({ usePlatformApi: jest.fn() }))
 jest.mock('~/composables/useClipboardFeedback', () => ({ useClipboardFeedback: () => ({ copyText: jest.fn(), feedbackFor: () => ({}), isCopied: () => false, isPending: () => false }) }))
 const { usePlatformApi } = require('~/composables/usePlatformApi')
@@ -27,8 +29,10 @@ const workspace = ({ stages = [joined], contracts = [contract()], ...extra } = {
   scopes: [{ id: 2, key: 'alcance', title: 'Alcance', contract_id: 1, documents: [], phases: [{ id: 6, key: 'fase', title: 'Fase 1', status: 'in_review', documents: [], stages }] }], ...extra })
 
 let wrapper, api, transport
-async function render({ outline = delivered(), space = workspace(), admin = false, ...props } = {}) {
-  global.useI18n = () => outlineI18n()
+async function render({ outline = delivered(), space = workspace(), admin = false, language = 'es-co', ...props } = {}) {
+  global.useI18n = () => outlineI18n(language)
+  global.useSwitchLocalePath = () => page => `/${page}/platform/projects/5/delivery?caso=12-REQ-002`
+  global.navigateTo = jest.fn().mockResolvedValue()
   global.useLocalePath = () => to => (typeof to === 'string' ? to : `${to.path}?${new URLSearchParams(to.query)}`)
   global.useRoute = () => ({ query: {} })
   setActivePinia(createPinia())
@@ -44,7 +48,7 @@ const find = id => wrapper.find(`[data-testid="${id}"]`)
 const caseAt = key => wrapper.get(`[data-requirement="${key}"]`)
 const openCase = key => caseAt(key).get('[data-testid="requirement-toggle"]').trigger('click')
 beforeEach(() => { Element.prototype.scrollIntoView = jest.fn() })
-afterEach(() => { wrapper.unmount(); document.body.innerHTML = ''; for (const name of ['useI18n', 'useLocalePath', 'useRoute']) delete global[name] })
+afterEach(() => { wrapper.unmount(); document.body.innerHTML = ''; for (const name of ['useI18n', 'useLocalePath', 'useRoute', 'useSwitchLocalePath', 'navigateTo']) delete global[name] })
 
 it('says that there is nothing to test yet', async () => {
   await render({ outline: NOTHING, space: workspace({ stages: [], contracts: [] }) })
@@ -58,6 +62,53 @@ it('tells how far she is and opens only the group of the next case', async () =>
   await render()
   expect(find('delivery-progress-text').text()).toBe('1 aprobado · 1 por probar · 1 lo corrige el equipo')
   expect(wrapper.findAll('[data-testid="requirement-node-toggle"]').map(button => button.attributes('aria-expanded'))).toEqual(['true', 'false', 'false'])
+})
+
+// ── La página se lee en el idioma de sus casos ──
+
+const writtenIn = (...languages) => Object.assign(delivered(), { phases: languages.map((language, index) => ({ proposal_id: 12 + index, title: 'Biblioteca', order: index + 1, count: 3, language })) })
+const IN_SPANISH = ['/es-co/platform/projects/5/delivery?caso=12-REQ-002', { replace: true }]
+
+// El caso tiene un solo texto, el que el cliente aprueba. En la dirección en inglés salía entre rótulos en inglés.
+it('goes to the language of its cases before drawing any', async () => {
+  await render({ language: 'en-us', outline: writtenIn('es') })
+  expect(global.navigateTo.mock.calls).toEqual([IN_SPANISH])
+  expect(wrapper.findAll('[data-requirement]')).toHaveLength(0)
+})
+
+// Cuando el equipo prepara la primera entrega, los casos llegan sin que nadie recargue la página.
+it('goes to the language of the first cases that the team prepares', async () => {
+  const space = { is_admin: true, undelivered: [{ proposal_id: 12, title: 'Biblioteca', count: 3 }] }
+  await render({ admin: true, language: 'en-us', outline: NOTHING, space: workspace({ ...space, stages: [] }) })
+  api.read.mockResolvedValue(writtenIn('es'))
+  usePlatformDeliveryStore().workspace = { ...workspace(space), version: 5 }
+  await flushPromises()
+  expect(global.navigateTo.mock.calls).toEqual([IN_SPANISH])
+  expect(wrapper.findAll('[data-requirement]')).toHaveLength(0)
+})
+
+// Una lectura lenta puede terminar cuando la persona ya está en otra página, o de camino. Ahí perdería lo que lleva escrito.
+it.each([
+  ['asked for another page', () => mockAskForAnotherPage()],
+  ['closed this one', () => wrapper.unmount()],
+])('moves nobody who %s before the cases arrived', async (_name, leave) => {
+  let arrive
+  await render({ language: 'en-us', outline: new Promise((resolve) => { arrive = resolve }) })
+  expect(wrapper.get('[role="status"]').text()).toBe('Loading deliveries…')
+  leave()
+  arrive(writtenIn('es'))
+  await flushPromises()
+  expect(global.navigateTo).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['it is already the one of its cases', 'es-co', ['es']],
+  ['it has cases in both', 'en-us', ['es', 'en']],
+  ['nobody says in which one they are', 'en-us', []],
+])('stays in its address when %s', async (_name, language, languages) => {
+  await render({ language, outline: writtenIn(...languages) })
+  expect(wrapper.findAll('[data-requirement]')).toHaveLength(3)
+  expect(global.navigateTo).not.toHaveBeenCalled()
 })
 
 // La guía breve queda a la mano para quien saltó el recorrido, y plegada para quien ya lo hizo.

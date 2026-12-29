@@ -118,9 +118,8 @@ def consume_exchange_code(code):
 def build_impersonation_redirect_url(code, redirect_path='/platform'):
     """Build the absolute frontend callback URL carrying only the exchange code.
 
-    The i18n strategy is ``prefix``, so the locale segment is always present.
+    It carries no language: ``serve_nuxt`` decides it, as for every other link to the portal.
     """
     base = settings.FRONTEND_BASE_URL.rstrip('/')
-    locale = getattr(settings, 'FRONTEND_DEFAULT_LOCALE', 'en-us')
     query = urlencode({'code': code, 'redirect': redirect_path})
-    return f'{base}/{locale}/platform/admin-login?{query}'
+    return f'{base}/platform/admin-login?{query}'

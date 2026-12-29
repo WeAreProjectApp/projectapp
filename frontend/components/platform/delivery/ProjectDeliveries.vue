@@ -3,7 +3,8 @@
  * «Entregas», the only place where the client tests. Whatever comes from the discovery is read by categories and
  * answered case by case. Deliveries written by hand keep their own page, whole or below the others.
  */
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { ChevronRightIcon } from '@heroicons/vue/24/outline'
 import BaseAlert from '~/components/base/BaseAlert.vue'
 import BaseButton from '~/components/base/BaseButton.vue'
@@ -32,7 +33,8 @@ const props = defineProps({
   reportOf: { type: Function, default: null },
 })
 const emit = defineEmits(['leave'])
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const switchLocalePath = useSwitchLocalePath()
 const id = useId()
 const auth = usePlatformAuthStore()
 const store = usePlatformDeliveryStore()
@@ -76,6 +78,24 @@ async function readAgain(key, message) {
   gone.value = here ? '' : message
   return here
 }
+/** Whoever asked for another page is neither brought back nor moved there: a slow reading can end after they left. */
+let left = false
+const leave = () => { left = true }
+onBeforeRouteLeave(leave)
+onBeforeUnmount(leave)
+
+const PAGE_IN = { es: 'es-co', en: 'en-us' }
+/**
+ * A case has one text, the one that the client approves, so the page is read in its language: with the address of the
+ * other one it goes to the same place in this one. With cases in both, it stays. It never leaves a step behind to go back to.
+ */
+async function followLanguage({ phases }) {
+  const [language, another] = new Set(phases.map(phase => phase.language))
+  const page = another ? '' : PAGE_IN[language]
+  if (left || !page || page === locale.value) return false
+  await navigateTo(switchLocalePath(page), { replace: true })
+  return true
+}
 async function load() {
   const current = ++request
   state.value = 'loading'
@@ -84,6 +104,8 @@ async function load() {
   try {
     const [workspace] = await Promise.all([store.fetchDelivery(props.projectId), readCases()])
     if (current !== request) return
+    // Before any case is drawn: none is ever seen among texts of the other language.
+    if (await followLanguage(outline.value)) return
     state.value = workspace.success ? 'ready' : 'failed'
   } catch {
     if (current === request) state.value = 'failed'
@@ -115,8 +137,14 @@ async function sign() {
 watch(() => [props.projectId, props.api], load, { immediate: true })
 // Above all on a phone, she is looking at another part of the page.
 watch(aboutCase, () => bringIntoView(notice.value?.$el), { flush: 'post' })
-// What the team does to a delivery moves its cases, and they are read again.
-watch(() => store.version, (now, before) => { if (team.value && state.value === 'ready' && now !== before) readCases().catch(() => {}) })
+// What the team does to a delivery moves its cases, and they are read again. The first ones can come in the other language.
+watch(() => store.version, async (now, before) => {
+  if (!team.value || state.value !== 'ready' || now === before) return
+  try {
+    const moved = await props.api.read()
+    if (!await followLanguage(moved)) outline.value = moved
+  } catch { /* The ones on the page stay. */ }
+})
 </script>
 
 <template>

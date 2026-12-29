@@ -1,4 +1,5 @@
 import { computed } from 'vue';
+import { saveChosenLocale } from '~/utils/chosenLocale';
 
 /**
  * Map legacy Vue Router route names to Nuxt paths.
@@ -55,7 +56,7 @@ export function useLocaleNavigation() {
   const switchLocale = (targetLocale) => {
     const path = switchLocalePath(targetLocale);
     if (path) {
-      try { localStorage.setItem('preferred_locale', targetLocale); } catch {}
+      saveChosenLocale(targetLocale);
       router.push(path);
     }
   };

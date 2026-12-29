@@ -1,6 +1,8 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref, Suspense } from 'vue'
+import BaseSegmented from '../../components/base/BaseSegmented.vue'
 import ProgramSkeleton from '../../components/BuildingWithUs/ProgramSkeleton.vue'
+import ProgramView from '../../components/BuildingWithUs/ProgramView.vue'
 import PublicPage from '../../pages/building-with-us/index.vue'
 import messages from '../../locales/buildingWithUs/es'
 
@@ -29,20 +31,28 @@ function createProgram(overrides = {}) {
 const ProgramViewStub = {
   props: ['program', 'language', 'downloadUrl'],
   emits: ['change-language'],
-  template: '<article><h1>{{ program.hero.title }}</h1><button data-testid="switch-language" @click="$emit(\'change-language\', \'en\')">English</button></article>',
+  template: '<article><h1>{{ program.hero.title }}</h1></article>',
 }
 
 const pending = () => new Promise(() => {})
 
-async function mountPage() {
+async function mountPage(programView = ProgramViewStub) {
   const Host = defineComponent({
     render: () => h(Suspense, null, { default: () => h(PublicPage) }),
   })
   const wrapper = mount(Host, {
     global: {
-      components: { BuildingWithUsProgramSkeleton: ProgramSkeleton },
+      components: {
+        BaseSegmented,
+        BuildingWithUsProgramSkeleton: ProgramSkeleton,
+        BuildingWithUsProgramView: programView,
+      },
       stubs: {
-        BuildingWithUsProgramView: ProgramViewStub,
+        BaseAlert: true,
+        BaseBadge: true,
+        BuildingWithUsOnboarding: { template: '<div />', methods: { start() {} } },
+        PublicDocumentAction: true,
+        PublicDocumentShareButton: true,
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
       },
     },
@@ -62,6 +72,10 @@ describe('BuildingWithUs public page', () => {
     global.useI18n = () => ({ locale: currentLocale, t: (key) => messages[key.split('.').pop()] || key })
     global.useRuntimeConfig = () => ({ apiInternalOrigin: 'http://127.0.0.1:8000' })
     global.useSwitchLocalePath = () => (code) => `/${code}/building-with-us`
+  })
+
+  afterEach(() => {
+    localStorage.clear()
   })
 
   afterAll(() => {
@@ -196,13 +210,15 @@ describe('BuildingWithUs public page', () => {
     expect(service.serviceType).toBe('Alianza de incubación y desarrollo de productos de software')
   })
 
-  it('navigates to the requested locale', async () => {
+  it('remembers the language selected in Building with Us', async () => {
+    // Fails if the program changes language without remembering the choice.
     global.$fetch.mockResolvedValue(createProgram())
-    const wrapper = await mountPage()
+    const wrapper = await mountPage(ProgramView)
 
-    await wrapper.get('[data-testid="switch-language"]').trigger('click')
+    await wrapper.get('[data-testid="building-with-us-language-en"]').trigger('click')
 
     expect(global.navigateTo).toHaveBeenCalledWith('/en-us/building-with-us')
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us')
   })
 
   it('requests localized content after a locale change', async () => {

@@ -1,10 +1,11 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { useChooseLocale } from '~/composables/useChooseLocale'
 
 const route = useRoute()
 const { theme } = useAdditionalModulesTheme()
 const { locale, t } = useI18n()
-const switchLocalePath = useSwitchLocalePath()
+const chooseLocale = useChooseLocale()
 const catalog = ref(null)
 const isLoading = ref(true)
 const errorState = ref('')
@@ -81,8 +82,7 @@ const pdfUrl = computed(() => (
 
 async function changeLanguage(nextLanguage) {
   if (nextLanguage === language.value) return
-  const path = switchLocalePath(nextLanguage === 'en' ? 'en-us' : 'es-co')
-  if (path) await navigateTo(path)
+  await chooseLocale(nextLanguage === 'en' ? 'en-us' : 'es-co')
 }
 </script>
 

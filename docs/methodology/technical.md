@@ -814,11 +814,25 @@ All configuration via `python-decouple` reading from `backend/.env`. Key variabl
 - Django's `serve_nuxt` is the production router for generated pages. Private
   routes are skipped during prerender and receive `.output/public/200.html` as
   their client-side entry document.
-- Django `_resolve_locale()` owns the redirect from `/`, using the
-  `preferred_locale` cookie and nginx's `X-Country` header. Nuxt i18n keeps
-  `strategy: 'prefix'` but `detectBrowserLanguage: false`; enabling an
-  unprefixed browser-language redirect can transform `/200.html` into a
-  self-referential meta refresh.
+- Django `_resolve_locale()` redirects `/` to the visitor's `chosen_locale`
+  (`en-us` or `es-co`) or negotiates English and Spanish from `Accept-Language`.
+  Only a missing, empty or wildcard-only (`*`) header lets nginx's `X-Country`
+  select Spanish for a Spanish-speaking country. English is the default, including
+  when the browser lists only unsupported languages. The 302 response uses
+  `no-store` and keeps the encoded query up to 2,000 characters to fit nginx's
+  buffer. Nuxt i18n keeps `strategy: 'prefix'` and `detectBrowserLanguage: false`
+  to prevent a self-referential redirect on `/200.html`.
+- Only the public language controls save `chosen_locale` in `localStorage` and
+  a secure, site-wide cookie lasting one year. Opening a localized URL leaves
+  the choice unchanged. The startup plugin clears the old visit data from both
+  stores without copying it into the new preference.
+- `_private_page_redirect()` owns `/platform` and `/panel` when they come without
+  a language: 302 to the same address in `/es-co`, with `no-store`. Links are
+  written that way, also in emails already sent, and the router alone would open
+  them in `en-us`. These pages ignore the public language choice because their
+  content is written in Spanish. A new link to those pages needs no language.
+- The `SPA fallback missing` warning reads the segment after the language, which
+  is the one that names the page.
 - `frontend/update-django-template.js` is the publication chokepoint. It validates
   that `200.html` is non-empty, has no meta refresh, and includes the `#__nuxt`
   mount before staging or swapping `backend/static/frontend/`.
@@ -1706,7 +1720,7 @@ projectapp/
 │   ├── test/                    # Jest unit tests (368 test files)
 │   ├── layouts/                 # default.vue, admin.vue, platform.vue
 │   ├── middleware/              # admin-auth.js, platform-auth.js
-│   ├── plugins/                 # 4 plugins (gsap, geo-locale, language-sync, cal-booking)
+│   ├── plugins/                 # 6 plugins (analytics, cal-booking-tracker, forget-visited-locale, gsap, language-sync, panel-pwa)
 │   ├── locales/                 # i18n translation files
 │   └── i18n/                    # i18n config
 ├── docs/                        # Documentation and standards

@@ -1,7 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref, Suspense } from 'vue'
 
+import CatalogView from '../../components/AdditionalModules/CatalogView.vue'
 import AdditionalModulesPage from '../../pages/additional-modules/index.vue'
+import SharedModulesPage from '../../pages/additional-modules/share/[uuid].vue'
+
+enableAutoUnmount(afterEach)
 
 const GLOBAL_NAMES = [
   '$fetch',
@@ -10,6 +14,7 @@ const GLOBAL_NAMES = [
   'useAsyncData',
   'useHead',
   'useI18n',
+  'useRoute',
   'useRuntimeConfig',
   'useSwitchLocalePath',
 ]
@@ -35,12 +40,23 @@ function pending() {
   return new Promise(() => {})
 }
 
-async function mountPage() {
+async function mountPage(Page = AdditionalModulesPage, catalogView = CatalogViewStub) {
   const Host = defineComponent({
-    render: () => h(Suspense, null, { default: () => h(AdditionalModulesPage) }),
+    render: () => h(Suspense, null, { default: () => h(Page) }),
   })
   const wrapper = mount(Host, {
-    global: { stubs: { AdditionalModulesCatalogView: CatalogViewStub } },
+    global: {
+      components: { AdditionalModulesCatalogView: catalogView },
+      stubs: {
+        BaseAlert: true,
+        BaseModal: true,
+        BaseRichTextContent: true,
+        AdditionalModulesOnboarding: { template: '<div />', methods: { start() {} } },
+        AdditionalModulesShareButton: true,
+        ExplainerVideoCard: true,
+        PublicDocumentAction: true,
+      },
+    },
   })
   await flushPromises()
   return wrapper
@@ -59,11 +75,32 @@ describe('additional modules public page', () => {
     global.useSwitchLocalePath = () => (code) => `/${code}/additional-modules`
   })
 
+  afterEach(() => {
+    localStorage.clear()
+    sessionStorage.clear()
+  })
+
   afterAll(() => {
     Object.entries(originalGlobals).forEach(([name, value]) => {
       if (value === undefined) delete global[name]
       else global[name] = value
     })
+  })
+
+  it.each([
+    ['/additional-modules', AdditionalModulesPage],
+    ['/additional-modules/share/sample', SharedModulesPage],
+  ])('remembers the language selected on %s', async (path, Page) => {
+    // Fails if either catalog changes its URL without saving the reader's choice.
+    global.$fetch.mockResolvedValue(liveCatalog)
+    global.useRoute = () => ({ params: { uuid: 'sample' } })
+    global.useSwitchLocalePath = () => (code) => `/${code}${path}`
+    const wrapper = await mountPage(Page, CatalogView)
+
+    await wrapper.get('[data-testid="additional-language-en"]').trigger('click')
+
+    expect(localStorage.getItem('chosen_locale')).toBe('en-us')
+    expect(global.navigateTo).toHaveBeenCalledWith(`/en-us${path}`)
   })
 
   it('prerenders a loading skeleton when the build cannot reach the catalog API', async () => {

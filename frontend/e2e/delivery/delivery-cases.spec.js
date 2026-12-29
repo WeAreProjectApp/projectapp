@@ -325,6 +325,60 @@ test('a shared link opens its requirement after signing in', {
   await expect(row.getByTestId('requirement-toggle')).toBeFocused()
 })
 
+const inEnglish = url => url.replace('/es-co/', '/en-us/')
+
+// Un caso tiene un solo texto, el que ella aprueba. En la dirección en inglés salía entre rótulos en inglés.
+test('a link in the other language opens the requirement in the one it is written in', {
+  tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:success'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the shared address is the behaviour under test)
+  // quality: allow-no-interaction (what matters is where the address arrives)
+  const data = await fixture(request, testInfo, 'discovery-delivered')
+  await authenticate(page, request, data)
+  // Whether a case is drawn under the address in English, even for an instant.
+  await page.addInitScript(() => {
+    globalThis.mixed = false
+    new MutationObserver(() => { globalThis.mixed ||= location.pathname.startsWith('/en-us/') && Boolean(document.querySelector('[data-requirement]')) }).observe(document, { childList: true, subtree: true })
+  })
+  await page.goto(`${frontendUrl}/es-co/platform/projects`, { waitUntil: 'domcontentloaded' })
+  await page.goto(inEnglish(address(data, 'REQ-002')), { waitUntil: 'domcontentloaded' })
+  const row = caseAt(page, data, 'REQ-002')
+  await expect(row.getByTestId('requirement-toggle')).toBeFocused()
+  await expect(page).toHaveURL(address(data, 'REQ-002'))
+  for (const label of ['Descripción', 'Quién lo hace', 'Pasos']) await expect(row).toContainText(label)
+  expect(await page.evaluate(() => globalThis.mixed)).toBe(false)
+
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(row).toContainText('Quién lo hace')
+  await expect(page).toHaveURL(address(data, 'REQ-002'))
+  // Going back leaves the deliveries. If the address in English had stayed behind, it would bring her here again.
+  await page.goBack({ waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL(`${frontendUrl}/es-co/platform/projects`)
+})
+
+test('a requirement written in English is read whole in English', {
+  tag: [...PLATFORM_DELIVERY_CASES, '@role:platform-client', '@outcome:display'],
+}, async ({ page, request }, testInfo) => {
+  // quality: allow-deep-link (the shared address is the behaviour under test)
+  // quality: allow-no-interaction (what matters is where the address arrives)
+  const data = await fixture(request, testInfo, 'discovery-delivered')
+  await authenticate(page, request, data)
+  // The library of the tests is in Spanish: here the server says that its proposal is in English.
+  await page.route('**/delivery/discovery/', async (route) => {
+    const response = await route.fetch()
+    const read = await response.json()
+    await route.fulfill({ response, json: { ...read, phases: read.phases.map(phase => ({ ...phase, language: 'en' })) } })
+  })
+  await page.goto(address(data, 'REQ-002'), { waitUntil: 'domcontentloaded' })
+  const row = caseAt(page, data, 'REQ-002')
+  await expect(page).toHaveURL(inEnglish(address(data, 'REQ-002')))
+  for (const label of ['Description', 'Who does it', 'Steps']) await expect(row).toContainText(label)
+
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(row).toContainText('Who does it')
+  await expect(page).toHaveURL(inEnglish(address(data, 'REQ-002')))
+})
+
 // Los enlaces que ya se enviaron con la dirección anterior abren el mismo caso.
 test('a link of the previous page opens its requirement in the delivery', {
   tag: [...PLATFORM_LEGACY_ROUTE_REDIRECTS, '@role:platform-client', '@outcome:success'],
