@@ -14,6 +14,7 @@ so previews always match the live email formatting.
 - available_variables: List of variable names the admin can use in text.
 - sample_context: Dict of sample values for preview rendering. A date is a date, as in the live email.
 """
+import re
 from datetime import date, datetime, timezone
 
 from content.utils import format_cop_email
@@ -1420,14 +1421,25 @@ def resolve_field_values(template_key, overrides=None):
     return defaults
 
 
+# The visual editor escapes every sign: it stores ``{client_name}`` as ``\{client\_name\}``.
+_ESCAPED_VARIABLE_RE = re.compile(r'\\\{((?:\\?\w)+)\\\}')
+
+
 def substitute_variables(text, context):
     """
     Replace {variable} placeholders in text with actual context values.
 
-    Uses str.format_map with a defaultdict so missing keys are left as-is.
+    Uses str.format_map with a defaultdict so missing keys are left as-is. A
+    variable written in the visual editor arrives with escapes, and counts too.
     """
     if not text or not context:
         return text or ''
+
+    def without_escapes(match):
+        name = match.group(1).replace('\\', '')
+        return '{' + name + '}' if name in context else match.group()
+
+    text = _ESCAPED_VARIABLE_RE.sub(without_escapes, text)
 
     class SafeDict(dict):
         def __missing__(self, key):

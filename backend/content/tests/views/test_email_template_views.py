@@ -214,6 +214,20 @@ class TestEmailTemplatePreview:
         assert 'html_preview' in data
         assert data['template_key'] == 'contact_notification'
 
+    def test_a_body_written_in_the_visual_editor_shows_the_values(self, admin_client):
+        """Fails if the preview, or the email like it, shows the name of the variable to the client."""
+        EmailTemplateConfig.objects.create(
+            template_key='proposal_urgency',
+            content_overrides={'body': r'La propuesta **\{title\}** vence pronto\.'},
+            text_formats={'/content_overrides/body': 'markdown_html_v1'},
+        )
+        url = reverse('email-template-preview', kwargs={'template_key': 'proposal_urgency'})
+
+        preview = admin_client.get(url).json()['html_preview']
+
+        assert '<strong>Plataforma E-commerce Premium</strong> vence pronto.' in preview
+        assert '{title}' not in preview
+
     def test_preview_uses_db_overrides(self, admin_client):
         EmailTemplateConfig.objects.create(
             template_key='proposal_sent_client',

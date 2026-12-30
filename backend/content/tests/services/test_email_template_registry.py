@@ -134,6 +134,23 @@ class TestSubstituteVariables:
 
         assert result == text
 
+    def test_replaces_the_variables_of_a_text_written_in_the_visual_editor(self):
+        """Fails if an email edited in visual mode goes out with the name of a variable in sight."""
+        text = r'Hola \{client\_name\}\, tu proyecto **\{title\}** está listo\.'
+        context = {'client_name': 'Carlos', 'title': 'E-commerce'}
+
+        result = substitute_variables(text, context)
+
+        assert result == r'Hola Carlos\, tu proyecto **E-commerce** está listo\.'
+
+    def test_keeps_the_escapes_of_what_is_not_a_variable(self):
+        """Fails if the text between braces that the team wrote loses its escapes."""
+        text = r'Usa \{llaves\} con {client_name}'
+
+        result = substitute_variables(text, {'client_name': 'Carlos'})
+
+        assert result == r'Usa \{llaves\} con Carlos'
+
 
 class TestComposedEmailRegistryEntries:
     """Verify branded_email and proposal_email registry entries."""
