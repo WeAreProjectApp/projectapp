@@ -59,6 +59,11 @@ describe('editorial format round trips', () => {
     expect(editorialPlainText('**Hello**\n\n- One\n- Two')).toBe('Hello\n\nOne\nTwo');
   });
 
+  // Catches a change here that the emails would not notice: the server looks for a variable spelled like this.
+  it('stores a template variable with its signs escaped', () => {
+    expect(htmlToSource('<p>Hola {client_name}, gracias</p>')).toBe('Hola \\{client\\_name\\}\\, gracias');
+  });
+
   // Catches the Markdown renderer emitting forbidden legacy align attributes or losing column alignment.
   it('retains independently specified Markdown table alignment', () => {
     // quality: allow-fragile-selector (Table header presentation is the declared Markdown conversion contract.)
